@@ -12,6 +12,8 @@ from .common import (
     DataFrameResponse,
     ListActiveTasksResponse,
     LogResponse,
+    PluginInfoEntry,
+    PluginsResponse,
     ProgressResponse,
     TaskConfigSummary,
     TaskStatusResponse,
@@ -58,6 +60,8 @@ class WebApiContracts(BaseModel):
     diagnosis_response: DiagnosisResponse
     diagnosis_run_request: DiagnosisRunRequest
     sample_diagnoses_response: SampleDiagnosesResponse
+    plugin_info_entry: PluginInfoEntry
+    plugins_response: PluginsResponse
     data_frame_response: DataFrameResponse
     log_response: LogResponse
     task_status_response: TaskStatusResponse
@@ -120,6 +124,8 @@ __all__ = [
     'PerfDetailResponse',
     'PerfRequestsResponse',
     'PerfRunsListResponse',
+    'PluginInfoEntry',
+    'PluginsResponse',
     'PredictionsResponse',
     'ProgressResponse',
     'TaskStatusResponse',
