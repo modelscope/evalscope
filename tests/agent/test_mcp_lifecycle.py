@@ -2,7 +2,8 @@
 
 import asyncio
 import unittest
-from typing import List
+from types import SimpleNamespace
+from typing import List, Optional
 from unittest.mock import patch
 
 import httpx
@@ -114,3 +115,24 @@ class TestMCPToolPagination(unittest.TestCase):
                 return [tool.name for tool in await server.list_tools()]
 
         self.assertEqual(AsyncioLoopRunner.run(run(), timeout=10), ['first', 'second'])
+
+    def test_list_tools_with_older_session_signatures(self) -> None:
+        """mcp 1.9-1.17 only takes ``cursor``; earlier releases take no argument."""
+
+        def page(name: str, next_cursor: Optional[str]) -> SimpleNamespace:
+            return SimpleNamespace(tools=[SimpleNamespace(name=name)], nextCursor=next_cursor)
+
+        class CursorSession:
+            async def list_tools(self, cursor: Optional[str] = None) -> SimpleNamespace:
+                return page('second', None) if cursor == 'page-2' else page('first', 'page-2')
+
+        class NoCursorSession:
+            async def list_tools(self) -> SimpleNamespace:
+                return page('first', 'page-2')
+
+        for session, expected in ((CursorSession(), ['first', 'second']), (NoCursorSession(), ['first'])):
+            with self.subTest(session=type(session).__name__):
+                server = MCPServer(MCPServerConfigHTTP(url='http://mcp.test/mcp'))
+                server._session = session
+                tools = AsyncioLoopRunner.run(server.list_tools(), timeout=10)
+                self.assertEqual([tool.name for tool in tools], expected)

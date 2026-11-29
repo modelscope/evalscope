@@ -8,6 +8,7 @@ stdio / Streamable HTTP / SSE transport plumbing and exposes
 from __future__ import annotations
 
 import datetime
+import inspect
 from contextlib import AsyncExitStack
 from types import TracebackType
 from typing import Any, Dict, List, Optional, Type
@@ -131,10 +132,12 @@ class MCPServer:
         seen_cursors = set()
         # A repeated cursor would never terminate, so stop there.
         while result.nextCursor is not None and result.nextCursor not in seen_cursors:
-            from mcp.types import PaginatedRequestParams
-
+            # ``cursor=`` was added in mcp 1.9; ``params=`` is missing before 1.18.
+            if 'cursor' not in inspect.signature(self._session.list_tools).parameters:
+                logger.warning(f'MCPServer[{self.name}]: upgrade to mcp>=1.9 to list tools beyond the first page')
+                break
             seen_cursors.add(result.nextCursor)
-            result = await self._session.list_tools(params=PaginatedRequestParams(cursor=result.nextCursor))
+            result = await self._session.list_tools(cursor=result.nextCursor)
             tools.extend(result.tools)
         return tools
 
