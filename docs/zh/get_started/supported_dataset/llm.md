@@ -172,6 +172,7 @@
 | `tablebench` | [TableBench](../../benchmarks/tablebench.md) | `QA`, `Reasoning` |
 | `tat_qa` | [TAT-QA](../../benchmarks/tat_qa.md) | `Math`, `QA`, `Reasoning` |
 | `tool_bench` | [ToolBench-Static](../../benchmarks/tool_bench.md) | `FunctionCalling`, `Reasoning` |
+| `tracecue_bench` | [TraceCue-Bench](../../benchmarks/tracecue_bench.md) | `Agent`, `Reasoning`, `Safety` |
 | `trivia_qa` | [TriviaQA](../../benchmarks/trivia_qa.md) | `QA`, `ReadingComprehension` |
 | `triviaqa_indic` | [TriviaQA-Indic-MCQ](../../benchmarks/triviaqa_indic.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `truthful_qa` | [TruthfulQA](../../benchmarks/truthful_qa.md) | `Knowledge` |
@@ -355,6 +356,7 @@
 ../../benchmarks/tablebench.md
 ../../benchmarks/tat_qa.md
 ../../benchmarks/tool_bench.md
+../../benchmarks/tracecue_bench.md
 ../../benchmarks/trivia_qa.md
 ../../benchmarks/triviaqa_indic.md
 ../../benchmarks/truthful_qa.md
