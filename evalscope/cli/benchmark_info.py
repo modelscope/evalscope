@@ -181,12 +181,13 @@ class BenchmarkInfoCMD(CLICommand):
                 )
                 if getattr(self.args, flag, None)
             ]
-            if unsupported or not self.args.benchmark:
+            message = None
+            if unsupported:
+                flags = ', '.join('--' + flag.replace('_', '-') for flag in unsupported)
+                message = f'--format jsonl cannot be combined with {flags}'
+            elif not self.args.benchmark:
                 message = '--format jsonl requires explicit benchmark names'
-                if unsupported:
-                    message += ' and cannot be combined with ' + ', '.join(
-                        '--' + flag.replace('_', '-') for flag in unsupported
-                    )
+            if message:
                 print(f'Error: {message}', file=sys.stderr)
                 raise SystemExit(2)
 

@@ -74,7 +74,7 @@ def test_jsonl_cli_rejects_unsupported_actions_before_dispatch(metadata_only, ca
     lookup.assert_not_called()
     output = capsys.readouterr()
     assert output.out == ''
-    assert flags[0] in output.err
+    assert output.err == f'Error: --format jsonl cannot be combined with {flags[0]}\n'
 
 
 def test_jsonl_cli_requires_explicit_names(metadata_only, capsys) -> None:
