@@ -16,7 +16,11 @@ from evalscope.api.dataset import DatasetHub
 from evalscope.api.evaluator import TaskState
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
-from evalscope.benchmarks.graphwalks.graphwalks_adapter import DATASET_REVISION, GraphWalksAdapter
+from evalscope.benchmarks.graphwalks.graphwalks_adapter import (
+    HF_DATASET_REVISION,
+    MS_DATASET_REVISION,
+    GraphWalksAdapter,
+)
 from evalscope.models.mockllm import MockLLM
 from evalscope.report import Report
 
@@ -136,18 +140,25 @@ def test_prompt_and_target_preserved(tmp_path: Path) -> None:
         _adapter(tmp_path, dataset_args={'graphwalks': {'few_shot_num': 1}})
 
 
-@pytest.mark.parametrize('hub_args', [{}, {'dataset_hub': 'huggingface'}], ids=['default', 'huggingface'])
+@pytest.mark.parametrize(
+    ('hub_args', 'expected_source'),
+    [
+        ({}, ('modelscope', 'evalscope/GraphWalks', MS_DATASET_REVISION)),
+        ({'dataset_hub': 'huggingface'}, ('huggingface', 'openai/graphwalks', HF_DATASET_REVISION)),
+    ],
+    ids=['default', 'huggingface'],
+)
 def test_remote_loader_pin_and_subset_controls(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hub_args: dict[str, str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hub_args: dict[str, str], expected_source: tuple[str, str, str]
 ) -> None:
     records = [_record(task, [str(i)], f'{task}-{i}') for task in ('bfs', 'parents') for i in range(4)]
     calls = []
 
-    def load_dataset(**kwargs: Any) -> datasets.Dataset:
-        calls.append(kwargs)
+    def load_dataset(hub: DatasetHub, split: str, subset: str, **kwargs: Any) -> datasets.Dataset:
+        calls.append((hub.data_source, hub.data_id_or_path, hub.revision, split, subset))
         return datasets.Dataset.from_list(records)
 
-    monkeypatch.setattr(datasets, 'load_dataset', load_dataset)
+    monkeypatch.setattr(DatasetHub, 'load', load_dataset)
     adapter = _adapter(
         tmp_path,
         limit=0.5,
@@ -155,17 +166,12 @@ def test_remote_loader_pin_and_subset_controls(
         dataset_args={'graphwalks': {'subset_list': ['parents'], 'shuffle': True}},
         **hub_args,
     )
-    assert adapter.dataset_hub == 'huggingface'
     loaded = adapter.load_dataset()
     assert list(loaded.keys()) == ['parents']
     assert len(loaded['parents']) == 4
     assert len({s.group_id for s in loaded['parents']}) == 2
     assert all(s.metadata['problem_type'] == 'parents' for s in loaded['parents'])
-    assert len(calls) == 1
-    assert calls[0]['path'] == 'openai/graphwalks'
-    assert calls[0]['revision'] == DATASET_REVISION
-    assert calls[0]['split'] == 'train'
-    assert calls[0]['name'] is None
+    assert calls == [(*expected_source, 'train', 'default')]
 
 
 def test_custom_dataset_preserves_configured_hub(tmp_path: Path) -> None:
@@ -237,11 +243,15 @@ def test_mock_evaluation_both_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.skipif(
     os.environ.get('EVALSCOPE_GRAPHWALKS_DOWNLOAD') != '1',
-    reason='Set EVALSCOPE_GRAPHWALKS_DOWNLOAD=1 to verify the complete official dataset (about 319 MB).',
+    reason='Set EVALSCOPE_GRAPHWALKS_DOWNLOAD=1 to verify the complete ModelScope mirror (about 319 MB).',
 )
-def test_official_dataset(tmp_path: Path) -> None:
+def test_official_dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import pyarrow.parquet as pq
 
+    monkeypatch.setenv('MODELSCOPE_CACHE', str(tmp_path / 'modelscope'))
+    hub = DatasetHub('evalscope/GraphWalks', revision=MS_DATASET_REVISION)
+    # A single-file download must not make the incomplete snapshot look like the full split.
+    hub.download_file('train-00000-of-00002.parquet')
     adapter = _adapter(tmp_path)
     loaded = adapter.load_dataset()
     assert {task: len(rows) for task, rows in loaded.items()} == {'bfs': 550, 'parents': 600}
@@ -250,13 +260,26 @@ def test_official_dataset(tmp_path: Path) -> None:
         for task, rows in loaded.items()
         for sample in rows
     )
-    hub = DatasetHub('openai/graphwalks', data_source='huggingface', revision=DATASET_REVISION)
     expected = Counter()
-    for filename, counts in [
-        ('graphwalks_128k_and_shorter.parquet', {'bfs': 350, 'parents': 400}),
-        ('graphwalks_256k_to_1mil.parquet', {'bfs': 200, 'parents': 200}),
+    for filename, counts, upstream_sha256 in [
+        (
+            'train-00000-of-00002.parquet',
+            {'bfs': 350, 'parents': 400},
+            '54036036c91d8e04bb2a5fcd9e36f8e2a852cacece5dfc2b1ee40e3a6182b516',
+        ),
+        (
+            'train-00001-of-00002.parquet',
+            {'bfs': 200, 'parents': 200},
+            '537879431c72a42e3b500f80efc3047e7facb90390b6063d33679b4320985911',
+        ),
     ]:
-        parquet = pq.ParquetFile(hub.download_file(filename))
+        path = hub.download_file(filename)
+        digest = hashlib.sha256()
+        with open(path, 'rb') as data:
+            for chunk in iter(lambda: data.read(1024 * 1024), b''):
+                digest.update(chunk)
+        assert digest.hexdigest() == upstream_sha256
+        parquet = pq.ParquetFile(path)
         task_counts = Counter()
         for batch in parquet.iter_batches(batch_size=16):
             for row in batch.to_pylist():
