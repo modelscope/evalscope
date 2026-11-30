@@ -448,18 +448,37 @@ def test_no_chat_span_is_rejected():
     payload = _export(
         _span(
             's1',
-            'tool',
+            'retrieve',
             start=1,
             end=2,
-            attributes=[
-                {'key': 'gen_ai.operation.name', 'value': _str('execute_tool')},
-                {'key': 'gen_ai.tool.name', 'value': _str('run')},
-            ],
+            attributes=[{'key': 'gen_ai.operation.name', 'value': _str('retrieval')}],
         )
     )
 
-    with pytest.raises(OTLPImportError, match='No .chat. spans'):
+    with pytest.raises(OTLPImportError, match='No model-call spans'):
         import_otlp_trace(payload)
+
+
+def test_generate_content_maps_to_model_generate():
+    """``generate_content`` is Gemini's model call, a peer of ``chat``."""
+    payload = _export(
+        _chat_span(
+            'c1',
+            start=1,
+            end=2,
+            **{
+                'gen_ai.operation.name': _str('generate_content'),
+                'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+                'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part('a')]}),
+            },
+        )
+    )
+
+    trace, messages = import_otlp_trace(payload)
+
+    assert [event.type for event in trace.events] == [EventType.MODEL_GENERATE]
+    assert trace.step_count == 1
+    assert [m.text for m in messages] == ['q', 'a']
 
 
 def test_sample_association_by_attribute():
@@ -659,7 +678,7 @@ def test_high_level_loader_filters_shared_export_by_sample_id(tmp_path):
 
 
 def test_default_adapter_routes_otel_trace_without_a_loop():
-    """DefaultDataAdapter must not treat otel_trace as a native agent loop."""
+    """DefaultDataAdapter dispatches otel_trace before the loop, not through it."""
     from types import SimpleNamespace
 
     from evalscope.api.agent.otel_config import OTelTraceConfig
@@ -668,12 +687,11 @@ def test_default_adapter_routes_otel_trace_without_a_loop():
     adapter = object.__new__(DefaultDataAdapter)
     adapter._task_config = SimpleNamespace(agent_config=OTelTraceConfig(trace_path='/nonexistent'))
 
-    # No trace file -> the OTel loader raises OTLPImportError, not AttributeError
-    # from dereferencing cfg.strategy on a native agent config.
+    # The import happens in ``_maybe_import_otel_trace`` (called by
+    # ``run_inference``), before any AgentLoop: a missing file raises
+    # OTLPImportError, not AttributeError from dereferencing cfg.strategy.
     with pytest.raises(OTLPImportError):
-        DefaultDataAdapter._on_inference(
-            adapter, SimpleNamespace(name='model'), SimpleNamespace(id='sample-1')
-        )
+        adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id='sample-1'))
 
 
 def _json(payload) -> str:
@@ -992,8 +1010,13 @@ def test_tool_call_without_arguments_defaults_to_an_empty_dict():
     assert assistant.tool_calls and assistant.tool_calls[0].function.arguments == {}
 
 
-def test_intermediate_text_with_tool_call_is_not_treated_as_missing_answer(tmp_path):
-    """A turn with both text and a tool call can still be the prediction."""
+def test_intermediate_text_followed_by_tool_call_is_rejected(tmp_path):
+    """A trace ending on a tool call has no final answer.
+
+    The assistant said something and requested a tool, but the tool never
+    returned (the run was truncated). ``'Working on it'`` is an intermediate
+    sentence, not the answer, so the import must fail rather than score it.
+    """
     from types import SimpleNamespace
 
     from evalscope.api.agent.otel import load_otlp_trace_for_sample
@@ -1020,13 +1043,74 @@ def test_intermediate_text_with_tool_call_is_not_treated_as_missing_answer(tmp_p
     )
     (tmp_path / 'sample-1.otlp.json').write_text(_json(payload))
 
+    with pytest.raises(OTLPImportError, match='ends on a tool call without a final answer'):
+        load_otlp_trace_for_sample(
+            OTelTraceConfig(trace_path=str(tmp_path)),
+            SimpleNamespace(name='model'),
+            SimpleNamespace(id='sample-1'),
+        )
+
+
+def test_text_with_tool_call_then_final_answer_scores_the_final_answer(tmp_path):
+    """A turn with text + tool call is intermediate when a final answer follows."""
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    c1 = _chat_span(
+        'c1',
+        start=1,
+        end=2,
+        **{
+            'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+            'gen_ai.output.messages': _messages_attr(
+                {
+                    'role': 'assistant',
+                    'parts': [
+                        _text_part('Working on it'),
+                        {'type': 'tool_call', 'id': 'call_1', 'name': 'search', 'arguments': {}},
+                    ],
+                }
+            ),
+        },
+    )
+    t1 = _span(
+        't1',
+        'search',
+        parent='c1',
+        start=3,
+        end=4,
+        attributes=[
+            {'key': 'gen_ai.operation.name', 'value': _str('execute_tool')},
+            {'key': 'gen_ai.tool.name', 'value': _str('search')},
+            {'key': 'gen_ai.tool.call.id', 'value': _str('call_1')},
+            {'key': 'gen_ai.tool.call.result', 'value': _str('found')},
+        ],
+    )
+    c2 = _chat_span(
+        'c2',
+        start=5,
+        end=6,
+        **{
+            'gen_ai.input.messages': _messages_attr(
+                {'role': 'user', 'parts': [_text_part('q')]},
+                {'role': 'tool', 'parts': [{'type': 'tool_call_response', 'id': 'call_1', 'response': 'found'}]},
+            ),
+            'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part('The answer is 42.')]}),
+        },
+    )
+    for span in (c1, t1, c2):
+        span['traceId'] = 'trace-1'
+    (tmp_path / 'sample-1.otlp.json').write_text(_json(_export(c1, t1, c2)))
+
     result = load_otlp_trace_for_sample(
         OTelTraceConfig(trace_path=str(tmp_path)),
         SimpleNamespace(name='model'),
         SimpleNamespace(id='sample-1'),
     )
 
-    assert result.output.completion == 'Working on it'
+    assert result.output.completion == 'The answer is 42.'
 
 
 def test_sample_id_on_root_keeps_untagged_children():
@@ -1724,6 +1808,19 @@ def test_native_path_is_untouched_when_otel_is_disabled():
     adapter._task_config = SimpleNamespace(agent_config=None)
 
     assert adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id=0)) is None
+
+
+def test_agent_adapter_keeps_its_docstring():
+    """``scoring_requires`` must not shadow the class docstring.
+
+    A string literal after a class-body assignment is not a docstring, so
+    ``AgentAdapter.__doc__`` would be ``None`` and every ``help()`` / IDE
+    tooltip would lose the contract.
+    """
+    from evalscope.api.benchmark.adapters.agent_adapter import AgentAdapter
+
+    assert AgentAdapter.__doc__ is not None
+    assert 'Marker base class' in AgentAdapter.__doc__
 
 
 def _load_generator():

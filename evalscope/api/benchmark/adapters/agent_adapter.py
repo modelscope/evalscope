@@ -33,11 +33,6 @@ if TYPE_CHECKING:
 
 
 class AgentAdapter(DefaultDataAdapter):
-    #: Evidence this benchmark's scorer needs beyond the trajectory itself.
-    #: A static OTel trace can provide only ``messages`` and ``trace``; anything
-    #: else (``sandbox``, ``submission``) is reported before evaluation starts.
-    scoring_requires: Tuple[str, ...] = ()
-
     """Marker base class for agent-class benchmarks.
 
     Subclasses are free to override :meth:`_on_inference` to plug in their
@@ -45,6 +40,11 @@ class AgentAdapter(DefaultDataAdapter):
     :class:`AgentLoop` orchestration, subclass :class:`AgentLoopAdapter`
     instead.
     """
+
+    #: Evidence this benchmark's scorer needs beyond the trajectory itself.
+    #: A static OTel trace can provide only ``messages`` and ``trace``; anything
+    #: else (``sandbox``, ``submission``) is reported before evaluation starts.
+    scoring_requires: Tuple[str, ...] = ()
 
     pass
 

@@ -74,9 +74,15 @@ _LEGACY_ALIASES = {
 #: ``gen_ai.operation.name`` values this importer maps onto events.
 _OP_CHAT = 'chat'
 _OP_TEXT_COMPLETION = 'text_completion'
+_OP_GENERATE_CONTENT = 'generate_content'
 _OP_EXECUTE_TOOL = 'execute_tool'
 _OP_INVOKE_AGENT = 'invoke_agent'
 _OP_CREATE_AGENT = 'create_agent'
+
+#: Operations that represent one model-generation turn. ``generate_content`` is
+#: Gemini's model call, a peer of ``chat`` / ``text_completion`` — not a
+#: retrieval helper — so a pure Gemini trace must reconstruct like a chat one.
+_MODEL_OPERATIONS = (_OP_CHAT, _OP_GENERATE_CONTENT, _OP_TEXT_COMPLETION)
 
 #: Attributes read directly by the importer; everything else is preserved
 #: verbatim in the event payload.
@@ -481,7 +487,7 @@ def _chat_steps(ordered: List[Dict[str, Any]]) -> Dict[str, int]:
     agent-level spans use 0.
     """
     by_id = {_span_id(span): span for span in ordered}
-    chats = [span for span in ordered if _span_attributes(span).get(_OP_NAME) in (_OP_CHAT, _OP_TEXT_COMPLETION)]
+    chats = [span for span in ordered if _span_attributes(span).get(_OP_NAME) in _MODEL_OPERATIONS]
     step_of: Dict[str, int] = {_span_id(span): turn for turn, span in enumerate(chats)}
 
     def resolve(span: Dict[str, Any]) -> int:
@@ -621,7 +627,7 @@ def import_otlp_trace(
     # message history already carries.
     for span in ordered:
         attrs = _span_attributes(span)
-        if attrs.get(_OP_NAME) not in (_OP_CHAT, _OP_TEXT_COMPLETION):
+        if attrs.get(_OP_NAME) not in _MODEL_OPERATIONS:
             continue
         if chat_turns == 0:
             input_messages = _messages_from_attr(
@@ -674,7 +680,7 @@ def import_otlp_trace(
                 payload={'span_id': span_id, 'operation': operation, 'message': error_message, **payload_extra},
             )
 
-        if operation in (_OP_CHAT, _OP_TEXT_COMPLETION):
+        if operation in _MODEL_OPERATIONS:
             trace.add_event(
                 step=step,
                 type=EventType.MODEL_GENERATE,
@@ -756,14 +762,14 @@ def import_otlp_trace(
             # Its identifying attributes ride along on the invoke_agent payload.
             continue
 
-        # Valid-but-uninteresting (embeddings / generate_content) or vendor op:
+        # Valid-but-uninteresting (embeddings / retrieval) or vendor op:
         # skip and count, so a healthy RAG trace is not marked as an error.
         skipped_operations[operation] += 1
 
     if chat_turns == 0:
         raise OTLPImportError(
-            f'No {_OP_CHAT!r} spans found; cannot reconstruct a message history '
-            f'(operations seen: {sorted({_span_attributes(s).get(_OP_NAME) for s in spans})})'
+            f'No model-call spans found ({", ".join(_MODEL_OPERATIONS)}); cannot reconstruct a '
+            f'message history (operations seen: {sorted({_span_attributes(s).get(_OP_NAME) for s in spans})})'
         )
     if not saw_content:
         raise OTLPImportError(
@@ -941,21 +947,23 @@ def load_otlp_trace_for_sample(
                 f'boundary; cannot determine the final answer'
             )
 
-    # The prediction artifact is the last assistant turn that carries text. A
-    # trace that ends on a tool call has no final answer: fail loudly instead of
-    # scoring an intermediate sentence.
+    # The prediction artifact is the last assistant turn that carries only text.
+    # A trace whose last assistant turn requests a tool has no final answer: the
+    # run was truncated (or the tool result was never recorded), so ``text`` on
+    # that turn is an intermediate sentence, not the answer. Check ``tool_calls``
+    # before ``text`` so we fail loudly instead of scoring it.
     prediction: Optional[str] = None
     for message in reversed(messages):
         if isinstance(message, ChatMessageAssistant):
+            if message.tool_calls:
+                raise OTLPImportError(
+                    f'Trace for sample {sample.id!r} ends on a tool call without a final answer; '
+                    f'cannot score an intermediate sentence'
+                )
             text = getattr(message, 'text', None)
             if text:
                 prediction = text
                 break
-            if message.tool_calls:
-                raise OTLPImportError(
-                    f'Trace for sample {sample.id!r} ends on a tool call without a final answer; '
-                    f'cannot score an empty prediction'
-                )
     if prediction is None:
         raise OTLPImportError(f'Trace for sample {sample.id!r} has no assistant text to use as the prediction')
 
