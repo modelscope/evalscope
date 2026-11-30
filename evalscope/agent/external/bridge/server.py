@@ -24,7 +24,6 @@ from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
 from evalscope.utils.json_schema import JSONSchema
 from evalscope.utils.logger import get_logger
 
-
 from ..runners.base import BridgeEndpoint
 from .sse_anthropic import stream_anthropic_response
 from .sse_gemini import stream_gemini_response
