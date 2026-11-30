@@ -37,6 +37,7 @@ class DatabaseColumns:
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
     IS_STREAM = 'is_stream'
+    REASONING_TOKENS = 'reasoning_tokens'
 
 
 def load_prompt(prompt_path_or_text):
@@ -74,9 +75,18 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.MAX_GPU_MEMORY_COST} REAL,
                       {DatabaseColumns.TIME_PER_OUTPUT_TOKEN} REAL,
                       {DatabaseColumns.REQUEST_ID} TEXT,
-                      {DatabaseColumns.IS_STREAM} INTEGER
+                      {DatabaseColumns.IS_STREAM} INTEGER,
+                      {DatabaseColumns.REASONING_TOKENS} INTEGER
                    )"""
     )
+    _ensure_column(cursor, table, DatabaseColumns.REASONING_TOKENS, 'INTEGER')
+
+
+def _ensure_column(cursor: sqlite3.Cursor, table: str, column: str, decl: str) -> None:
+    """Add *column* to *table* when missing (databases created by older versions)."""
+    cursor.execute(f'PRAGMA table_info({table})')
+    if column not in {row[1] for row in cursor.fetchall()}:
+        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {decl}')
 
 
 def insert_benchmark_data(
@@ -108,6 +118,7 @@ def insert_benchmark_data(
             benchmark_data.completion_tokens,
             benchmark_data.max_gpu_memory_cost,
             benchmark_data.time_per_output_token,
+            benchmark_data.reasoning_tokens,
         )
         query = f"""INSERT INTO {table}(
                       {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
@@ -115,8 +126,8 @@ def insert_benchmark_data(
                       {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM},
                       {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS},
                       {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.MAX_GPU_MEMORY_COST},
-                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, {DatabaseColumns.REASONING_TOKENS}
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         cursor.execute(query, common_columns + additional_columns)
     else:
         query = f"""INSERT INTO {table}(
@@ -189,17 +200,31 @@ def get_percentile_results(
     :param api_type: The API type (e.g., 'openai', 'openai_embedding', 'openai_rerank').
     :return: :class:`~evalscope.perf.utils.perf_models.PercentileResult` instance.
     """
-    query_sql = f"""SELECT {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES}, {DatabaseColumns.SUCCESS},
-                    {DatabaseColumns.COMPLETED_TIME}, {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY},
-                    {DatabaseColumns.PROMPT_TOKENS},
-                    {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN},
-                    {DatabaseColumns.IS_STREAM}
-                    FROM result WHERE {DatabaseColumns.SUCCESS}=1"""  # noqa: E501
-
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
     with sqlite3.connect(result_db_path) as con:
         cursor = con.cursor()
+        # Reports produced before reasoning_tokens existed lack the column; keep
+        # loading them (the metric is simply absent from those summaries).
+        cursor.execute('PRAGMA table_info(result)')
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        has_reasoning = DatabaseColumns.REASONING_TOKENS in existing_columns
+        select_columns = [
+            DatabaseColumns.START_TIME,
+            DatabaseColumns.INTER_TOKEN_LATENCIES,
+            DatabaseColumns.SUCCESS,
+            DatabaseColumns.COMPLETED_TIME,
+            DatabaseColumns.LATENCY,
+            DatabaseColumns.FIRST_CHUNK_LATENCY,
+            DatabaseColumns.PROMPT_TOKENS,
+            DatabaseColumns.COMPLETION_TOKENS,
+            DatabaseColumns.TIME_PER_OUTPUT_TOKEN,
+            DatabaseColumns.IS_STREAM,
+        ]
+        if has_reasoning:
+            select_columns.append(DatabaseColumns.REASONING_TOKENS)
+        query_sql = f"""SELECT {', '.join(select_columns)}
+                    FROM result WHERE {DatabaseColumns.SUCCESS}=1"""
         cursor.execute(query_sql)
         columns = [description[0] for description in cursor.description]
         rows = cursor.fetchall()
@@ -292,6 +317,14 @@ def get_percentile_results(
                 for row in rows
             ],
         }
+        if has_reasoning:
+            # Reasoning tokens: only rows that actually reported the field enter
+            # the percentile table (missing = unknown, not zero).
+            metrics[PercentileMetrics.REASONING_TOKENS] = [
+                row[col_indices[DatabaseColumns.REASONING_TOKENS]]
+                for row in rows
+                if row[col_indices[DatabaseColumns.REASONING_TOKENS]] is not None
+            ]
         if steady_inter_token_latencies_all:
             metrics[PercentileMetrics.STEADY_ITL] = [v * 1000 for v in steady_inter_token_latencies_all]
         if pd_handoff_latencies:

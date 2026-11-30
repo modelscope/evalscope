@@ -318,6 +318,8 @@ class PercentileRow(BaseModel):
     input_throughput: Optional[float] = Field(None, alias=PercentileMetrics.INPUT_THROUGHPUT)
     total_throughput: Optional[float] = Field(None, alias=PercentileMetrics.TOTAL_THROUGHPUT)
     decode_throughput: Optional[float] = Field(None, alias=PercentileMetrics.DECODE_THROUGHPUT)
+    reasoning_tokens: Optional[float] = Field(None, alias=PercentileMetrics.REASONING_TOKENS)
+    """Only rows whose requests reported reasoning_tokens carry a value."""
 
     @classmethod
     def from_dict(cls, d: dict) -> 'PercentileRow':
