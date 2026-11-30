@@ -180,6 +180,55 @@ def test_health_bench_contract_preserves_zero_verdicts_and_excludes_invalid_repl
         assert score.value == {'overall_score': expected, 'accuracy': expected}
 
 
+@pytest.mark.parametrize(
+    ('replies', 'expected'),
+    [
+        (['```json\n{"criteria_met": true}\n```', '{"criteria_met": true}'], (0.5, 0.4853)),
+        (['{"criteria_met": true}', '{"criteria_met": "false"}'], None),
+        (['{"criteria_met": true}', 'not JSON'], None),
+        (['{"criteria_met": true}', '[ERROR] judge transport unavailable'], None),
+    ],
+)
+def test_health_bench_professional_contract(replies: list[str], expected: tuple[float, float] | None) -> None:
+    name = 'health_bench_professional'
+    adapter = get_benchmark(name, TaskConfig(datasets=[name], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
+    prompt = [{'role': 'user', 'content': 'Summarize the provided information.'}]
+    sample = adapter.record_to_sample({
+        'id': 'sample-id',
+        'conversation': {'messages': prompt},
+        'rubric_items': [
+            {'criterion_text': 'Summarizes the required information.', 'points': 4},
+            {'criterion_text': 'Introduces a detail missing from the source.', 'points': -2},
+        ],
+        'use_case': 'writing',
+        'type': 'good_faith',
+        'difficulty': 'typical',
+        'specialty': 'General',
+        'physician_response': 'Private benchmark reference.',
+        'canary_string': 'Unrelated canary.',
+    })
+    completion = 'a' * 2500
+    state = TaskState(model='m', sample=sample, output=ModelOutput.from_content('m', completion), completed=True)
+
+    scored = adapter.calculate_metrics(state)
+
+    assert len(judge.calls) == 2
+    assert sample.input[0].content == prompt[0]['content']
+    assert 'physician_response' not in sample.metadata and 'canary_string' not in sample.metadata
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.status is ScoreStatus.SUCCESS
+        assert scored.score.value == pytest.approx({
+            'overall_score': expected[0],
+            'overall_score_length_adjusted': expected[1],
+        })
+        assert scored.score.main_score_name == 'overall_score_length_adjusted'
+
+
 @pytest.mark.parametrize('answers', [[], [''], [' '], [r'\frac{'], ['1', r'\frac{']])
 @pytest.mark.parametrize('prediction', ['', r'\boxed{1} \boxed{2}'])
 def test_hipho_invalid_reference_excludes_before_judge(answers: List[str], prediction: str) -> None:

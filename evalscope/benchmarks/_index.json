@@ -120,6 +120,7 @@
  "halueval": "evalscope.benchmarks.halu_eval.halu_eval_adapter",
  "harvey_ner": "evalscope.benchmarks.ner.harvey_ner_adapter",
  "health_bench": "evalscope.benchmarks.healthbench.healthbench_adapter",
+ "health_bench_professional": "evalscope.benchmarks.health_bench_professional.health_bench_professional_adapter",
  "hellaswag": "evalscope.benchmarks.hellaswag.hellaswag_adapter",
  "hellaswag_hi": "evalscope.benchmarks.hellaswag_hi.hellaswag_hi_adapter",
  "hipho": "evalscope.benchmarks.hipho.hipho_adapter",
