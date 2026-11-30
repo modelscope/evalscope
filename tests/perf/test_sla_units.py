@@ -25,10 +25,10 @@ def _results(ttft_ms: float, tpot_ms: float, latency_s: float = 2.0) -> dict:
             Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN: tpot_ms,
         },
         'percentiles': {
-            PercentileMetrics.PERCENTILES: ['50%', '90%', '99%'],
-            PercentileMetrics.LATENCY: [latency_s] * 3,
-            PercentileMetrics.TTFT: [ttft_ms] * 3,
-            PercentileMetrics.TPOT: [tpot_ms] * 3,
+            PercentileMetrics.PERCENTILES: ['50%', '90%', '95%', '99%'],
+            PercentileMetrics.LATENCY: [latency_s] * 4,
+            PercentileMetrics.TTFT: [ttft_ms] * 4,
+            PercentileMetrics.TPOT: [tpot_ms] * 4,
         },
     }
 
@@ -118,3 +118,84 @@ class TestSLAMetricUnits(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestSLAP95Metrics(unittest.TestCase):
+    """P95 latency/ttft/tpot are available as SLA criteria."""
+
+    def test_p95_metrics_are_in_field_map(self):
+        for name in ('p95_latency', 'p95_ttft', 'p95_tpot'):
+            self.assertIn(name, SLA_METRIC_FIELDS)
+
+    def test_p95_values_are_extracted_from_percentiles(self):
+        values = get_metric_values(_results(ttft_ms=40.0, tpot_ms=20.0))
+        self.assertAlmostEqual(values['p95_ttft'], 40.0)
+        self.assertAlmostEqual(values['p95_tpot'], 20.0)
+        self.assertAlmostEqual(values['p95_latency'], 2.0)
+
+    def test_p95_ttft_passes_and_fails_correctly(self):
+        results = _results(40.0, 20.0)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"p95_ttft": "<=50ms"}]')))
+        self.assertFalse(check_sla(results, parse_sla_params('[{"p95_ttft": "<=30ms"}]')))
+
+    def test_p95_latency_with_seconds_suffix(self):
+        results = _results(40.0, 20.0, 2.0)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"p95_latency": "<=2s"}]')))
+        self.assertFalse(check_sla(results, parse_sla_params('[{"p95_latency": "<=1s"}]')))
+
+
+class TestSLASuccessRateCriterion(unittest.TestCase):
+    """success_rate can be used as a configurable SLA threshold."""
+
+    def _results(self, total, succeed):
+        return {
+            'metrics': {
+                Metrics.TOTAL_REQUESTS: total,
+                Metrics.SUCCEED_REQUESTS: succeed,
+                Metrics.FAILED_REQUESTS: total - succeed,
+            },
+            'percentiles': {},
+        }
+
+    def test_success_rate_is_in_field_map(self):
+        self.assertIn('success_rate', SLA_METRIC_FIELDS)
+
+    def test_success_rate_with_percent_suffix(self):
+        criterion = parse_sla_params('[{"success_rate": ">=95%"}]')[0]['success_rate']
+        self.assertAlmostEqual(criterion.target, 95.0)
+        self.assertEqual(criterion.display, '95%')
+
+    def test_success_rate_without_percent_suffix(self):
+        criterion = parse_sla_params('[{"success_rate": ">=95"}]')[0]['success_rate']
+        self.assertAlmostEqual(criterion.target, 95.0)
+
+    def test_default_100_percent_gate_still_applies(self):
+        """Without a success_rate criterion, the 100% gate is enforced."""
+        self.assertFalse(check_sla(self._results(100, 98), []))
+
+    def test_configurable_threshold_passes(self):
+        """98% success passes when threshold is >=95%."""
+        results = self._results(100, 98)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"success_rate": ">=95%"}]')))
+
+    def test_configurable_threshold_fails(self):
+        """90% success fails when threshold is >=95%."""
+        results = self._results(100, 90)
+        self.assertFalse(check_sla(results, parse_sla_params('[{"success_rate": ">=95%"}]')))
+
+    def test_success_rate_combined_with_p95(self):
+        """success_rate and p95_ttft can be used together."""
+        results = {
+            'metrics': {
+                Metrics.TOTAL_REQUESTS: 100,
+                Metrics.SUCCEED_REQUESTS: 98,
+                Metrics.FAILED_REQUESTS: 2,
+                Metrics.AVERAGE_TIME_TO_FIRST_TOKEN: 40.0,
+            },
+            'percentiles': {
+                PercentileMetrics.PERCENTILES: ['95%'],
+                PercentileMetrics.TTFT: [40.0],
+            },
+        }
+        self.assertTrue(check_sla(results, parse_sla_params('[{"success_rate": ">=95%", "p95_ttft": "<=50ms"}]')))
+        self.assertFalse(check_sla(results, parse_sla_params('[{"success_rate": ">=99%", "p95_ttft": "<=50ms"}]')))
