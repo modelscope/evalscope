@@ -8,6 +8,16 @@ from evalscope.api.metric import SampleScore
 from evalscope.report import ExecutionSubset, ExecutionSummary
 
 
+def is_pending_review(sample_score: SampleScore) -> bool:
+    """Return whether a benchmark deliberately parked this unusable score for human review.
+
+    Such a sample is an accounted outcome rather than an execution failure: it is reported
+    separately from ``errored`` and still leaves the run incomplete.
+    """
+    score = sample_score.score
+    return not score.status.is_usable and (score.metadata or {}).get('needs_review') is True
+
+
 class ExecutionTracker:
     """Track failed work items independently from benchmark aggregation semantics."""
 
@@ -25,11 +35,13 @@ class ExecutionTracker:
         subsets = {}
         for subset, dataset in dataset_dict.items():
             scores = sample_scores_by_subset.get(subset, [])
-            unavailable = sum(not item.score.status.is_usable for item in scores)
+            unavailable = [item for item in scores if not item.score.status.is_usable]
+            pending_review = sum(is_pending_review(item) for item in unavailable)
+            errored = self._errors_by_subset.get(subset, 0) + len(unavailable) - pending_review
             subsets[subset] = ExecutionSubset(
                 requested=len(dataset),
-                succeeded=len(scores) - unavailable,
-                errored=self._errors_by_subset.get(subset, 0) + unavailable,
+                succeeded=len(scores) - len(unavailable),
+                errored=errored,
             )
         requested = sum(summary.requested for summary in subsets.values())
         succeeded = sum(summary.succeeded for summary in subsets.values())

@@ -182,18 +182,22 @@ def test_process_criterion_is_not_evaluable_without_trace(tmp_path: Path) -> Non
     )
 
 
-def test_must_pass_process_without_trace_marks_needs_review(tmp_path: Path) -> None:
+def test_must_pass_process_without_trace_is_excluded_from_pass_rate(tmp_path: Path) -> None:
     definition, ctx = _definition_with(tmp_path, [
         {'id': 'c1', 'criterion': '余额正确', 'weight': 1, 'must_pass': True,
          'evidence_requirement': 'outcome'},
         {'id': 'c2', 'criterion': '调用了工具', 'weight': 1, 'must_pass': True,
          'evidence_requirement': 'process'},
     ])
-    reduced = definition.reduce([
-        CaseVerdict(case_id='c1', value=RubricVerdict(criteria_met=True)),
-    ], ctx)
-    assert reduced.metadata['needs_review'] is True
-    assert reduced.value['evidence_coverage'] == 0.5
+    assert definition.immediate_score is not None
+    assert definition.skip_reason == 'required evidence missing'
+    score = definition.immediate_score
+    assert score.status is ScoreStatus.EXCLUDED
+    assert 'task_pass' not in score.value
+    assert 'rubric_score' not in score.value
+    assert score.value['evidence_coverage'] == 0.5
+    assert score.metadata['needs_review'] is True
+    assert score.metadata['not_evaluable'] == ['c2']
 
 
 def test_all_process_without_trace_is_excluded(tmp_path: Path) -> None:

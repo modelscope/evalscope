@@ -104,7 +104,10 @@ per-sample evidence.
 ## Contract and limits
 
 - `question` is required; `messages` are an optional multi-turn supplement.
-  Duplicate task ids are rejected when the eval set loads.
+  Duplicate task ids are rejected when the eval set loads. `repeats` must stay
+  at `1`: each task resets and drives one stateful business session keyed by its
+  task id, so repeated attempts would share state, and `repeats > 1` fails with
+  a configuration error before the eval set loads.
 - Checks are read-only and support files, SQLite, JSON and HTTP/JSON; `http`
   checks allow GET/HEAD only and require an http(s) URL.
 - A task with a `must_pass` outcome criterion fails when any of its checks
@@ -114,9 +117,12 @@ per-sample evidence.
   disables trace evidence and clears the inline trace id. L1 (`fetch` an
   external trace store) is a follow-up and is not accepted by the schema.
 - Process criteria are `not_evaluable` when the Agent returns no trace; a
-  `must_pass` process criterion marks the run `needs_review` without failing it.
-  If every criterion is a process criterion and no trace exists, the sample is
-  excluded from metrics and marked `needs_review`.
+  `must_pass` process criterion leaves the sample unresolved. Such a sample is
+  excluded from `task_pass` and `rubric_score` (it is neither a pass nor a
+  zero), still contributes its `evidence_coverage`, and is marked
+  `needs_review` in the review evidence. It is not counted as an execution
+  error. When every criterion is a process criterion and no trace exists, the
+  sample is excluded from all three metrics and marked `needs_review`.
 - Generation, task/Rubric editing and versioning stay outside EvalScope. The
   Judge sees the actual user turns (`messages` when present, otherwise
   `question`), reference answer, expected/forbidden facts, rubric criteria,

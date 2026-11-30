@@ -164,11 +164,24 @@ class ProjectEvalAdapter(AgentAdapter):
     _runtime_keys = {PROJECT_ROOT_KEY, RUNTIME_CHECKS_KEY, AGENT_CAPABILITY_KEY, AGENT_STATE_KEY}
 
     def load_from_disk(self, use_local_loader: bool = False) -> tuple[DatasetDict, DatasetDict | None]:
-        """Load the local JSONL eval set and reject duplicate task ids."""
+        """Load the local JSONL eval set, rejecting unsupported repeats and duplicate task ids."""
+        # Reject repeats before the loader expands each record, which would otherwise look like
+        # duplicate task ids and share one stateful session between attempts.
+        self._reject_repeats()
         # project_eval eval sets are always local JSONL files.
         dataset_dict, fewshot_dataset = super().load_from_disk(use_local_loader=True)
         self._validate_task_ids(dataset_dict)
         return dataset_dict, fewshot_dataset
+
+    def _reject_repeats(self) -> None:
+        """Reject repeats>1: every task drives one stateful business session keyed by its id."""
+        repeats = self.repeats if self._task_config is not None else 1
+        if repeats > 1:
+            raise ValueError(
+                'project_eval does not support repeats > 1: each task resets and drives one stateful '
+                'business session keyed by its task id, so repeated attempts would share state and '
+                f'the same id. Set repeats=1 (got repeats={repeats}).'
+            )
 
     @staticmethod
     def _validate_task_ids(dataset_dict: DatasetDict) -> None:
@@ -317,6 +330,12 @@ class ProjectEvalAdapter(AgentAdapter):
                 evaluable.append(criterion)
         coverage = len(evaluable) / len(task.rubric)
         needs_review = any(criterion.must_pass and criterion.id in not_evaluable for criterion in task.rubric)
+        base_metadata = {
+            'checks': check_records,
+            'not_evaluable': not_evaluable,
+            'agent_capability': capability,
+            'agent_state': agent_state,
+        }
 
         has_must_pass_outcome = any(
             criterion.must_pass and criterion.evidence_requirement == 'outcome' for criterion in task.rubric
@@ -326,13 +345,7 @@ class ProjectEvalAdapter(AgentAdapter):
             score = Score(
                 value={'task_pass': 0.0, 'rubric_score': 0.0, 'evidence_coverage': coverage},
                 explanation=f'must_pass check failed: {failed_checks[0].check_id}',
-                metadata={
-                    'checks': check_records,
-                    'not_evaluable': not_evaluable,
-                    'needs_review': needs_review,
-                    'agent_capability': capability,
-                    'agent_state': agent_state,
-                },
+                metadata={**base_metadata, 'needs_review': needs_review},
             )
             return JudgeDefinition.skip(score, reason='must_pass check failed')
 
@@ -341,15 +354,23 @@ class ProjectEvalAdapter(AgentAdapter):
                 value={},
                 status=ScoreStatus.EXCLUDED,
                 explanation='no evaluable rubric criteria without trace; sample needs review',
-                metadata={
-                    'checks': check_records,
-                    'not_evaluable': not_evaluable,
-                    'needs_review': True,
-                    'agent_capability': capability,
-                    'agent_state': agent_state,
-                },
+                metadata={**base_metadata, 'needs_review': True},
             )
             return JudgeDefinition.skip(score, reason='no evaluable criteria')
+
+        if needs_review:
+            # A required criterion without its evidence leaves the sample unresolved. No
+            # task_pass or rubric_score may describe it, so it stays out of the pass rate and
+            # the rubric score. ``evidence_coverage`` is unaffected by the missing evidence and
+            # is still reported, so the aggregate shows how much of the rubric could be checked;
+            # a non-usable score never yields a per-sample NScore.
+            score = Score(
+                value={'evidence_coverage': coverage},
+                status=ScoreStatus.EXCLUDED,
+                explanation='required evidence is missing; sample needs review and is out of the pass rate',
+                metadata={**base_metadata, 'needs_review': True},
+            )
+            return JudgeDefinition.skip(score, reason='required evidence missing')
 
         cases = [
             JudgeCase(
@@ -432,11 +453,8 @@ class ProjectEvalAdapter(AgentAdapter):
                 },
                 metadata={
                     'rubric_verdicts': verdicts,
-                    'not_evaluable': not_evaluable,
                     'needs_review': needs_review,
-                    'checks': check_records,
-                    'agent_capability': capability,
-                    'agent_state': agent_state,
+                    **base_metadata,
                 },
             )
 

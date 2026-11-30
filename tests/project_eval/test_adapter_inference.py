@@ -243,3 +243,24 @@ def test_duplicate_task_ids_are_rejected_at_load(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match='duplicate task id'):
         adapter.load_from_disk()
+
+
+def test_repeats_above_one_is_rejected_before_expansion(tmp_path: Path) -> None:
+    """One task with repeats=2 is not a duplicate; it is an unsupported stateful rerun."""
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(ROW), encoding='utf-8')
+    config = TaskConfig(
+        model='m',
+        eval_type='mock_llm',
+        datasets=['project_eval'],
+        dataset_args={'project_eval': {'local_path': str(eval_set)}},
+        repeats=2,
+        work_dir=str(tmp_path / 'outputs'),
+        no_timestamp=True,
+    )
+    adapter = ProjectEvalAdapter(
+        benchmark_meta=BenchmarkMeta(name='project_eval', dataset_id=str(eval_set)),
+        task_config=config,
+    )
+    with pytest.raises(ValueError, match='does not support repeats > 1'):
+        adapter.load_from_disk()

@@ -21,7 +21,7 @@ from evalscope.api.metric import AggScore, SampleScore
 from evalscope.api.registry import register_evaluator
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC, ScoreStatus
 from evalscope.evaluator.batch_reviewer import BatchReviewer
-from evalscope.evaluator.execution_tracker import ExecutionTracker
+from evalscope.evaluator.execution_tracker import ExecutionTracker, is_pending_review
 from evalscope.evaluator.perf_collector import PerfCollector
 from evalscope.report import ExecutionSummary, Report, gen_perf_table, gen_table
 from evalscope.utils.function_utils import run_in_threads_with_progress
@@ -235,9 +235,16 @@ class DefaultEvaluator(Evaluator):
             report = self.get_report(agg_score_dict, execution_summary)
 
             if execution_summary.incomplete:
+                pending_review = sum(
+                    is_pending_review(item)
+                    for scores in self._sample_scores_by_subset.values()
+                    for item in scores
+                )
+                review_note = f' {pending_review} pending review.' if pending_review else ''
                 logger.warning(
                     f'{self.benchmark_name}: score computed from {execution_summary.succeeded}/'
                     f'{execution_summary.requested} successful samples; {execution_summary.errored} errored.'
+                    f'{review_note}'
                 )
 
             logger.info(f'Benchmark {self.benchmark_name} evaluation finished.')

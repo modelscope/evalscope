@@ -94,6 +94,8 @@ verdicts 和检查证据写入 `reviews/*.jsonl`，属于报告产物；渲染�
 ## 契约与限制
 
 - `question` 必填；`messages` 是可选的 user 多轮补充。加载时拒绝重复 task id。
+  `repeats` 只能为 `1`：每个任务会重置并驱动一个以 task id 为键的有状态业务会话，
+  重复运行会共用状态，因此 `repeats > 1` 会在加载评测集之前直接报配置错误。
 - 检查只读，支持文件、SQLite、JSON 和 HTTP/JSON；`http` 检查只允许 GET/HEAD，
   且 URL 必须是 http(s)。
 - 带 `must_pass` outcome criterion 的任务，只要任意检查失败就判失败；只放必须通过的检查。
@@ -101,8 +103,10 @@ verdicts 和检查证据写入 `reviews/*.jsonl`，属于报告产物；渲染�
   `inline` 要求内联 steps，`auto` 接受 L0，`none` 关闭 trace 证据并清空内联
   trace id。L1（从外部 trace 系统 fetch）是后续改动，schema 不接受。
 - Agent 不返回 trace 时，process 类判据为 `not_evaluable`；`must_pass` 的
-  process 判据把本次运行标记为 `needs_review`，但不会直接判失败。若所有判据都是
-  process 且没有 trace，该样本不计入指标并标记 `needs_review`。
+  process 判据会让该样本处于未定状态：不计入 `task_pass` 和 `rubric_score`
+  （既不算通过也不算 0 分），仍计入 `evidence_coverage`，并在 review 证据中标记
+  `needs_review`；它不会被计为执行错误。若所有判据都是 process 且没有 trace，
+  该样本不计入三个指标并标记 `needs_review`。
 - 题目生成、题目/Rubric 编辑和版本管理仍在 EvalScope 外部。Judge 看到的是实际
   user 轮次（有 `messages` 用 messages，否则用 question）、参考答案、预期/禁止
   事实、rubric、agent state 和检查证据，不会看到原始源码。
