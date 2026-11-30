@@ -54,6 +54,7 @@
 | `contract_nli` | [ContractNLI (classification)](../../benchmarks/contract_nli.md) | `MCQ` |
 | `copious` | [Copious](../../benchmarks/copious.md) | `Knowledge`, `NER` |
 | `cross_ner` | [CrossNER](../../benchmarks/cross_ner.md) | `Knowledge`, `NER` |
+| `crosssum_in` | [CrossSum-IN](../../benchmarks/crosssum_in.md) | `MultiLingual` |
 | `data_collection` | [Data-Collection](../../benchmarks/data_collection.md) | `Custom` |
 | `docmath` | [DocMath](../../benchmarks/docmath.md) | `LongContext`, `Math`, `Reasoning` |
 | `drivel_binary` | [DrivelologyBinaryClassification](../../benchmarks/drivel_binary.md) | `Yes/No` |
@@ -65,13 +66,17 @@
 | `eq_bench` | [EQ-Bench](../../benchmarks/eq_bench.md) | `InstructionFollowing` |
 | `fin_ner` | [FinNER](../../benchmarks/fin_ner.md) | `Knowledge`, `NER` |
 | `finqa` | [FinQA](../../benchmarks/finqa.md) | `Math`, `QA`, `Reasoning` |
+| `flores_in` | [FLORES-IN](../../benchmarks/flores_in.md) | `MachineTranslation`, `MultiLingual` |
 | `frames` | [FRAMES](../../benchmarks/frames.md) | `LongContext`, `Reasoning` |
 | `general_arena` | [GeneralArena](../../benchmarks/general_arena.md) | `Arena`, `Custom` |
 | `general_decision` | [General Decision](../../benchmarks/general_decision.md) | `Custom`, `Decision` |
 | `general_mcq` | [General-MCQ](../../benchmarks/general_mcq.md) | `Custom`, `MCQ` |
 | `general_qa` | [General-QA](../../benchmarks/general_qa.md) | `Custom`, `QA` |
 | `genia_ner` | [GeniaNER](../../benchmarks/genia_ner.md) | `Knowledge`, `NER` |
+| `global_mmlu` | [Global-MMLU](../../benchmarks/global_mmlu.md) | `Knowledge`, `MCQ`, `MultiLingual` |
+| `global_mmlu_lite` | [Global-MMLU-Lite](../../benchmarks/global_mmlu_lite.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `gpqa_diamond` | [GPQA-Diamond](../../benchmarks/gpqa_diamond.md) | `Knowledge`, `MCQ` |
+| `graphwalks` | [GraphWalks](../../benchmarks/graphwalks.md) | `LongContext`, `Reasoning` |
 | `gsm8k` | [GSM8K](../../benchmarks/gsm8k.md) | `Math`, `Reasoning` |
 | `gsm8k_indic` | [GSM8K-Indic](../../benchmarks/gsm8k_indic.md) | `Math`, `MultiLingual`, `Reasoning` |
 | `halueval` | [HaluEval](../../benchmarks/halueval.md) | `Hallucination`, `Knowledge`, `Yes/No` |
@@ -230,6 +235,7 @@
 ../../benchmarks/contract_nli.md
 ../../benchmarks/copious.md
 ../../benchmarks/cross_ner.md
+../../benchmarks/crosssum_in.md
 ../../benchmarks/data_collection.md
 ../../benchmarks/docmath.md
 ../../benchmarks/drivel_binary.md
@@ -241,13 +247,17 @@
 ../../benchmarks/eq_bench.md
 ../../benchmarks/fin_ner.md
 ../../benchmarks/finqa.md
+../../benchmarks/flores_in.md
 ../../benchmarks/frames.md
 ../../benchmarks/general_arena.md
 ../../benchmarks/general_decision.md
 ../../benchmarks/general_mcq.md
 ../../benchmarks/general_qa.md
 ../../benchmarks/genia_ner.md
+../../benchmarks/global_mmlu.md
+../../benchmarks/global_mmlu_lite.md
 ../../benchmarks/gpqa_diamond.md
+../../benchmarks/graphwalks.md
 ../../benchmarks/gsm8k.md
 ../../benchmarks/gsm8k_indic.md
 ../../benchmarks/halueval.md

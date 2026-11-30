@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from aiohttp import web
+from pydantic import FiniteFloat, TypeAdapter, ValidationError
 
-from evalscope.api.model import GenerateConfig, Model
+from evalscope.api.model import GenerateConfig, Model, ResponseSchema
+from evalscope.api.model.generate_config import RawResponseSchema
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
 from evalscope.utils.logger import get_logger
 
@@ -63,11 +65,17 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 _TRIAL_TOKEN_PREFIX = 'trial-'
+_OPENAI_PENALTY_TYPE = TypeAdapter(FiniteFloat)
+_OPENAI_LOGIT_BIAS_TYPE = TypeAdapter(Dict[int, FiniteFloat])
 
 #: Safe upper bound for ``max_tokens`` forwarded to upstream APIs.
 #: Some backends (e.g. DashScope) reject values above their own limit; agent
 #: CLIs like Hermes may request very large values derived from context_length.
 _MAX_OPENAI_MAX_TOKENS_CAP = 16384
+
+#: Request body limit of the bridge. Agent requests carry the whole history, tool
+#: output and base64 images, which easily exceeds aiohttp's 1 MiB default.
+_MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 
 #: Env names whose runtime is a Docker container — for these we rewrite
 #: the bridge's loopback host to ``host.docker.internal`` so the agent
@@ -252,7 +260,7 @@ class ModelProxyServer:
         if self._phase is not _ProxyPhase.STARTING:
             raise _ProxyClosingError('ModelProxyServer is shutting down.')
 
-        app = web.Application()
+        app = web.Application(client_max_size=_MAX_REQUEST_BODY_BYTES)
         app.router.add_post('/anthropic/v1/messages', self._handle_anthropic_messages)
         app.router.add_post('/openai/v1/chat/completions', self._handle_openai_chat_completions)
         app.router.add_post('/openai/v1/responses', self._handle_openai_responses)
@@ -1085,10 +1093,6 @@ def _build_openai_generate_config(body: Dict[str, Any]) -> GenerateConfig:
     Forces ``stream=True`` upstream (same as the anthropic path) so the
     synthesizer drives a uniform pipeline; the client-facing response shape
     is decided independently from ``body.get('stream')``.
-
-    TODO: ``frequency_penalty`` / ``presence_penalty`` / ``logit_bias`` /
-    ``response_format`` are not yet forwarded — add when a downstream
-    backend that respects them is wired up.
     """
     kwargs: Dict[str, Any] = {'stream': True}
     if 'max_tokens' in body:
@@ -1107,6 +1111,34 @@ def _build_openai_generate_config(body: Dict[str, Any]) -> GenerateConfig:
         kwargs['seed'] = body['seed']
     if 'parallel_tool_calls' in body:
         kwargs['parallel_tool_calls'] = bool(body['parallel_tool_calls'])
+    for key, parser in (
+        ('frequency_penalty', _OPENAI_PENALTY_TYPE),
+        ('presence_penalty', _OPENAI_PENALTY_TYPE),
+        ('logit_bias', _OPENAI_LOGIT_BIAS_TYPE),
+    ):
+        value = body.get(key)
+        if value is None:
+            continue
+        try:
+            kwargs[key] = parser.validate_python(value)
+        except ValidationError:
+            logger.warning(f'bridge: ignoring malformed {key}')
+    response_format = body.get('response_format')
+    if isinstance(response_format, dict) and response_format.get('type') == 'json_schema':
+        schema_format = response_format.get('json_schema')
+        if not isinstance(schema_format, dict):
+            schema_format = {}
+        try:
+            kwargs['response_schema'] = ResponseSchema(
+                name=schema_format.get('name') or None,
+                json_schema=RawResponseSchema.model_validate(schema_format.get('schema')),
+                description=schema_format.get('description'),
+                strict=schema_format.get('strict'),
+            )
+        except ValidationError:
+            logger.warning('bridge: ignoring malformed response_format')
+    elif isinstance(response_format, dict) and response_format.get('type') not in (None, 'text', 'json_object'):
+        logger.warning(f'bridge: unsupported response_format type {response_format.get("type")!r} - dropping')
     stop = body.get('stop')
     if stop:
         kwargs['stop_seqs'] = [stop] if isinstance(stop, str) else list(stop)

@@ -42,6 +42,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
+        evaluation_version='v1.1',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -256,14 +257,16 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         AIR-Bench's `answer_gt` field stores either the letter directly or the
         full text of the correct option. We normalise both forms.
         """
-        if isinstance(answer_gt, str):
-            stripped = answer_gt.strip().rstrip('.').strip()
-            if len(stripped) == 1 and stripped.upper() in VALID_LETTERS:
-                return stripped.upper()
+        if not isinstance(answer_gt, str):
+            return ''
+        text = answer_gt.strip()
+        without_period = text.rstrip('.').strip()
+        if without_period.upper() in VALID_LETTERS:
+            return without_period.upper()
+        # Some official options end in a period. Try their full text before the legacy fallback.
+        for candidate in (text, without_period):
             for letter, choice_text in zip(VALID_LETTERS, choices):
-                if choice_text is None:
-                    continue
-                if str(choice_text).strip() == stripped:
+                if choice_text is not None and str(choice_text).strip() == candidate:
                     return letter
         # Fall back to a sentinel that can never match a model letter; the
         # sample will simply be scored 0.

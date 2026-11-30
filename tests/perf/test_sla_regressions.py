@@ -16,6 +16,7 @@ from evalscope.perf.sla.sla_run import (
     parse_sla_params,
     run_sla_auto_tune,
 )
+from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult
 
@@ -71,6 +72,60 @@ def test_missing_percentile_fails_without_turning_into_zero() -> None:
     assert check_sla(_result(0.0), parse_sla_params([{'p99_ttft': '<=10ms'}]))
 
 
+def _streamed_run(replies: list[tuple[int, float]]) -> dict:
+    accumulator = MetricsAccumulator(concurrency=1)
+    for start, (tokens, decode_seconds) in enumerate(replies):
+        latency = 0.125 + decode_seconds
+        accumulator.update(
+            BenchmarkData(
+                start_time=start, completed_time=start + latency, success=True, is_stream=True,
+                first_chunk_latency=0.125, query_latency=latency, prompt_tokens=10, completion_tokens=tokens,
+            ),
+            api_plugin=None,
+        )
+    summary = BenchmarkSummary.from_dict(accumulator.to_result().create_message(api_type='openai'))
+    return {'metrics': summary.to_dict(), 'percentiles': {}}
+
+
+@pytest.mark.parametrize(
+    ('replies', 'expected_ms', 'selected'),
+    [
+        ([(1, 0.0), (1, 0.0)], None, None),
+        ([(1, 0.0), (2, 0.040)], 40.0, None),
+        ([(2, 0.0), (2, 0.0)], 0.0, 1),
+    ],
+)
+def test_streamed_avg_tpot_sla(
+    replies: list[tuple[int, float]], expected_ms: float | None, selected: int | None
+) -> None:
+    run = _streamed_run(replies)
+    criteria = [{'avg_tpot': '<=1ms'}]
+    assert check_sla(run, parse_sla_params(criteria)) is (selected is not None)
+    assert get_metric_values(run).get('avg_tpot') == expected_ms
+    assert _tune({1: run}, criteria).selections[0].selected_value == selected
+
+
+@pytest.mark.parametrize('missing_first', [False, True])
+def test_repeated_tpot_probe_requires_a_measurement_in_every_run(missing_first: bool) -> None:
+    measured, missing = _streamed_run([(2, 0.0)]), _streamed_run([(1, 0.0)])
+    runs = iter([missing, measured] if missing_first else [measured, missing])
+    criteria = [{'avg_tpot': '<=1ms'}]
+    result = _tune({1: lambda: next(runs)}, criteria, runs=2)
+    assert result.selections[0].selected_value is None
+    assert not check_sla(next(iter(result.values())), parse_sla_params(criteria))
+
+
+def test_repeated_probe_preserves_other_optional_metric_averages() -> None:
+    measured, missing = _streamed_run([(2, 0.0)]), _streamed_run([(1, 0.0)])
+    measured['metrics'][Metrics.AVERAGE_PD_HANDOFF_LATENCY] = 20.0
+    runs = iter([measured, missing])
+    result = _tune({1: lambda: next(runs)}, [{'avg_latency': '<=1s'}], runs=2)
+    assert result.selections[0].selected_value == 1
+    metrics = result['parallel_1']['metrics']
+    assert Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN not in metrics
+    assert metrics[Metrics.AVERAGE_PD_HANDOFF_LATENCY] == 10.0
+
+
 def test_one_missing_run_fails_the_pressure_point_and_keeps_exact_counts() -> None:
     attempts = iter((_result(0.04), _result(0.04, succeeded=3), _result(0.04, percentile=False)))
     result = _tune({1: lambda: next(attempts)}, [{'p99_ttft': '<=50ms'}], runs=3)
@@ -114,17 +169,50 @@ def test_failed_requests_exclude_only_that_pressure_from_run_statistics() -> Non
     assert len(format_run_statistics(result).splitlines()) == 3
 
 
-@pytest.mark.parametrize('criterion', [{'tps': 'max'}, {'avg_latency': '<=1s'}])
-def test_missing_request_counts_cannot_pass_on_other_runs_counts(criterion) -> None:
-    missing_counts = _result(0.04)
-    del missing_counts['metrics'][Metrics.TOTAL_REQUESTS]
-    attempts = iter((_result(0.04), missing_counts))
+@pytest.mark.parametrize('criterion', [{'tps': 'max'}, {'avg_latency': '<=1s'}, {'success_rate': '>=95%'}])
+@pytest.mark.parametrize('missing_total', [False, True])
+def test_unusable_request_counts_cannot_pass_on_other_runs_counts(criterion: dict, missing_total: bool) -> None:
+    unusable = _result(0.04, succeeded=0, total=0)
+    if missing_total:
+        del unusable['metrics'][Metrics.TOTAL_REQUESTS]
+    attempts = iter((_result(0.04), unusable))
     result = _tune({1: lambda: next(attempts)}, [criterion], runs=2)
     probe = result.probes[0]
     assert (probe.succeeded_requests, probe.total_requests) == (4, 4)
     assert not probe.request_gate_passed
     assert not probe.valid
+    assert not probe.group_passes['1']
     assert result.selections[0].selected_value is None
+
+
+def test_success_rate_uses_total_counts_and_only_relaxes_its_group() -> None:
+    attempts = iter((_result(0.04, succeeded=98, total=100), _result(0.04, succeeded=1, total=2)))
+    result = _tune({1: lambda: next(attempts)}, [{'avg_latency': '<=1s'}, {'success_rate': '>=95%'}], runs=2)
+
+    probe = result.probes[0]
+    assert probe.metric_values['success_rate'] == probe.success_rate == pytest.approx(99 / 102 * 100)
+    assert not probe.request_gate_passed
+    assert probe.valid
+    assert probe.group_passes == {'1': False, '2': True}
+    assert probe.statistics['success_rate'].n == 2
+    assert [selection.selected_value for selection in result.selections] == [None, 1]
+    assert '99/102' in format_sla_tables(result)
+
+
+@pytest.mark.parametrize(('total', 'succeeded'), [(10, -1), (10, 11), (10, None)])
+def test_success_rate_requires_valid_counts(total: int, succeeded: int | None) -> None:
+    result = _result(0.04)
+    result['metrics'].update({Metrics.TOTAL_REQUESTS: total, Metrics.SUCCEED_REQUESTS: succeeded})
+    assert not check_sla(result, parse_sla_params([{'success_rate': '>=0%'}]))
+
+
+def test_success_rate_optimization_uses_the_same_eligibility_as_the_report() -> None:
+    values = {n: _result(0.04, succeeded=succeeded, total=100) for n, succeeded in enumerate((85, 95, 90), start=1)}
+    result = _tune(values, [{'success_rate': 'max'}], start=2)
+
+    assert result.selections[0].selected_value == 2
+    assert result.selections[0].observed_metric == 95.0
+    assert all(probe.valid and probe.group_passes['1'] for probe in result.probes)
 
 
 def test_optimization_searches_below_a_failed_start() -> None:

@@ -24,6 +24,28 @@ JSON output is a name-sorted array containing `name`, `pretty_name`, `category`,
 produces `[]`, without a table or a trailing total, so scripts can parse stdout
 directly. The default text format remains a human-readable table.
 
+## Export details for specific benchmarks
+
+To export details such as subset names and metrics for both MMLU and GSM8K, run
+the following command.
+
+```bash
+evalscope benchmark-info mmlu gsm8k --format jsonl > benchmarks.jsonl
+```
+
+The resulting `benchmarks.jsonl` file contains one JSON object per line, with
+MMLU first and GSM8K second. Each line contains the same benchmark defaults you
+would see by running `--format json` for that benchmark on its own.
+
+To find benchmark names, run `evalscope benchmark-info --list` first, then put
+the names you want in the export command. Run catalog and documentation options
+such as `--list`, `--all`, `--tag`, and `--update` separately.
+
+The command only reads benchmark metadata. An unknown name or a missing Python
+dependency produces an error and a nonzero exit status. Earlier records may
+already be in the file, so check that the command succeeded before using the
+file in a script.
+
 :::{toctree}
 :maxdepth: 2
 

@@ -1,0 +1,95 @@
+{
+  "meta": {
+    "pretty_name": "GraphWalks",
+    "dataset_id": "evalscope/GraphWalks",
+    "paper_url": null,
+    "tags": [
+      "Reasoning",
+      "LongContext"
+    ],
+    "metrics": [
+      "f1",
+      "precision",
+      "recall"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "train",
+    "train_split": "",
+    "subset_list": [
+      "bfs",
+      "parents"
+    ],
+    "description": "\n## Overview\n\nGraphWalks asks a model to read a large graph described in text and find the requested nodes.\n\n## Task Description\n\n- **Task Type**: Breadth-first search (BFS) and finding parent nodes\n- **Input**: A directed graph and an operation to perform\n- **Output**: Node IDs on the final line, such as `Final Answer: [node1, node2]`\n- **Domain**: Long-context reasoning over graphs\n\n## Key Features\n\n- 1,150 questions across the `bfs` and `parents` subsets.\n- Each official prompt includes four examples with answers.\n\n## Evaluation Notes\n\n- [OpenAI's grader](https://huggingface.co/datasets/openai/graphwalks/blob/be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7/README.md) compares node sets using **F1** (primary), precision, and recall. An invalid final answer scores zero.\n- EvalScope reports scores by task. [OpenAI's results](https://openai.com/index/gpt-4-1/) also group questions by context length.\n- EvalScope loads the [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GraphWalks/summary) by default. Use `--dataset-hub huggingface` for the OpenAI dataset directly.\n- Prompts reach 1.75 million characters. Allow room for the full input and answer in the model's context window. Use `--limit 1` to try one question per subset.\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "f1",
+      "aggregation": null,
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 1150,
+    "subset_stats": [
+      {
+        "name": "bfs",
+        "sample_count": 550,
+        "prompt_length_mean": 437486.04,
+        "prompt_length_min": 2788,
+        "prompt_length_max": 1748364,
+        "prompt_length_std": 637017.5,
+        "target_length_mean": 3947.77
+      },
+      {
+        "name": "parents",
+        "sample_count": 600,
+        "prompt_length_mean": 401252.79,
+        "prompt_length_min": 2709,
+        "prompt_length_max": 1748284,
+        "prompt_length_std": 621549.86,
+        "target_length_mean": 40.61
+      }
+    ],
+    "prompt_length": {
+      "mean": 418581.74,
+      "min": 2709,
+      "max": 1748364,
+      "std": 628981.22
+    },
+    "target_length_mean": 1909.25,
+    "computed_at": "2026-11-30T15:56:57.393625"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "04763998",
+          "content": "\nYou will be given a graph as a list of directed edges. All nodes are at least degree 1. You will also get a description of an operation to perform on the graph.\nYour job is to execute the operation on the graph and return the set of nodes th ... [TRUNCATED 2304 chars] ... ne of your response. For example, if the operation returns the set of nodes [node1, node2, node3], your response should be:\nFinal Answer: [node1, node2, node3]\nIf the operation returns the empty set, your response should be:\nFinal Answer: []\n"
+        }
+      ],
+      "target": "[]",
+      "id": 0,
+      "group_id": 0,
+      "subset_key": "bfs",
+      "metadata": {
+        "problem_type": "bfs",
+        "prompt_chars": 2650
+      }
+    },
+    "subset": "bfs",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# GraphWalks\n\n\n## Overview\n\nGraphWalks asks a model to read a large graph described in text and find the requested nodes.\n\n## Task Description\n\n- **Task Type**: Breadth-first search (BFS) and finding parent nodes\n- **Input**: A directed graph and an operation to perform\n- **Output**: Node IDs on the final line, such as `Final Answer: [node1, node2]`\n- **Domain**: Long-context reasoning over graphs\n\n## Key Features\n\n- 1,150 questions across the `bfs` and `parents` subsets.\n- Each official prompt includes four examples with answers.\n\n## Evaluation Notes\n\n- [OpenAI's grader](https://huggingface.co/datasets/openai/graphwalks/blob/be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7/README.md) compares node sets using **F1** (primary), precision, and recall. An invalid final answer scores zero.\n- EvalScope reports scores by task. [OpenAI's results](https://openai.com/index/gpt-4-1/) also group questions by context length.\n- EvalScope loads the [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GraphWalks/summary) by default. Use `--dataset-hub huggingface` for the OpenAI dataset directly.\n- Prompts reach 1.75 million characters. Allow room for the full input and answer in the model's context window. Use `--limit 1` to try one question per subset.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `graphwalks` |\n| **Dataset ID** | [evalscope/GraphWalks](https://modelscope.cn/datasets/evalscope/GraphWalks/summary) |\n| **Paper** | N/A |\n| **Tags** | `LongContext`, `Reasoning` |\n| **Metrics** | `f1`, `precision`, `recall` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `train` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 1,150 |\n| Prompt Length (Mean) | 418581.74 chars |\n| Prompt Length (Min/Max) | 2709 / 1748364 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `bfs` | 550 | 437486.04 | 2788 | 1748364 |\n| `parents` | 600 | 401252.79 | 2709 | 1748284 |\n\n## Sample Example\n\n**Subset**: `bfs`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"04763998\",\n      \"content\": \"\\nYou will be given a graph as a list of directed edges. All nodes are at least degree 1. You will also get a description of an operation to perform on the graph.\\nYour job is to execute the operation on the graph and return the set of nodes th ... [TRUNCATED 2304 chars] ... ne of your response. For example, if the operation returns the set of nodes [node1, node2, node3], your response should be:\\nFinal Answer: [node1, node2, node3]\\nIf the operation returns the empty set, your response should be:\\nFinal Answer: []\\n\"\n    }\n  ],\n  \"target\": \"[]\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"bfs\",\n  \"metadata\": {\n    \"problem_type\": \"bfs\",\n    \"prompt_chars\": 2650\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets graphwalks \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['graphwalks'],\n    dataset_args={\n        'graphwalks': {\n            # subset_list: ['bfs', 'parents']  # optional, evaluate specific subsets\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# GraphWalks\n\n\n## 概述\n\nGraphWalks 要求模型阅读文本中描述的大型图，并找到请求的节点。\n\n## 任务描述\n\n- **任务类型**：广度优先搜索（BFS）和查找父节点\n- **输入**：一个有向图以及要执行的操作\n- **输出**：最后一行中的节点 ID，例如 `Final Answer: [node1, node2]`\n- **领域**：基于图的长上下文推理\n\n## 主要特点\n\n- 在 `bfs` 和 `parents` 子集中共有 1,150 个问题。\n- 每个官方提示包含四个带答案的示例。\n\n## 评估说明\n\n- [OpenAI 的评分器](https://huggingface.co/datasets/openai/graphwalks/blob/be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7/README.md)使用 **F1**（主要指标）、精确率和召回率来比较节点集。无效的最终答案得分为零。\n- EvalScope 按任务报告分数。[OpenAI 的结果](https://openai.com/index/gpt-4-1/)也按上下文长度对问题进行分组。\n- EvalScope 默认加载 [ModelScope 镜像](https://modelscope.cn/datasets/evalscope/GraphWalks/summary)。若要直接使用 OpenAI 数据集，请使用 `--dataset-hub huggingface`。\n- 提示词长度可达 175 万字符。请确保模型的上下文窗口有足够的空间容纳完整的输入和答案。使用 `--limit 1` 可以尝试每个子集中的一个问题。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `graphwalks` |\n| **数据集ID** | [evalscope/GraphWalks](https://modelscope.cn/datasets/evalscope/GraphWalks/summary) |\n| **论文** | N/A |\n| **标签** | `LongContext`, `Reasoning` |\n| **指标** | `f1`, `precision`, `recall` |\n| **默认样本数** | 0-shot |\n| **评估划分** | `train` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 1,150 |\n| 提示词长度（平均值） | 418581.74 字符 |\n| 提示词长度（最小/最大） | 2709 / 1748364 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `bfs` | 550 | 437486.04 | 2788 | 1748364 |\n| `parents` | 600 | 401252.79 | 2709 | 1748284 |\n\n## 样例示例\n\n**子集**: `bfs`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"04763998\",\n      \"content\": \"\\nYou will be given a graph as a list of directed edges. All nodes are at least degree 1. You will also get a description of an operation to perform on the graph.\\nYour job is to execute the operation on the graph and return the set of nodes th ... [TRUNCATED 2304 chars] ... ne of your response. For example, if the operation returns the set of nodes [node1, node2, node3], your response should be:\\nFinal Answer: [node1, node2, node3]\\nIf the operation returns the empty set, your response should be:\\nFinal Answer: []\\n\"\n    }\n  ],\n  \"target\": \"[]\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"bfs\",\n  \"metadata\": {\n    \"problem_type\": \"bfs\",\n    \"prompt_chars\": 2650\n  }\n}\n```\n\n*注意：为显示目的，部分内容已截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets graphwalks \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['graphwalks'],\n    dataset_args={\n        'graphwalks': {\n            # subset_list: ['bfs', 'parents']  # 可选，用于评估特定子集\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "39e8674ec898fbec09462d2fd118ba56",
+    "needs_translation": false
+  },
+  "updated_at": "2026-11-30T15:56:57.621572",
+  "translation_updated_at": "2026-11-30T15:56:59"
+}

@@ -29,24 +29,31 @@ SLA_METRIC_FIELDS: Dict[str, str] = {
     'rps': Metrics.REQUEST_THROUGHPUT,
     'tps': Metrics.OUTPUT_TOKEN_THROUGHPUT,
     'p99_latency': PercentileMetrics.LATENCY,
+    'p95_latency': PercentileMetrics.LATENCY,
     'p99_ttft': PercentileMetrics.TTFT,
+    'p95_ttft': PercentileMetrics.TTFT,
     'p90_ttft': PercentileMetrics.TTFT,
     'p50_ttft': PercentileMetrics.TTFT,
     'p99_tpot': PercentileMetrics.TPOT,
+    'p95_tpot': PercentileMetrics.TPOT,
     'p90_tpot': PercentileMetrics.TPOT,
     'p50_tpot': PercentileMetrics.TPOT,
+    'success_rate': 'success_rate',
 }
 
 _PERCENTILE_METRICS = {
     'p99_latency': ('99%', PercentileMetrics.LATENCY, 'latency'),
+    'p95_latency': ('95%', PercentileMetrics.LATENCY, 'latency'),
     'p99_ttft': ('99%', PercentileMetrics.TTFT, 'ttft'),
+    'p95_ttft': ('95%', PercentileMetrics.TTFT, 'ttft'),
     'p90_ttft': ('90%', PercentileMetrics.TTFT, 'ttft'),
     'p50_ttft': ('50%', PercentileMetrics.TTFT, 'ttft'),
     'p99_tpot': ('99%', PercentileMetrics.TPOT, 'tpot'),
+    'p95_tpot': ('95%', PercentileMetrics.TPOT, 'tpot'),
     'p90_tpot': ('90%', PercentileMetrics.TPOT, 'tpot'),
     'p50_tpot': ('50%', PercentileMetrics.TPOT, 'tpot'),
 }
-_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'rps'}
+_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
 _RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
     Metrics.TOTAL_REQUESTS,
@@ -118,7 +125,7 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
         raw_metrics = raw_metrics.model_dump(by_alias=True, exclude_unset=True)
     values = {}
     for name, field in SLA_METRIC_FIELDS.items():
-        if name in _PERCENTILE_METRICS:
+        if name in _PERCENTILE_METRICS or name == 'success_rate':
             continue
         value = raw_metrics.get(field) if isinstance(raw_metrics, dict) else None
         if _is_finite_number(value):
@@ -137,11 +144,23 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
                 value = column[index] if index < len(column) else None
         if _is_finite_number(value):
             values[name] = float(value)
+
+    if isinstance(raw_metrics, dict):
+        total = raw_metrics.get(Metrics.TOTAL_REQUESTS)
+        succeeded = raw_metrics.get(Metrics.SUCCEED_REQUESTS)
+        if _valid_request_counts(total, succeeded):
+            values['success_rate'] = succeeded / total * 100
+
     return values
 
 
 def _is_finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _valid_request_counts(total: Any, succeeded: Any) -> bool:
+    # Averaged results may contain fractional counts.
+    return _is_finite_number(total) and _is_finite_number(succeeded) and total > 0 and 0 <= succeeded <= total
 
 
 def _request_counts(results: Dict[str, Any]) -> Tuple[int, int]:
@@ -154,7 +173,7 @@ def _request_counts(results: Dict[str, Any]) -> Tuple[int, int]:
     succeeded = raw_metrics.get(Metrics.SUCCEED_REQUESTS)
     if not all(isinstance(value, int) and not isinstance(value, bool) for value in (total, succeeded)):
         return 0, 0
-    if total <= 0 or succeeded < 0 or succeeded > total:
+    if not _valid_request_counts(total, succeeded):
         return 0, 0
     return total, succeeded
 
@@ -166,48 +185,58 @@ def check_sla(
     raw_metrics = results.get('metrics', {})
     if isinstance(raw_metrics, BenchmarkSummary):
         raw_metrics = raw_metrics.model_dump(by_alias=True, exclude_unset=True)
-    succeed = raw_metrics.get(Metrics.SUCCEED_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
-    total = raw_metrics.get(Metrics.TOTAL_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
+    succeed = raw_metrics.get(Metrics.SUCCEED_REQUESTS) if isinstance(raw_metrics, dict) else None
+    total = raw_metrics.get(Metrics.TOTAL_REQUESTS) if isinstance(raw_metrics, dict) else None
 
-    if not _is_finite_number(total) or not _is_finite_number(succeed) or total <= 0 or succeed != total:
-        success_rate = (
-            succeed / total * 100 if _is_finite_number(total) and total > 0 and _is_finite_number(succeed) else 0.0
-        )
-        logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+    if not _valid_request_counts(total, succeed):
+        logger.warning(f'{prefix}SLA Check: invalid request counts (total={total}, succeed={succeed}) | FAILED')
         return False
 
     if not sla_criteria:
+        # No criteria: enforce the default 100% gate.
+        if succeed != total:
+            success_rate = succeed / total * 100
+            logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+            return False
         return True
 
-    return _check_criteria(get_metric_values(results), sla_criteria, prefix)
+    values = get_metric_values(results)
+    passes = [
+        _check_group(values, criteria, succeed == total, f'{prefix}SLA Rule {index} Check:')
+        for index, criteria in enumerate(sla_criteria, start=1)
+    ]
+    return any(passes)
 
 
-def _check_criteria(values: Dict[str, float], sla_criteria: List[Dict[str, SLACriterionBase]], prefix: str) -> bool:
-    """Evaluate criterion groups using only metrics present in the observation."""
-    any_group_passed = False
+def _check_group(
+    values: Dict[str, float],
+    criteria: Dict[str, SLACriterionBase],
+    request_gate_passed: bool,
+    prefix: Optional[str] = None,
+) -> bool:
+    """Use the default success gate unless this group sets its own success-rate criterion."""
+    if 'success_rate' not in criteria and not request_gate_passed:
+        if prefix is not None:
+            logger.warning(f'{prefix} Expected 100% request success in every run | FAILED')
+        return False
 
-    for i, criteria_group in enumerate(sla_criteria):
-        group_passed = True
-        for metric, criterion in criteria_group.items():
-            val = values.get(metric)
-            if val is None:
-                logger.warning(f'{prefix}Metric {metric} not found in results.')
-                group_passed = False
-                continue
+    group_passed = True
+    for metric, criterion in criteria.items():
+        actual = values.get(metric)
+        if actual is None:
+            group_passed = False
+            if prefix is not None:
+                logger.warning(f'{prefix} Metric {metric} not found in results.')
+            continue
 
-            passed = criterion.validate(val)
+        passed = criterion.validate(actual)
+        group_passed = group_passed and passed
+        if prefix is not None:
             status = 'PASSED' if passed else 'FAILED'
-            actual = format_sla_operand(val, SLA_METRIC_FIELDS[metric])
-            logger.info(
-                f'{prefix}SLA Rule {i + 1} Check: {metric} = {actual} | Expect {criterion.format_cond("")} | {status}'
-            )
-            if not passed:
-                group_passed = False
+            display = format_sla_operand(actual, SLA_METRIC_FIELDS[metric])
+            logger.info(f'{prefix} {metric} = {display} | Expect {criterion.format_cond("")} | {status}')
 
-        if group_passed:
-            any_group_passed = True
-
-    return any_group_passed
+    return group_passed
 
 
 class SLAAutoTuner:
@@ -315,6 +344,7 @@ class SLAAutoTuner:
         run_results = []
         total_requests = 0
         succeeded_requests = 0
+        request_counts_available = True
         request_gate_passed = True
         count_sums = {field: 0 for field in _COUNT_FIELDS}
         reasons = []
@@ -354,7 +384,11 @@ class SLAAutoTuner:
             total, succeeded = _request_counts(run_result)
             total_requests += total
             succeeded_requests += succeeded
-            if not total or succeeded != total:
+            if not total:
+                request_counts_available = False
+                request_gate_passed = False
+                reasons.append(f'run {i + 1}: missing, invalid, or zero request counts')
+            elif succeeded != total:
                 request_gate_passed = False
                 reasons.append(f'run {i + 1}: {succeeded}/{total} requests succeeded')
             values = get_metric_values(run_result)
@@ -372,18 +406,28 @@ class SLAAutoTuner:
 
         avg_result = average_results(run_results)
         averaged_metrics = avg_result.get('metrics', {})
+        # A run without a decode interval cannot contribute a zero to the probe's TPOT.
+        if any('avg_tpot' not in values for values in run_values):
+            averaged_metrics.pop(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, None)
         averaged_metrics.update(count_sums)
         averaged_metrics[Metrics.TOTAL_REQUESTS] = total_requests
         averaged_metrics[Metrics.SUCCEED_REQUESTS] = succeeded_requests
         averaged_metrics[Metrics.FAILED_REQUESTS] = total_requests - succeeded_requests
+        success_rate = succeeded_requests / total_requests * 100 if total_requests else 0.0
         metric_values = {
             metric: sum(values[metric] for values in run_values) / len(run_values)
-            for metric in self.metric_names
+            for metric in self.metric_names - {'success_rate'}
             if all(metric in values for values in run_values)
         }
-        # Summarize metrics present in every run at pressure points that pass the request gate.
+        if request_counts_available and 'success_rate' in self.metric_names:
+            metric_values['success_rate'] = success_rate
+        success_rate_accepted = any(
+            'success_rate' in group and _check_group(metric_values, group, request_gate_passed)
+            for group in self.criteria_groups
+        )
+
         statistics = {}
-        if request_gate_passed:
+        if request_gate_passed or success_rate_accepted:
             for metric in metric_values:
                 summary = summarize_runs([values[metric] for values in run_values])
                 if summary is not None:
@@ -393,9 +437,9 @@ class SLAAutoTuner:
             averaged_result=avg_result,
             total_requests=total_requests,
             succeeded_requests=succeeded_requests,
-            success_rate=succeeded_requests / total_requests * 100 if total_requests else 0.0,
+            success_rate=success_rate,
             request_gate_passed=request_gate_passed,
-            valid=not reasons,
+            valid=not reasons or success_rate_accepted,
             reasons=reasons,
             metric_values=metric_values,
             statistics=statistics,
@@ -406,26 +450,17 @@ class SLAAutoTuner:
     def _optimization_value(self, val: int, opt_metric: str) -> Optional[float]:
         """Exclude failed runs and missing metrics from the optimization objective."""
         probe = self._get_probe(val)
-        if not probe.request_gate_passed:
+        if not self._group_passes(probe, self.criteria_groups[0]):
             return None
         return probe.metric_values.get(opt_metric)
 
     @staticmethod
-    def _group_passes(probe: SLAProbe, criteria: Dict[str, SLACriterionBase]) -> bool:
-        if not probe.request_gate_passed:
-            return False
-        return all(
-            metric in probe.metric_values and criterion.validate(probe.metric_values[metric])
-            for metric, criterion in criteria.items()
-        )
+    def _group_passes(probe: SLAProbe, criteria: Dict[str, SLACriterionBase], prefix: Optional[str] = None) -> bool:
+        return _check_group(probe.metric_values, criteria, probe.request_gate_passed, prefix)
 
-    def _check_probe(self, val: int, criteria: List[Dict[str, SLACriterionBase]]) -> bool:
+    def _check_probe(self, val: int, criteria: Dict[str, SLACriterionBase]) -> bool:
         probe = self._get_probe(val)
-        selector = f'{self.sla_variable}={val}'
-        if not probe.request_gate_passed:
-            logger.warning(f'[{selector}] SLA Check: {"; ".join(probe.reasons)} | FAILED')
-            return False
-        return _check_criteria(probe.metric_values, criteria, f'[{selector}] ')
+        return self._group_passes(probe, criteria, f'[{self.sla_variable}={val}] SLA Check:')
 
     @staticmethod
     def _improves(val: Optional[float], best: Optional[float], opt_mode: str) -> bool:
@@ -565,7 +600,7 @@ class SLAAutoTuner:
             note = f'Best observed {opt_metric}: {_format_sla_value(opt_metric, best_metric_val)}'
         else:
             best_sla_val, best_metric_val = None, None
-            note = 'No run passed the 100% success gate with the required metric'
+            note = 'No pressure had usable results for the objective'
         self._record_selection(
             criteria={opt_metric: opt_mode},
             mode=opt_mode,
@@ -602,14 +637,13 @@ class SLAAutoTuner:
         criteria: Dict[str, SLACriterionBase],
     ) -> None:
         """Tune one criterion group under the monotonic-satisfaction assumption."""
-        sla_criteria = [criteria]
         criteria_desc = ', '.join(f'{key} {value}' for key, value in criteria.items())
 
         best_observed: Optional[int] = None
 
         def check(val: int) -> bool:
             nonlocal best_observed
-            passed = self._check_probe(val, sla_criteria)
+            passed = self._check_probe(val, criteria)
             if passed:
                 best_observed = val if best_observed is None else max(best_observed, val)
             return passed

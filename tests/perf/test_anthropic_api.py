@@ -1,18 +1,23 @@
 import asyncio
 import json
 import threading
+from base64 import b64decode
 from collections.abc import Iterator
+from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from PIL import Image
 
 from evalscope.perf.arguments import Arguments, parse_args
 from evalscope.perf.core.http_client import AioHttpClient
 from evalscope.perf.plugin.api.anthropic_api import AnthropicMessagesPlugin
-from evalscope.perf.plugin.registry import ApiRegistry
+from evalscope.perf.plugin.datasets.random_dataset import RandomDatasetPlugin
+from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
 from evalscope.utils import get_secret_value
 
@@ -47,6 +52,61 @@ def test_request_conversion_url_and_authentication() -> None:
         'stream': True,
         'stop_sequences': ['DONE'],
     }
+
+
+def test_random_vl_images_build_anthropic_and_openai_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RandomDatasetPlugin, '__init__', lambda self, args: None)
+    monkeypatch.setattr(RandomDatasetPlugin, 'build_messages', lambda self: iter([
+        [{'role': 'user', 'content': 'Describe the images.'}],
+    ]))
+    args = Arguments(
+        model='stub', api='anthropic', dataset='random_vl', image_num=2, image_width=8, image_height=6
+    )
+    messages = next(DatasetRegistry.get_class('random_vl')(args).build_messages())
+    original = deepcopy(messages)
+
+    body = ApiRegistry.get_class('anthropic')(args).build_request(messages)
+
+    (message,) = body['messages']
+    assert message['role'] == 'user'
+    text, *images = message['content']
+    assert text == {'type': 'text', 'text': 'Describe the images.'}
+    assert len(images) == 2
+    for image, original_part in zip(images, original[0]['content'][1:], strict=True):
+        prefix, data = original_part['image_url']['url'].split(',', 1)
+        assert prefix == 'data:image/png;base64'
+        assert image == {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': data}}
+        with Image.open(BytesIO(b64decode(data, validate=True))) as png:
+            assert png.format == 'PNG'
+            assert png.size == (8, 6)
+            png.verify()
+
+    assert messages == original
+    openai_args = Arguments(model='stub', api='openai')
+    assert ApiRegistry.get_class('openai')(openai_args).build_request(messages)['messages'] == original
+
+
+def test_image_url_preserves_existing_image_blocks_and_order() -> None:
+    url = 'https://example.com/image.png'
+    plugin = AnthropicMessagesPlugin(Arguments(model='stub', api='anthropic'))
+    body = plugin.build_request([{'role': 'user', 'content': [
+        {'type': 'image', 'image': url, 'internal': {'anthropic': {'cache_control': {'type': 'ephemeral'}}}},
+        {'type': 'text', 'text': 'Compare the images.'},
+        {'type': 'image_url', 'image_url': {'url': url, 'detail': 'low'}},
+    ]}])
+
+    assert body['messages'][0]['content'] == [
+        {'type': 'image', 'source': {'type': 'url', 'url': url}, 'cache_control': {'type': 'ephemeral'}},
+        {'type': 'text', 'text': 'Compare the images.'},
+        {'type': 'image', 'source': {'type': 'url', 'url': url}},
+    ]
+
+
+@pytest.mark.parametrize('image_url', [{}, {'url': 'not-a-url'}, {'url': 'data:image/png,invalid'}])
+def test_invalid_image_url_is_rejected(image_url: dict) -> None:
+    plugin = AnthropicMessagesPlugin(Arguments(model='stub', api='anthropic'))
+    with pytest.raises(ValueError, match='HTTP\\(S\\) URL or a base64 image data URI'):
+        plugin.build_request([{'role': 'user', 'content': [{'type': 'image_url', 'image_url': image_url}]}])
 
 
 @pytest.mark.parametrize(

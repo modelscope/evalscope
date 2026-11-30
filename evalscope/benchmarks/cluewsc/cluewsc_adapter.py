@@ -11,7 +11,7 @@ LABEL_TO_TARGET = {'true': 'A', 'false': 'B'}
 
 # Verbatim from OpenCompass FewCLUE_cluewsc_gen_c68933, including its mismatched quotes, so scores stay comparable.
 QUESTION_TEMPLATE = '{text}\n此处，“{span2}”是否指代“{span1}“？'
-PROMPT_TEMPLATE = '{question}\nA. 是\nB. 否\n请从”A“，”B“中进行选择。\n答：'
+PROMPT_TEMPLATE = '{question}\nA. {choices[0]}\nB. {choices[1]}\n请从”A“，”B“中进行选择。\n答：'
 
 
 @register_benchmark(
@@ -29,7 +29,7 @@ PROMPT_TEMPLATE = '{question}\nA. 是\nB. 否\n请从”A“，”B“中进行�
         supports_choice=True,
         choice_instructions='Decide whether the pronoun in `question` refers to the named entity.',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         description="""
 ## Overview
 
@@ -68,7 +68,7 @@ class CLUEWSCAdapter(MultiChoiceAdapter):
         )
 
     def format_prompt_template(self, sample: Sample) -> str:
-        return self.prompt_template.format(question=sample.input)
+        return self.prompt_template.format(question=sample.input, choices=sample.choices)
 
     def format_fewshot_template(self, fewshot: str, sample: Sample) -> str:
         return f'{fewshot}\n\n{self.format_prompt_template(sample)}'
