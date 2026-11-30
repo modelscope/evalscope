@@ -2,10 +2,14 @@
 from copy import deepcopy
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
 
 from evalscope.utils.argument_utils import secretize_auth_headers
 from evalscope.utils.json_schema import JSONSchema
+
+
+class RawResponseSchema(RootModel[Dict[str, Any]]):
+    """A client-supplied response schema whose keywords must be preserved."""
 
 
 class ResponseSchema(BaseModel):
@@ -14,7 +18,7 @@ class ResponseSchema(BaseModel):
     name: str
     """The name of the response schema. Must be a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum length of 64."""
 
-    json_schema: JSONSchema
+    json_schema: JSONSchema | RawResponseSchema
     """The schema for the response format, described as a JSON Schema object."""
 
     description: Optional[str] = Field(default=None)
