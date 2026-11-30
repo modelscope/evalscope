@@ -44,6 +44,12 @@ def test_split_crlf_does_not_dispatch_a_partial_multiline_event() -> None:
     assert handler.add_chunk(b'\ndata: "ok"}\r\n\r\n') == ['data: {"text":"ok"}']
 
 
+def test_invalid_utf8_does_not_strip_a_bom_inside_the_payload() -> None:
+    handler = StreamedResponseHandler()
+    assert handler.add_chunk(b'data: {"text":"first\xff') == []
+    assert handler.add_chunk('\ufeffsecond"}\n\n'.encode()) == ['data: {"text":"first\ufeffsecond"}']
+
+
 def _events(api: str) -> list[dict]:
     text = '中文\ufeff🙂'
     if api == 'openai':
