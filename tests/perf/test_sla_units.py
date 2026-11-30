@@ -289,3 +289,31 @@ class TestSLAPerGroupGate(unittest.TestCase):
         """Same group (AND): success_rate passes but p95 fails → group fails."""
         results = self._results(100, 98, ttft=600.0)  # p95_ttft=600ms > 500ms
         self.assertFalse(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms", "success_rate": ">=95%"}]')))
+
+
+class TestSLAOrGroupOrder(unittest.TestCase):
+    """OR group evaluation must be order-independent."""
+
+    def _results(self, total=100, succeed=98):
+        return {
+            'metrics': {
+                Metrics.TOTAL_REQUESTS: total,
+                Metrics.SUCCEED_REQUESTS: succeed,
+                Metrics.FAILED_REQUESTS: total - succeed,
+                Metrics.AVERAGE_TIME_TO_FIRST_TOKEN: 40.0,
+            },
+            'percentiles': {
+                PercentileMetrics.PERCENTILES: ['95%'],
+                PercentileMetrics.TTFT: [40.0],
+            },
+        }
+
+    def test_success_rate_first_then_p95(self):
+        """success_rate group first, p95 group second — should still pass via OR."""
+        results = self._results(100, 98)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"success_rate": ">=95%"}, {"p95_ttft": "<=500ms"}]')))
+
+    def test_p95_first_then_success_rate(self):
+        """p95 group first, success_rate group second — should still pass via OR."""
+        results = self._results(100, 98)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms"}, {"success_rate": ">=95%"}]')))

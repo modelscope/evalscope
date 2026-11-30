@@ -227,7 +227,6 @@ def _check_criteria(
         if 'success_rate' not in criteria_group and succeed is not None and total is not None and succeed != total:
             success_rate = succeed / total * 100
             logger.warning(f'{prefix}SLA Rule {i + 1} Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
-            any_group_passed = False
             continue
         for metric, criterion in criteria_group.items():
             val = values.get(metric)
@@ -469,10 +468,13 @@ class SLAAutoTuner:
     def _check_probe(self, val: int, criteria: List[Dict[str, SLACriterionBase]]) -> bool:
         probe = self._get_probe(val)
         selector = f'{self.sla_variable}={val}'
-        if not probe.request_gate_passed:
-            logger.warning(f'[{selector}] SLA Check: {"; ".join(probe.reasons)} | FAILED')
+        if probe.total_requests == 0:
+            logger.warning(f'[{selector}] SLA Check: 0 total requests | FAILED')
             return False
-        return _check_criteria(probe.metric_values, criteria, f'[{selector}] ')
+        return _check_criteria(
+            probe.metric_values, criteria, f'[{selector}] ',
+            succeed=probe.succeeded_requests, total=probe.total_requests,
+        )
 
     @staticmethod
     def _improves(val: Optional[float], best: Optional[float], opt_mode: str) -> bool:
