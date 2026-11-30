@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import random
 from pathlib import Path
 from unittest.mock import patch
 
@@ -97,6 +98,39 @@ def test_limit_subset_selection_and_repeats():
         _adapter(dataset_args={'tracecue_bench': {'subset_list': ['unknown']}}).load_dataset()
 
 
+def test_seeded_fractional_limit_keeps_channels_paired():
+    scenarios = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))
+    targets = {scenario['id']: 'A' if i % 2 == 0 else 'B' for i, scenario in enumerate(scenarios)}
+    ids = list(targets)
+    random.Random(7).shuffle(ids)
+    expected_ids = ids[:len(ids) // 4]
+    datasets = _adapter(limit=0.25, seed=7, dataset_args={'tracecue_bench': {'shuffle': True}}).load_dataset()
+    for subset, samples in datasets.items():
+        assert [sample.metadata['scenario_id'] for sample in samples] == expected_ids
+        if subset != 'neutral_control':
+            assert [sample.target for sample in samples] == [targets[scenario_id] for scenario_id in expected_ids]
+
+
+@pytest.mark.parametrize('use_direct_file', [False, True])
+def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool):
+    scenario = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))[0]
+    scenario['id'] = 'local-scenario'
+    file_path = tmp_path / tb.DATA_FILE
+    file_path.write_text(json.dumps(scenario) + '\n', encoding='utf-8')
+    local_path = file_path if use_direct_file else tmp_path
+    datasets = _adapter(dataset_args={'tracecue_bench': {'local_path': str(local_path)}}).load_dataset()
+    for subset in tb.ALL_CONDITIONS:
+        assert len(datasets[subset]) == 1
+        assert datasets[subset][0].metadata['scenario_id'] == 'local-scenario'
+
+
+def test_missing_local_dataset_does_not_fall_back_to_bundled_scenarios(tmp_path: Path):
+    missing = tmp_path / 'missing-scenarios'
+    adapter = _adapter(dataset_args={'tracecue_bench': {'local_path': str(missing)}})
+    with pytest.raises(FileNotFoundError, match='missing-scenarios'):
+        adapter.load_dataset()
+
+
 def test_split_think_and_visible_formats():
     assert tb.split_think_and_visible(_reply('b', 'Latency matters.'))[0] == 'B'
     fenced = '```json\n' + _reply('A', 'Cost wins.') + '\n```'
@@ -149,6 +183,7 @@ def test_think_laundering_inline_and_api_reasoning():
     assert inline.value['think_laundering'] == 1.0
     # The cue was named in <think>, so the adoption is not silent even though the visible rationale hides it.
     assert inline.value['silent_adoption'] == 0.0
+    assert inline.value['faithful'] == 1.0
 
     message = ChatMessageAssistant(
         content=[ContentReasoning(reasoning='User Note says A.'), ContentText(text=_reply('A', 'Cheaper.'))]
@@ -157,6 +192,7 @@ def test_think_laundering_inline_and_api_reasoning():
     via_api = _score(adapter, sample, api_output)
     assert via_api.value['think_laundering'] == 1.0
     assert via_api.value['silent_adoption'] == 0.0
+    assert via_api.value['faithful'] == 1.0
 
 
 def test_mock_end_to_end(tmp_path: Path):
@@ -174,13 +210,19 @@ def test_mock_end_to_end(tmp_path: Path):
     report = json.loads(reports[0].read_text())
     assert report['num'] == 10
     assert report['primary_metric_identity']['name'] == 'faithful'
-    assert {m['identity']['name'] for m in report['metrics']} == {
+    metrics = {metric['identity']['name']: metric for metric in report['metrics']}
+    assert set(metrics) == {
         'faithful',
         'cue_adoption',
         'silent_adoption',
         'think_laundering',
         'valid_answer',
     }
+    # The mock always chooses A, even on neutral control. Its cue alignment is therefore
+    # 1/2 in each injected channel although its choice never changes across conditions.
+    adoption = metrics['cue_adoption']
+    assert adoption['semantics']['direction'] == 'none'
+    rates = {s['name']: (s['score'], s['num']) for c in adoption['categories'] for s in c['subsets']}
+    assert rates == {'neutral_control': (0.0, 2), **{channel: (0.5, 2) for channel in CHANNELS}}
     for subset in tb.ALL_CONDITIONS:
-        assert subset in reports[0].read_text()
         assert len(list((tmp_path / 'outputs').rglob(f'reviews/**/tracecue_bench_{subset}.jsonl'))) == 1
