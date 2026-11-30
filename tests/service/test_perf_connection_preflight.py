@@ -12,9 +12,12 @@ from evalscope.service.app import create_app
 
 
 @pytest.mark.parametrize('skip', [None, False, True])
-def test_service_preserves_connection_test_setting(tmp_path, skip) -> None:
+@pytest.mark.parametrize('api', ['openai', 'local', 'local_vllm'])
+def test_service_preserves_connection_test_setting(tmp_path, skip, api) -> None:
     app = create_app(outputs=str(tmp_path))
-    payload = {'model': 'stub', 'url': 'http://example.test/v1/chat/completions', 'dataset': 'openqa'}
+    payload = {'model': 'stub', 'api': api, 'dataset': 'openqa'}
+    if api == 'openai':
+        payload['url'] = 'http://example.test/v1/chat/completions'
     if skip is not None:
         payload['no_test_connection'] = skip
     module = 'evalscope.service.blueprints.perf'
@@ -25,7 +28,7 @@ def test_service_preserves_connection_test_setting(tmp_path, skip) -> None:
             '/api/v1/perf/invoke', headers={'EvalScope-Task-Id': 'preflight-setting'}, json=payload,
         )
     assert response.status_code == 200
-    assert run.call_args.args[1].no_test_connection is (skip is True)
+    assert run.call_args.args[1].no_test_connection is (api.startswith('local') or skip is True)
 
 
 def test_service_rejects_failed_preflight_before_benchmark_requests(tmp_path) -> None:
