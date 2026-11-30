@@ -583,6 +583,20 @@ def import_otlp_trace(
         if any(value is not None for value in resolved_subset.values()):
             spans = [span for span in spans if resolved_subset.get(_span_id(span)) == str(expected_subset)]
 
+    # After association the sample (and subset) must resolve to a single run.
+    # Two traces tagged with the same id cannot say which one answered; keep one
+    # run per sample rather than let span start time silently pick the last.
+    if expected_sample_id is not None:
+        trace_ids = {span.get('traceId') for span in spans if span.get('traceId')}
+        if len(trace_ids) > 1:
+            where = f'sample {expected_sample_id!r}'
+            if expected_subset is not None:
+                where += f' / subset {expected_subset!r}'
+            raise OTLPImportError(
+                f'Export contains {len(trace_ids)} runs bound to {where}; cannot determine which '
+                f'run answered (keep one run per sample)'
+            )
+
     ordered = sorted(spans, key=_start_ns)
     steps = _chat_steps(ordered)
 
@@ -870,17 +884,20 @@ def load_otlp_trace_for_sample(
     tagged = any(_span_attributes(span).get(config.sample_id_attribute) is not None for span in spans)
     if sample.id is not None and tagged:
         expected = str(sample.id)
-        # A multi-subset export must also tag the subset, or two subsets sharing
-        # an id would both score the same run.
         subset_tagged = any(_span_attributes(span).get(config.subset_attribute) is not None for span in spans)
-        if n_subsets_with_id > 1:
-            if subset is None or not subset_tagged:
-                raise OTLPImportError(
-                    f'Sample id {sample.id!r} appears in {n_subsets_with_id} subsets but the export '
-                    f'carries no {config.subset_attribute!r} attribute; cannot bind one run to subset '
-                    f'{subset!r}. Tag each run with {config.subset_attribute!r} as well.'
-                )
+        if subset is not None and subset_tagged:
+            # A single evaluated subset still shares sample ids with runs from
+            # other subsets in a tagged export (``--subset-list subset_a`` while
+            # the export holds subset_a *and* subset_b). Filter by subset
+            # whenever the export carries it, not only when this dataset repeats
+            # the id, or the other subset's run answers this sample.
             expected_subset = str(subset)
+        elif n_subsets_with_id > 1:
+            raise OTLPImportError(
+                f'Sample id {sample.id!r} appears in {n_subsets_with_id} subsets but the export '
+                f'carries no {config.subset_attribute!r} attribute; cannot bind one run to subset '
+                f'{subset!r}. Tag each run with {config.subset_attribute!r} as well.'
+            )
 
     # One export per sample unless the export is explicitly tagged: an untagged
     # file with several runs cannot be bound to this sample, and scoring the last

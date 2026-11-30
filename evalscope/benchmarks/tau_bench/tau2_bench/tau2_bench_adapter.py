@@ -81,6 +81,10 @@ logger = get_logger()
     )
 )
 class Tau2BenchAdapter(AgentAdapter):
+    # The scorer reads ``task_state.metadata['task_result']``, written only by
+    # the live simulation; a static trace cannot provide it.
+    scoring_requires = ('benchmark_metadata',)
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 

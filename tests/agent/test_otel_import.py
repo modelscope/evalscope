@@ -699,6 +699,37 @@ def test_benchmark_requiring_unprovable_evidence_is_rejected_before_scoring():
         adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id=0))
 
 
+def test_benchmarks_with_live_only_metadata_declare_the_dependency():
+    """Scorers reading metadata written by ``_on_inference`` must reject OTel.
+
+    Otherwise ``match_score`` reads a missing key (or a zeroed default) and the
+    run silently scores 0 instead of failing before evaluation starts.
+    """
+    from evalscope.benchmarks.acebench.acebench_adapter import AceBenchAdapter
+    from evalscope.benchmarks.bfcl.v3.bfcl_v3_adapter import BFCLV3Adapter
+    from evalscope.benchmarks.bfcl.v4.bfcl_v4_adapter import BFCLV4Adapter
+    from evalscope.benchmarks.deep_swe.deep_swe_adapter import DeepSWEAdapter
+    from evalscope.benchmarks.skillsbench.skillsbench_adapter import SkillsBenchAdapter
+    from evalscope.benchmarks.tau_bench.tau2_bench.tau2_bench_adapter import Tau2BenchAdapter
+    from evalscope.benchmarks.tau_bench.tau3_bench.tau3_bench_adapter import Tau3BenchAdapter
+    from evalscope.benchmarks.tau_bench.tau_bench.tau_bench_adapter import TauBenchAdapter
+    from evalscope.benchmarks.toolathlon.toolathlon_adapter import ToolathlonAdapter
+
+    adapters = (
+        TauBenchAdapter,
+        Tau2BenchAdapter,
+        Tau3BenchAdapter,
+        SkillsBenchAdapter,
+        ToolathlonAdapter,
+        DeepSWEAdapter,
+        AceBenchAdapter,
+        BFCLV3Adapter,
+        BFCLV4Adapter,
+    )
+    for adapter in adapters:
+        assert 'benchmark_metadata' in adapter.scoring_requires, adapter.__name__
+
+
 def test_high_level_loader_accepts_integer_sample_ids(tmp_path):
     """Production Sample.id is an int; OTLP attributes decode to str."""
     from types import SimpleNamespace
@@ -1522,6 +1553,84 @@ def test_multi_subset_export_without_subset_tag_is_rejected(tmp_path):
             SimpleNamespace(id=0),
             subset='subset_a',
             n_subsets_with_id=2,
+        )
+
+
+def test_single_evaluated_subset_does_not_take_another_subset_answer(tmp_path):
+    """A single evaluated subset must filter by subset even when the id is unique.
+
+    ``--subset-list subset_a`` yields ``n_subsets_with_id == 1``, but the tagged
+    export still holds ``subset_b``'s run for the same id. Without the subset
+    filter, ``subset_b``'s answer (last by start time) scores ``subset_a``.
+    """
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    def _run(span_id, trace_id, start, subset, answer):
+        span = _chat_span(
+            span_id,
+            start=start,
+            end=start + 1,
+            **{
+                'evalscope.sample_id': _str('0'),
+                'evalscope.subset': _str(subset),
+                'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+                'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part(answer)]}),
+            },
+        )
+        span['traceId'] = trace_id
+        return span
+
+    payload = _export(
+        _run('a1', 'trace-a', 1, 'subset_a', 'answer_a'),
+        _run('b1', 'trace-b', 3, 'subset_b', 'answer_b'),
+    )
+    path = tmp_path / 'shared.otlp.json'
+    path.write_text(_json(payload))
+
+    result = load_otlp_trace_for_sample(
+        OTelTraceConfig(trace_path=str(path)),
+        SimpleNamespace(name='model'),
+        SimpleNamespace(id=0),
+        subset='subset_a',
+        n_subsets_with_id=1,
+    )
+    assert result.output.completion == 'answer_a'
+
+
+def test_two_runs_bound_to_the_same_tagged_sample_are_rejected(tmp_path):
+    """Two traces tagged with the same sample id cannot say which run answered."""
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    def _run(span_id, trace_id, start, answer):
+        span = _chat_span(
+            span_id,
+            start=start,
+            end=start + 1,
+            **{
+                'evalscope.sample_id': _str('0'),
+                'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+                'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part(answer)]}),
+            },
+        )
+        span['traceId'] = trace_id
+        return span
+
+    payload = _export(_run('a1', 'trace-a', 1, 'answer_a'), _run('b1', 'trace-b', 3, 'answer_b'))
+    path = tmp_path / 'shared.otlp.json'
+    path.write_text(_json(payload))
+
+    with pytest.raises(OTLPImportError, match='runs bound to'):
+        load_otlp_trace_for_sample(
+            OTelTraceConfig(trace_path=str(path)),
+            SimpleNamespace(name='model'),
+            SimpleNamespace(id=0),
+            n_subsets_with_id=1,
         )
 
 

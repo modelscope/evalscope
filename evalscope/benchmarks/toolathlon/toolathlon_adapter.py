@@ -296,6 +296,10 @@ EXTRA_PARAMS = {
 class ToolathlonAdapter(AgentAdapter):
     """EvalScope wrapper around the official Toolathlon private-mode service."""
 
+    # The scorer reads ``task_state.metadata['toolathlon_result']``, written by
+    # the live service; a static trace cannot provide it.
+    scoring_requires = ('benchmark_metadata',)
+
     client_cls = ToolathlonServiceClient
 
     def load(self) -> tuple[DatasetDict, None]:

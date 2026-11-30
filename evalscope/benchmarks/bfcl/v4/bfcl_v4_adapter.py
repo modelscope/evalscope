@@ -103,6 +103,10 @@ class BFCLV4Adapter(AgentAdapter):
     BFCL adapter using the new data processing framework.
     """
 
+    # The scorer parses a BFCL-format prediction and the prompt entry the live
+    # harness produces; a static trace provides neither.
+    scoring_requires = ('benchmark_metadata', 'predictions')
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 

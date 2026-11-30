@@ -133,6 +133,10 @@ multi-step agent tasks against a simulated environment. Data is split into three
 class AceBenchAdapter(AgentAdapter):
     """ACEBench adapter following the official prompt, decoding and scoring protocol."""
 
+    # The scorer reads ``task_state.metadata['process']`` / ``['end_state']``,
+    # written by the live rollout; a static trace cannot provide them.
+    scoring_requires = ('benchmark_metadata',)
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.split_as_subset = True

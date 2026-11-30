@@ -58,6 +58,10 @@ COMMON_EXTRA_PARAMS = {
 class DeepSWEAdapter(AgentAdapter):
     """EvalScope adapter for DeepSWE through Pier Python API jobs."""
 
+    # The scorer reads ``task_state.metadata['result']``, written by the live
+    # Pier job; a static trace cannot provide it.
+    scoring_requires = ('benchmark_metadata',)
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         extra_params = self.extra_params or {}
