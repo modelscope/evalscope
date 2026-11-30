@@ -1,0 +1,79 @@
+# Copyright (c) Alibaba, Inc. and its affiliates.
+
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+import pytest
+
+pytest.importorskip('flask')
+
+from evalscope.service.app import create_app
+
+
+@pytest.mark.parametrize('skip', [None, False, True])
+def test_service_preserves_connection_test_setting(tmp_path, skip) -> None:
+    app = create_app(outputs=str(tmp_path))
+    payload = {'model': 'stub', 'url': 'http://example.test/v1/chat/completions', 'dataset': 'openqa'}
+    if skip is not None:
+        payload['no_test_connection'] = skip
+    module = 'evalscope.service.blueprints.perf'
+    with mock.patch(f'{module}.create_log_file'), \
+            mock.patch(f'{module}.finish_task'), \
+            mock.patch(f'{module}.run_in_subprocess', return_value={}) as run:
+        response = app.test_client().post(
+            '/api/v1/perf/invoke', headers={'EvalScope-Task-Id': 'preflight-setting'}, json=payload,
+        )
+    assert response.status_code == 200
+    assert run.call_args.args[1].no_test_connection is (skip is True)
+
+
+def test_service_rejects_failed_preflight_before_benchmark_requests(tmp_path) -> None:
+    requests = []
+
+    class RejectingEndpoint(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            requests.append(self.path)
+            self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            body = b'{"error":{"message":"unauthorized"}}'
+            self.send_response(401)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args) -> None:
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), RejectingEndpoint)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        app = create_app(outputs=str(tmp_path))
+        module = 'evalscope.service.blueprints.perf'
+
+        def run_in_process(func, args, **kwargs) -> object:
+            return func(args)
+
+        with mock.patch(f'{module}.create_log_file'), \
+                mock.patch(f'{module}.finish_task') as finish, \
+                mock.patch(f'{module}.run_in_subprocess', side_effect=run_in_process), \
+                mock.patch('evalscope.perf.benchmark.get_requests') as generate:
+            response = app.test_client().post(
+                '/api/v1/perf/invoke',
+                headers={'EvalScope-Task-Id': 'failed-preflight'},
+                json={
+                    'model': 'stub', 'api': 'openai', 'dataset': 'openqa',
+                    'url': f'http://127.0.0.1:{server.server_port}/v1/chat/completions',
+                    'number': 2, 'parallel': 1, 'stream': False, 'max_tokens': 1,
+                },
+            )
+        assert response.status_code == 500
+        assert response.get_json()['status'] == 'error'
+        finish.assert_called_once_with('failed-preflight', 'error')
+        generate.assert_not_called()
+        assert requests == ['/v1/chat/completions']
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=5)
