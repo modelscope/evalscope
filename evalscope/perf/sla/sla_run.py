@@ -13,6 +13,7 @@ from evalscope.perf.utils.db_util import average_results
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult
 from evalscope.perf.utils.rich_display import print_summary
+from evalscope.perf.utils.statistics import summarize_runs
 from evalscope.utils.logger import get_logger
 
 from .sla_criterion import SLACriterionBase, SLAMax, SLAMin, create_criterion, format_sla_operand
@@ -28,24 +29,32 @@ SLA_METRIC_FIELDS: Dict[str, str] = {
     'rps': Metrics.REQUEST_THROUGHPUT,
     'tps': Metrics.OUTPUT_TOKEN_THROUGHPUT,
     'p99_latency': PercentileMetrics.LATENCY,
+    'p95_latency': PercentileMetrics.LATENCY,
     'p99_ttft': PercentileMetrics.TTFT,
+    'p95_ttft': PercentileMetrics.TTFT,
     'p90_ttft': PercentileMetrics.TTFT,
     'p50_ttft': PercentileMetrics.TTFT,
     'p99_tpot': PercentileMetrics.TPOT,
+    'p95_tpot': PercentileMetrics.TPOT,
     'p90_tpot': PercentileMetrics.TPOT,
     'p50_tpot': PercentileMetrics.TPOT,
+    'success_rate': 'success_rate',
 }
 
 _PERCENTILE_METRICS = {
     'p99_latency': ('99%', PercentileMetrics.LATENCY, 'latency'),
+    'p95_latency': ('95%', PercentileMetrics.LATENCY, 'latency'),
     'p99_ttft': ('99%', PercentileMetrics.TTFT, 'ttft'),
+    'p95_ttft': ('95%', PercentileMetrics.TTFT, 'ttft'),
     'p90_ttft': ('90%', PercentileMetrics.TTFT, 'ttft'),
     'p50_ttft': ('50%', PercentileMetrics.TTFT, 'ttft'),
     'p99_tpot': ('99%', PercentileMetrics.TPOT, 'tpot'),
+    'p95_tpot': ('95%', PercentileMetrics.TPOT, 'tpot'),
     'p90_tpot': ('90%', PercentileMetrics.TPOT, 'tpot'),
     'p50_tpot': ('50%', PercentileMetrics.TPOT, 'tpot'),
 }
-_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'rps'}
+_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
+_RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
     Metrics.TOTAL_REQUESTS,
     Metrics.SUCCEED_REQUESTS,
@@ -135,6 +144,13 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
                 value = column[index] if index < len(column) else None
         if _is_finite_number(value):
             values[name] = float(value)
+
+    # success_rate is derived from request counts, not stored as a metric field.
+    if 'success_rate' in SLA_METRIC_FIELDS:
+        total, succeeded = _request_counts(results)
+        if total > 0:
+            values['success_rate'] = succeeded / total * 100
+
     return values
 
 
@@ -167,12 +183,18 @@ def check_sla(
     succeed = raw_metrics.get(Metrics.SUCCEED_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
     total = raw_metrics.get(Metrics.TOTAL_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
 
-    if not _is_finite_number(total) or not _is_finite_number(succeed) or total <= 0 or succeed != total:
-        success_rate = (
-            succeed / total * 100 if _is_finite_number(total) and total > 0 and _is_finite_number(succeed) else 0.0
-        )
-        logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+    if not _is_finite_number(total) or not _is_finite_number(succeed) or total <= 0:
+        logger.warning(f'{prefix}SLA Check: invalid request counts (total={total}, succeed={succeed}) | FAILED')
         return False
+
+    has_success_rate_criteria = any('success_rate' in group for group in sla_criteria)
+
+    if not has_success_rate_criteria:
+        # No success_rate criterion: enforce the default 100% gate.
+        if succeed != total:
+            success_rate = succeed / total * 100
+            logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+            return False
 
     if not sla_criteria:
         return True
@@ -234,6 +256,11 @@ class SLAAutoTuner:
         logger.info(f'Starting SLA Auto-tune for {self.sla_variable}')
         logger.info(f'SLA Range: [{self.lower_bound}, {self.upper_bound}]')
         logger.info(f'SLA Params: {self.args.sla_params}')
+        if self.args.sla_num_runs < _RECOMMENDED_MIN_RUNS:
+            logger.warning(
+                f'--sla-num-runs={self.args.sla_num_runs} gives limited information about run-to-run variability. '
+                f'For a more informative summary, use at least {_RECOMMENDED_MIN_RUNS} runs per pressure point.'
+            )
 
         # sla_params is a list of criterion groups. Each group is evaluated independently:
         # - Within one group (dict): ALL metrics must pass → AND logic.
@@ -347,7 +374,10 @@ class SLAAutoTuner:
             total, succeeded = _request_counts(run_result)
             total_requests += total
             succeeded_requests += succeeded
-            if not total or succeeded != total:
+            if not total:
+                request_gate_passed = False
+                reasons.append(f'run {i + 1}: {total} total requests')
+            elif succeeded != total and 'success_rate' not in self.metric_names:
                 request_gate_passed = False
                 reasons.append(f'run {i + 1}: {succeeded}/{total} requests succeeded')
             values = get_metric_values(run_result)
@@ -374,6 +404,13 @@ class SLAAutoTuner:
             for metric in self.metric_names
             if all(metric in values for values in run_values)
         }
+        # Summarize metrics present in every run at pressure points that pass the request gate.
+        statistics = {}
+        if request_gate_passed:
+            for metric in metric_values:
+                summary = summarize_runs([values[metric] for values in run_values])
+                if summary is not None:
+                    statistics[metric] = summary
         probe = SLAProbe(
             value=val,
             averaged_result=avg_result,
@@ -384,6 +421,7 @@ class SLAAutoTuner:
             valid=not reasons,
             reasons=reasons,
             metric_values=metric_values,
+            statistics=statistics,
         )
         self.results_cache[val] = probe
         return probe
@@ -680,6 +718,35 @@ class SLAAutoTuner:
         logger.info(f'SLA summary saved to: {json_path}')
 
 
+def format_run_statistics(result: SLAResult, tablefmt: str = 'pipe') -> str:
+    """Render per-metric run statistics for pressure points that passed the request gate.
+
+    Only metrics measured in at least two runs are shown; with a single run per
+    level there is nothing to summarize and the section stays empty.
+    """
+    rows = []
+    for probe in result.probes:
+        for metric, stats in sorted(probe.statistics.items()):
+            if stats.std is None:
+                continue
+            rows.append(
+                [
+                    probe.value,
+                    metric,
+                    f'{stats.mean:.4g} ± {stats.std:.4g}',
+                    f'[{stats.ci_low:.4g}, {stats.ci_high:.4g}]' if stats.ci_low is not None else '-',
+                    stats.n,
+                ]
+            )
+    if not rows:
+        return ''
+    return tabulate(
+        rows,
+        headers=['Pressure', 'Metric', 'Mean ± std', '95% CI', 'Runs'],
+        tablefmt=tablefmt,
+    )
+
+
 def format_sla_tables(result: SLAResult, tablefmt: str = 'pipe') -> str:
     """Render decisions from the same exact counts stored in the SLA result."""
     probe_rows = [
@@ -705,7 +772,11 @@ def format_sla_tables(result: SLAResult, tablefmt: str = 'pipe') -> str:
         probe_rows, headers=['Pressure', 'Succeeded/Total', 'Run status', 'Groups', 'Reason'], tablefmt=tablefmt
     )
     selections = tabulate(selection_rows, headers=['Criteria', 'Selected', 'Status', 'Reason'], tablefmt=tablefmt)
-    return f'Probes:\n{probes}\n\nSelections:\n{selections}'
+    sections = [f'Probes:\n{probes}', f'Selections:\n{selections}']
+    statistics = format_run_statistics(result, tablefmt=tablefmt)
+    if statistics:
+        sections.append(f'Run statistics (per pressure level):\n{statistics}')
+    return '\n\n'.join(sections)
 
 
 def run_sla_auto_tune(args: Arguments, runner: Callable[[Arguments, Optional[str]], Dict[str, Any]]) -> SLAResult:
