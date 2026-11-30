@@ -588,9 +588,15 @@ class DefaultDataAdapter(DataAdapter):
             n_samples = sum(len(dataset) for dataset in test_dataset.datasets.values())
             # A sample id is unique only within its subset; count the subsets
             # that contain this id so an ambiguous bare binding is rejected.
-            n_subsets_with_id = (
-                sum(1 for dataset in test_dataset.datasets.values() if any(s.id == sample.id for s in dataset)) or 1
-            )
+            # Cache the id→subset count once: rescanning the whole dataset per
+            # sample is O(N²) and needless within one evaluation.
+            counts = getattr(self, '_otel_id_subset_counts', None)
+            if counts is None:
+                from collections import Counter
+
+                counts = Counter(s.id for dataset in test_dataset.datasets.values() for s in dataset)
+                self._otel_id_subset_counts = counts
+            n_subsets_with_id = counts.get(sample.id, 0) or 1
         return load_otlp_trace_for_sample(
             ac,
             model,

@@ -780,8 +780,8 @@ def import_otlp_trace(
         )
 
     if skipped_operations:
-        # Attach to the existing RUN_END payload: adding another RUN_END event
-        # would grow a second run boundary on a trace that already has one.
+        # The count is trace-level; attach it to the last RUN_END (not a new
+        # event, which would open a second run boundary on a trace that has one).
         for event in reversed(trace.events):
             if event.type is EventType.RUN_END:
                 event.payload = {**event.payload, 'skipped_operations': dict(skipped_operations)}
