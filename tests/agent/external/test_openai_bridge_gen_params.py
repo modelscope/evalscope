@@ -1,4 +1,4 @@
-"""Bridge forwards OpenAI chat-completion generation params to GenerateConfig.
+"""Bridge forwards OpenAI chat-completion generation params to the provider.
 
 Covers the previously-dropped params called out in the bridge server TODO:
 ``frequency_penalty`` / ``presence_penalty`` / ``logit_bias`` /
@@ -7,45 +7,22 @@ Covers the previously-dropped params called out in the bridge server TODO:
 
 import asyncio
 import json
-import urllib.error
 import urllib.request
+from collections.abc import Iterator
 
+import httpx
 import pytest
 
 from evalscope.agent.external.bridge import ModelProxyServer
-from evalscope.api.messages import ChatMessageUser
-from evalscope.api.model import GenerateConfig, Model, ModelOutput
-from evalscope.api.model.model_output import ChatCompletionChoice
-from evalscope.models.mockllm import MockLLM
+from evalscope.api.model import GenerateConfig, Model
+from evalscope.models.openai_compatible import OpenAICompatibleAPI
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
 
 @pytest.fixture(autouse=True)
-def _release_bridge_loop():
+def _release_bridge_loop() -> Iterator[None]:
     yield
     AsyncioLoopRunner.shutdown_for_thread()
-
-
-class _ConfigCapture(MockLLM):
-    """MockLLM that records the GenerateConfig it was called with."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.captured_config = None
-
-    def generate(self, input, tools, tool_choice, config):  # noqa: A002
-        self.captured_config = config
-        return super().generate(input, tools, tool_choice, config)
-
-
-def _build_model() -> Model:
-    from evalscope.api.messages import ChatMessageAssistant
-
-    out = ModelOutput(
-        model='mock-openai',
-        choices=[ChatCompletionChoice(message=ChatMessageAssistant(content='ok'), stop_reason='stop')],
-    )
-    return Model(api=_ConfigCapture(model_name='mock-openai', custom_outputs=[out]), config=GenerateConfig())
 
 
 def _post_json(url: str, body: dict, token: str) -> dict:
@@ -59,22 +36,45 @@ def _post_json(url: str, body: dict, token: str) -> dict:
         return json.loads(resp.read().decode('utf-8'))
 
 
-def _run(body: dict):
-    async def _go():
+def _run(body: dict) -> tuple[dict, dict]:
+    requests = []
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == '/v1/chat/completions'
+        requests.append(json.loads(request.content))
+        chunk = {
+            'id': 'chatcmpl-test',
+            'object': 'chat.completion.chunk',
+            'created': 0,
+            'model': 'mock-openai',
+            'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': 'ok'}, 'finish_reason': 'stop'}],
+        }
+        return httpx.Response(
+            200,
+            text=f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n',
+            headers={'content-type': 'text/event-stream'},
+        )
+
+    async def _go() -> tuple[dict, dict]:
         proxy = await ModelProxyServer.get_or_start()
-        model = _build_model()
-        async with proxy.trial_session(model=model, framework='mock') as session:
-            url = f'{proxy.base_url}/openai/v1/chat/completions'
-
-            def _request():
-                return _post_json(url, body, session.token), model.api.captured_config
-
-            return await asyncio.get_running_loop().run_in_executor(None, _request)
+        api = OpenAICompatibleAPI('mock-openai', base_url='https://provider.test/v1', api_key='test', max_retries=0)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as client:
+            api._async_client_kwargs['http_client'] = client
+            model = Model(api=api, config=GenerateConfig(extra_body={'top_k': 10}))
+            try:
+                async with proxy.trial_session(model=model, framework='mock') as session:
+                    url = f'{proxy.base_url}/openai/v1/chat/completions'
+                    response = await asyncio.to_thread(_post_json, url, body, session.token)
+                    upstream, = requests
+                    return response, upstream
+            finally:
+                await api.aclose()
+                api.client.close()
 
     return AsyncioLoopRunner.run(_go())
 
 
-def test_forwards_penalty_and_logit_bias():
+def test_forwards_penalty_and_logit_bias() -> None:
     body = {
         'model': 'mock-openai',
         'messages': [{'role': 'user', 'content': 'hi'}],
@@ -83,15 +83,25 @@ def test_forwards_penalty_and_logit_bias():
         'logit_bias': {'42': 10, '43': -10},
         'seed': 1234,
     }
-    _, config = _run(body)
-    assert config.frequency_penalty == 0.7
-    assert config.presence_penalty == -0.2
-    assert config.logit_bias == {42: 10.0, 43: -10.0}
-    assert config.seed == 1234
+    _, upstream = _run(body)
+    assert upstream['frequency_penalty'] == 0.7
+    assert upstream['presence_penalty'] == -0.2
+    assert upstream['logit_bias'] == {'42': 10, '43': -10}
+    assert upstream['seed'] == 1234
 
 
-def test_forwards_response_format_json_schema():
-    schema = {'type': 'object', 'properties': {'answer': {'type': 'string'}}, 'required': ['answer']}
+def test_forwards_response_format_json_schema_losslessly() -> None:
+    schema = {
+        'type': 'object',
+        'properties': {
+            'answer': {
+                'type': ['string', 'null'],
+                'anyOf': [{'$ref': '#/$defs/Answer'}, {'const': None}],
+            }
+        },
+        '$defs': {'Answer': {'type': 'string', 'pattern': '^ok$'}},
+        'required': ['answer'],
+    }
     body = {
         'model': 'mock-openai',
         'messages': [{'role': 'user', 'content': 'hi'}],
@@ -100,20 +110,31 @@ def test_forwards_response_format_json_schema():
             'json_schema': {'name': 'answer_schema', 'schema': schema, 'strict': True},
         },
     }
-    _, config = _run(body)
-    assert config.response_schema is not None
-    assert config.response_schema.name == 'answer_schema'
-    assert config.response_schema.json_schema.type == 'object'
-    assert config.response_schema.strict is True
+    _, upstream = _run(body)
+    assert upstream['response_format']['type'] == 'json_schema'
+    assert upstream['response_format']['json_schema']['name'] == 'answer_schema'
+    assert upstream['response_format']['json_schema']['strict'] is True
+    assert upstream['response_format']['json_schema']['schema'] == schema
+    assert upstream['top_k'] == 10
 
 
-def test_ignores_text_response_format_and_malformed_bias():
+@pytest.mark.parametrize(
+    ('response_format', 'logit_bias'),
+    [
+        ({'type': 'text'}, {'not-a-number': 1}),
+        ({'type': 'json_object'}, [10]),
+        ({'type': 'json_schema', 'json_schema': ['invalid envelope']}, {'42': 'Infinity'}),
+        ({'type': 'json_schema', 'json_schema': {'name': 'x', 'schema': {}, 'strict': []}}, None),
+    ],
+)
+def test_ignores_unsupported_formats_and_malformed_options(response_format: dict, logit_bias: object) -> None:
     body = {
         'model': 'mock-openai',
         'messages': [{'role': 'user', 'content': 'hi'}],
-        'response_format': {'type': 'text'},
-        'logit_bias': {'not-a-number': 1},
+        'response_format': response_format,
+        'logit_bias': logit_bias,
     }
-    _, config = _run(body)
-    assert config.response_schema is None
-    assert config.logit_bias is None
+    response, upstream = _run(body)
+    assert response['choices'][0]['message']['content'] == 'ok'
+    assert 'response_format' not in upstream
+    assert 'logit_bias' not in upstream

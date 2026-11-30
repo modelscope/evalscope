@@ -18,10 +18,11 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from aiohttp import web
+from pydantic import FiniteFloat, TypeAdapter, ValidationError
 
 from evalscope.api.model import GenerateConfig, Model, ResponseSchema
+from evalscope.api.model.generate_config import RawResponseSchema
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
-from evalscope.utils.json_schema import JSONSchema
 from evalscope.utils.logger import get_logger
 
 from ..runners.base import BridgeEndpoint
@@ -64,6 +65,8 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 _TRIAL_TOKEN_PREFIX = 'trial-'
+_OPENAI_PENALTY_TYPE = TypeAdapter(FiniteFloat)
+_OPENAI_LOGIT_BIAS_TYPE = TypeAdapter(Dict[int, FiniteFloat])
 
 #: Safe upper bound for ``max_tokens`` forwarded to upstream APIs.
 #: Some backends (e.g. DashScope) reject values above their own limit; agent
@@ -1108,29 +1111,32 @@ def _build_openai_generate_config(body: Dict[str, Any]) -> GenerateConfig:
         kwargs['seed'] = body['seed']
     if 'parallel_tool_calls' in body:
         kwargs['parallel_tool_calls'] = bool(body['parallel_tool_calls'])
-    if 'frequency_penalty' in body and body['frequency_penalty'] is not None:
-        kwargs['frequency_penalty'] = body['frequency_penalty']
-    if 'presence_penalty' in body and body['presence_penalty'] is not None:
-        kwargs['presence_penalty'] = body['presence_penalty']
-    if body.get('logit_bias'):
-        # JSON object keys are strings; GenerateConfig.logit_bias wants token ids.
+    for key, parser in (
+        ('frequency_penalty', _OPENAI_PENALTY_TYPE),
+        ('presence_penalty', _OPENAI_PENALTY_TYPE),
+        ('logit_bias', _OPENAI_LOGIT_BIAS_TYPE),
+    ):
+        value = body.get(key)
+        if value is None:
+            continue
         try:
-            kwargs['logit_bias'] = {int(token_id): float(bias) for token_id, bias in body['logit_bias'].items()}
-        except (TypeError, ValueError):
-            logger.warning(f'bridge: ignoring malformed logit_bias={body["logit_bias"]!r}')
+            kwargs[key] = parser.validate_python(value)
+        except ValidationError:
+            logger.warning(f'bridge: ignoring malformed {key}')
     response_format = body.get('response_format')
     if isinstance(response_format, dict) and response_format.get('type') == 'json_schema':
-        js = response_format.get('json_schema') or {}
-        schema = js.get('schema')
-        if isinstance(schema, dict) and js.get('name'):
+        schema_format = response_format.get('json_schema')
+        if not isinstance(schema_format, dict):
+            schema_format = {}
+        try:
             kwargs['response_schema'] = ResponseSchema(
-                name=str(js['name']),
-                json_schema=JSONSchema(**schema),
-                description=js.get('description'),
-                strict=js.get('strict'),
+                name=schema_format.get('name') or None,
+                json_schema=RawResponseSchema.model_validate(schema_format.get('schema')),
+                description=schema_format.get('description'),
+                strict=schema_format.get('strict'),
             )
-        else:
-            logger.warning(f'bridge: ignoring malformed response_format={response_format!r}')
+        except ValidationError:
+            logger.warning('bridge: ignoring malformed response_format')
     elif isinstance(response_format, dict) and response_format.get('type') not in (None, 'text', 'json_object'):
         logger.warning(f'bridge: unsupported response_format type {response_format.get("type")!r} - dropping')
     stop = body.get('stop')

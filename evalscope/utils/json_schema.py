@@ -22,7 +22,8 @@ from typing import (
     is_typeddict,
 )
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field, model_validator
+
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -33,10 +34,6 @@ JSONType = Literal['string', 'integer', 'number', 'boolean', 'array', 'object', 
 
 class JSONSchema(BaseModel):
     """JSON Schema for type."""
-    model_config = ConfigDict(extra='allow')
-    """Preserve unmodeled JSON Schema keywords (e.g. $defs, $ref, pattern,
-    oneOf, title) so client-supplied schemas round-trip losslessly instead of
-    being silently dropped by pydantic's default extra='ignore'."""
 
     type: Optional[JSONType] = Field(default=None)
     """JSON type of tool parameter."""
@@ -77,15 +74,7 @@ class JSONSchema(BaseModel):
         if isinstance(values, dict) and 'const' in values and 'enum' not in values:
             values['enum'] = [values['const']]
 
-
-        # The standard "type": ["string", "null"] form is not representable
-        # in the JSONType literal; rewrite it as an equivalent anyOf.
-        if isinstance(values, dict) and isinstance(values.get('type'), list):
-            values['anyOf'] = [{'type': t} for t in values['type']]
-            values['type'] = None
-
         # Nested schema fields are validated as JSONSchema instances themselves.
-
         # Recursing through arbitrary dictionaries would also rewrite literal
         # values in defaults and enums that happen to contain a 'type' key.
         if isinstance(values, dict) and isinstance(values.get('type'), str):
