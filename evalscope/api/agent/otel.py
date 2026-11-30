@@ -823,7 +823,9 @@ def load_otlp_trace_for_sample(
     many subsets contain this ``sample.id``. A sample id is unique only within
     its subset, so when the id appears in several subsets a bare
     ``<sample_id>.otlp.json`` cannot be bound unambiguously and is rejected;
-    name the file ``<subset>/<sample_id>.otlp.json`` instead.
+    ``<subset>/<sample_id>.otlp.json`` names the subset by its path, so the
+    sample id alone is enough. An explicit ``evalscope.subset`` tag that
+    disagrees with the path's subset is rejected.
 
     Raises:
         OTLPImportError: The export is missing, has no content, cannot be
@@ -840,12 +842,15 @@ def load_otlp_trace_for_sample(
     path = Path(config.trace_path)
     from_directory = path.is_dir()
     used_bare_id = False
+    path_identifies_subset = False
     if from_directory:
         resolved_path: Optional[Path] = None
         if subset is not None:
             subset_candidate = path / str(subset) / f'{sample.id}.otlp.json'
             if subset_candidate.exists():
                 resolved_path = subset_candidate
+                # ``<subset>/<id>.otlp.json`` names the subset by its path.
+                path_identifies_subset = True
         if resolved_path is None:
             bare_candidate = path / f'{sample.id}.otlp.json'
             if bare_candidate.exists():
@@ -892,18 +897,30 @@ def load_otlp_trace_for_sample(
     if sample.id is not None and tagged:
         expected = str(sample.id)
         subset_tagged = any(_span_attributes(span).get(config.subset_attribute) is not None for span in spans)
-        if subset is not None and subset_tagged:
-            # A single evaluated subset still shares sample ids with runs from
-            # other subsets in a tagged export (``--subset-list subset_a`` while
-            # the export holds subset_a *and* subset_b). Filter by subset
-            # whenever the export carries it, not only when this dataset repeats
-            # the id, or the other subset's run answers this sample.
-            expected_subset = str(subset)
+        if subset_tagged:
+            # The export tags the subset. Bind to it, but a tag that disagrees
+            # with the path's subset is a broken export: reject rather than pick.
+            tagged_subsets = {
+                str(value)
+                for span in spans
+                if (value := _span_attributes(span).get(config.subset_attribute)) is not None
+            }
+            if path_identifies_subset and subset is not None and str(subset) not in tagged_subsets:
+                raise OTLPImportError(
+                    f'Export at {path} is under subset {subset!r} but is tagged '
+                    f'{config.subset_attribute}={sorted(tagged_subsets)}; the path and the tag disagree'
+                )
+            if subset is not None:
+                expected_subset = str(subset)
+        elif path_identifies_subset:
+            # ``<subset>/<id>.otlp.json`` already names the subset, so the sample
+            # id alone is an unambiguous binding even without a subset attribute.
+            pass
         elif n_subsets_with_id > 1:
             raise OTLPImportError(
                 f'Sample id {sample.id!r} appears in {n_subsets_with_id} subsets but the export '
                 f'carries no {config.subset_attribute!r} attribute; cannot bind one run to subset '
-                f'{subset!r}. Tag each run with {config.subset_attribute!r} as well.'
+                f'{subset!r}. Use <subset>/<sample_id>.otlp.json or tag each run.'
             )
 
     # One export per sample unless the export is explicitly tagged: an untagged

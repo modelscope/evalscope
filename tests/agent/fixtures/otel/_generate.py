@@ -15,6 +15,13 @@ Requires the ``opentelemetry-sdk`` package. The generated JSON is committed,
 so running the test suite does **not** need the SDK, and ``pyproject.toml`` is
 unchanged (no new runtime dependency).
 
+**Pinned SDK version: ``opentelemetry-sdk==1.45.2``.** Older releases (e.g.
+1.38.0) drop the structured ``gen_ai.input.messages`` / ``gen_ai.output.messages``
+attributes on ``set_attribute`` (they only accept primitives / sequences of
+primitives), so regenerating there produces an empty message history. The
+structure-drift test therefore skips unless this exact version is installed;
+regenerate with ``pip install opentelemetry-sdk==1.45.2`` to reproduce.
+
 Timestamps are pinned so re-running the script produces a stable diff; the
 trace and span ids are random and are frozen once the files are committed.
 """

@@ -1670,6 +1670,93 @@ def test_multi_subset_export_without_subset_tag_is_rejected(tmp_path):
         )
 
 
+def test_subset_subdir_binds_without_a_subset_attribute(tmp_path):
+    """``<subset>/<id>.otlp.json`` names the subset; no attribute is required.
+
+    Sample ``0`` exists in ``subset_a`` and ``subset_b``, but the file lives
+    under ``subset_a/`` and carries only ``evalscope.sample_id=0``. The path
+    already disambiguates, so it must bind rather than reject.
+    """
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    payload = _export(
+        _chat_span(
+            'c1',
+            start=1,
+            end=2,
+            **{
+                'evalscope.sample_id': _str('0'),
+                'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+                'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part('answer_a')]}),
+            },
+        )
+    )
+    (tmp_path / 'subset_a').mkdir()
+    (tmp_path / 'subset_a' / '0.otlp.json').write_text(_json(payload))
+
+    result = load_otlp_trace_for_sample(
+        OTelTraceConfig(trace_path=str(tmp_path)),
+        SimpleNamespace(name='model'),
+        SimpleNamespace(id=0),
+        subset='subset_a',
+        n_subsets_with_id=2,
+    )
+    assert result.output.completion == 'answer_a'
+
+
+def test_subset_tag_conflicting_with_the_path_is_rejected(tmp_path):
+    """An explicit ``evalscope.subset`` that disagrees with the path fails."""
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    payload = _export(
+        _chat_span(
+            'c1',
+            start=1,
+            end=2,
+            **{
+                'evalscope.sample_id': _str('0'),
+                'evalscope.subset': _str('subset_b'),
+                'gen_ai.input.messages': _messages_attr({'role': 'user', 'parts': [_text_part('q')]}),
+                'gen_ai.output.messages': _messages_attr({'role': 'assistant', 'parts': [_text_part('answer_b')]}),
+            },
+        )
+    )
+    (tmp_path / 'subset_a').mkdir()
+    (tmp_path / 'subset_a' / '0.otlp.json').write_text(_json(payload))
+
+    with pytest.raises(OTLPImportError, match='the path and the tag disagree'):
+        load_otlp_trace_for_sample(
+            OTelTraceConfig(trace_path=str(tmp_path)),
+            SimpleNamespace(name='model'),
+            SimpleNamespace(id=0),
+            subset='subset_a',
+            n_subsets_with_id=2,
+        )
+
+
+def test_multi_dataset_task_is_rejected():
+    """Two datasets would bind the same traces/<subset>/<id>.otlp.json to each."""
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+    from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
+
+    adapter = object.__new__(DefaultDataAdapter)
+    adapter._task_config = SimpleNamespace(
+        agent_config=OTelTraceConfig(trace_path='/nonexistent'),
+        datasets=['dataset_a', 'dataset_b'],
+    )
+
+    with pytest.raises(OTLPImportError, match='one dataset per run'):
+        adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id=0))
+
+
 def test_single_evaluated_subset_does_not_take_another_subset_answer(tmp_path):
     """A single evaluated subset must filter by subset even when the id is unique.
 
@@ -1826,6 +1913,39 @@ def test_exporter_fixture_scores_known_answer_and_tool_result(tmp_path):
     assert metric.num_correct == 2
 
 
+def test_recorded_tool_result_is_required_for_a_correct_score():
+    """The recorded tool result reaches the scorer and changes the score.
+
+    The demo adapter's ``match_score`` needs ``reference in tool_results`` in
+    addition to ``reference in prediction``. Re-score the reconstructed messages
+    with the tool turn removed: the answer text still matches, but the score
+    drops to 0, so the tool result genuinely affects it.
+    """
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+    from evalscope.api.messages import ChatMessageTool
+
+    fixture_dir = Path(__file__).parent / 'fixtures' / 'otel'
+    result = load_otlp_trace_for_sample(
+        OTelTraceConfig(trace_path=str(fixture_dir)),
+        SimpleNamespace(name='model'),
+        SimpleNamespace(id=0),
+        n_subsets_with_id=1,
+    )
+
+    def _score(messages):
+        reference = 'rainy'
+        tool_results = [m.text for m in messages if isinstance(m, ChatMessageTool)]
+        return 1.0 if reference in (result.output.completion or '') and reference in tool_results else 0.0
+
+    assert _score(result.messages) == 1.0
+    without_tool = [m for m in result.messages if not isinstance(m, ChatMessageTool)]
+    assert _score(without_tool) == 0.0
+
+
 def test_native_path_is_untouched_when_otel_is_disabled():
     """With no otel_trace agent_config, the import dispatch returns None.
 
@@ -1872,8 +1992,24 @@ def _span_structure(payload):
     return sorted((span['name'], tuple(sorted(attr['key'] for attr in span.get('attributes', [])))) for span in spans)
 
 
+def _otel_sdk_version():
+    """Installed ``opentelemetry-sdk`` version, or ``None`` if absent."""
+    try:
+        from importlib.metadata import version
+
+        return version('opentelemetry-sdk')
+    except Exception:
+        return None
+
+
+#: The fixtures under ``fixtures/otel`` were generated with this SDK version;
+#: older releases drop the structured message attributes (see ``_generate.py``).
+_FIXTURE_SDK_VERSION = '1.45.2'
+
+
 @pytest.mark.skipif(
-    importlib.util.find_spec('opentelemetry.sdk') is None, reason='opentelemetry-sdk is not installed'
+    _otel_sdk_version() != _FIXTURE_SDK_VERSION,
+    reason=f'fixtures pinned to opentelemetry-sdk=={_FIXTURE_SDK_VERSION}',
 )
 def test_committed_fixture_stays_in_sync_with_the_generator():
     """Re-running the generator must reproduce the committed fixtures' structure.

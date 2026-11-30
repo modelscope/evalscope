@@ -569,12 +569,29 @@ class DefaultDataAdapter(DataAdapter):
         declares it in ``scoring_requires``; the mismatch is reported here,
         before any score exists.
         """
-        from evalscope.api.agent.otel import PROVIDABLE_EVIDENCE, load_otlp_trace_for_sample, missing_evidence_error
+        from evalscope.api.agent.otel import (
+            PROVIDABLE_EVIDENCE,
+            OTLPImportError,
+            load_otlp_trace_for_sample,
+            missing_evidence_error,
+        )
         from evalscope.api.agent.otel_config import OTelTraceConfig
 
         ac = self._task_config.agent_config if self._task_config is not None else None
         if not isinstance(ac, OTelTraceConfig):
             return None
+
+        # Each dataset runs its own evaluator over the same ``trace_path``, so a
+        # ``<subset>/<sample_id>.otlp.json`` would bind the same file to a sample
+        # in every dataset. v1 scores one dataset per run; reject the ambiguity
+        # before any sample is predicted.
+        datasets = getattr(self._task_config, 'datasets', None) if self._task_config is not None else None
+        if datasets is not None and len(datasets) > 1:
+            raise OTLPImportError(
+                f'OTel trace import supports one dataset per run; this task evaluates {len(datasets)} '
+                f'datasets ({list(datasets)}), so traces/<subset>/<sample_id>.otlp.json would bind the '
+                f'same file to a sample in each. Run each dataset as its own task.'
+            )
 
         required = tuple(getattr(self, 'scoring_requires', ()) or ())
         missing = [requirement for requirement in required if requirement not in PROVIDABLE_EVIDENCE]
