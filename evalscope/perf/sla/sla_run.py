@@ -29,24 +29,31 @@ SLA_METRIC_FIELDS: Dict[str, str] = {
     'rps': Metrics.REQUEST_THROUGHPUT,
     'tps': Metrics.OUTPUT_TOKEN_THROUGHPUT,
     'p99_latency': PercentileMetrics.LATENCY,
+    'p95_latency': PercentileMetrics.LATENCY,
     'p99_ttft': PercentileMetrics.TTFT,
+    'p95_ttft': PercentileMetrics.TTFT,
     'p90_ttft': PercentileMetrics.TTFT,
     'p50_ttft': PercentileMetrics.TTFT,
     'p99_tpot': PercentileMetrics.TPOT,
+    'p95_tpot': PercentileMetrics.TPOT,
     'p90_tpot': PercentileMetrics.TPOT,
     'p50_tpot': PercentileMetrics.TPOT,
+    'success_rate': 'success_rate',
 }
 
 _PERCENTILE_METRICS = {
     'p99_latency': ('99%', PercentileMetrics.LATENCY, 'latency'),
+    'p95_latency': ('95%', PercentileMetrics.LATENCY, 'latency'),
     'p99_ttft': ('99%', PercentileMetrics.TTFT, 'ttft'),
+    'p95_ttft': ('95%', PercentileMetrics.TTFT, 'ttft'),
     'p90_ttft': ('90%', PercentileMetrics.TTFT, 'ttft'),
     'p50_ttft': ('50%', PercentileMetrics.TTFT, 'ttft'),
     'p99_tpot': ('99%', PercentileMetrics.TPOT, 'tpot'),
+    'p95_tpot': ('95%', PercentileMetrics.TPOT, 'tpot'),
     'p90_tpot': ('90%', PercentileMetrics.TPOT, 'tpot'),
     'p50_tpot': ('50%', PercentileMetrics.TPOT, 'tpot'),
 }
-_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'rps'}
+_EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
 _RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
     Metrics.TOTAL_REQUESTS,
@@ -137,6 +144,13 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
                 value = column[index] if index < len(column) else None
         if _is_finite_number(value):
             values[name] = float(value)
+
+    # success_rate is derived from request counts, not stored as a metric field.
+    if 'success_rate' in SLA_METRIC_FIELDS:
+        total, succeeded = _request_counts(results)
+        if total > 0:
+            values['success_rate'] = succeeded / total * 100
+
     return values
 
 
@@ -169,12 +183,18 @@ def check_sla(
     succeed = raw_metrics.get(Metrics.SUCCEED_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
     total = raw_metrics.get(Metrics.TOTAL_REQUESTS, 0) if isinstance(raw_metrics, dict) else 0
 
-    if not _is_finite_number(total) or not _is_finite_number(succeed) or total <= 0 or succeed != total:
-        success_rate = (
-            succeed / total * 100 if _is_finite_number(total) and total > 0 and _is_finite_number(succeed) else 0.0
-        )
-        logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+    if not _is_finite_number(total) or not _is_finite_number(succeed) or total <= 0:
+        logger.warning(f'{prefix}SLA Check: invalid request counts (total={total}, succeed={succeed}) | FAILED')
         return False
+
+    has_success_rate_criteria = any('success_rate' in group for group in sla_criteria)
+
+    if not has_success_rate_criteria:
+        # No success_rate criterion: enforce the default 100% gate.
+        if succeed != total:
+            success_rate = succeed / total * 100
+            logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+            return False
 
     if not sla_criteria:
         return True
@@ -354,7 +374,10 @@ class SLAAutoTuner:
             total, succeeded = _request_counts(run_result)
             total_requests += total
             succeeded_requests += succeeded
-            if not total or succeeded != total:
+            if not total:
+                request_gate_passed = False
+                reasons.append(f'run {i + 1}: {total} total requests')
+            elif succeeded != total and 'success_rate' not in self.metric_names:
                 request_gate_passed = False
                 reasons.append(f'run {i + 1}: {succeeded}/{total} requests succeeded')
             values = get_metric_values(run_result)
