@@ -24,25 +24,27 @@ JSON output is a name-sorted array containing `name`, `pretty_name`, `category`,
 produces `[]`, without a table or a trailing total, so scripts can parse stdout
 directly. The default text format remains a human-readable table.
 
-### Export detailed metadata for selected benchmarks
+## Export details for specific benchmarks
 
-Use JSON Lines to read detailed metadata for several explicit benchmark names:
+To export details such as subset names and metrics for both MMLU and GSM8K, run
+the following command.
 
 ```bash
 evalscope benchmark-info mmlu gsm8k --format jsonl > benchmarks.jsonl
 ```
 
-Each line is one JSON object, in the requested order, using the same payload as
-single-benchmark `--format json` (persisted metadata when available, otherwise
-adapter metadata). Unlike the catalog's counts, this includes subset names and
-metric configurations. These are benchmark defaults, not resolved runtime settings.
-Existing JSON output is unchanged. No datasets are loaded or evaluations run;
-the selected adapters' optional dependencies are still required.
+The resulting `benchmarks.jsonl` file contains one JSON object per line, with
+MMLU first and GSM8K second. Each line contains the same benchmark defaults you
+would see by running `--format json` for that benchmark on its own.
 
-JSONL requires explicit names and cannot be combined with `--all`, `--list`,
-`--tag`, `--update`, `--compute-stats`, `--translate`, `--force`, `--generate-docs`,
-or `--update-index`. Errors go to stderr and return a nonzero exit status; if a
-later name fails, stdout may already contain records for earlier names.
+To find benchmark names, run `evalscope benchmark-info --list` first, then put
+the names you want in the export command. Run catalog and documentation options
+such as `--list`, `--all`, `--tag`, and `--update` separately.
+
+The command only reads benchmark metadata. An unknown name or a missing Python
+dependency produces an error and a nonzero exit status. Earlier records may
+already be in the file, so check that the command succeeded before using the
+file in a script.
 
 :::{toctree}
 :maxdepth: 2
