@@ -376,6 +376,9 @@ METRIC_DEFINITIONS.update(
         'catch_rate': MetricEntry(baseline='quality.recall.ratio', metric_name='Catch Rate @ 1% FPR'),
         # TableBench's primary metric is the official Mix_Metric (EM / EM±10% / ROUGE-L mix).
         'mix_metric': MetricEntry(baseline='quality.score.ratio', metric_name='Mix Metric'),
+        'cross_specification': MetricEntry(
+            baseline='quality.score.ratio', metric_name='Cross-specification Consistency'
+        ),
         # FinQA: the predicted program's result equals the gold answer / the program equals the gold program.
         'execution_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Execution Accuracy'),
         'program_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Program Accuracy'),
@@ -531,6 +534,7 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
     # HealthBench's overall rubric score is a clipped ratio. The generic name carries no shared unit.
     ('health_bench', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('omnicompass_vl', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),

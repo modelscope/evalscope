@@ -54,6 +54,7 @@
 | `omni_bench` | [OmniBench](../../benchmarks/omni_bench.md) | `Knowledge`, `MCQ`, `MultiModal` |
 | `omni_doc_bench` | [OmniDocBench](../../benchmarks/omni_doc_bench.md) | `Knowledge`, `MultiModal`, `QA` |
 | `omni_doc_bench_v1_6` | [OmniDocBench-v1.6](../../benchmarks/omni_doc_bench_v1_6.md) | `Knowledge`, `MultiModal`, `QA` |
+| `omnicompass_vl` | [OmniCompass-VL](../../benchmarks/omnicompass_vl.md) | `MultiModal`, `Video` |
 | `perception_bench` | [PerceptionBench](../../benchmarks/perception_bench.md) | `MultiModal`, `QA` |
 | `phyx_mc` | [PhyX-MC](../../benchmarks/phyx_mc.md) | `MCQ`, `MultiModal`, `Reasoning` |
 | `phyx_oe` | [PhyX-OE](../../benchmarks/phyx_oe.md) | `MultiModal`, `QA`, `Reasoning` |
@@ -137,6 +138,7 @@
 ../../benchmarks/omni_bench.md
 ../../benchmarks/omni_doc_bench.md
 ../../benchmarks/omni_doc_bench_v1_6.md
+../../benchmarks/omnicompass_vl.md
 ../../benchmarks/perception_bench.md
 ../../benchmarks/phyx_mc.md
 ../../benchmarks/phyx_oe.md
