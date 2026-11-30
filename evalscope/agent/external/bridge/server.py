@@ -21,6 +21,7 @@ from aiohttp import web
 
 from evalscope.api.model import GenerateConfig, Model, ResponseSchema
 from evalscope.utils.json_schema import JSONSchema
+from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
 from evalscope.utils.logger import get_logger
 
 from ..runners.base import BridgeEndpoint
