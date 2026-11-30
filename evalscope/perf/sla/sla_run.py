@@ -146,10 +146,18 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
             values[name] = float(value)
 
     # success_rate is derived from request counts, not stored as a metric field.
+    # Use _is_finite_number (not _request_counts) because average_results may
+    # return float counts (e.g. 8.0) after multi-run averaging, which
+    # _request_counts rejects via isinstance(value, int).
     if 'success_rate' in SLA_METRIC_FIELDS:
-        total, succeeded = _request_counts(results)
-        if total > 0:
-            values['success_rate'] = succeeded / total * 100
+        raw = results.get('metrics', {})
+        if isinstance(raw, BenchmarkSummary):
+            raw = raw.model_dump(by_alias=True, exclude_unset=True)
+        if isinstance(raw, dict):
+            t = raw.get(Metrics.TOTAL_REQUESTS)
+            s = raw.get(Metrics.SUCCEED_REQUESTS)
+            if _is_finite_number(t) and _is_finite_number(s) and t > 0:
+                values['success_rate'] = s / t * 100
 
     return values
 
@@ -588,7 +596,8 @@ class SLAAutoTuner:
             note = f'Best observed {opt_metric}: {_format_sla_value(opt_metric, best_metric_val)}'
         else:
             best_sla_val, best_metric_val = None, None
-            note = 'No run passed the 100% success gate with the required metric'
+            gate_desc = 'success_rate >= threshold' if 'success_rate' in self.metric_names else '100% success gate'
+            note = f'No run passed the {gate_desc} with the required metric'
         self._record_selection(
             criteria={opt_metric: opt_mode},
             mode=opt_mode,

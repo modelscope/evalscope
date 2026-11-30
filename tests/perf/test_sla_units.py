@@ -199,3 +199,49 @@ class TestSLASuccessRateCriterion(unittest.TestCase):
         }
         self.assertTrue(check_sla(results, parse_sla_params('[{"success_rate": ">=95%", "p95_ttft": "<=50ms"}]')))
         self.assertFalse(check_sla(results, parse_sla_params('[{"success_rate": ">=99%", "p95_ttft": "<=50ms"}]')))
+
+
+class TestSLASuccessRateFloatCounts(unittest.TestCase):
+    """success_rate must work when request counts are floats from average_results."""
+
+    def test_success_rate_with_float_counts(self):
+        """average_results returns float counts (e.g. 8.0); success_rate must still work."""
+        results = {
+            'metrics': {
+                Metrics.TOTAL_REQUESTS: 10.0,
+                Metrics.SUCCEED_REQUESTS: 9.0,
+                Metrics.FAILED_REQUESTS: 1.0,
+            },
+            'percentiles': {},
+        }
+        values = get_metric_values(results)
+        self.assertIn('success_rate', values)
+        self.assertAlmostEqual(values['success_rate'], 90.0)
+
+    def test_success_rate_with_averaged_results(self):
+        """Simulate average_results across multiple runs with float counts."""
+        from evalscope.perf.utils.db_util import average_results
+        runs = [
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 10, Metrics.FAILED_REQUESTS: 0}, 'percentiles': {}},
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 9, Metrics.FAILED_REQUESTS: 1}, 'percentiles': {}},
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 10, Metrics.FAILED_REQUESTS: 0}, 'percentiles': {}},
+        ]
+        averaged = average_results(runs)
+        values = get_metric_values(averaged)
+        self.assertIn('success_rate', values)
+        # (10+9+10) / (10+10+10) = 29/30 = 96.67%
+        self.assertAlmostEqual(values['success_rate'], 96.667, places=1)
+
+    def test_check_sla_with_averaged_float_counts(self):
+        """check_sla with success_rate criterion and float counts from averaging."""
+        from evalscope.perf.utils.db_util import average_results
+        runs = [
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 10, Metrics.FAILED_REQUESTS: 0}, 'percentiles': {}},
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 9, Metrics.FAILED_REQUESTS: 1}, 'percentiles': {}},
+            {'metrics': {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: 10, Metrics.FAILED_REQUESTS: 0}, 'percentiles': {}},
+        ]
+        averaged = average_results(runs)
+        # 96.67% should pass >=95%
+        self.assertTrue(check_sla(averaged, parse_sla_params('[{"success_rate": ">=95%"}]')))
+        # 96.67% should fail >=99%
+        self.assertFalse(check_sla(averaged, parse_sla_params('[{"success_rate": ">=99%"}]')))
