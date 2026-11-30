@@ -472,8 +472,11 @@ class SLAAutoTuner:
             logger.warning(f'[{selector}] SLA Check: 0 total requests | FAILED')
             return False
         return _check_criteria(
-            probe.metric_values, criteria, f'[{selector}] ',
-            succeed=probe.succeeded_requests, total=probe.total_requests,
+            probe.metric_values,
+            criteria,
+            f'[{selector}] ',
+            succeed=probe.succeeded_requests,
+            total=probe.total_requests,
         )
 
     @staticmethod
