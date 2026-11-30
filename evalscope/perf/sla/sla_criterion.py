@@ -49,7 +49,7 @@ def _resolve_target(text: str, field_key: Optional[str], value_str: str) -> Tupl
 
     raw_unit = get_semantics_resolver().resolve_perf_field(field_key).semantics.raw_unit or ''
     # 'success_rate' is a 0-100 percentage; accept a trailing '%' suffix without scaling.
-    if suffix == '%' and not raw_unit:
+    if field_key == 'success_rate' and suffix == '%':
         return number, f'{number:g}%'
     if suffix and suffix != raw_unit:
         number *= _scale_to_raw_unit(suffix, raw_unit, value_str)
