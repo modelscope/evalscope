@@ -123,11 +123,15 @@ def test_zero_ground_truth_stays_exact() -> None:
 @pytest.mark.parametrize(('reply', 'reference'), [
     ('-7', '7'),
     ('I counted −7 boxes.', '7'),
+    ('一共有－７个。', '7'),
     ('**7.9**', '7'),
     ('0.5', '0'),
     ('.5', '5'),
     ('7e-1', '7'),
     ('7.e-1', '7'),
+    ('7 / 2', '7'),
+    ('0,5', '0'),
+    ('1,234', '1'),
     ('I counted 7.9 initially, then 7.', '7'),
 ])
 def test_invalid_first_count_cannot_become_a_matching_integer(reply: str, reference: str) -> None:
@@ -136,6 +140,8 @@ def test_invalid_first_count_cannot_become_a_matching_integer(reply: str, refere
 
 def test_integer_valued_first_count_preserves_integer_scoring() -> None:
     assert parse_count('I counted +12.00 boxes, then 15.') == 12
+    assert parse_count('I counted 1,234.00 boxes.') == 1234
+    assert parse_count('7, 9, or 12 boxes') == 7
     assert _score('**0.0**', '0') == {'acc': 1.0, 'relaxed_acc': 1.0}
     assert _score('105.', '100') == {'acc': 0.0, 'relaxed_acc': 1.0}
 

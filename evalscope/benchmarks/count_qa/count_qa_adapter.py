@@ -41,10 +41,11 @@ well-separated objects.
 - Secondary metric: **relaxed_acc** — the paper's Relaxed Accuracy, counting a prediction correct
   when it is within 5% of the ground truth
 - The paper's system prompt is used as-is; it constrains the reply to a bare integer
-- Answer parsing takes the reply if it is already an integer, otherwise its first integer — the
-  rule the paper states for its rewriter LLM. A reply with no digit scores 0, so `max_tokens` must
-  leave the model room to reach its answer; a model that narrates its count ("row 1 has 3 ...") is
-  scored on the first number it mentions rather than on its stated total
+- EvalScope deterministically examines the first numeric value in the reply. It accepts nonnegative
+  whole counts, including forms such as `7.00` and `1,234`. Missing values, negative values,
+  non-integral decimals, fractions, exponent notation, and malformed comma grouping score 0 on both
+  metrics. Later numbers are ignored. The paper uses a rewriter LLM to extract the first numeric
+  value from verbose replies.
 - Scoring is deterministic arithmetic and needs no LLM judge: keep `judge.strategy` at `rule` or
   `auto`, since `llm` replaces both metrics with a generic judge score. To read a different number
   out of a model that ignores the output format, prepend a per-run filter such as
@@ -65,7 +66,12 @@ SYSTEM_PROMPT = (
 # Tolerance of the paper's Relaxed Accuracy metric.
 RELAXED_TOLERANCE = 0.05
 
-_NUMBER_PATTERN = re.compile(r'[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)(?P<exponent>[eE][+\-−]?\d+)?')
+_NUMBER_PUNCTUATION = str.maketrans('−－＋．，／⁄', '--+.,//')
+_NUMBER_PATTERN = re.compile(
+    r'[+-]?(?:(?P<integer>\d+(?:,\d+)*)(?:\.\d*)?|\.\d+)'
+    r'(?P<unsupported_suffix>[eE][+-]?\d+|[ \t]*/[ \t]*[+-]?\d+)?'
+)
+_GROUPED_INTEGER_PATTERN = re.compile(r'\d{1,3}(?:,\d{3})+')
 
 
 def parse_count(prediction: str) -> Optional[int]:
@@ -74,10 +80,13 @@ def parse_count(prediction: str) -> Optional[int]:
     Accept a first integer or fixed-point value that represents a nonnegative whole count.
     A missing or invalid first value yields no count, even if a later integer is present.
     """
-    match = _NUMBER_PATTERN.search(prediction)
-    if match is None or match.group('exponent'):
+    match = _NUMBER_PATTERN.search(prediction.translate(_NUMBER_PUNCTUATION))
+    if match is None or match.group('unsupported_suffix'):
         return None
-    value = Decimal(match.group().replace('−', '-'))
+    integer = match.group('integer')
+    if integer and ',' in integer and not _GROUPED_INTEGER_PATTERN.fullmatch(integer):
+        return None
+    value = Decimal(match.group().replace(',', ''))
     if value < 0 or value != value.to_integral_value():
         return None
     return int(value)
