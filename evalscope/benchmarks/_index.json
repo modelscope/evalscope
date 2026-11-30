@@ -31,6 +31,7 @@
  "bc2gm": "evalscope.benchmarks.ner.bc2gm_adapter",
  "bc4chemd": "evalscope.benchmarks.ner.bc4chemd_adapter",
  "bc5cdr": "evalscope.benchmarks.ner.bc5cdr_adapter",
+ "beam": "evalscope.benchmarks.beam.beam_adapter",
  "bfcl_v3": "evalscope.benchmarks.bfcl.v3.bfcl_v3_adapter",
  "bfcl_v4": "evalscope.benchmarks.bfcl.v4.bfcl_v4_adapter",
  "bhasha_bench_multi_ayur": "evalscope.benchmarks.bhasha_bench_multi.bhasha_bench_multi_adapter",

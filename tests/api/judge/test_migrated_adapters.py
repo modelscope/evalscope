@@ -30,6 +30,35 @@ class TransportFailingJudge(ScriptedJudge):
 
 
 @pytest.mark.parametrize(
+    ('ability', 'replies', 'expected'),
+    [
+        ('abstention', ['{"score": 1.0}', '{"score": 0.5}'], 0.75),
+        ('abstention', ['{"score": 0.7}'], None),
+        ('abstention', ['not JSON'], None),
+        ('abstention', ['[ERROR] judge transport unavailable'], None),
+        ('event_ordering', ['{"same_event": true}', 'not used', 'not used', '{"same_event": true}'], 1.0),
+        ('event_ordering', ['{"same_event": false}', '{"same_event": true}', '{"same_event": true}', 'not used'], 0.0),
+        ('event_ordering', ['cannot decide', '{"same_event": true}', '{"same_event": true}', 'not used'], None),
+    ],
+)
+def test_beam_contract(ability: str, replies: list[str], expected: float | None) -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    adapter.llm_judge = ScriptedJudge(replies)
+    state = make_state('First event\nSecond event', '')
+    state.metadata = {'ability': ability, 'rubric': ['First event', 'Second event']}
+
+    scored = adapter.calculate_metrics(state)
+
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.main_value == expected
+        aggregates = adapter.aggregate_scores([scored])
+        assert [(item.dimensions['ability'], item.num) for item in aggregates] == [('all', 1), (ability, 1)]
+
+
+@pytest.mark.parametrize(
     ('replies', 'expected'),
     [
         (['{"answer":"yes"}', '{"answer":"no"}'], 0.0),
