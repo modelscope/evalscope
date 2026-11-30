@@ -169,17 +169,50 @@ def test_failed_requests_exclude_only_that_pressure_from_run_statistics() -> Non
     assert len(format_run_statistics(result).splitlines()) == 3
 
 
-@pytest.mark.parametrize('criterion', [{'tps': 'max'}, {'avg_latency': '<=1s'}])
-def test_missing_request_counts_cannot_pass_on_other_runs_counts(criterion) -> None:
-    missing_counts = _result(0.04)
-    del missing_counts['metrics'][Metrics.TOTAL_REQUESTS]
-    attempts = iter((_result(0.04), missing_counts))
+@pytest.mark.parametrize('criterion', [{'tps': 'max'}, {'avg_latency': '<=1s'}, {'success_rate': '>=95%'}])
+@pytest.mark.parametrize('missing_total', [False, True])
+def test_unusable_request_counts_cannot_pass_on_other_runs_counts(criterion: dict, missing_total: bool) -> None:
+    unusable = _result(0.04, succeeded=0, total=0)
+    if missing_total:
+        del unusable['metrics'][Metrics.TOTAL_REQUESTS]
+    attempts = iter((_result(0.04), unusable))
     result = _tune({1: lambda: next(attempts)}, [criterion], runs=2)
     probe = result.probes[0]
     assert (probe.succeeded_requests, probe.total_requests) == (4, 4)
     assert not probe.request_gate_passed
     assert not probe.valid
+    assert not probe.group_passes['1']
     assert result.selections[0].selected_value is None
+
+
+def test_success_rate_uses_total_counts_and_only_relaxes_its_group() -> None:
+    attempts = iter((_result(0.04, succeeded=98, total=100), _result(0.04, succeeded=1, total=2)))
+    result = _tune({1: lambda: next(attempts)}, [{'avg_latency': '<=1s'}, {'success_rate': '>=95%'}], runs=2)
+
+    probe = result.probes[0]
+    assert probe.metric_values['success_rate'] == probe.success_rate == pytest.approx(99 / 102 * 100)
+    assert not probe.request_gate_passed
+    assert probe.valid
+    assert probe.group_passes == {'1': False, '2': True}
+    assert probe.statistics['success_rate'].n == 2
+    assert [selection.selected_value for selection in result.selections] == [None, 1]
+    assert '99/102' in format_sla_tables(result)
+
+
+@pytest.mark.parametrize(('total', 'succeeded'), [(10, -1), (10, 11), (10, None)])
+def test_success_rate_requires_valid_counts(total: int, succeeded: int | None) -> None:
+    result = _result(0.04)
+    result['metrics'].update({Metrics.TOTAL_REQUESTS: total, Metrics.SUCCEED_REQUESTS: succeeded})
+    assert not check_sla(result, parse_sla_params([{'success_rate': '>=0%'}]))
+
+
+def test_success_rate_optimization_uses_the_same_eligibility_as_the_report() -> None:
+    values = {n: _result(0.04, succeeded=succeeded, total=100) for n, succeeded in enumerate((85, 95, 90), start=1)}
+    result = _tune(values, [{'success_rate': 'max'}], start=2)
+
+    assert result.selections[0].selected_value == 2
+    assert result.selections[0].observed_metric == 95.0
+    assert all(probe.valid and probe.group_passes['1'] for probe in result.probes)
 
 
 def test_optimization_searches_below_a_failed_start() -> None:
