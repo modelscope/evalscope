@@ -118,7 +118,8 @@ def missing_evidence_error(benchmark: str, missing: List[str]) -> 'OTLPImportErr
     return OTLPImportError(
         f'{benchmark} needs {missing!r}, which a static trace cannot provide; OTel import '
         f'supports benchmarks whose scorer consumes messages + trace only '
-        f'(providable: {sorted(PROVIDABLE_EVIDENCE)})'
+        f'(providable: {sorted(PROVIDABLE_EVIDENCE)}). If this scorer needs only the saved '
+        f'messages and trace, set ``scoring_requires = ()``.'
     )
 
 

@@ -43,8 +43,11 @@ class AgentAdapter(DefaultDataAdapter):
 
     #: Evidence this benchmark's scorer needs beyond the trajectory itself.
     #: A static OTel trace can provide only ``messages`` and ``trace``; anything
-    #: else (``sandbox``, ``submission``) is reported before evaluation starts.
-    scoring_requires: Tuple[str, ...] = ()
+    #: else is reported before evaluation starts. Agent benchmarks almost always
+    #: score from live-run state (a verifier result, a sandbox artifact, the
+    #: submission), so this defaults to requiring it: a subclass that genuinely
+    #: scores from messages + trace alone opts out with ``scoring_requires = ()``.
+    scoring_requires: Tuple[str, ...] = ('benchmark_metadata',)
 
     pass
 

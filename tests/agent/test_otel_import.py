@@ -717,6 +717,36 @@ def test_benchmark_requiring_unprovable_evidence_is_rejected_before_scoring():
         adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id=0))
 
 
+def test_agent_adapter_is_fail_closed_for_otel_by_default():
+    """An AgentAdapter that does not opt out is rejected, not silently scored.
+
+    Built-in agent benchmarks score from live-run state (verifier, sandbox,
+    submission), so the default must reject ``otel_trace``; a subclass that
+    scores from messages + trace alone opts out with ``scoring_requires = ()``.
+    """
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+    from evalscope.api.benchmark.adapters.agent_adapter import AgentAdapter
+
+    def _raise(adapter):
+        return adapter._maybe_import_otel_trace(SimpleNamespace(name='model'), SimpleNamespace(id=0))
+
+    strict = object.__new__(AgentAdapter)
+    strict._task_config = SimpleNamespace(agent_config=OTelTraceConfig(trace_path='/nonexistent'))
+    with pytest.raises(OTLPImportError, match='scoring_requires = '):
+        _raise(strict)
+
+    class _OptOut(AgentAdapter):
+        scoring_requires = ()
+
+    opt_out = object.__new__(_OptOut)
+    opt_out._task_config = SimpleNamespace(agent_config=OTelTraceConfig(trace_path='/nonexistent'))
+    # Opted out -> it proceeds to the loader and fails on the missing file instead.
+    with pytest.raises(OTLPImportError, match='not found|No OTLP export'):
+        _raise(opt_out)
+
+
 def test_benchmarks_with_live_only_metadata_declare_the_dependency():
     """Scorers reading metadata written by ``_on_inference`` must reject OTel.
 
@@ -1754,6 +1784,9 @@ def test_exporter_fixture_scores_known_answer_and_tool_result(tmp_path):
         )
     )
     class _OtelFixtureAdapter(AgentAdapter):
+
+        #: Scores from the saved messages + tool result only.
+        scoring_requires = ()
 
         def load(self):
             return DatasetDict(

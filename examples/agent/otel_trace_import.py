@@ -44,6 +44,10 @@ FIXTURES = Path(__file__).resolve().parents[2] / 'tests' / 'agent' / 'fixtures' 
 class OTelTraceDemoAdapter(AgentAdapter):
     """Two samples; each expects the answer the recorded run produced."""
 
+    #: This scorer reads only the saved messages (the final answer and the tool
+    #: result), which a static trace provides; opt out of the stricter default.
+    scoring_requires = ()
+
     def load(self):
         # Sample.id is an integer; the export is ``<id>.otlp.json``.
         return DatasetDict(
