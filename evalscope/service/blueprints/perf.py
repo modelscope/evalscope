@@ -204,7 +204,11 @@ def run_performance_test():
             error_msg = 'All requests failed. Check the task log for details.'
             finish_task(task_id, 'error')
             logger.error(f'[{task_id}] Task failed: {error_msg}')
-            return jsonify({'status': 'error', 'task_id': task_id, 'error': error_msg}), 500
+            body = {'status': 'error', 'task_id': task_id, 'error': error_msg}
+            if isinstance(result, SLAResult):
+                body['result'] = serialized
+                body['table'] = _build_perf_table(result, api_type=perf_args.api)
+            return jsonify(body), 500
         table_str = _build_perf_table(result, api_type=perf_args.api)
         finish_task(task_id, 'completed')
         logger.info(f'[{task_id}] Task completed successfully')

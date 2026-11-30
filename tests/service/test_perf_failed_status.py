@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 pytest.importorskip('flask')
 
 from evalscope.perf.arguments import Arguments as PerfArguments
+from evalscope.perf.sla.sla_models import SLAProbe
+from evalscope.perf.sla.sla_run import SLAResult
 from evalscope.service.app import create_app
 
 
@@ -37,3 +40,58 @@ def test_invoke_status_reflects_request_outcomes(tmp_path, result, status) -> No
         )
     assert response.get_json()['status'] == status
     finish.assert_called_once_with('task-1', status)
+
+
+@pytest.mark.parametrize('sla', [False, True])
+def test_failed_invoke_preserves_diagnostics(tmp_path: Path, sla: bool) -> None:
+    client = create_app(outputs=str(tmp_path)).test_client()
+    run = _run(2, 0)
+    result = {'parallel_1': run}
+    payload = {'model': 'mock', 'url': 'http://example.test/v1/chat/completions'}
+    if sla:
+        payload.update(sla_auto_tune=True, sla_params=[{'p99_latency': '<=1s'}])
+        result = SLAResult(
+            result,
+            probes=[
+                SLAProbe(
+                    value=1,
+                    averaged_result=run,
+                    total_requests=2,
+                    succeeded_requests=0,
+                    success_rate=0,
+                    request_gate_passed=False,
+                    valid=False,
+                )
+            ],
+            selections=[],
+        )
+    else:
+        report = tmp_path / 'failed-task' / 'perf' / 'perf_report.html'
+        report.parent.mkdir(parents=True)
+        report.write_text('<html>Benchmark report</html>', encoding='utf-8')
+
+    with (
+        mock.patch('evalscope.service.blueprints.perf.OUTPUT_DIR', str(tmp_path)),
+        mock.patch('evalscope.service.blueprints.tasks.OUTPUT_DIR', str(tmp_path)),
+        mock.patch('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path)),
+        mock.patch('evalscope.service.blueprints.perf.run_in_subprocess', return_value=result),
+    ):
+        response = client.post(
+            '/api/v1/perf/invoke',
+            headers={'EvalScope-Task-Id': 'failed-task'},
+            json=payload,
+        )
+        task = client.get('/api/v1/tasks/failed-task')
+
+    assert response.status_code == 500
+    body = response.get_json()
+    assert body['status'] == 'error'
+    assert task.status_code == 200
+    task_info = task.get_json()
+    assert task_info['status'] == 'error'
+    if sla:
+        assert body['result'] == {'parallel_1': run}
+        assert '0/2' in body['table']
+        assert 'FAILED' in body['table']
+    else:
+        assert task_info['html_report_url'] == '/api/v1/perf/report?task_id=failed-task'
