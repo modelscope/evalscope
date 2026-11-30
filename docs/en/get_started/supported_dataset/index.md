@@ -24,6 +24,26 @@ JSON output is a name-sorted array containing `name`, `pretty_name`, `category`,
 produces `[]`, without a table or a trailing total, so scripts can parse stdout
 directly. The default text format remains a human-readable table.
 
+### Export detailed metadata for selected benchmarks
+
+Use JSON Lines to read detailed metadata for several explicit benchmark names:
+
+```bash
+evalscope benchmark-info mmlu gsm8k --format jsonl > benchmarks.jsonl
+```
+
+Each line is one JSON object, in the requested order, using the same payload as
+single-benchmark `--format json` (persisted metadata when available, otherwise
+adapter metadata). Unlike the catalog's counts, this includes subset names and
+metric configurations. These are benchmark defaults, not resolved runtime settings.
+Existing JSON output is unchanged. No datasets are loaded or evaluations run;
+the selected adapters' optional dependencies are still required.
+
+JSONL requires explicit names and cannot be combined with `--all`, `--list`,
+`--tag`, `--update`, `--compute-stats`, `--translate`, `--force`, `--generate-docs`,
+or `--update-index`. Errors go to stderr and return a nonzero exit status; if a
+later name fails, stdout may already contain records for earlier names.
+
 :::{toctree}
 :maxdepth: 2
 
