@@ -113,6 +113,10 @@ def test_nested_markup_keeps_existing_alignment_fallback() -> None:
         ('<person> Alice </person>', ['AliceX', 'Alice'], ['O', 'B-PER']),
         ('<person> Ann </person>', ['Ann', 'met', 'Ann'], ['O', 'O', 'O']),
         ('<person> Ann </person> left', ['Ann', 'met', 'Ann', 'left'], ['O', 'O', 'B-PER', 'O']),
+        ('<person> Ann </person> left', ['Ann', 'leftward', 'and', 'met', 'Ann'], ['O', 'O', 'O', 'O', 'O']),
+        ('<person> Ann </person> left', ['Ann', 'left', 'and', 'met', 'Ann'], ['B-PER', 'O', 'O', 'O', 'O']),
+        ('call <person> Ann </person>', ['Ann', 'asked', 'to', 'recall', 'Ann'], ['O', 'O', 'O', 'O', 'O']),
+        ('call <person> Ann </person>', ['Ann', 'asked', 'to', 'call', 'Ann'], ['O', 'O', 'O', 'O', 'B-PER']),
         ('<person> Ali </person>', ['Alice', 'won'], ['O', 'O']),
     ],
 )

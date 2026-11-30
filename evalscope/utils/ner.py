@@ -239,12 +239,17 @@ def _find_token_aligned(
     ]
     before, after = context_before.strip(), context_after.strip()
     if len(candidates) > 1 and (before or after):
-        candidates = [
-            start
-            for start in candidates
-            if original_text[:start].rstrip().endswith(before)
-            and original_text[start + len(entity_text) :].lstrip().startswith(after)
-        ]
+        matches = []
+        for start in candidates:
+            preceding_text = original_text[:start].rstrip()
+            if before and (len(preceding_text) - len(before) not in starts or not preceding_text.endswith(before)):
+                continue
+            following_text = original_text[start + len(entity_text) :].lstrip()
+            context_end = len(original_text) - len(following_text) + len(after)
+            if after and (context_end not in ends or not following_text.startswith(after)):
+                continue
+            matches.append(start)
+        candidates = matches
     return candidates[0] if len(candidates) == 1 else -1
 
 
