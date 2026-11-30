@@ -361,6 +361,51 @@ def test_prbench_transport_failure_excludes_the_sample() -> None:
     assert score.metadata['judge_attempts'][0]['status'] == 'transport_error'
 
 
+@pytest.mark.parametrize(
+    ('positive', 'negative', 'expected'),
+    [
+        ('MET', 'MET', {'normalized_score': 0.5, 'pass_rate': 0.5}),
+        ('MET', 'UNMET', {'normalized_score': 1.0, 'pass_rate': 1.0}),
+        ('UNMET', 'MET', {'normalized_score': 0.0, 'pass_rate': 0.0}),
+        ('MET', 'malformed', None),
+        ('MET', '[ERROR] judge transport unavailable', None),
+    ],
+)
+def test_draco_judge_contract(positive: str, negative: str, expected: dict[str, float] | None) -> None:
+    adapter = get_benchmark('draco', TaskConfig(datasets=['draco'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge([
+        json.dumps({'explanation': 'Checked.', 'criterion_status': verdict}) if verdict in {'MET', 'UNMET'} else verdict
+        for verdict in (positive, negative)
+    ])
+    adapter.llm_judge = judge
+    rubric = {
+        'id': 'report',
+        'sections': [
+            {
+                'id': 'factual-accuracy',
+                'criteria': [
+                    {'id': 'positive', 'weight': 10, 'requirement': 'Provides evidence.'},
+                    {'id': 'negative', 'weight': -5, 'requirement': 'Invents a source.'},
+                ],
+            },
+        ],
+    }
+    state = make_state('Research report.', json.dumps(rubric))
+    scored = adapter.calculate_metrics(state)
+
+    assert len(judge.calls) == 2
+    assert [message.role for message in judge.calls[0]] == ['system', 'user']
+    assert '<criterion_type>\npositive\n</criterion_type>' in judge.calls[0][1].text
+    assert '<criterion_type>\nnegative\n</criterion_type>' in judge.calls[1][1].text
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert scored.score.value == {}
+        assert not adapter.aggregate_scores([scored])
+    else:
+        assert scored.score.status is ScoreStatus.SUCCESS
+        assert scored.score.value == expected
+
+
 @pytest.mark.parametrize('benchmark_name', ['simple_qa', 'chinese_simpleqa', 'simple_vqa'])
 def test_three_way_judge_parse_failure_excludes_the_sample(benchmark_name: str) -> None:
     config = TaskConfig(model='m', datasets=[benchmark_name], judge={'strategy': 'llm', 'models': [{'model_id': 'j'}]})
