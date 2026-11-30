@@ -36,6 +36,63 @@ def test_task_config_loads_plugins_and_records_versions(fake_plugins, tmp_path: 
     assert parse_task_config(snapshot).plugins == ['company-audit']
 
 
+def test_task_config_resolves_agent_runner_registered_by_plugin(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    fake_plugins.install(
+        'runner-plugin',
+        f"""
+from evalscope.agent.external.runners.base import AgentRunner
+from evalscope.api.registry import register_runner
+
+
+@register_runner('{prefix}-runner')
+class FakeRunner(AgentRunner):
+    async def setup(self, env):
+        return None
+
+    async def run(self, *args, **kwargs):
+        return None
+""",
+    )
+
+    # Nothing preloads the plugin: agent_config is validated against the runner registry, so the
+    # plugin must load before the field validators run.
+    config = TaskConfig(
+        plugins=['runner-plugin'],
+        model='dummy',
+        eval_type='mock_llm',
+        datasets=['gsm8k'],
+        agent_config={'mode': 'external', 'framework': f'{prefix}-runner'},
+    )
+
+    assert config.agent_config.framework == f'{prefix}-runner'
+    assert [info.name for info in plugins.loaded_plugins()] == ['runner-plugin']
+
+
+def test_perf_arguments_resolve_dataset_registered_by_plugin(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    fake_plugins.install(
+        'dataset-plugin',
+        f"""
+from evalscope.perf.plugin.datasets.base import DatasetPluginBase
+from evalscope.perf.plugin.registry import register_dataset
+
+
+@register_dataset('{prefix}_dataset')
+class ModelInRequestDataset(DatasetPluginBase):
+    requires_model = False
+
+    def build_messages(self):
+        yield {{'model': 'from-request', 'messages': []}}
+""",
+    )
+
+    # Without --model, validation asks the plugin's dataset whether a model is required.
+    args = PerfArguments(plugins=['dataset-plugin'], dataset=f'{prefix}_dataset', url='http://127.0.0.1:8000/v1')
+
+    assert args.model is None
+
+
 def test_task_config_without_plugins_records_nothing(tmp_path: Path) -> None:
     TaskConfig(model='dummy', eval_type='mock_llm', datasets=['gsm8k']).dump_yaml(str(tmp_path))
 

@@ -99,10 +99,11 @@ def test_eval_request_runs_with_the_service_plugin_list(client, captured: dict, 
     'overrides, message',
     [
         ({'plugins': ['not-enabled']}, 'Plugins not enabled on this service: not-enabled'),
+        ({'plugins': 5}, 'Plugin names must be a string or a list of strings'),
         ({'eval_type': 'no_such_api'}, "Unknown eval_type 'no_such_api'"),
         ({'datasets': ['no_such_benchmark']}, 'Unknown datasets: no_such_benchmark'),
     ],
-    ids=['plugin-not-enabled', 'unknown-model-api', 'unknown-benchmark'],
+    ids=['plugin-not-enabled', 'plugins-not-a-list', 'unknown-model-api', 'unknown-benchmark'],
 )
 def test_eval_request_rejects_names_outside_the_enabled_set(
     client, captured: dict, plugin_prefix: str, overrides: dict, message: str
@@ -129,13 +130,22 @@ def test_perf_request_runs_with_the_service_plugin_list(client, captured: dict, 
     assert config.api == f'{plugin_prefix}_perf_api'
 
 
-def test_perf_request_cannot_enable_another_plugin(client, captured: dict) -> None:
-    payload = {'model': 'dummy', 'url': 'http://127.0.0.1:8901/v1', 'plugins': ['not-enabled']}
+@pytest.mark.parametrize(
+    'plugins_field, message',
+    [
+        (['not-enabled'], 'Plugins not enabled on this service: not-enabled'),
+        (5, 'Plugin names must be a string or a list of strings'),
+    ],
+    ids=['plugin-not-enabled', 'plugins-not-a-list'],
+)
+def test_perf_request_rejects_plugins_outside_the_enabled_set(client, captured: dict, plugins_field, message: str) -> None:
+    payload = {'model': 'dummy', 'url': 'http://127.0.0.1:8901/v1', 'plugins': plugins_field}
 
     response = client.post('/api/v1/perf/invoke', json=payload, headers={'EvalScope-Task-Id': 'perf_rejected'})
 
     assert response.status_code == 400
-    assert 'Plugins not enabled on this service: not-enabled' in response.get_json()['error']
+    assert message in response.get_json()['error']
+    assert 'config' not in captured
 
 
 def test_service_without_plugins_exposes_none(fake_plugins) -> None:

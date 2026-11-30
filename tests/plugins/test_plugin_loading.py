@@ -2,8 +2,12 @@
 """Opt-in loading of plugins declared in the ``evalscope.plugins`` entry point group."""
 
 import argparse
+import os
+import subprocess
 import sys
+import textwrap
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -157,6 +161,43 @@ class Shadow(DefaultDataAdapter):
         load_plugins(['clashing'])
 
 
+def test_failed_plugin_keeps_builtin_benchmark_it_imported(fake_plugins, tmp_path: Path) -> None:
+    fake_plugins.install(
+        'imports-gsm8k',
+        """
+from evalscope.benchmarks.gsm8k.gsm8k_adapter import GSM8KAdapter  # registers the built-in gsm8k
+
+raise RuntimeError('plugin setup failed')
+""",
+    )
+    # A fresh interpreter, so that the plugin import is what materializes gsm8k.
+    script = textwrap.dedent(
+        """
+        from evalscope import plugins
+        from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
+
+        assert not BENCHMARK_REGISTRY.is_materialized('gsm8k')
+        try:
+            plugins.load_plugins(['imports-gsm8k'])
+        except plugins.PluginLoadError as e:
+            assert 'plugin setup failed' in str(e), e
+        else:
+            raise AssertionError('the plugin should fail to load')
+
+        adapter = get_benchmark('gsm8k')
+        sample = adapter.record_to_sample({'question': 'What is 2 + 3?', 'answer': '2 + 3 = 5\\n#### 5'})
+        assert sample.target == '5', sample.target
+        print('builtin benchmark usable')
+        """
+    )
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join([str(tmp_path), os.environ.get('PYTHONPATH', '')])}
+
+    result = subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert 'builtin benchmark usable' in result.stdout
+
+
 def test_name_conflict_between_plugins_is_rejected(fake_plugins) -> None:
     prefix = fake_plugins.prefix
     source = f"from evalscope.perf.plugin.registry import register_api\nregister_api('{prefix}_shared')(type('P', (), {{}}))\n"
@@ -198,7 +239,16 @@ def test_eval_type_accepts_model_api_registered_by_enabled_plugin(fake_plugins) 
     check_eval_type(None)
 
 
-@pytest.mark.parametrize('names', [[''], ['  '], [1]])
-def test_invalid_plugin_names_are_rejected(names) -> None:
-    with pytest.raises(ValueError, match='non-empty strings'):
+@pytest.mark.parametrize(
+    'names, message',
+    [
+        ([''], 'non-empty strings'),
+        (['  '], 'non-empty strings'),
+        ([1], 'non-empty strings'),
+        (1, 'a string or a list of strings'),
+        ({'company-audit': True}, 'a string or a list of strings'),
+    ],
+)
+def test_invalid_plugin_names_are_rejected(names, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
         load_plugins(names)

@@ -17,7 +17,7 @@ import argparse
 import importlib.metadata
 import sys
 import threading
-from typing import Any, Dict, Iterable, List, MutableMapping, Optional, Tuple, Union
+from typing import Any, Dict, List, MutableMapping, Optional, Sequence, Set, Tuple, Union
 
 from pydantic import BaseModel, Field
 
@@ -86,16 +86,18 @@ def add_plugin_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def normalize_plugin_names(names: Union[None, str, Iterable[Any]]) -> List[str]:
+def normalize_plugin_names(names: Union[None, str, Sequence[Any]]) -> List[str]:
     """Return stripped, de-duplicated plugin names in their original order.
 
     Raises:
-        ValueError: if a name is empty or not a string.
+        ValueError: if ``names`` is not a string or a list/tuple, or a name is empty or not a string.
     """
     if names is None:
         return []
     if isinstance(names, str):
         names = [names]
+    if not isinstance(names, (list, tuple)):
+        raise ValueError(f'Plugin names must be a string or a list of strings, got {type(names).__name__}.')
     result: List[str] = []
     for name in names:
         if not isinstance(name, str) or not name.strip():
@@ -117,7 +119,7 @@ def loaded_plugins() -> List[PluginInfo]:
         return [info.model_copy(deep=True) for info in _loaded.values()]
 
 
-def load_plugins(names: Union[None, str, Iterable[str]]) -> List[PluginInfo]:
+def load_plugins(names: Union[None, str, Sequence[str]]) -> List[PluginInfo]:
     """Import the named plugins once per process and return their identities.
 
     Loading is explicit: only the named entry points are imported. A plugin that is
@@ -141,7 +143,7 @@ def load_plugins(names: Union[None, str, Iterable[str]]) -> List[PluginInfo]:
         return [_loaded[name].model_copy(deep=True) for name in names]
 
 
-def plugin_records(names: Union[None, str, Iterable[str]]) -> List[Dict[str, Any]]:
+def plugin_records(names: Union[None, str, Sequence[str]]) -> List[Dict[str, Any]]:
     """Return JSON-ready identities of the named plugins for run records."""
     return [info.model_dump(mode='json') for info in load_plugins(names)]
 
@@ -220,11 +222,32 @@ def _snapshot(tracked: List[Tuple[str, MutableMapping[str, Any]]]) -> Dict[str, 
     return {kind: dict.copy(mapping) for kind, mapping in tracked}
 
 
-def _rollback(tracked: List[Tuple[str, MutableMapping[str, Any]]], before: Dict[str, Dict[str, Any]]) -> None:
+def _owner_module(value: Any) -> str:
+    """Return the module that defines a registered value (the adapter class for a benchmark)."""
+    target = getattr(value, 'data_adapter', None) or value
+    return getattr(target, '__module__', None) or ''
+
+
+def _is_builtin_side_effect(value: Any, new_modules: Set[str]) -> bool:
+    """Whether an entry was registered by an EvalScope module that the plugin import loaded.
+
+    A plugin that imports a built-in module (a benchmark adapter it subclasses, for example)
+    makes that module register its own names. Python caches the module, so it never registers
+    them again: those entries must stay registered and do not belong to the plugin.
+    """
+    module = _owner_module(value)
+    return (module == 'evalscope' or module.startswith('evalscope.')) and module in new_modules
+
+
+def _rollback(
+    tracked: List[Tuple[str, MutableMapping[str, Any]]], before: Dict[str, Dict[str, Any]], new_modules: Set[str]
+) -> None:
+    """Undo a failed plugin's registrations, keeping built-ins its imports registered on the way."""
     for kind, mapping in tracked:
         snapshot = before[kind]
         for key in [key for key in dict.keys(mapping) if key not in snapshot]:
-            dict.__delitem__(mapping, key)
+            if not _is_builtin_side_effect(dict.get(mapping, key), new_modules):
+                dict.__delitem__(mapping, key)
         for key, value in snapshot.items():
             if dict.get(mapping, key, _MISSING) is not value:
                 dict.__setitem__(mapping, key, value)
@@ -242,22 +265,17 @@ def _overridden_names(
 
 
 def _registered_names(
-    tracked: List[Tuple[str, MutableMapping[str, Any]]], before: Dict[str, Dict[str, Any]]
+    tracked: List[Tuple[str, MutableMapping[str, Any]]], before: Dict[str, Dict[str, Any]], new_modules: Set[str]
 ) -> Dict[str, List[str]]:
     registrations: Dict[str, List[str]] = {}
     for kind, mapping in tracked:
-        added = []
-        for key in dict.keys(mapping):
-            if key in before[kind]:
-                continue
-            # A plugin that subclasses a built-in adapter imports its module, which registers
-            # the built-in benchmark on the way; that name does not belong to the plugin.
-            adapter = getattr(dict.get(mapping, key), 'data_adapter', None)
-            if kind == 'benchmark' and getattr(adapter, '__module__', '').startswith('evalscope.benchmarks.'):
-                continue
-            added.append(key)
+        added = sorted(
+            key
+            for key in dict.keys(mapping)
+            if key not in before[kind] and not _is_builtin_side_effect(dict.get(mapping, key), new_modules)
+        )
         if added:
-            registrations[kind] = sorted(added)
+            registrations[kind] = added
     return registrations
 
 
@@ -280,26 +298,28 @@ def _load_one(name: str, entry_points: Dict[str, List[importlib.metadata.EntryPo
     with BENCHMARK_REGISTRY._lock:
         before = _snapshot(tracked)
         modules_before = set(sys.modules)
+
+        def fail(error: PluginError, cause: BaseException) -> None:
+            _rollback(tracked, before, set(sys.modules) - modules_before)
+            _discard_modules(root_module, modules_before)
+            raise error from cause
+
         try:
             entry_point.load()
         except RegistrationConflictError as e:
-            _rollback(tracked, before)
-            _discard_modules(root_module, modules_before)
-            raise PluginConflictError(f'Failed to load {info.describe()}: {e}') from e
+            fail(PluginConflictError(f'Failed to load {info.describe()}: {e}'), e)
         except Exception as e:
-            _rollback(tracked, before)
-            _discard_modules(root_module, modules_before)
-            raise PluginLoadError(f'Failed to load {info.describe()}: {type(e).__name__}: {e}') from e
+            fail(PluginLoadError(f'Failed to load {info.describe()}: {type(e).__name__}: {e}'), e)
 
         overridden = _overridden_names(tracked, before)
         if overridden:
-            _rollback(tracked, before)
+            _rollback(tracked, before, set(sys.modules) - modules_before)
             _discard_modules(root_module, modules_before)
             raise PluginConflictError(
                 f'Failed to load {info.describe()}: it registers names that are already registered: '
                 f'{", ".join(overridden)}. Rename them in the plugin.'
             )
-        info.registrations = _registered_names(tracked, before)
+        info.registrations = _registered_names(tracked, before, set(sys.modules) - modules_before)
 
     summary = '; '.join(f'{kind}: {", ".join(keys)}' for kind, keys in info.registrations.items()) or 'nothing'
     logger.info(f'Loaded {info.describe()}, registered {summary}')

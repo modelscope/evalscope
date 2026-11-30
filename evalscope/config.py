@@ -401,13 +401,19 @@ class TaskConfig(BaseArgument):
 
     # --- Field validators (single-field logic) ---
 
+    @model_validator(mode='before')
+    @classmethod
+    def _load_plugins_first(cls, data: Any) -> Any:
+        # Field validators such as ``agent_config`` resolve names a plugin may register (an external
+        # agent runner, for example), so plugins must load before any field is validated.
+        if isinstance(data, dict) and data.get('plugins'):
+            load_plugins(normalize_plugin_names(data['plugins']))
+        return data
+
     @field_validator('plugins', mode='before')
     @classmethod
-    def _load_plugins(cls, v: Any) -> List[str]:
-        # Load during validation so later validators and callers see the plugin registrations.
-        names = normalize_plugin_names(v)
-        load_plugins(names)
-        return names
+    def _normalize_plugins(cls, v: Any) -> List[str]:
+        return normalize_plugin_names(v)
 
     @field_validator('repeats', mode='before')
     @classmethod

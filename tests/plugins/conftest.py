@@ -64,7 +64,8 @@ def fake_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Fa
     try:
         yield factory
     finally:
-        plugins._rollback(tracked, before)
+        # Keep built-ins materialized during the test: their modules stay cached and cannot re-register.
+        plugins._rollback(tracked, before, set(sys.modules) - modules_before)
         for name in set(sys.modules) - modules_before:
             if name.startswith(factory.prefix) or name.startswith('evalscope_example_plugin'):
                 sys.modules.pop(name, None)

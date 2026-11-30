@@ -546,20 +546,22 @@ class Arguments(BaseArgument):
 
     @model_validator(mode='before')
     @classmethod
-    def _drop_plugin_record(cls, data: Any) -> Any:
+    def _load_plugins_first(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
         # ``plugin_packages`` is written to benchmark_args.json as a record, not an input; ignore it
         # so a recorded run can be replayed from that file.
-        if isinstance(data, dict) and 'plugin_packages' in data:
+        if 'plugin_packages' in data:
             data = {key: value for key, value in data.items() if key != 'plugin_packages'}
+        # Validators resolve ``api`` and ``dataset`` through the perf registries, so plugins load first.
+        if data.get('plugins'):
+            load_plugins(normalize_plugin_names(data['plugins']))
         return data
 
     @field_validator('plugins', mode='before')
     @classmethod
-    def _load_plugins(cls, v: Any) -> List[str]:
-        # Load before the model validator, which resolves ``dataset`` through the perf registry.
-        names = normalize_plugin_names(v)
-        load_plugins(names)
-        return names
+    def _normalize_plugins(cls, v: Any) -> List[str]:
+        return normalize_plugin_names(v)
 
     @field_validator('scenario', mode='before')
     @classmethod
