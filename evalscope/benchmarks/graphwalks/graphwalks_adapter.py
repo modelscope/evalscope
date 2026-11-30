@@ -34,32 +34,26 @@ HF_DATASET_REVISION = 'be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7'
         description="""
 ## Overview
 
-GraphWalks is OpenAI's long-context graph reasoning benchmark. Models receive a directed graph's edge list and return the nodes resulting from a graph operation.
+GraphWalks asks a model to read a large graph described in text and find the requested nodes.
 
 ## Task Description
 
-- **Task Type**: Graph traversal and parent-node retrieval
-- **Input**: The official user prompt, including four demonstrations (two BFS and two parent-node examples), a directed edge list, and an operation
-- **Output**: A final line containing `Final Answer: [node1, node2, ...]`
+- **Task Type**: Breadth-first search (BFS) and finding parent nodes
+- **Input**: A directed graph and an operation to perform
+- **Output**: Node IDs on the final line, such as `Final Answer: [node1, node2]`
 - **Domain**: Long-context reasoning over graphs
 
 ## Key Features
 
-- All 1,150 examples from both official Parquet files: `graphwalks_128k_and_shorter.parquet` and `graphwalks_256k_to_1mil.parquet`.
-- Separate `bfs` (breadth-first search) and `parents` result subsets.
-- The MIT-licensed ModelScope mirror contains byte-identical Parquet files from OpenAI's Hugging Face revision `be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7`, including the February 2026 parent-answer corrections and clarified BFS prompts.
-- Prompts pass through unchanged. `few_shot_num=0` means EvalScope adds zero demonstrations to the four already in each prompt.
+- 1,150 questions across the `bfs` and `parents` subsets.
+- Each official prompt includes four examples with answers.
 
 ## Evaluation Notes
 
-- By default, EvalScope loads the `train` split from [evalscope/GraphWalks on ModelScope](https://modelscope.cn/datasets/evalscope/GraphWalks/summary). Use `--dataset-hub huggingface` to load the pinned OpenAI dataset directly.
-- Primary metric: mean per-example **F1**, with mean per-example **precision** and **recall**. Overall results weight task subsets by their sample counts, rather than pooling node counts.
-- Extraction and scoring follow the [pinned OpenAI reference](https://huggingface.co/datasets/openai/graphwalks/blob/be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7/README.md). Node order and duplicates do not affect scores.
-- Only the literal last line is parsed, using a case-sensitive `Final Answer:` substring and a greedy bracket match. Trailing newlines fail parsing; node quotes are not removed. No response cleanup is enabled by default.
-- A successfully parsed empty list against an empty target scores 1 on all metrics. Parse failures score 0, including against an empty target, and remain in the denominator.
-- Real-model runs require long-context inference: the files cover nominal contexts through 1M tokens, and prompts can exceed 1.7 million characters. Character counts are not token counts. Check the model's tokenizer, chat-template overhead, input limit, and output-token headroom before running. The adapter does not truncate prompts; configure the backend to reject over-context requests and report failed or omitted samples when comparing results.
-- No GPU, judge, or paid API is needed for the tests. Offline scoring and mocked end-to-end checks: `pytest tests/benchmark/test_graphwalks.py`. Full ModelScope mirror verification (downloads about 319 MB on first use): `EVALSCOPE_GRAPHWALKS_DOWNLOAD=1 pytest tests/benchmark/test_graphwalks.py -k official_dataset`.
-- A small live-data pipeline smoke run is `evalscope eval --datasets graphwalks --model dummy --eval-type mock_llm --limit 1`. The limit applies per task subset; mock scores do not measure model quality.
+- [OpenAI's grader](https://huggingface.co/datasets/openai/graphwalks/blob/be6cc6ecf9b4d495b07d1ff53d2a16598e90fed7/README.md) compares node sets using **F1** (primary), precision, and recall. An invalid final answer scores zero.
+- EvalScope reports scores by task. [OpenAI's results](https://openai.com/index/gpt-4-1/) also group questions by context length.
+- EvalScope loads the [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GraphWalks/summary) by default. Use `--dataset-hub huggingface` for the OpenAI dataset directly.
+- Prompts reach 1.75 million characters. Allow room for the full input and answer in the model's context window. Use `--limit 1` to try one question per subset.
 """,
     )
 )
