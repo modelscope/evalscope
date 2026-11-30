@@ -529,6 +529,8 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     # `total_score` is a judge score in mia_bench but the raw sum of passed rubric weights in
     # job_bench, i.e. an intermediate judge value: reassign the collision to a diagnostic.
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
+    # HealthBench's overall rubric score is a clipped ratio. The generic name carries no shared unit.
+    ('health_bench', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),
