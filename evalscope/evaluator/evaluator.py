@@ -236,9 +236,7 @@ class DefaultEvaluator(Evaluator):
 
             if execution_summary.incomplete:
                 pending_review = sum(
-                    is_pending_review(item)
-                    for scores in self._sample_scores_by_subset.values()
-                    for item in scores
+                    is_pending_review(item) for scores in self._sample_scores_by_subset.values() for item in scores
                 )
                 review_note = f' {pending_review} pending review.' if pending_review else ''
                 logger.warning(
