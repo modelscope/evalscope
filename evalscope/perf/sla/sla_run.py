@@ -195,27 +195,40 @@ def check_sla(
         logger.warning(f'{prefix}SLA Check: invalid request counts (total={total}, succeed={succeed}) | FAILED')
         return False
 
-    has_success_rate_criteria = any('success_rate' in group for group in sla_criteria)
-
-    if not has_success_rate_criteria:
-        # No success_rate criterion: enforce the default 100% gate.
+    if not sla_criteria:
+        # No criteria: enforce the default 100% gate.
         if succeed != total:
             success_rate = succeed / total * 100
             logger.warning(f'{prefix}SLA Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
             return False
-
-    if not sla_criteria:
         return True
 
-    return _check_criteria(get_metric_values(results), sla_criteria, prefix)
+    return _check_criteria(get_metric_values(results), sla_criteria, prefix, succeed=succeed, total=total)
 
 
-def _check_criteria(values: Dict[str, float], sla_criteria: List[Dict[str, SLACriterionBase]], prefix: str) -> bool:
-    """Evaluate criterion groups using only metrics present in the observation."""
+def _check_criteria(
+    values: Dict[str, float],
+    sla_criteria: List[Dict[str, SLACriterionBase]],
+    prefix: str,
+    succeed: Optional[float] = None,
+    total: Optional[float] = None,
+) -> bool:
+    """Evaluate criterion groups using only metrics present in the observation.
+
+    The 100% success gate is enforced per group: groups that do not contain
+    a success_rate criterion must still achieve 100% request success. Groups
+    with success_rate relax this gate, letting the criterion itself decide.
+    """
     any_group_passed = False
 
     for i, criteria_group in enumerate(sla_criteria):
         group_passed = True
+        # Per-group 100% gate: groups without success_rate enforce full success.
+        if 'success_rate' not in criteria_group and succeed is not None and total is not None and succeed != total:
+            success_rate = succeed / total * 100
+            logger.warning(f'{prefix}SLA Rule {i + 1} Check: Success Rate = {success_rate:.2f}% | Expect 100% | FAILED')
+            any_group_passed = False
+            continue
         for metric, criterion in criteria_group.items():
             val = values.get(metric)
             if val is None:
@@ -385,7 +398,7 @@ class SLAAutoTuner:
             if not total:
                 request_gate_passed = False
                 reasons.append(f'run {i + 1}: {total} total requests')
-            elif succeeded != total and 'success_rate' not in self.metric_names:
+            elif succeeded != total:
                 request_gate_passed = False
                 reasons.append(f'run {i + 1}: {succeeded}/{total} requests succeeded')
             values = get_metric_values(run_result)
@@ -443,7 +456,10 @@ class SLAAutoTuner:
 
     @staticmethod
     def _group_passes(probe: SLAProbe, criteria: Dict[str, SLACriterionBase]) -> bool:
-        if not probe.request_gate_passed:
+        # Per-group 100% gate: groups without success_rate require full success.
+        # probe.request_gate_passed is True only when all runs had 100% success
+        # OR when success_rate is among all metric names. Check the specific group.
+        if 'success_rate' not in criteria and not probe.request_gate_passed:
             return False
         return all(
             metric in probe.metric_values and criterion.validate(probe.metric_values[metric])

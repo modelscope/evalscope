@@ -245,3 +245,47 @@ class TestSLASuccessRateFloatCounts(unittest.TestCase):
         self.assertTrue(check_sla(averaged, parse_sla_params('[{"success_rate": ">=95%"}]')))
         # 96.67% should fail >=99%
         self.assertFalse(check_sla(averaged, parse_sla_params('[{"success_rate": ">=99%"}]')))
+
+
+class TestSLAPerGroupGate(unittest.TestCase):
+    """100% success gate is enforced per group, not globally."""
+
+    def _results(self, total, succeed, ttft=40.0):
+        return {
+            'metrics': {
+                Metrics.TOTAL_REQUESTS: total,
+                Metrics.SUCCEED_REQUESTS: succeed,
+                Metrics.FAILED_REQUESTS: total - succeed,
+                Metrics.AVERAGE_TIME_TO_FIRST_TOKEN: ttft,
+            },
+            'percentiles': {
+                PercentileMetrics.PERCENTILES: ['95%'],
+                PercentileMetrics.TTFT: [ttft],
+            },
+        }
+
+    def test_or_group_without_success_rate_still_enforces_100_gate(self):
+        """p95_ttft group should fail when success < 100%, even if another group has success_rate."""
+        results = self._results(100, 50)  # 50% success
+        # Group 1: p95_ttft (no success_rate) — should fail 100% gate
+        # Group 2: success_rate >= 95% — should fail (50% < 95%)
+        # OR: both fail → overall FAIL
+        self.assertFalse(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms"}, {"success_rate": ">=95%"}]')))
+
+    def test_or_group_with_success_rate_can_pass_independently(self):
+        """If success_rate group passes, it should pass even when p95 group fails 100% gate."""
+        results = self._results(100, 98)  # 98% success
+        # Group 1: p95_ttft <= 500ms — 100% gate fails (98/100)
+        # Group 2: success_rate >= 95% — passes (98% >= 95%)
+        # OR: group 2 passes → overall PASS
+        self.assertTrue(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms"}, {"success_rate": ">=95%"}]')))
+
+    def test_and_group_with_success_rate_passes_with_non_100_success(self):
+        """Same group (AND): success_rate + p95_ttft both pass with 98% success."""
+        results = self._results(100, 98)
+        self.assertTrue(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms", "success_rate": ">=95%"}]')))
+
+    def test_and_group_with_success_rate_fails_when_p95_fails(self):
+        """Same group (AND): success_rate passes but p95 fails → group fails."""
+        results = self._results(100, 98, ttft=600.0)  # p95_ttft=600ms > 500ms
+        self.assertFalse(check_sla(results, parse_sla_params('[{"p95_ttft": "<=500ms", "success_rate": ">=95%"}]')))
