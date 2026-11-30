@@ -30,6 +30,7 @@
 | `infovqa` | [InfoVQA](../../benchmarks/infovqa.md) | `Knowledge`, `MultiModal`, `QA` |
 | `librispeech` | [LibriSpeech](../../benchmarks/librispeech.md) | `Audio`, `SpeechRecognition` |
 | `logic_vista` | [LogicVista](../../benchmarks/logic_vista.md) | `MCQ`, `MultiModal`, `Reasoning` |
+| `lvbench` | [LVBench](../../benchmarks/lvbench.md) | `MCQ`, `MultiModal`, `Video` |
 | `maritime_ocr_bench` | [Maritime-OCR-Bench](../../benchmarks/maritime_ocr_bench.md) | `MultiModal`, `QA` |
 | `math_verse` | [MathVerse](../../benchmarks/math_verse.md) | `MCQ`, `Math`, `MultiModal`, `Reasoning` |
 | `math_vision` | [MathVision](../../benchmarks/math_vision.md) | `MCQ`, `Math`, `MultiModal`, `Reasoning` |
@@ -113,6 +114,7 @@
 ../../benchmarks/infovqa.md
 ../../benchmarks/librispeech.md
 ../../benchmarks/logic_vista.md
+../../benchmarks/lvbench.md
 ../../benchmarks/maritime_ocr_bench.md
 ../../benchmarks/math_verse.md
 ../../benchmarks/math_vision.md

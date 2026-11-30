@@ -155,6 +155,7 @@
  "longmemeval": "evalscope.benchmarks.longmemeval.longmemeval_adapter",
  "longpi_bench": "evalscope.benchmarks.longpi_bench.longpi_bench_adapter",
  "longtext_bench": "evalscope.benchmarks.text2image.longtext_bench_adapter",
+ "lvbench": "evalscope.benchmarks.lvbench.lvbench_adapter",
  "maritime_bench": "evalscope.benchmarks.maritime_bench.maritime_bench_adapter",
  "maritime_ocr_bench": "evalscope.benchmarks.maritime_ocr_bench.maritime_ocr_bench_adapter",
  "mask": "evalscope.benchmarks.mask.mask_adapter",
