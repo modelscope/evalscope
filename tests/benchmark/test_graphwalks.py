@@ -28,7 +28,6 @@ def _adapter(tmp_path: Path, **kwargs: Any) -> GraphWalksAdapter:
             model='mock',
             eval_type='mock_llm',
             datasets=['graphwalks'],
-            dataset_hub='huggingface',
             dataset_dir=str(tmp_path / 'cache'),
             **kwargs,
         ),
@@ -137,7 +136,10 @@ def test_prompt_and_target_preserved(tmp_path: Path) -> None:
         _adapter(tmp_path, dataset_args={'graphwalks': {'few_shot_num': 1}})
 
 
-def test_remote_loader_pin_and_subset_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('hub_args', [{}, {'dataset_hub': 'huggingface'}], ids=['default', 'huggingface'])
+def test_remote_loader_pin_and_subset_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hub_args: dict[str, str]
+) -> None:
     records = [_record(task, [str(i)], f'{task}-{i}') for task in ('bfs', 'parents') for i in range(4)]
     calls = []
 
@@ -151,7 +153,9 @@ def test_remote_loader_pin_and_subset_controls(tmp_path: Path, monkeypatch: pyte
         limit=0.5,
         repeats=2,
         dataset_args={'graphwalks': {'subset_list': ['parents'], 'shuffle': True}},
+        **hub_args,
     )
+    assert adapter.dataset_hub == 'huggingface'
     loaded = adapter.load_dataset()
     assert list(loaded.keys()) == ['parents']
     assert len(loaded['parents']) == 4
@@ -162,6 +166,13 @@ def test_remote_loader_pin_and_subset_controls(tmp_path: Path, monkeypatch: pyte
     assert calls[0]['revision'] == DATASET_REVISION
     assert calls[0]['split'] == 'train'
     assert calls[0]['name'] is None
+
+
+def test_custom_dataset_preserves_configured_hub(tmp_path: Path) -> None:
+    adapter = _adapter(tmp_path, dataset_args={'graphwalks': {'dataset_id': 'custom/graphwalks'}})
+    assert adapter.dataset_hub == 'modelscope'
+    assert adapter.dataset_id == 'custom/graphwalks'
+    assert adapter.dataset_revision is None
 
 
 def test_mock_evaluation_both_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -195,7 +206,6 @@ def test_mock_evaluation_both_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             model='graphwalks-mock',
             eval_type='mock_llm',
             datasets=['graphwalks'],
-            dataset_hub='huggingface',
             dataset_args={'graphwalks': {'local_path': str(source)}},
             dataset_dir=str(tmp_path / 'cache'),
             work_dir=str(output),
