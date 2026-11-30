@@ -860,6 +860,13 @@ class TaskConfig(BaseArgument):
     def to_dict(self) -> dict:
         return self._serialize('yaml')
 
+    def plugin_identities(self) -> List[Dict[str, Any]]:
+        """Return the name, distribution and version of each enabled plugin, used in cache identities."""
+        return [
+            {'name': record['name'], 'distribution': record['distribution'], 'version': record['version']}
+            for record in plugin_records(self.plugins)
+        ]
+
 
 def _strip_generated_evaluation_metadata(task_cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Remove output-only evaluation metadata before treating a snapshot as input."""
