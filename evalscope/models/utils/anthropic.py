@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import time
@@ -5,6 +6,7 @@ from collections import deque
 from copy import copy
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
+import filetype
 from anthropic import APIStatusError
 from anthropic.types import (
     ContentBlock,
@@ -50,6 +52,8 @@ NO_CONTENT = '[No content]'
 TOOL_ID_PATTERN = re.compile(r'^[a-zA-Z0-9_-]+$')
 AnthropicCacheStrategy = Literal['evaluation', 'recent_messages']
 AnthropicSystemParam = Union[str, List[TextBlockParam]]
+#: The only image media types the Messages API accepts; it also rejects one that does not match the bytes.
+_ANTHROPIC_IMAGE_MEDIA_TYPES = ('image/jpeg', 'image/png', 'image/gif', 'image/webp')
 
 
 class AnthropicResponseError(Exception):
@@ -133,13 +137,23 @@ def anthropic_image_block_param(image: str) -> ImageBlockParam:
         image = file_as_data_uri(image)
 
     # Get media type and base64 content
-    media_type = data_uri_mime_type(image) or 'image/png'
     image_data = data_uri_to_base64(image)
+    media_type = _detected_image_media_type(image_data) or data_uri_mime_type(image) or 'image/png'
 
     return ImageBlockParam(
         type='image',
         source=dict(type='base64', media_type=cast(Any, media_type), data=image_data),
     )
+
+
+def _detected_image_media_type(image_data: str) -> Optional[str]:
+    """Read a supported media type from the image bytes; data URI headers may name a different or invalid type."""
+    try:
+        # 512 base64 characters decode to the 384 leading bytes, more than file signatures need.
+        detected = filetype.guess_mime(base64.b64decode(image_data[:512]))
+    except ValueError:
+        return None
+    return detected if detected in _ANTHROPIC_IMAGE_MEDIA_TYPES else None
 
 
 def anthropic_content_block_param(content: Content) -> List[ContentBlockParam]:
