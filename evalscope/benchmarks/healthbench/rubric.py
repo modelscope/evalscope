@@ -1,4 +1,3 @@
-import copy
 from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, StrictBool
@@ -130,7 +129,7 @@ def rubric_judge_definition(
         return JudgeRequest(messages=[ChatMessageUser(content=prompt)])
 
     def reduce(case_verdicts: Sequence[CaseVerdict], judge_context: JudgeContext) -> ReducedVerdict:
-        metadata = copy.deepcopy(judge_context.task_state.metadata or {})
+        metadata = judge_context.task_state.metadata or {}
         items = [RubricItem.from_dict(item) for item in metadata['rubrics']]
         by_index = {verdict.metadata['rubric_index']: verdict for verdict in case_verdicts}
         responses = [by_index[index].value.model_dump() for index in range(len(items))]

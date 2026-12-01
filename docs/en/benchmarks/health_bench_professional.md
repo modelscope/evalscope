@@ -19,7 +19,8 @@ HealthBench Professional evaluates model responses to questions and tasks from c
 
 ## Evaluation Notes
 
-- The judge marks each criterion as met or unmet. The signed points for met criteria are divided by the sum of positive points.
+- The judge marks each criterion as met or unmet. Add the points for all met criteria, including negative points.
+  Divide that total by the sum of all positive points in the rubric.
 - The primary score subtracts 0.0147 for every 500 final-answer characters above 2,000, with the corresponding bonus for shorter answers. Both scores are averaged over examples before clipping to [0, 1].
 - For the [public OpenAI reference configuration](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py), configure one judge with model ID `gpt-5.4-2026-03-05`, evaluation type `openai_responses_api`, and `generation_config.reasoning_effort` set to `low`.
 - A judge failure excludes the sample. Results with other judge models can differ from the OpenAI results.
