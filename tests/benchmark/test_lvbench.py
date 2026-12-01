@@ -55,7 +55,7 @@ def test_mock_full_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         _record('2', f'Again, {QUESTION}', 'A', ['reasoning']),
         _record('3', f'Finally, {QUESTION}', 'D', ['entity recognition']),
     ]
-    responses = ['(B)', 'Not sure', 'A']
+    responses = ['(B) The door changed.', 'Amazingly, I am not sure.', 'A']
     scripted = dict(zip((record['question'] for record in records), responses))
     seen = []
 
@@ -83,7 +83,7 @@ def test_mock_full_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         assert metrics[category].num == 2 and metrics[category].score == 0.5
 
 
-@pytest.mark.parametrize('answer_format', ['{}', '({})', '{}.', '{})'])
+@pytest.mark.parametrize('answer_format', ['{}', '({})', '{}.', '{})', '{}. The door changed.', '{} because the door changed.'])
 def test_shuffled_choices_render_and_score(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer_format: str
 ) -> None:
@@ -102,3 +102,21 @@ def test_shuffled_choices_render_and_score(
         completed=True,
     )
     assert adapter.calculate_metrics(state).score.value == {'accuracy': 1.0}
+
+
+def test_bayes_at_n_reports_primary_accuracy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(datasets.config, 'HF_DATASETS_CACHE', str(tmp_path / 'hf-cache'))
+    replies = iter(['B. The door changed.', 'A', '(B) The door changed.'])
+
+    def generate(self: MockLLM, input: list[ChatMessage], **kwargs: Any) -> ModelOutput:
+        return ModelOutput.from_content('lvbench-mock', next(replies))
+
+    monkeypatch.setattr(MockLLM, 'generate', generate)
+    config = _config(tmp_path, [_record('1', QUESTION, 'B', ['reasoning'])], repeats=3)
+    config.dataset_args['lvbench']['aggregation'] = 'bayes_at_n'
+    run_task(config)
+    path = tmp_path / 'output' / 'reports' / 'lvbench-mock' / 'lvbench.json'
+    report = Report.from_dict(json.loads(path.read_text(encoding='utf-8')))
+    assert report.score == pytest.approx(0.6)
+    assert report.primary_metric_identity.aggregation == 'bayes_at_n'
+    assert report.primary_metric_identity.dimensions == {'n': 3, 'question_type': 'all'}

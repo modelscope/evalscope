@@ -22,7 +22,8 @@ QUESTION_TYPES = (
     'summarization',
 )
 OPTION_LABEL = re.compile(r'(?m)^[ \t]*\(([A-D])\)[ \t]*')
-ANSWER_LETTER = re.compile(r'\(?([A-D])\)?[.!]?')
+ANSWER_LETTER = re.compile(r'\(?([A-D])\)?[.!]?(?=\s|$)')
+OVERALL_ACCURACY = MetricSelector(name='accuracy', aggregation='mean', dimensions={'question_type': 'all'})
 YOUTUBE_ID = re.compile(r'[A-Za-z0-9_-]{11}')
 PROMPT_TEMPLATE = (
     '{question}\n{choices}\n\nPlease select the best answer from the options above and directly '
@@ -75,7 +76,7 @@ LVBench evaluates whether multimodal models can retrieve information and reason 
         few_shot_num=0,
         allowed_few_shot_nums=(0,),
         metric_list=['acc'],
-        primary_metric=MetricSelector(name='accuracy', aggregation='mean', dimensions={'question_type': 'all'}),
+        primary_metric=OVERALL_ACCURACY,
         prompt_template=PROMPT_TEMPLATE,
         extra_params={
             'video_dir': {
@@ -127,12 +128,18 @@ class LVBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         )
         return self.process_sample_messages_input(sample.model_copy(update={'input': [message]}), subset)
 
+    @property
+    def primary_metric(self) -> MetricSelector | None:
+        """Select the overall accuracy for the configured report aggregation."""
+        selector = super().primary_metric
+        if self.aggregation == 'bayes_at_n' and selector == OVERALL_ACCURACY:
+            return OVERALL_ACCURACY.model_copy(update={'aggregation': 'bayes_at_n'})
+        return selector
+
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
-        """Accept a standalone choice letter with the punctuation used in LVBench options."""
-        letter = ANSWER_LETTER.fullmatch(prediction.strip())
-        if letter:
-            return super().extract_answer(letter[1], task_state)
-        return super().extract_answer(prediction, task_state)
+        """Accept a leading choice letter, including the punctuation used in LVBench options."""
+        letter = ANSWER_LETTER.match(prediction.lstrip())
+        return super().extract_answer(letter[1] if letter else prediction, task_state)
 
     def aggregate_scores(self, sample_scores: list[SampleScore]) -> list[AggScore]:
         aggregates = super().aggregate_scores(sample_scores)
