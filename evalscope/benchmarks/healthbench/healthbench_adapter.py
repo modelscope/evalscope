@@ -99,7 +99,7 @@ HealthBench is a comprehensive benchmark designed to measure AI capabilities for
             'completeness',
         ],
         primary_metric='overall_score',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         aggregation='clipped_mean',
         few_shot_num=0,
         train_split=None,
@@ -188,29 +188,23 @@ class HealthBenchAdapter(DefaultDataAdapter):
         return Sample(input=input_messages, target='', subset_key=theme, metadata=record)
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
-        """Preserve the unclipped overall total so the report can pool subsets."""
+        """Preserve each metric's unclipped total so the report can pool subsets."""
         aggregates = super().aggregate_scores(sample_scores)
         for aggregate in aggregates:
-            if aggregate.metric_name == 'overall_score' and aggregate.aggregation == 'clipped_mean':
-                raw_total = fsum(
-                    sample.score.value['overall_score']
-                    for sample in sample_scores
-                    if 'overall_score' in sample.score.value
-                )
+            if aggregate.aggregation == 'clipped_mean':
+                name = aggregate.metric_name
+                raw_total = fsum(sample.score.value[name] for sample in sample_scores if name in sample.score.value)
                 aggregate.metadata = {**(aggregate.metadata or {}), _RAW_SCORE_SUM: raw_total}
-                break
         return aggregates
 
     def _on_generate_report(self, scores: Dict[str, List[AggScore]], model_name: str) -> Report:
         report = super()._on_generate_report(scores, model_name)
-        by_subset = {
-            subset: aggregate
-            for subset, aggregates in scores.items()
-            for aggregate in aggregates
-            if aggregate.metric_name == 'overall_score' and aggregate.aggregation == 'clipped_mean'
-        }
-        if not by_subset or any(_RAW_SCORE_SUM not in (part.metadata or {}) for part in by_subset.values()):
-            return report
+        # Clip once over all samples, as simple-evals does, for the overall score and every rubric axis.
+        by_metric: Dict[str, Dict[str, AggScore]] = {}
+        for subset, aggregates in scores.items():
+            for aggregate in aggregates:
+                if aggregate.aggregation == 'clipped_mean':
+                    by_metric.setdefault(aggregate.metric_name, {})[subset] = aggregate
 
         def pooled(parts: Iterable[AggScore]) -> float:
             totals = list(parts)
@@ -218,11 +212,15 @@ class HealthBenchAdapter(DefaultDataAdapter):
             return normalize_score(min(1.0, max(0.0, mean)))
 
         for metric in report.metrics:
-            if metric.identity.name == 'overall_score' and metric.identity.aggregation == 'clipped_mean':
-                for category in metric.categories:
-                    category.score = pooled(by_subset[subset.name] for subset in category.subsets)
-                metric.score = pooled(by_subset.values())
-                metric.macro_score = normalize_score(macro_mean(metric.categories))
+            by_subset = by_metric.get(metric.identity.name)
+            if metric.identity.aggregation != 'clipped_mean' or not by_subset:
+                continue
+            if any(_RAW_SCORE_SUM not in (part.metadata or {}) for part in by_subset.values()):
+                continue
+            for category in metric.categories:
+                category.score = pooled(by_subset[subset.name] for subset in category.subsets)
+            metric.score = pooled(by_subset.values())
+            metric.macro_score = normalize_score(macro_mean(metric.categories))
         return report
 
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
