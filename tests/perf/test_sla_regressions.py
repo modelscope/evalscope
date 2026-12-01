@@ -199,6 +199,65 @@ def test_success_rate_uses_total_counts_and_only_relaxes_its_group() -> None:
     assert '99/102' in format_sla_tables(result)
 
 
+def _latency_run(latency: float, *, succeeded: int, total: int) -> dict:
+    accumulator = MetricsAccumulator(concurrency=2)
+    for i in range(total):
+        accumulator.update(
+            BenchmarkData(
+                start_time=i, completed_time=i + latency, success=i < succeeded, is_stream=True,
+                query_latency=latency, first_chunk_latency=latency / 2, prompt_tokens=2, completion_tokens=2,
+            ),
+            api_plugin=None,
+        )
+    return {'metrics': BenchmarkSummary.from_dict(accumulator.to_result().create_message()), 'percentiles': {}}
+
+
+@pytest.mark.parametrize('failed_first', [False, True])
+def test_all_failed_round_cannot_lower_latency_and_raise_selected_concurrency(failed_first: bool) -> None:
+    fast = _latency_run(0.05, succeeded=2, total=2)
+    slow = _latency_run(0.2, succeeded=4, total=4)
+    failed = _latency_run(0.2, succeeded=0, total=4)
+    rounds = iter([failed] + [slow] * 9 if failed_first else [slow] * 9 + [failed])
+    latency_rule = {'success_rate': '>=90%', 'avg_latency': '<=100ms'}
+    ttft_rule = {'success_rate': '>=90%', 'avg_ttft': '<=150ms'}
+    result = _tune({1: fast, 2: lambda: next(rounds)}, [latency_rule, ttft_rule], runs=10)
+
+    assert [selection.selected_value for selection in result.selections] == [1, 2]
+    high = result.probes[1]
+    assert (high.succeeded_requests, high.total_requests) == (36, 40)
+    assert high.metric_values == pytest.approx({'success_rate': 90.0, 'avg_latency': 0.2, 'avg_ttft': 100.0})
+    assert high.statistics['avg_latency'].n == high.statistics['avg_ttft'].n == 9
+    assert high.statistics['success_rate'].n == 10
+    saved = result['parallel_2']
+    assert get_metric_values(saved)['avg_latency'] == pytest.approx(0.2)
+    assert get_metric_values(saved)['avg_ttft'] == 100.0
+    assert not check_sla(saved, parse_sla_params([latency_rule]))
+    assert check_sla(saved, parse_sla_params([ttft_rule]))
+
+
+@pytest.mark.parametrize('metric', ['avg_latency', 'avg_ttft'])
+def test_zero_success_has_no_timing_but_measured_zero_is_valid(metric: str) -> None:
+    failed = _latency_run(0.2, succeeded=0, total=2)
+    criteria = [{'success_rate': '>=0%', metric: '<=0ms'}]
+    assert not check_sla(failed, parse_sla_params(criteria))
+    assert check_sla(failed, parse_sla_params([{'success_rate': '>=0%'}]))
+    assert check_sla(_latency_run(0.0, succeeded=1, total=2), parse_sla_params(criteria))
+    result = _tune({1: failed}, criteria)
+    assert result.selections[0].selected_value is None
+    assert metric not in get_metric_values(result['parallel_1'])
+    assert get_metric_values(result['parallel_1'])['rps'] == 0.0
+
+
+def test_missing_latency_in_a_successful_run_stays_missing_in_the_summary() -> None:
+    missing = _result(0.1)
+    del missing['metrics'][Metrics.AVERAGE_LATENCY]
+    rounds = iter([_result(0.1), missing])
+    criteria = [{'success_rate': '>=90%', 'avg_latency': '<=100ms'}]
+    result = _tune({1: lambda: next(rounds)}, criteria, runs=2)
+    assert result.selections[0].selected_value is None
+    assert not check_sla(result['parallel_1'], parse_sla_params(criteria))
+
+
 @pytest.mark.parametrize(('total', 'succeeded'), [(10, -1), (10, 11), (10, None)])
 def test_success_rate_requires_valid_counts(total: int, succeeded: int | None) -> None:
     result = _result(0.04)
