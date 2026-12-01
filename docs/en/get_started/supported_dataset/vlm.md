@@ -30,6 +30,7 @@ Below is the list of supported VLM benchmarks. Click on a benchmark name for det
 | `infovqa` | [InfoVQA](../../benchmarks/infovqa.md) | `Knowledge`, `MultiModal`, `QA` |
 | `librispeech` | [LibriSpeech](../../benchmarks/librispeech.md) | `Audio`, `SpeechRecognition` |
 | `logic_vista` | [LogicVista](../../benchmarks/logic_vista.md) | `MCQ`, `MultiModal`, `Reasoning` |
+| `lvbench` | [LVBench](../../benchmarks/lvbench.md) | `MCQ`, `MultiModal`, `Video` |
 | `maritime_ocr_bench` | [Maritime-OCR-Bench](../../benchmarks/maritime_ocr_bench.md) | `MultiModal`, `QA` |
 | `math_verse` | [MathVerse](../../benchmarks/math_verse.md) | `MCQ`, `Math`, `MultiModal`, `Reasoning` |
 | `math_vision` | [MathVision](../../benchmarks/math_vision.md) | `MCQ`, `Math`, `MultiModal`, `Reasoning` |
@@ -54,6 +55,7 @@ Below is the list of supported VLM benchmarks. Click on a benchmark name for det
 | `omni_bench` | [OmniBench](../../benchmarks/omni_bench.md) | `Knowledge`, `MCQ`, `MultiModal` |
 | `omni_doc_bench` | [OmniDocBench](../../benchmarks/omni_doc_bench.md) | `Knowledge`, `MultiModal`, `QA` |
 | `omni_doc_bench_v1_6` | [OmniDocBench-v1.6](../../benchmarks/omni_doc_bench_v1_6.md) | `Knowledge`, `MultiModal`, `QA` |
+| `omnicompass_vl` | [OmniCompass-VL](../../benchmarks/omnicompass_vl.md) | `MultiModal`, `Video` |
 | `perception_bench` | [PerceptionBench](../../benchmarks/perception_bench.md) | `MultiModal`, `QA` |
 | `phyx_mc` | [PhyX-MC](../../benchmarks/phyx_mc.md) | `MCQ`, `MultiModal`, `Reasoning` |
 | `phyx_oe` | [PhyX-OE](../../benchmarks/phyx_oe.md) | `MultiModal`, `QA`, `Reasoning` |
@@ -113,6 +115,7 @@ Below is the list of supported VLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/infovqa.md
 ../../benchmarks/librispeech.md
 ../../benchmarks/logic_vista.md
+../../benchmarks/lvbench.md
 ../../benchmarks/maritime_ocr_bench.md
 ../../benchmarks/math_verse.md
 ../../benchmarks/math_vision.md
@@ -137,6 +140,7 @@ Below is the list of supported VLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/omni_bench.md
 ../../benchmarks/omni_doc_bench.md
 ../../benchmarks/omni_doc_bench_v1_6.md
+../../benchmarks/omnicompass_vl.md
 ../../benchmarks/perception_bench.md
 ../../benchmarks/phyx_mc.md
 ../../benchmarks/phyx_oe.md

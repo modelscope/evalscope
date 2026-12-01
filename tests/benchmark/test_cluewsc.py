@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from evalscope.api.benchmark import DataAdapter
+from evalscope.api.dataset import MemoryDataset
 from evalscope.api.evaluator import TaskState
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
@@ -27,6 +28,20 @@ def test_record_to_sample(label: str, target: str) -> None:
     assert sample.target == target
     assert sample.choices == ['是', '否']
     assert sample.input.endswith('此处，“它”是否指代“舌头“？')
+
+
+@pytest.mark.parametrize(('label', 'shuffled_answer'), [('true', 'B'), ('false', 'A')])
+def test_prompt_tracks_choice_order(label: str, shuffled_answer: str) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample({**RECORD, 'label': label})
+    instruction = '请从”A“，”B“中进行选择。\n答：'
+    assert adapter.format_prompt_template(sample) == f'{sample.input}\nA. 是\nB. 否\n{instruction}'
+
+    MemoryDataset([sample]).shuffle_choices(seed=42)
+    assert sample.target == shuffled_answer
+    expected = f'{sample.input}\nA. 否\nB. 是\n{instruction}'
+    assert adapter.format_prompt_template(sample) == expected
+    assert adapter.sample_to_fewshot(sample) == expected + shuffled_answer
 
 
 def test_offline_run_scores_local_split(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

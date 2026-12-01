@@ -5,6 +5,7 @@ from typing import Dict, List
 
 from evalscope.api.dataset import Dataset
 from evalscope.api.metric import SampleScore
+from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
 from evalscope.report import ExecutionSubset, ExecutionSummary
 
 
@@ -16,6 +17,16 @@ def is_pending_review(sample_score: SampleScore) -> bool:
     """
     score = sample_score.score
     return not score.status.is_usable and (score.metadata or {}).get('needs_review') is True
+
+
+def is_execution_incomplete(sample_score: SampleScore) -> bool:
+    """Return whether a sample's inference did not fully complete.
+
+    A benchmark may keep a usable score when only part of its inference failed; it marks that
+    sample with ``EXECUTION_INCOMPLETE`` so completeness accounting still reports it.
+    """
+    score = sample_score.score
+    return not score.status.is_usable or (score.metadata or {}).get(EXECUTION_INCOMPLETE) is True
 
 
 class ExecutionTracker:
@@ -35,7 +46,11 @@ class ExecutionTracker:
         subsets = {}
         for subset, dataset in dataset_dict.items():
             scores = sample_scores_by_subset.get(subset, [])
-            unavailable = [item for item in scores if not item.score.status.is_usable]
+            # A usable score may still describe a partially failed inference, and a benchmark
+            # parks a sample it cannot score without missing evidence as an unusable score
+            # flagged ``needs_review``. The former counts as an error; the latter is an accounted
+            # outcome that is reported separately instead.
+            unavailable = [item for item in scores if is_execution_incomplete(item)]
             pending_review = sum(is_pending_review(item) for item in unavailable)
             errored = self._errors_by_subset.get(subset, 0) + len(unavailable) - pending_review
             subsets[subset] = ExecutionSubset(

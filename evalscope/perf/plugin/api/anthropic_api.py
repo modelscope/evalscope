@@ -11,6 +11,27 @@ from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
 from evalscope.utils.io_utils import json_to_dict
+from evalscope.utils.uri_utils import is_data_uri, is_http_url
+
+
+def _normalize_dataset_image_urls(message: Dict) -> Dict:
+    """Map OpenAI-shaped dataset images to the internal message format."""
+    content = message.get('content')
+    if not isinstance(content, list):
+        return message
+
+    parts = []
+    for part in content:
+        if not isinstance(part, dict) or part.get('type') != 'image_url':
+            parts.append(part)
+            continue
+        image_url = part.get('image_url')
+        url = image_url.get('url') if isinstance(image_url, dict) else None
+        if not isinstance(url, str) or not (is_http_url(url) or (url.startswith('data:image/') and is_data_uri(url))):
+            raise ValueError('Anthropic dataset image_url must contain an HTTP(S) URL or a base64 image data URI.')
+        # Resolve no local files for OpenAI-shaped image URLs.
+        parts.append({'type': 'image', 'image': url})
+    return {**message, 'content': parts}
 
 
 @register_api('anthropic')
@@ -35,7 +56,9 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         if template is not None:
             query = json_to_dict(template[1:]) if template.startswith('@') else json.loads(template)
         raw_messages = [{'role': 'user', 'content': messages}] if isinstance(messages, str) else messages
-        system, query['messages'] = anthropic_chat_messages([dict_to_chat_message(message) for message in raw_messages])
+        system, query['messages'] = anthropic_chat_messages(
+            [dict_to_chat_message(_normalize_dataset_image_urls(message)) for message in raw_messages]
+        )
         if system:
             query['system'] = merge_anthropic_system_messages(query.get('system'), system)
         return self._compose_request(query, param)

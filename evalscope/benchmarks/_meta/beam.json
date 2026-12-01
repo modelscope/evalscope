@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "pretty_name": "BEAM",
+    "dataset_id": "evalscope/BEAM",
+    "paper_url": null,
+    "tags": [
+      "QA",
+      "LongContext"
+    ],
+    "metrics": [
+      "beam_score"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "100K",
+    "train_split": "",
+    "subset_list": [
+      "100K"
+    ],
+    "description": "\n## Overview\n\nBEAM tests whether a model remembers and applies information from long conversations spanning multiple sessions.\n\n## Task Description\n\n- **Task Type**: Long-context conversational memory question answering\n- **Input**: A complete conversation followed by a question\n- **Output**: A short answer, with one event per line for event-ordering questions\n- **Domain**: Conversational memory, including recall, preference following, and temporal reasoning\n\n## Key Features\n\n- Evaluates ten memory abilities across four conversation lengths. Each question uses the same full history independently.\n- The default `100K` split is called 128K in the paper. Use `dataset_args.beam.subset_list` to select `100K`, `500K`, `1M`, or `10M`.\n\n## Evaluation Notes\n\n- Each ability score gives equal weight to each conversation. Within a context length, the overall score averages the reported abilities.\n- The [official grader](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) uses one `gpt-4.1-mini` judge at temperature 0. Invalid judge replies exclude the affected questions.\n- Choose a model endpoint whose context window can fit the full conversation and the answer. Start with `--limit 1` to evaluate one conversation.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "beam_score",
+      "aggregation": "mean",
+      "dimensions": {
+        "ability": "all"
+      }
+    },
+    "requires_judge": true
+  },
+  "statistics": {
+    "total_samples": 400,
+    "subset_stats": [
+      {
+        "name": "100K",
+        "sample_count": 400,
+        "prompt_length_mean": 611803.27,
+        "prompt_length_min": 401299,
+        "prompt_length_max": 901235,
+        "prompt_length_std": 146179.76,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 611803.27,
+      "min": 401299,
+      "max": 901235,
+      "std": 146179.76
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-01T11:42:55.983544"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# BEAM\n\n\n## Overview\n\nBEAM tests whether a model remembers and applies information from long conversations spanning multiple sessions.\n\n## Task Description\n\n- **Task Type**: Long-context conversational memory question answering\n- **Input**: A complete conversation followed by a question\n- **Output**: A short answer, with one event per line for event-ordering questions\n- **Domain**: Conversational memory, including recall, preference following, and temporal reasoning\n\n## Key Features\n\n- Evaluates ten memory abilities across four conversation lengths. Each question uses the same full history independently.\n- The default `100K` split is called 128K in the paper. Use `dataset_args.beam.subset_list` to select `100K`, `500K`, `1M`, or `10M`.\n\n## Evaluation Notes\n\n- Each ability score gives equal weight to each conversation. Within a context length, the overall score averages the reported abilities.\n- The [official grader](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) uses one `gpt-4.1-mini` judge at temperature 0. Invalid judge replies exclude the affected questions.\n- Choose a model endpoint whose context window can fit the full conversation and the answer. Start with `--limit 1` to evaluate one conversation.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `beam` |\n| **Dataset ID** | [evalscope/BEAM](https://modelscope.cn/datasets/evalscope/BEAM/summary) |\n| **Paper** | N/A |\n| **Tags** | `LongContext`, `QA` |\n| **Metrics** | `beam_score` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `100K` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 400 |\n| Prompt Length (Mean) | 611803.27 chars |\n| Prompt Length (Min/Max) | 401299 / 901235 chars |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets beam \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['beam'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# BEAM\n\n\n## 概述\n\nBEAM 测试模型是否能在跨越多个会话的长对话中记住并应用信息。\n\n## 任务描述\n\n- **任务类型**：长上下文对话记忆问答\n- **输入**：一段完整的对话，随后是一个问题\n- **输出**：一个简短的回答；对于事件排序类问题，每行对应一个事件\n- **领域**：对话记忆，包括回忆、偏好遵循和时间推理\n\n## 主要特点\n\n- 在四种对话长度上评估十种记忆能力。每个问题都独立使用相同的完整历史记录。\n- 默认的 `100K` 划分在论文中被称为 128K。使用 `dataset_args.beam.subset_list` 来选择 `100K`、`500K`、`1M` 或 `10M`。\n\n## 评估说明\n\n- 每种能力的得分对每个对话赋予相等的权重。在同一上下文长度内，总体得分是所报告各项能力的平均值。\n- [官方评分器](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) 使用一个温度为 0 的 `gpt-4.1-mini` 评判模型。无效的评判回复会导致相关题目被排除。\n- 选择一个上下文窗口能够容纳完整对话和答案的模型端点。从 `--limit 1` 开始以评估单个对话。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `beam` |\n| **数据集ID** | [evalscope/BEAM](https://modelscope.cn/datasets/evalscope/BEAM/summary) |\n| **论文** | N/A |\n| **标签** | `LongContext`, `QA` |\n| **指标** | `beam_score` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `100K` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 400 |\n| 提示词长度（平均） | 611803.27 字符 |\n| 提示词长度（最小/最大） | 401299 / 901235 字符 |\n\n## 样例示例\n\n*无可用样例示例。*\n\n## 提示模板\n\n*未定义提示模板。*\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets beam \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['beam'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "74332384fb8f068ec901aa99f41aadc0",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-01T11:42:55.983853",
+  "translation_updated_at": "2026-12-01T11:42:59"
+}

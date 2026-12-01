@@ -99,6 +99,17 @@ def _build_perf_table(result, api_type: str = None) -> str:
         return ''
 
 
+def _all_requests_failed(result: dict) -> bool:
+    """Return True if requests were sent across all runs and none of them succeeded.
+
+    Expects a serialized result; runs without request counts are ignored.
+    """
+    metrics = [run.get('metrics') or {} for run in result.values() if isinstance(run, dict)]
+    total = sum(m.get(Metrics.TOTAL_REQUESTS, 0) for m in metrics)
+    succeeded = sum(m.get(Metrics.SUCCEED_REQUESTS, 0) for m in metrics)
+    return total > 0 and succeeded == 0
+
+
 bp_perf = Blueprint('perf', __name__, url_prefix='/api/v1/perf')
 
 
@@ -178,7 +189,9 @@ def run_performance_test():
     perf_args.outputs_dir = os.path.join(OUTPUT_DIR, task_id)
     perf_args.name = 'perf'
     perf_args.enable_progress_tracker = True
-    perf_args.no_test_connection = True
+    # Local servers may still be starting. Trace replay needs the per-request model and headers.
+    if perf_args.api.startswith('local') or not DatasetRegistry.get_class(perf_args.dataset).requires_model:
+        perf_args.no_test_connection = True
 
     logger.info(f'[{task_id}] Running performance benchmark for model: {perf_args.model}')
     logger.info(f'[{task_id}] Endpoint: {sanitize_endpoint(perf_args.url)}')
@@ -188,12 +201,22 @@ def run_performance_test():
     task_meta = build_task_info(task_id, 'perf', perf_args, perf_args.alias)
     try:
         result = run_in_subprocess(run_perf_wrapper, perf_args, task_id=task_id, task_meta=task_meta)
+        serialized = serialize_result(result)
+        if isinstance(serialized, dict) and _all_requests_failed(serialized):
+            error_msg = 'All requests failed. Check the task log for details.'
+            finish_task(task_id, 'error')
+            logger.error(f'[{task_id}] Task failed: {error_msg}')
+            body = {'status': 'error', 'task_id': task_id, 'error': error_msg}
+            if isinstance(result, SLAResult):
+                body['result'] = serialized
+                body['table'] = _build_perf_table(result, api_type=perf_args.api)
+            return jsonify(body), 500
         table_str = _build_perf_table(result, api_type=perf_args.api)
         finish_task(task_id, 'completed')
         logger.info(f'[{task_id}] Task completed successfully')
         return json_response(
             EvalInvokeResponse,
-            {'status': 'completed', 'task_id': task_id, 'result': serialize_result(result), 'table': table_str},
+            {'status': 'completed', 'task_id': task_id, 'result': serialized, 'table': table_str},
         )
     except TaskStoppedError:
         finish_task(task_id, 'stopped')

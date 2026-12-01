@@ -1,14 +1,116 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
 import json
+import sys
 from argparse import Namespace
 from types import SimpleNamespace
+from typing import Callable
 from unittest.mock import patch
 
 import pytest
 
 from evalscope.api.registry import get_benchmark
 from evalscope.cli.benchmark_info import BenchmarkInfoCMD
+
+
+@pytest.fixture
+def metadata_only(monkeypatch) -> Callable[..., None]:
+    from evalscope.api.benchmark import DataAdapter, DefaultDataAdapter
+    from evalscope.cli.cli import run_cmd
+
+    monkeypatch.setenv('BUILD_DOC', '1')
+
+    def unexpected(*args, **kwargs) -> None:
+        pytest.fail('Metadata export must not load datasets or run evaluation')
+
+    monkeypatch.setattr(DataAdapter, 'load_dataset', unexpected)
+    monkeypatch.setattr(DefaultDataAdapter, 'load', unexpected)
+    monkeypatch.setattr(DefaultDataAdapter, 'load_dataset', unexpected)
+    monkeypatch.setattr('evalscope.run.run_task', unexpected)
+
+    def run(*args: str) -> None:
+        monkeypatch.setattr(sys, 'argv', ['evalscope', 'benchmark-info', *args])
+        run_cmd()
+
+    return run
+
+
+@pytest.mark.parametrize('persisted', [True, False])
+def test_jsonl_cli_exports_existing_payloads_in_requested_order(metadata_only, capsys, persisted) -> None:
+    names = ['mmlu', 'gsm8k']
+    data = {
+        name: {'meta': {'pretty_name': name, 'description': '中文\nsecond line', 'subset_list': ['example'], 'few_shot_num': 3}}
+        for name in names
+    } if persisted else {}
+
+    with patch('evalscope.utils.doc_utils.load_benchmark_data', return_value=data):
+        expected = []
+        for name in names:
+            metadata_only(name, '--format', 'json')
+            expected.append(json.loads(capsys.readouterr().out))
+
+        metadata_only(*names, '--format', 'jsonl')
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert [json.loads(line) for line in lines] == expected
+    if persisted:
+        assert '中文' in lines[0]
+        assert '\\n' in lines[0]
+
+
+@pytest.mark.parametrize(
+    'flags',
+    [
+        ['--list'], ['--all'], ['--tag', 'Coding'], ['--update'], ['--compute-stats'],
+        ['--translate'], ['--force'], ['--generate-docs'], ['--update-index'],
+    ],
+)
+def test_jsonl_cli_rejects_unsupported_actions_before_dispatch(metadata_only, capsys, flags) -> None:
+    with patch('evalscope.api.registry.get_benchmark') as lookup:
+        with pytest.raises(SystemExit) as exc:
+            metadata_only('gsm8k', '--format', 'jsonl', *flags)
+    assert exc.value.code == 2
+    lookup.assert_not_called()
+    output = capsys.readouterr()
+    assert output.out == ''
+    assert output.err == f'Error: --format jsonl cannot be combined with {flags[0]}\n'
+
+
+def test_jsonl_cli_requires_explicit_names(metadata_only, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        metadata_only('--format', 'jsonl')
+    assert exc.value.code == 2
+    output = capsys.readouterr()
+    assert output.out == ''
+    assert 'requires explicit benchmark names' in output.err
+
+
+def test_jsonl_cli_unknown_name_fails_after_prior_record(metadata_only, capsys) -> None:
+    metadata_only('gsm8k', '--format', 'json')
+    expected = json.loads(capsys.readouterr().out)
+    with pytest.raises(SystemExit) as exc:
+        metadata_only('gsm8k', 'nonexistent_jsonl_benchmark', '--format', 'jsonl')
+    assert exc.value.code == 1
+    output = capsys.readouterr()
+    assert [json.loads(line) for line in output.out.splitlines()] == [expected]
+    assert 'nonexistent_jsonl_benchmark' in output.err
+
+
+def test_jsonl_cli_exports_installed_metadata(metadata_only, capsys) -> None:
+    expected = []
+    for name in ('mmlu', 'gsm8k'):
+        metadata_only(name, '--format', 'json')
+        expected.append(json.loads(capsys.readouterr().out))
+    metadata_only('mmlu', 'gsm8k', '--format', 'jsonl')
+    assert [json.loads(line) for line in capsys.readouterr().out.splitlines()] == expected
+
+
+def test_existing_json_cli_preserves_indented_payload(metadata_only, capsys) -> None:
+    data = {'name': 'gsm8k', 'description': '中文\nsecond line'}
+    with patch('evalscope.utils.doc_utils.load_benchmark_data', return_value={'gsm8k': data}):
+        metadata_only('gsm8k', '--format', 'json')
+    assert capsys.readouterr().out == json.dumps(data, ensure_ascii=False, indent=2) + '\n'
 
 
 def test_markdown_fallback_uses_adapter_metadata(capsys) -> None:

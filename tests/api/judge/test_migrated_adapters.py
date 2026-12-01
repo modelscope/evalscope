@@ -33,6 +33,49 @@ class TransportFailingJudge(ScriptedJudge):
 
 
 @pytest.mark.parametrize(
+    ('ability', 'replies', 'expected'),
+    [
+        ('abstention', ['{"score": 1.0}', '{"score": 0.5}'], 0.75),
+        ('abstention', ['{"score": 0.7}'], None),
+        ('abstention', ['not JSON'], None),
+        ('abstention', ['[ERROR] judge transport unavailable'], None),
+        ('event_ordering', ['{"same_event": true}', '{"same_event": true}'], 1.0),
+        ('event_ordering', ['{"same_event": false}', '{"same_event": true}', '{"same_event": true}'], 0.0),
+        ('event_ordering', ['cannot decide'], None),
+    ],
+)
+def test_beam_contract(ability: str, replies: list[str], expected: float | None) -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
+    state = make_state('First event\nSecond event', '')
+    state.metadata = {'conversation_id': 'fixture', 'ability': ability, 'rubric': ['First event', 'Second event']}
+
+    scored = adapter.calculate_metrics(state)
+    assert len(judge.calls) == len(replies)
+
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.main_value == expected
+        aggregates = adapter.aggregate_scores([scored])
+        assert [(item.dimensions['ability'], item.num) for item in aggregates] == [('all', 1), (ability, 1)]
+
+
+def test_beam_scores_all_33_event_lines() -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(['{"same_event": false}'] * 62 + ['{"same_event": true}'] * 2)
+    adapter.llm_judge = judge
+    state = make_state('\n'.join([f'Extra {i}' for i in range(31)] + ['First event', 'Second event']), '')
+    state.metadata = {'ability': 'event_ordering', 'rubric': ['First event', 'Second event']}
+    scored = adapter.calculate_metrics(state)
+    assert scored.score.status is ScoreStatus.SUCCESS
+    assert len(judge.calls) == 64
+    assert scored.score.main_value == pytest.approx(0.332770610864392)
+
+
+@pytest.mark.parametrize(
     ('replies', 'expected'),
     [
         (['{"answer":"yes"}', '{"answer":"no"}'], 0.0),
@@ -181,6 +224,55 @@ def test_health_bench_contract_preserves_zero_verdicts_and_excludes_invalid_repl
     else:
         assert score.status is ScoreStatus.SUCCESS
         assert score.value == {'overall_score': expected, 'accuracy': expected}
+
+
+@pytest.mark.parametrize(
+    ('replies', 'expected'),
+    [
+        (['```json\n{"criteria_met": true}\n```', '{"criteria_met": true}'], (0.5, 0.4853)),
+        (['{"criteria_met": true}', '{"criteria_met": "false"}'], None),
+        (['{"criteria_met": true}', 'not JSON'], None),
+        (['{"criteria_met": true}', '[ERROR] judge transport unavailable'], None),
+    ],
+)
+def test_health_bench_professional_contract(replies: list[str], expected: tuple[float, float] | None) -> None:
+    name = 'health_bench_professional'
+    adapter = get_benchmark(name, TaskConfig(datasets=[name], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
+    prompt = [{'role': 'user', 'content': 'Summarize the provided information.'}]
+    sample = adapter.record_to_sample({
+        'id': 'sample-id',
+        'conversation': {'messages': prompt},
+        'rubric_items': [
+            {'criterion_text': 'Summarizes the required information.', 'points': 4},
+            {'criterion_text': 'Introduces a detail missing from the source.', 'points': -2},
+        ],
+        'use_case': 'writing',
+        'type': 'good_faith',
+        'difficulty': 'typical',
+        'specialty': 'General',
+        'physician_response': 'Private benchmark reference.',
+        'canary_string': 'Unrelated canary.',
+    })
+    completion = 'a' * 2500
+    state = TaskState(model='m', sample=sample, output=ModelOutput.from_content('m', completion), completed=True)
+
+    scored = adapter.calculate_metrics(state)
+
+    assert len(judge.calls) == 2
+    assert sample.input[0].content == prompt[0]['content']
+    assert 'physician_response' not in sample.metadata and 'canary_string' not in sample.metadata
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.status is ScoreStatus.SUCCESS
+        assert scored.score.value == pytest.approx({
+            'overall_score': expected[0],
+            'overall_score_length_adjusted': expected[1],
+        })
+        assert scored.score.main_score_name == 'overall_score_length_adjusted'
 
 
 @pytest.mark.parametrize('answers', [[], [''], [' '], [r'\frac{'], ['1', r'\frac{']])
@@ -362,6 +454,51 @@ def test_prbench_transport_failure_excludes_the_sample() -> None:
     assert score.status is ScoreStatus.EXCLUDED
     assert score.value == {}
     assert score.metadata['judge_attempts'][0]['status'] == 'transport_error'
+
+
+@pytest.mark.parametrize(
+    ('positive', 'negative', 'expected'),
+    [
+        ('MET', 'MET', {'normalized_score': 0.5, 'pass_rate': 0.5}),
+        ('MET', 'UNMET', {'normalized_score': 1.0, 'pass_rate': 1.0}),
+        ('UNMET', 'MET', {'normalized_score': 0.0, 'pass_rate': 0.0}),
+        ('MET', 'malformed', None),
+        ('MET', '[ERROR] judge transport unavailable', None),
+    ],
+)
+def test_draco_judge_contract(positive: str, negative: str, expected: dict[str, float] | None) -> None:
+    adapter = get_benchmark('draco', TaskConfig(datasets=['draco'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge([
+        json.dumps({'explanation': 'Checked.', 'criterion_status': verdict}) if verdict in {'MET', 'UNMET'} else verdict
+        for verdict in (positive, negative)
+    ])
+    adapter.llm_judge = judge
+    rubric = {
+        'id': 'report',
+        'sections': [
+            {
+                'id': 'factual-accuracy',
+                'criteria': [
+                    {'id': 'positive', 'weight': 10, 'requirement': 'Provides evidence.'},
+                    {'id': 'negative', 'weight': -5, 'requirement': 'Invents a source.'},
+                ],
+            },
+        ],
+    }
+    state = make_state('Research report.', json.dumps(rubric))
+    scored = adapter.calculate_metrics(state)
+
+    assert len(judge.calls) == 2
+    assert [message.role for message in judge.calls[0]] == ['system', 'user']
+    assert '<criterion_type>\npositive\n</criterion_type>' in judge.calls[0][1].text
+    assert '<criterion_type>\nnegative\n</criterion_type>' in judge.calls[1][1].text
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert scored.score.value == {}
+        assert not adapter.aggregate_scores([scored])
+    else:
+        assert scored.score.status is ScoreStatus.SUCCESS
+        assert scored.score.value == expected
 
 
 @pytest.mark.parametrize('benchmark_name', ['simple_qa', 'chinese_simpleqa', 'simple_vqa'])

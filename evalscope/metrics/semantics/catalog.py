@@ -378,6 +378,9 @@ METRIC_DEFINITIONS.update(
         'catch_rate': MetricEntry(baseline='quality.recall.ratio', metric_name='Catch Rate @ 1% FPR'),
         # TableBench's primary metric is the official Mix_Metric (EM / EM±10% / ROUGE-L mix).
         'mix_metric': MetricEntry(baseline='quality.score.ratio', metric_name='Mix Metric'),
+        'cross_specification': MetricEntry(
+            baseline='quality.score.ratio', metric_name='Cross-specification Consistency'
+        ),
         # FinQA: the predicted program's result equals the gold answer / the program equals the gold program.
         'execution_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Execution Accuracy'),
         'program_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Program Accuracy'),
@@ -475,6 +478,7 @@ METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
     baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
 )
 METRIC_DEFINITIONS['macro_f1'] = MetricEntry(baseline='quality.f1.ratio', metric_name='Macro F1')
+METRIC_DEFINITIONS['beam_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='BEAM Score')
 # LawBench combines official task metrics; imprisonment log distance can yield negative scores.
 METRIC_DEFINITIONS['lawbench_score'] = MetricEntry(baseline='quality.score.unbounded', metric_name='LawBench Score')
 # BBEH adds one percentage point before taking the harmonic mean, without subtracting it afterwards.
@@ -528,12 +532,21 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     ('agentharm_benign', 'refusal_rate'): METRIC_DEFINITIONS['refusal_rate'].model_copy(
         update={'direction': MetricDirection.LOWER_IS_BETTER}
     ),
+    ('omnicompass_vl', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
     # `total_score` is a judge score in mia_bench but the raw sum of passed rubric weights in
     # job_bench, i.e. an intermediate judge value: reassign the collision to a diagnostic.
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
+    # HealthBench's overall rubric score is a clipped ratio. The generic name carries no shared unit.
+    ('health_bench', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score_length_adjusted'): MetricEntry(
+        baseline='quality.score.ratio', metric_name='Length-Adjusted Overall Score'
+    ),
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),
+    # DRACO's pass rate measures correctly satisfied or avoided rubric criteria.
+    ('draco', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Criterion Pass Rate'),
 }
 """``(benchmark_name, final_metric_name)`` -> entry, only for same-name / different-meaning
 collisions. Each entry carries the collision reason in a comment."""
