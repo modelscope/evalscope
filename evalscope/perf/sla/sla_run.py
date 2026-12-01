@@ -54,6 +54,7 @@ _PERCENTILE_METRICS = {
     'p50_tpot': ('50%', PercentileMetrics.TPOT, 'tpot'),
 }
 _EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
+_MEAN_RESPONSE_TIMES = {'avg_latency', 'avg_ttft'}
 _RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
     Metrics.TOTAL_REQUESTS,
@@ -128,8 +129,11 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
         if name in _PERCENTILE_METRICS or name == 'success_rate':
             continue
         value = raw_metrics.get(field) if isinstance(raw_metrics, dict) else None
-        if _is_finite_number(value):
-            values[name] = float(value)
+        if not _is_finite_number(value):
+            continue
+        if name in _MEAN_RESPONSE_TIMES and (value < 0 or raw_metrics.get(Metrics.SUCCEED_REQUESTS) == 0):
+            continue
+        values[name] = float(value)
 
     for name, (percentile, field, attribute) in _PERCENTILE_METRICS.items():
         value = None
@@ -406,6 +410,21 @@ class SLAAutoTuner:
 
         avg_result = average_results(run_results)
         averaged_metrics = avg_result.get('metrics', {})
+        # Only runs with a successful response can measure mean latency or TTFT.
+        response_runs = [values for values in run_values if values.get('success_rate') != 0]
+        summaries = {}
+        for metric in self.metric_names | _MEAN_RESPONSE_TIMES:
+            runs = response_runs if metric in _MEAN_RESPONSE_TIMES else run_values
+            if all(metric in values for values in runs):
+                summary = summarize_runs([values[metric] for values in runs])
+                if summary is not None:
+                    summaries[metric] = summary
+        for metric in _MEAN_RESPONSE_TIMES:
+            field = SLA_METRIC_FIELDS[metric]
+            if metric in summaries:
+                averaged_metrics[field] = summaries[metric].mean
+            else:
+                averaged_metrics.pop(field, None)
         # A run without a decode interval cannot contribute a zero to the probe's TPOT.
         if any('avg_tpot' not in values for values in run_values):
             averaged_metrics.pop(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, None)
@@ -415,9 +434,7 @@ class SLAAutoTuner:
         averaged_metrics[Metrics.FAILED_REQUESTS] = total_requests - succeeded_requests
         success_rate = succeeded_requests / total_requests * 100 if total_requests else 0.0
         metric_values = {
-            metric: sum(values[metric] for values in run_values) / len(run_values)
-            for metric in self.metric_names - {'success_rate'}
-            if all(metric in values for values in run_values)
+            metric: summaries[metric].mean for metric in self.metric_names - {'success_rate'} if metric in summaries
         }
         if request_counts_available and 'success_rate' in self.metric_names:
             metric_values['success_rate'] = success_rate
@@ -428,10 +445,7 @@ class SLAAutoTuner:
 
         statistics = {}
         if request_gate_passed or success_rate_accepted:
-            for metric in metric_values:
-                summary = summarize_runs([values[metric] for values in run_values])
-                if summary is not None:
-                    statistics[metric] = summary
+            statistics = {metric: summaries[metric] for metric in metric_values}
         probe = SLAProbe(
             value=val,
             averaged_result=avg_result,
