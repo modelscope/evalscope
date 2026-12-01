@@ -1,15 +1,12 @@
 """Invoke the official LOCA ReAct CLI and read its result files."""
 
 import json
-import os
-import subprocess
-from pathlib import Path
-from tempfile import TemporaryDirectory, TemporaryFile
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from evalscope.api.agent import AgentTrace, EventType
+from evalscope.api.agent import AgentEnvironment, AgentTrace, EventType
+from evalscope.api.agent.types import ExecResult
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageTool
 from evalscope.api.model import ModelOutput
@@ -25,16 +22,18 @@ class LocaEvaluation(BaseModel):
     feedback: str
 
 
-def _read_harness_json(path: Path, root: Path) -> dict[str, Any]:
-    resolved = path.resolve(strict=True)
-    if not resolved.is_relative_to(root) or not resolved.is_file():
-        raise ValueError('The LOCA-Bench harness output must be a regular file in the sample workspace.')
-    return json.loads(resolved.read_text(encoding='utf-8'))
+def _checked_output(result: ExecResult, action: str, api_key: str) -> str:
+    if result.returncode != 0:
+        failure = 'timed out' if result.timed_out else f'exited with status {result.returncode}'
+        details = result.stderr.replace(api_key, '[redacted]').strip()[-4096:]
+        message = f'LOCA-Bench {action} {failure}.'
+        raise RuntimeError(f'{message} {details}' if details else message)
+    return result.stdout
 
 
-def run_react(
+async def run_react(
     *,
-    launcher: list[str],
+    environment: AgentEnvironment,
     configuration: dict[str, Any],
     model_id: str,
     api_key: str,
@@ -46,66 +45,50 @@ def run_react(
     request_timeout: float | None,
     retries: int | None,
 ) -> tuple[InferenceResult, LocaEvaluation]:
-    """Run one configuration in its own workspace and return the upstream verdict and conversation."""
-    with TemporaryDirectory(prefix='evalscope-loca-') as workspace:
-        root = Path(workspace).resolve()
-        config_file = root / 'config.json'
-        config_file.write_text(json.dumps({'configurations': [configuration]}), encoding='utf-8')
-        output_dir = root / 'output'
-        command = [
-            *launcher,
-            'run',
-            '--strategy',
-            'react',
-            '--config-file',
-            str(config_file),
-            '--output-dir',
-            str(output_dir),
-            '--model',
-            model_id,
-            '--max-workers',
-            '1',
-            '--max-context-size',
-            str(max_context_size),
-            '--max-tool-uses',
-            str(max_tool_uses),
-        ]
-        if max_tokens is not None:
-            command.extend(['--max-tokens', str(max_tokens)])
-        if request_timeout is not None:
-            command.extend(['--timeout', str(max(1, int(request_timeout)))])
-        if retries is not None:
-            command.extend(['--max-retries', str(max(1, retries))])
-        env = {
-            'PATH': os.environ.get('PATH', os.defpath),
-            'LOCA_OPENAI_API_KEY': api_key,
-            'LOCA_OPENAI_BASE_URL': api_url,
-        }
-        # The launcher owns the isolated process lifecycle, including any MCP descendants.
-        with TemporaryFile() as stderr:
-            try:
-                subprocess.run(
-                    command,
-                    cwd=root,
-                    env=env,
-                    check=True,
-                    timeout=harness_timeout,
-                    stdout=subprocess.DEVNULL,
-                    stderr=stderr,
-                )
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-                stderr.seek(max(0, stderr.tell() - 4096))
-                details = stderr.read().decode(errors='replace').replace(api_key, '[redacted]').strip()
-                failure = (
-                    f'timed out after {harness_timeout}s'
-                    if isinstance(exc, subprocess.TimeoutExpired)
-                    else f'exited with status {exc.returncode}'
-                )
-                message = f'LOCA-Bench launcher {failure}.'
-                raise RuntimeError(f'{message} {details}' if details else message) from None
-        task_dir = output_dir / 'tasks' / configuration['name'] / 'state0'
-        evaluation = LocaEvaluation.model_validate(_read_harness_json(task_dir / 'eval.json', root))
-        trajectory = _read_harness_json(task_dir / 'trajectory.json', root)
+    """Run one official episode and read its verdict and conversation from the sandbox."""
+    command = [
+        'loca',
+        'run',
+        '--strategy',
+        'react',
+        '--config-file',
+        'config.json',
+        '--output-dir',
+        'output',
+        '--model',
+        model_id,
+        '--max-workers',
+        '1',
+        '--max-context-size',
+        str(max_context_size),
+        '--max-tool-uses',
+        str(max_tool_uses),
+    ]
+    if max_tokens is not None:
+        command.extend(['--max-tokens', str(max_tokens)])
+    if request_timeout is not None:
+        command.extend(['--timeout', str(max(1, int(request_timeout)))])
+    if retries is not None:
+        command.extend(['--max-retries', str(max(1, retries))])
+
+    try:
+        setup = await environment.exec(
+            ['bash', '-c', 'cat > config.json'], input=json.dumps({'configurations': [configuration]})
+        )
+        _checked_output(setup, 'configuration write', api_key)
+        run = await environment.exec(
+            command,
+            timeout=harness_timeout,
+            env={'LOCA_OPENAI_API_KEY': api_key, 'LOCA_OPENAI_BASE_URL': api_url},
+        )
+        _checked_output(run, 'runner', api_key)
+        task_dir = f'output/tasks/{configuration["name"]}/state0'
+        verdict_file = await environment.exec(['cat', f'{task_dir}/eval.json'])
+        evaluation = LocaEvaluation.model_validate_json(_checked_output(verdict_file, 'verdict read', api_key))
+        trajectory_file = await environment.exec(['cat', f'{task_dir}/trajectory.json'])
+        trajectory = json.loads(_checked_output(trajectory_file, 'trajectory read', api_key))
+    finally:
+        await environment.close()
 
     history = trajectory['conversation']['full_messages_history']
     for message in history:

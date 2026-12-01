@@ -20,13 +20,17 @@ LOCA-Bench 256K tests whether agents can complete realistic multi-step tasks as 
 ## Evaluation Notes
 
 - The report shows official task accuracy and average agent steps.
-- Install the official [LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec#installation) in an isolated environment. Its installer provides the Python package, Node.js, and common MCP tools. Make the tools available in that environment before running a task.
-- Set `extra_params.harness_launcher` to the command that launches the official runner in that environment. Use an OpenAI-compatible chat endpoint with a task-scoped credential. Set `extra_params.max_context_size` to fit the model's context window.
-
-For a smoke test, set `--limit 1` and select the Canvas task below. In Python, pass the same options in `TaskConfig.dataset_args`.
+- Install `evalscope[sandbox]` and build the Docker image from EvalScope's repository root. The [official LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec), Node.js, and MCP tools are installed in the image.
+- Each task runs in its own ms-enclave sandbox. Use an OpenAI-compatible chat endpoint reachable from the sandbox with a task-scoped credential.
 
 ```bash
---dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"],"extra_params":{"harness_launcher":["/path/to/isolated-loca"],"max_tool_uses":8}}}'
+docker build -t evalscope-loca-bench:8b6fac4 evalscope/benchmarks/loca_bench_256k
+```
+
+For a smoke test, set `--limit 1` and add the option below. In Python, pass the same options in `TaskConfig.dataset_args`.
+
+```bash
+--dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"]}}'
 ```
 
 
@@ -79,7 +83,7 @@ For a smoke test, set `--limit 1` and select the Canvas task below. In Python, p
 {
   "input": [
     {
-      "id": "08975c5b",
+      "id": "1fe48302",
       "content": "CanvasArrangeExamS2LEnv (seed 42)"
     }
   ],
@@ -163,10 +167,23 @@ For a smoke test, set `--limit 1` and select the Canvas task below. In Python, p
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `harness_launcher` | `list` | `[]` | Argument vector of the trusted, isolated official LOCA CLI launcher. |
 | `max_context_size` | `int` | `262144` | Context window passed to the official ReAct runner. |
 | `max_tool_uses` | `int` | `500` | Maximum number of tool uses per episode. |
 | `harness_timeout` | `int` | `3600` | Overall timeout in seconds for the per-sample harness process. |
+
+## Sandbox Configuration
+
+This benchmark requires a sandbox environment for code execution.
+
+```json
+{
+  "image": "evalscope-loca-bench:8b6fac4",
+  "working_dir": "/workspace",
+  "tools_config": [
+    "shell_executor"
+  ]
+}
+```
 
 ## Usage
 
@@ -178,6 +195,7 @@ evalscope eval \
     --api-url OPENAI_API_COMPAT_URL \
     --api-key EMPTY_TOKEN \
     --datasets loca_bench_256k \
+    --sandbox '{"enabled": true}' \
     --limit 10  # Remove this line for formal evaluation
 ```
 
@@ -192,6 +210,7 @@ task_cfg = TaskConfig(
     api_url='OPENAI_API_COMPAT_URL',
     api_key='EMPTY_TOKEN',
     datasets=['loca_bench_256k'],
+    sandbox={'enabled': True},
     dataset_args={
         'loca_bench_256k': {
             # subset_list: ['CanvasArrangeExamS2LEnv', 'CanvasListTestS2LEnv', 'CourseAssistantS2LEnv']  # optional, evaluate specific subsets

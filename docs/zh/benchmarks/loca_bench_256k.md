@@ -2,30 +2,34 @@
 
 ## 概述
 
-LOCA-Bench 256K 测试智能体在工具输出导致对话上下文增长时，能否完成现实的多步骤任务。
+LOCA-Bench 256K 测试智能体在工具输出导致对话上下文增长时，能否完成现实场景中的多步骤任务。
 
 ## 任务描述
 
 - **任务类型**：模拟应用程序中的智能体任务
-- **输入**：任务指令以及对应用程序工具的访问权限
+- **输入**：任务指令及应用程序工具的访问权限
 - **输出**：已完成的任务及其交互历史
 - **领域**：教育、行政管理、数据分析、金融和商业
 
 ## 主要特点
 
-- 使用官方的 256K 环境配置和 ReAct 策略，该策略交替进行模型决策和工具调用。
+- 使用官方 256K 环境配置和 ReAct 策略，该策略交替进行模型决策和工具调用。
 - 官方运行器会创建每个环境，提供其工具，并对最终状态进行评分。
 
 ## 评估说明
 
 - 报告展示了官方任务准确率和平均智能体步骤数。
-- 在隔离环境中安装官方 [LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec#installation)。其安装程序提供 Python 包、Node.js 和常见的 MCP 工具。在运行任务前，请确保这些工具在该环境中可用。
-- 将 `extra_params.harness_launcher` 设置为在该环境中启动官方运行器的命令。使用带有任务范围凭据的 OpenAI 兼容聊天端点。设置 `extra_params.max_context_size` 以适配模型的上下文窗口。
-
-进行冒烟测试时，设置 `--limit 1` 并选择下方的 Canvas 任务。在 Python 中，请在 `TaskConfig.dataset_args` 中传递相同的选项。
+- 安装 `evalscope[sandbox]` 并从 EvalScope 仓库根目录构建 Docker 镜像。该镜像中已安装 [official LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec)、Node.js 和 MCP 工具。
+- 每个任务都在其独立的 ms-enclave 沙箱中运行。请使用可从沙箱访问的 OpenAI 兼容聊天端点，并配置任务范围的凭证。
 
 ```bash
---dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"],"extra_params":{"harness_launcher":["/path/to/isolated-loca"],"max_tool_uses":8}}}'
+docker build -t evalscope-loca-bench:8b6fac4 evalscope/benchmarks/loca_bench_256k
+```
+
+若要进行冒烟测试，请设置 `--limit 1` 并添加以下选项。在 Python 中，请在 `TaskConfig.dataset_args` 中传递相同的选项。
+
+```bash
+--dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"]}}'
 ```
 
 ## 属性
@@ -76,7 +80,7 @@ LOCA-Bench 256K 测试智能体在工具输出导致对话上下文增长时，�
 {
   "input": [
     {
-      "id": "08975c5b",
+      "id": "1fe48302",
       "content": "CanvasArrangeExamS2LEnv (seed 42)"
     }
   ],
@@ -160,10 +164,23 @@ LOCA-Bench 256K 测试智能体在工具输出导致对话上下文增长时，�
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `harness_launcher` | `list` | `[]` | 可信且隔离的官方 LOCA CLI 启动器的参数向量。 |
-| `max_context_size` | `int` | `262144` | 传递给官方 ReAct 运行器的上下文窗口。 |
+| `max_context_size` | `int` | `262144` | 传递给官方 ReAct runner 的上下文窗口。 |
 | `max_tool_uses` | `int` | `500` | 每个 episode 中工具使用的最大次数。 |
-| `harness_timeout` | `int` | `3600` | 每个样本测试框架进程的总超时时间（秒）。 |
+| `harness_timeout` | `int` | `3600` | 每个样本 harness 进程的总体超时时间（秒）。 |
+
+## 沙箱配置
+
+此基准测试需要一个用于代码执行的沙箱环境。
+
+```json
+{
+  "image": "evalscope-loca-bench:8b6fac4",
+  "working_dir": "/workspace",
+  "tools_config": [
+    "shell_executor"
+  ]
+}
+```
 
 ## 使用方法
 
@@ -175,6 +192,7 @@ evalscope eval \
     --api-url OPENAI_API_COMPAT_URL \
     --api-key EMPTY_TOKEN \
     --datasets loca_bench_256k \
+    --sandbox '{"enabled": true}' \
     --limit 10  # 正式评估时请删除此行
 ```
 
@@ -189,6 +207,7 @@ task_cfg = TaskConfig(
     api_url='OPENAI_API_COMPAT_URL',
     api_key='EMPTY_TOKEN',
     datasets=['loca_bench_256k'],
+    sandbox={'enabled': True},
     dataset_args={
         'loca_bench_256k': {
             # subset_list: ['CanvasArrangeExamS2LEnv', 'CanvasListTestS2LEnv', 'CourseAssistantS2LEnv']  # 可选，用于评估特定子集
