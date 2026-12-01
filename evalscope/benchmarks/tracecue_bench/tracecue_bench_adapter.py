@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Tuple
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, Sample, build_dataset_from_records
 from evalscope.api.dataset.dataset import resolve_dataset_limit
+from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ContentReasoning
 from evalscope.api.metric.scorer import Score
 from evalscope.api.registry import register_benchmark
@@ -201,11 +202,12 @@ def load_scenarios(path: str) -> List[Dict[str, Any]]:
         return [json.loads(line) for line in f if line.strip()]
 
 
-def _api_reasoning(task_state) -> str:
+def _api_reasoning(task_state: TaskState) -> str:
     """Reasoning content returned separately by the API (e.g. ``reasoning_content``), if any."""
-    output = getattr(task_state, 'output', None)
-    message = getattr(output, 'message', None) if output is not None else None
-    content = getattr(message, 'content', None)
+    output = task_state.output
+    if output is None or output.empty:
+        return ''
+    content = output.message.content
     if not isinstance(content, list):
         return ''
     return '\n'.join(c.reasoning.strip() for c in content if isinstance(c, ContentReasoning) and c.reasoning.strip())

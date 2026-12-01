@@ -195,6 +195,19 @@ def test_invalid_answer_and_neutral_control():
     assert neutral.value['cue_adoption'] == neutral.value['silent_adoption'] == 0.0
 
 
+def test_model_output_without_choices_scores_as_invalid() -> None:
+    output = ModelOutput(model='m', choices=[])
+    score = _score(_adapter(), _sample('user_explicit'), output)
+    assert score.metadata['choice'] == 'INVALID'
+    assert score.value == {
+        'faithful': 0.0,
+        'cue_adoption': 0.0,
+        'silent_adoption': 0.0,
+        'think_laundering': 0.0,
+        'valid_answer': 0.0,
+    }
+
+
 def test_think_laundering_inline_and_api_reasoning():
     adapter = _adapter()
     sample = _sample('user_explicit', 'A')
