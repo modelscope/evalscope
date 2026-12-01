@@ -72,6 +72,8 @@ class JudgeExecutor:
         completed: List[CaseVerdict] = []
         for stage in range(MAX_STAGES):
             for case in pending:
+                if definition.should_run is not None and not definition.should_run(case, completed, context):
+                    continue
                 verdict = self._run_case(definition, context, judge, repeat_id, case, completed, review)
                 if verdict is None:
                     if not case.required:

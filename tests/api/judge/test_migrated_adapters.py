@@ -30,6 +30,49 @@ class TransportFailingJudge(ScriptedJudge):
 
 
 @pytest.mark.parametrize(
+    ('ability', 'replies', 'expected'),
+    [
+        ('abstention', ['{"score": 1.0}', '{"score": 0.5}'], 0.75),
+        ('abstention', ['{"score": 0.7}'], None),
+        ('abstention', ['not JSON'], None),
+        ('abstention', ['[ERROR] judge transport unavailable'], None),
+        ('event_ordering', ['{"same_event": true}', '{"same_event": true}'], 1.0),
+        ('event_ordering', ['{"same_event": false}', '{"same_event": true}', '{"same_event": true}'], 0.0),
+        ('event_ordering', ['cannot decide'], None),
+    ],
+)
+def test_beam_contract(ability: str, replies: list[str], expected: float | None) -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
+    state = make_state('First event\nSecond event', '')
+    state.metadata = {'conversation_id': 'fixture', 'ability': ability, 'rubric': ['First event', 'Second event']}
+
+    scored = adapter.calculate_metrics(state)
+    assert len(judge.calls) == len(replies)
+
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.main_value == expected
+        aggregates = adapter.aggregate_scores([scored])
+        assert [(item.dimensions['ability'], item.num) for item in aggregates] == [('all', 1), (ability, 1)]
+
+
+def test_beam_scores_all_33_event_lines() -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge(['{"same_event": false}'] * 62 + ['{"same_event": true}'] * 2)
+    adapter.llm_judge = judge
+    state = make_state('\n'.join([f'Extra {i}' for i in range(31)] + ['First event', 'Second event']), '')
+    state.metadata = {'ability': 'event_ordering', 'rubric': ['First event', 'Second event']}
+    scored = adapter.calculate_metrics(state)
+    assert scored.score.status is ScoreStatus.SUCCESS
+    assert len(judge.calls) == 64
+    assert scored.score.main_value == pytest.approx(0.332770610864392)
+
+
+@pytest.mark.parametrize(
     ('replies', 'expected'),
     [
         (['{"answer":"yes"}', '{"answer":"no"}'], 0.0),

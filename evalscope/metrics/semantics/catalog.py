@@ -473,6 +473,7 @@ METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
     baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
 )
 METRIC_DEFINITIONS['macro_f1'] = MetricEntry(baseline='quality.f1.ratio', metric_name='Macro F1')
+METRIC_DEFINITIONS['beam_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='BEAM Score')
 # LawBench combines official task metrics; imprisonment log distance can yield negative scores.
 METRIC_DEFINITIONS['lawbench_score'] = MetricEntry(baseline='quality.score.unbounded', metric_name='LawBench Score')
 # BBEH adds one percentage point before taking the harmonic mean, without subtracting it afterwards.
