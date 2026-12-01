@@ -46,7 +46,7 @@ def test_beam_contract(ability: str, replies: list[str], expected: float | None)
     judge = ScriptedJudge(replies)
     adapter.llm_judge = judge
     state = make_state('First event\nSecond event', '')
-    state.metadata = {'ability': ability, 'rubric': ['First event', 'Second event']}
+    state.metadata = {'conversation_id': 'fixture', 'ability': ability, 'rubric': ['First event', 'Second event']}
 
     scored = adapter.calculate_metrics(state)
     assert len(judge.calls) == len(replies)
@@ -60,16 +60,16 @@ def test_beam_contract(ability: str, replies: list[str], expected: float | None)
         assert [(item.dimensions['ability'], item.num) for item in aggregates] == [('all', 1), (ability, 1)]
 
 
-def test_beam_excludes_overlong_ordering_without_judge_requests() -> None:
+def test_beam_scores_all_33_event_lines() -> None:
     adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
-    judge = ScriptedJudge([])
+    judge = ScriptedJudge(['{"same_event": false}'] * 62 + ['{"same_event": true}'] * 2)
     adapter.llm_judge = judge
-    state = make_state('\n'.join(['event'] * 33), '')
-    state.metadata = {'ability': 'event_ordering', 'rubric': ['event']}
+    state = make_state('\n'.join([f'Extra {i}' for i in range(31)] + ['First event', 'Second event']), '')
+    state.metadata = {'ability': 'event_ordering', 'rubric': ['First event', 'Second event']}
     scored = adapter.calculate_metrics(state)
-    assert scored.score.status is ScoreStatus.EXCLUDED
-    assert not judge.calls
-    assert adapter.aggregate_scores([scored]) == []
+    assert scored.score.status is ScoreStatus.SUCCESS
+    assert len(judge.calls) == 64
+    assert scored.score.main_value == pytest.approx(0.332770610864392)
 
 
 @pytest.mark.parametrize(

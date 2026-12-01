@@ -1,5 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
+from statistics import mean
 from typing import Any
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
@@ -11,7 +12,7 @@ from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
 
-from .utils import BEAM_SCORE, MAX_EVENT_LINES, beam_judge_definition, probe_questions
+from .utils import BEAM_SCORE, beam_judge_definition, probe_questions
 
 _SCALES = ('100K', '500K', '1M', '10M')
 _LONGEST_SCALE = '10M'
@@ -34,7 +35,7 @@ _QUESTION_PROMPT = '\n            NOTE: Only provide the answer without any expl
         metric_list=[BEAM_SCORE],
         primary_metric=MetricSelector(name=BEAM_SCORE, aggregation='mean', dimensions={'ability': 'all'}),
         aggregation='mean',
-        description=f"""
+        description="""
 ## Overview
 
 BEAM evaluates whether a model can recall and apply information from very long multi-session conversations. This adapter runs the full-context baseline.
@@ -56,8 +57,8 @@ BEAM evaluates whether a model can recall and apply information from very long m
 ## Evaluation Notes
 
 - The [reference grader](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) assigns 0, 0.5, or 1 per rubric criterion. Event ordering uses normalized Kendall tau-b after the judge aligns events one-to-one. Undefined rank correlation is scored zero.
-- The report shows the mean overall and for each memory ability. The reference uses one `gpt-4.1-mini` judge at temperature 0. The report excludes questions when a rubric grade or a judge response needed for greedy event alignment is invalid.
-- Event ordering stops comparing a line after its first match. Responses longer than {MAX_EVENT_LINES} lines are excluded to bound judge requests.
+- Each ability score averages the probes within each conversation, then gives each scored conversation equal weight. The overall score for a scale averages its available ability scores.
+- The reference uses one `gpt-4.1-mini` judge at temperature 0. Invalid judge replies exclude the affected probes.
 - Choose a model and transport that can accept the full conversation and output budget. EvalScope sends the complete history and starts each probe independently, so reference runs that trim history or carry over earlier probes use different inputs. This adapter covers the full-context baseline.
 """,
     )
@@ -118,11 +119,30 @@ class BeamAdapter(DefaultDataAdapter):
         aggregates = super().aggregate_scores(sample_scores)
         for aggregate in aggregates:
             aggregate.dimensions = {**aggregate.dimensions, 'ability': 'all'}
+
         scores_by_ability: dict[str, list[SampleScore]] = defaultdict(list)
         for sample in sample_scores:
             scores_by_ability[sample.sample_metadata['ability']].append(sample)
+        ability_aggregates = []
         for ability, scores in sorted(scores_by_ability.items()):
-            for aggregate in super().aggregate_scores(scores):
+            ability_scores = super().aggregate_scores(scores)
+            for aggregate in ability_scores:
                 aggregate.dimensions = {**aggregate.dimensions, 'ability': ability}
-                aggregates.append(aggregate)
-        return aggregates
+                if self.aggregation == 'mean':
+                    by_conversation: dict[str | int, list[float]] = defaultdict(list)
+                    for sample in scores:
+                        if aggregate.metric_name in sample.score.value:
+                            by_conversation[sample.sample_metadata['conversation_id']].append(
+                                sample.score.value[aggregate.metric_name]
+                            )
+                    aggregate.score = mean(mean(probes) for probes in by_conversation.values())
+                    aggregate.num_correct = None
+            ability_aggregates.extend(ability_scores)
+
+        if self.aggregation == 'mean':
+            for aggregate in aggregates:
+                aggregate.score = mean(
+                    item.score for item in ability_aggregates if item.metric_name == aggregate.metric_name
+                )
+                aggregate.num_correct = None
+        return aggregates + ability_aggregates

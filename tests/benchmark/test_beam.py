@@ -8,9 +8,13 @@ import pytest
 
 from evalscope import TaskConfig, run_task
 from evalscope.api.messages import ChatMessage
+from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
+from evalscope.api.registry import get_benchmark
+from evalscope.constants import ScoreStatus
 from evalscope.metrics.judge.llm_judge import LLMJudge
 from evalscope.models.mockllm import MockLLM
+from evalscope.report import Report
 
 
 def test_beam_mock_conversation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,3 +63,33 @@ def test_beam_mock_conversation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     report = reports['beam']
     assert report.num == 2 and report.score == 0.75
     assert len(calls) == 3
+
+
+
+def test_beam_weights_conversations_and_abilities_equally(tmp_path: Path) -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam']))
+    probes = [
+        ('a', 'event_ordering', 1.0),
+        ('a', 'event_ordering', 1.0),
+        ('b', 'event_ordering', 0.0),
+        ('b', 'event_ordering', None),
+        ('a', 'information_extraction', 0.25),
+    ]
+    samples = [
+        SampleScore(
+            sample_id=sample_id,
+            sample_metadata={'conversation_id': conversation, 'ability': ability},
+            score=Score(status=ScoreStatus.EXCLUDED) if value is None else Score(value={'beam_score': value}),
+        )
+        for sample_id, (conversation, ability, value) in enumerate(probes)
+    ]
+    aggregates = adapter.aggregate_scores(samples)
+    assert {item.dimensions['ability']: (item.score, item.num) for item in aggregates} == {
+        'all': (0.375, 4),
+        'event_ordering': (0.5, 3),
+        'information_extraction': (0.25, 1),
+    }
+    assert all(item.num_correct is None for item in aggregates)
+    report = adapter.generate_report({'100K': aggregates}, 'dummy', str(tmp_path))
+    report = Report.from_dict(json.loads(json.dumps(report.to_dict())))
+    assert report.score == 0.375 and report.num == 4

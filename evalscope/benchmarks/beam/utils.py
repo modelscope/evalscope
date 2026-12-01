@@ -17,11 +17,8 @@ from evalscope.api.judge import (
     ReducedVerdict,
 )
 from evalscope.api.messages import ChatMessageSystem, ChatMessageUser
-from evalscope.api.metric import Score
-from evalscope.constants import ScoreStatus
 
 BEAM_SCORE = 'beam_score'
-MAX_EVENT_LINES = 32
 
 
 # The reference rubric prompt is distributed under the included upstream MIT license.
@@ -138,9 +135,6 @@ def _normalized_event_ordering(reference: list[str], output: list[str]) -> float
 
 def _event_ordering_definition(rubric: list[str], prediction: str) -> JudgeDefinition:
     lines = prediction.split('\n')
-    if len(lines) > MAX_EVENT_LINES:
-        reason = f'Event-ordering response exceeds the {MAX_EVENT_LINES}-line scoring limit.'
-        return JudgeDefinition.skip(Score(status=ScoreStatus.EXCLUDED, explanation=reason), reason=reason)
     cases = [
         JudgeCase(
             case_id=f'event_{line_index}_{event_index}',
