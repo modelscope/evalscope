@@ -1,0 +1,304 @@
+{
+  "meta": {
+    "pretty_name": "LOCA-Bench 256K",
+    "dataset_id": "evalscope/LOCA-Bench-256K",
+    "paper_url": "https://arxiv.org/abs/2602.07962",
+    "tags": [
+      "Agent"
+    ],
+    "metrics": [
+      "accuracy",
+      "steps"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "CanvasArrangeExamS2LEnv",
+      "CanvasListTestS2LEnv",
+      "CourseAssistantS2LEnv",
+      "ABTestingS2LEnv",
+      "AcademicWarningS2LEnv",
+      "ApplyPhDEmailS2LEnv",
+      "MachineOperatingS2LEnv",
+      "SetConfCrDdlS2LEnv",
+      "ExcelMarketResearchS2LEnv",
+      "FilterLowSellingProductsS2LEnv",
+      "UpdateMaterialInventoryS2LEnv",
+      "WoocommerceNewWelcomeS2LEnv",
+      "WoocommerceStockAlertS2LEnv",
+      "NhlB2bAnalysisS2LEnv",
+      "PayableInvoiceCheckerS2LEnv"
+    ],
+    "description": "\n## Overview\n\nLOCA-Bench evaluates agents working in simulated applications as tool results expand the conversation context.\nThis adapter runs the official ReAct harness against the 256K configurations.\n\n## Task Description\n\n- **Task Type**: Multi-step agent tasks in simulated workplaces\n- **Input**: A seeded environment, its task instructions, and its mock MCP tools\n- **Output**: Task completion and a trajectory of model and tool messages\n- **Domain**: Simulated administration, data analysis, finance, and commerce workflows\n\n## Key Features\n\n- The ModelScope `test` split contains all 75 official 256K configurations across 15 task families.\n- The [pinned official harness](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec)\n  creates environments and evaluates their final state.\n\n## Evaluation Notes\n\n- Configure `extra_params.harness_launcher` with the argv of a trusted launcher for the pinned official CLI in an\n  isolated runtime. The launcher receives the `loca run` arguments and needs access to the per-sample working\n  directory and a scoped OpenAI-compatible model endpoint. Keep the harness and its Python and terminal tools\n  isolated from host files, credentials, and network services.\n- `extra_params.max_context_size` defaults to 262,144 tokens. Adjust it to the model's context window and allow\n  memory and time for long tool results. The adapter runs the official ReAct strategy.\n- The report uses the official per-task accuracy and the mean number of agent steps. Runtime and grading errors\n  surface as evaluation errors.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "harness_launcher": {
+        "type": "list",
+        "description": "Argument vector of the trusted, isolated official LOCA CLI launcher.",
+        "value": []
+      },
+      "max_context_size": {
+        "type": "int",
+        "description": "Context window passed to the official ReAct runner.",
+        "value": 262144
+      },
+      "max_tool_uses": {
+        "type": "int",
+        "description": "Maximum number of tool uses per episode.",
+        "value": 500
+      },
+      "harness_timeout": {
+        "type": "int",
+        "description": "Overall timeout in seconds for the per-sample harness process.",
+        "value": 3600
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "accuracy",
+      "aggregation": "mean",
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 75,
+    "subset_stats": [
+      {
+        "name": "CanvasArrangeExamS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 34,
+        "prompt_length_min": 33,
+        "prompt_length_max": 35,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "CanvasListTestS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 31,
+        "prompt_length_min": 30,
+        "prompt_length_max": 32,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "CourseAssistantS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 32,
+        "prompt_length_min": 31,
+        "prompt_length_max": 33,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "ABTestingS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 26,
+        "prompt_length_min": 25,
+        "prompt_length_max": 27,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "AcademicWarningS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 32,
+        "prompt_length_min": 31,
+        "prompt_length_max": 33,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "ApplyPhDEmailS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 30,
+        "prompt_length_min": 29,
+        "prompt_length_max": 31,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "MachineOperatingS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 33,
+        "prompt_length_min": 32,
+        "prompt_length_max": 34,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "SetConfCrDdlS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 29,
+        "prompt_length_min": 28,
+        "prompt_length_max": 30,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "ExcelMarketResearchS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 36,
+        "prompt_length_min": 35,
+        "prompt_length_max": 37,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "FilterLowSellingProductsS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 41,
+        "prompt_length_min": 40,
+        "prompt_length_max": 42,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "UpdateMaterialInventoryS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 40,
+        "prompt_length_min": 39,
+        "prompt_length_max": 41,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "WoocommerceNewWelcomeS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 38,
+        "prompt_length_min": 37,
+        "prompt_length_max": 39,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "WoocommerceStockAlertS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 38,
+        "prompt_length_min": 37,
+        "prompt_length_max": 39,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "NhlB2bAnalysisS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 31,
+        "prompt_length_min": 30,
+        "prompt_length_max": 32,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      },
+      {
+        "name": "PayableInvoiceCheckerS2LEnv",
+        "sample_count": 5,
+        "prompt_length_mean": 38,
+        "prompt_length_min": 37,
+        "prompt_length_max": 39,
+        "prompt_length_std": 0.71,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 33.93,
+      "min": 25,
+      "max": 42,
+      "std": 4.31
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-11-30T20:00:38.963172"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "b6c63911",
+          "content": "CanvasArrangeExamS2LEnv (seed 42)"
+        }
+      ],
+      "id": 0,
+      "group_id": 0,
+      "subset_key": "CanvasArrangeExamS2LEnv",
+      "metadata": {
+        "configuration": {
+          "name": "CanvasArrangeExamS2LEnv",
+          "env_class": "gem.envs.canvas_arrange_exam_s2l.canvas_arrange_exam_s2l.CanvasArrangeExamS2LEnv",
+          "env_params": {
+            "seed": 42,
+            "num_courses": 160,
+            "canvas_exam_rate": 0.8,
+            "email_exam_rate": 0.2
+          },
+          "mcp_servers": {
+            "canvas": {
+              "enabled": true,
+              "type": "canvas",
+              "params": {
+                "data_dir": "{task_workspace}/local_db/canvas",
+                "login_id": "rkelly27@mcp.com",
+                "password": "student_password_123"
+              }
+            },
+            "email": {
+              "enabled": true,
+              "type": "email",
+              "params": {
+                "data_dir": "{task_workspace}/local_db/emails",
+                "email": "rkelly27@mcp.com",
+                "password": "ronald_81q2O"
+              }
+            },
+            "excel": {
+              "enabled": true,
+              "type": "excel",
+              "params": {
+                "excel_files_path": "{agent_workspace}"
+              }
+            },
+            "filesystem": {
+              "enabled": true,
+              "type": "filesystem",
+              "params": {
+                "workspace_path": "{agent_workspace}"
+              }
+            },
+            "python_execute": {
+              "enabled": true,
+              "type": "python_execute",
+              "params": {
+                "workspace_dir": "{agent_workspace}"
+              }
+            },
+            "claim_done": {
+              "enabled": true,
+              "type": "claim_done",
+              "params": {}
+            },
+            "memory": {
+              "enabled": true,
+              "type": "memory",
+              "params": {
+                "memory_file_path": "{agent_workspace}/memory/memory.json"
+              }
+            }
+          }
+        },
+        "seed": 42
+      }
+    },
+    "subset": "CanvasArrangeExamS2LEnv",
+    "truncated": false
+  },
+  "readme": {
+    "en": "# LOCA-Bench 256K\n\n\n## Overview\n\nLOCA-Bench evaluates agents working in simulated applications as tool results expand the conversation context.\nThis adapter runs the official ReAct harness against the 256K configurations.\n\n## Task Description\n\n- **Task Type**: Multi-step agent tasks in simulated workplaces\n- **Input**: A seeded environment, its task instructions, and its mock MCP tools\n- **Output**: Task completion and a trajectory of model and tool messages\n- **Domain**: Simulated administration, data analysis, finance, and commerce workflows\n\n## Key Features\n\n- The ModelScope `test` split contains all 75 official 256K configurations across 15 task families.\n- The [pinned official harness](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec)\n  creates environments and evaluates their final state.\n\n## Evaluation Notes\n\n- Configure `extra_params.harness_launcher` with the argv of a trusted launcher for the pinned official CLI in an\n  isolated runtime. The launcher receives the `loca run` arguments and needs access to the per-sample working\n  directory and a scoped OpenAI-compatible model endpoint. Keep the harness and its Python and terminal tools\n  isolated from host files, credentials, and network services.\n- `extra_params.max_context_size` defaults to 262,144 tokens. Adjust it to the model's context window and allow\n  memory and time for long tool results. The adapter runs the official ReAct strategy.\n- The report uses the official per-task accuracy and the mean number of agent steps. Runtime and grading errors\n  surface as evaluation errors.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `loca_bench_256k` |\n| **Dataset ID** | [evalscope/LOCA-Bench-256K](https://modelscope.cn/datasets/evalscope/LOCA-Bench-256K/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2602.07962) |\n| **Tags** | `Agent` |\n| **Metrics** | `accuracy`, `steps` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 75 |\n| Prompt Length (Mean) | 33.93 chars |\n| Prompt Length (Min/Max) | 25 / 42 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `CanvasArrangeExamS2LEnv` | 5 | 34 | 33 | 35 |\n| `CanvasListTestS2LEnv` | 5 | 31 | 30 | 32 |\n| `CourseAssistantS2LEnv` | 5 | 32 | 31 | 33 |\n| `ABTestingS2LEnv` | 5 | 26 | 25 | 27 |\n| `AcademicWarningS2LEnv` | 5 | 32 | 31 | 33 |\n| `ApplyPhDEmailS2LEnv` | 5 | 30 | 29 | 31 |\n| `MachineOperatingS2LEnv` | 5 | 33 | 32 | 34 |\n| `SetConfCrDdlS2LEnv` | 5 | 29 | 28 | 30 |\n| `ExcelMarketResearchS2LEnv` | 5 | 36 | 35 | 37 |\n| `FilterLowSellingProductsS2LEnv` | 5 | 41 | 40 | 42 |\n| `UpdateMaterialInventoryS2LEnv` | 5 | 40 | 39 | 41 |\n| `WoocommerceNewWelcomeS2LEnv` | 5 | 38 | 37 | 39 |\n| `WoocommerceStockAlertS2LEnv` | 5 | 38 | 37 | 39 |\n| `NhlB2bAnalysisS2LEnv` | 5 | 31 | 30 | 32 |\n| `PayableInvoiceCheckerS2LEnv` | 5 | 38 | 37 | 39 |\n\n## Sample Example\n\n**Subset**: `CanvasArrangeExamS2LEnv`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"b6c63911\",\n      \"content\": \"CanvasArrangeExamS2LEnv (seed 42)\"\n    }\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"CanvasArrangeExamS2LEnv\",\n  \"metadata\": {\n    \"configuration\": {\n      \"name\": \"CanvasArrangeExamS2LEnv\",\n      \"env_class\": \"gem.envs.canvas_arrange_exam_s2l.canvas_arrange_exam_s2l.CanvasArrangeExamS2LEnv\",\n      \"env_params\": {\n        \"seed\": 42,\n        \"num_courses\": 160,\n        \"canvas_exam_rate\": 0.8,\n        \"email_exam_rate\": 0.2\n      },\n      \"mcp_servers\": {\n        \"canvas\": {\n          \"enabled\": true,\n          \"type\": \"canvas\",\n          \"params\": {\n            \"data_dir\": \"{task_workspace}/local_db/canvas\",\n            \"login_id\": \"rkelly27@mcp.com\",\n            \"password\": \"student_password_123\"\n          }\n        },\n        \"email\": {\n          \"enabled\": true,\n          \"type\": \"email\",\n          \"params\": {\n            \"data_dir\": \"{task_workspace}/local_db/emails\",\n            \"email\": \"rkelly27@mcp.com\",\n            \"password\": \"ronald_81q2O\"\n          }\n        },\n        \"excel\": {\n          \"enabled\": true,\n          \"type\": \"excel\",\n          \"params\": {\n            \"excel_files_path\": \"{agent_workspace}\"\n          }\n        },\n        \"filesystem\": {\n          \"enabled\": true,\n          \"type\": \"filesystem\",\n          \"params\": {\n            \"workspace_path\": \"{agent_workspace}\"\n          }\n        },\n        \"python_execute\": {\n          \"enabled\": true,\n          \"type\": \"python_execute\",\n          \"params\": {\n            \"workspace_dir\": \"{agent_workspace}\"\n          }\n        },\n        \"claim_done\": {\n          \"enabled\": true,\n          \"type\": \"claim_done\",\n          \"params\": {}\n        },\n        \"memory\": {\n          \"enabled\": true,\n          \"type\": \"memory\",\n          \"params\": {\n            \"memory_file_path\": \"{agent_workspace}/memory/memory.json\"\n          }\n        }\n      }\n    },\n    \"seed\": 42\n  }\n}\n```\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `harness_launcher` | `list` | `[]` | Argument vector of the trusted, isolated official LOCA CLI launcher. |\n| `max_context_size` | `int` | `262144` | Context window passed to the official ReAct runner. |\n| `max_tool_uses` | `int` | `500` | Maximum number of tool uses per episode. |\n| `harness_timeout` | `int` | `3600` | Overall timeout in seconds for the per-sample harness process. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets loca_bench_256k \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['loca_bench_256k'],\n    dataset_args={\n        'loca_bench_256k': {\n            # subset_list: ['CanvasArrangeExamS2LEnv', 'CanvasListTestS2LEnv', 'CourseAssistantS2LEnv']  # optional, evaluate specific subsets\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "",
+    "content_hash": "9a4f9390543300d107c5783e39c1a7c2",
+    "needs_translation": true
+  },
+  "updated_at": "2026-11-30T20:00:38.976406"
+}
