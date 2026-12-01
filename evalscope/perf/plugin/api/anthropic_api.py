@@ -178,6 +178,12 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         }
         if param.max_tokens is not None:
             options['max_tokens'] = _sample_int_or_range(param.max_tokens)
+        if param.min_tokens is not None:
+            # Anthropic Messages has no min_tokens parameter; honor the floor by
+            # raising max_tokens so short replies cannot undercut it (issue #2238).
+            min_tokens = _sample_int_or_range(param.min_tokens)
+            if options['max_tokens'] is None or options['max_tokens'] < min_tokens:
+                options['max_tokens'] = min_tokens
         overrides = {key: value for key, value in options.items() if value is not None}
         if preserve_existing:
             return {**(param.extra_args or {}), 'max_tokens': 4096, **overrides, **payload}

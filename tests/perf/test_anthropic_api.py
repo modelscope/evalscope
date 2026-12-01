@@ -128,6 +128,21 @@ def test_cli_temperature_default_depends_on_protocol(
     else:
         assert body['temperature'] == expected
 
+def test_min_tokens_is_forwarded_or_emulated() -> None:
+    """Issue #2238: --min-tokens must reach the provider for anthropic too.
+
+    Anthropic Messages has no min_tokens field, so the floor is emulated by
+    raising max_tokens; OpenAI forwards it as-is.
+    """
+    anthropic_args = Arguments(model='stub', api='anthropic', min_tokens=512, max_tokens=256)
+    body = AnthropicMessagesPlugin(anthropic_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert 'min_tokens' not in body
+    assert body['max_tokens'] == 512
+
+    openai_args = Arguments(model='stub', api='openai', min_tokens=512)
+    body = ApiRegistry.get_class('openai')(openai_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert body['min_tokens'] == 512
+
 
 def test_complete_body_fields_take_precedence() -> None:
     args = Arguments(model='cli-model', api='anthropic', stream=True, extra_args={'thinking': {'type': 'enabled'}})
