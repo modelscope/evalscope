@@ -167,6 +167,25 @@ PERF_SEMANTICS: Dict[str, MetricEntry] = {
         value_range={'min': 0.0, 'max': 100.0},
         display_multiplier=1.0,
     ),
+    # --- reasoning tokens ------------------------------------------------------------------
+    #: Reasoning tokens are a subset of completion/output tokens, so this is a
+    #: diagnostic count, not an addition to token throughput.
+    Metrics.TOTAL_REASONING_TOKENS: MetricEntry(
+        baseline='diagnostic.count.items',
+        metric_name=Metrics.TOTAL_REASONING_TOKENS,
+    ),
+    Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST: MetricEntry(
+        baseline='diagnostic.count.items',
+        metric_name=Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+        display_precision=1,
+    ),
+    #: Share of successful requests that reported reasoning tokens; already a percentage.
+    Metrics.REASONING_REQUEST_COVERAGE_PERCENT: MetricEntry(
+        baseline='diagnostic.parse_status.ratio',
+        metric_name=Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+        value_range={'min': 0.0, 'max': 100.0},
+        display_multiplier=1.0,
+    ),
     Metrics.AVERAGE_DECODED_TOKENS_PER_ITER: MetricEntry(
         baseline='diagnostic.count.items',
         metric_name=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER,
@@ -228,6 +247,10 @@ PERF_SEMANTICS: Dict[str, MetricEntry] = {
     PercentileMetrics.OUTPUT_TOKENS: MetricEntry(
         baseline='diagnostic.count.items',
         metric_name=PercentileMetrics.OUTPUT_TOKENS,
+    ),
+    PercentileMetrics.REASONING_TOKENS: MetricEntry(
+        baseline='diagnostic.count.items',
+        metric_name=PercentileMetrics.REASONING_TOKENS,
     ),
     #: The percentile label column itself, carried along so the table has no unlabelled key.
     PercentileMetrics.PERCENTILES: MetricEntry(
