@@ -23,9 +23,8 @@ write source-backed reports.
 
 ## Evaluation Notes
 
-- The tested system receives the published query. Configure a native agent with web search and fetch tools or an
-  external web-capable agent for a full run. If a native agent exhausts its step budget while still searching, it gets
-  one final turn to write a report using the gathered evidence.
+- The tested system receives the published query. A full run needs an agent with web search and fetch tools.
+  If a native agent exhausts its step budget while still searching, it gets one final turn to write a report.
 - The [paper](https://arxiv.org/html/2602.11685v1#S4.SS2) grades each criterion independently using `MET` or `UNMET`.
   `normalized_score` (primary) divides the sum of signed weights for MET criteria by the total positive weight and clips
   the per-task score to [0, 1]. `pass_rate` is the fraction of positive criteria marked MET or negative criteria marked
@@ -35,6 +34,14 @@ write source-backed reports.
   repeat protocol. Scores depend on the judge model and the tested agent's web configuration.
 - The full split costs 3,934 LLM judge requests per judge and repeat. A run with an invalid or failed criterion verdict
   is excluded from scoring. Start with one subset and a small sample limit for a smoke test.
+
+For a native smoke test, replace the agent configuration in the CLI example with the following option.
+Use the URL of a Streamable HTTP MCP server that provides web search and fetch. In Python, pass the same
+server in `NativeAgentConfig(mcp_servers=[...])`. The generic examples below use an agent without web tools.
+
+```bash
+--agent-config '{"mode":"native","strategy":"function_calling","max_steps":8,"mcp_servers":[{"type":"http","url":"https://YOUR_SEARCH_MCP/mcp"}]}'
+```
 
 ## Properties
 
@@ -80,7 +87,7 @@ write source-backed reports.
 {
   "input": [
     {
-      "id": "2851bd62",
+      "id": "b5da9236",
       "content": "I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \"staggered adoption\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?"
     }
   ],
