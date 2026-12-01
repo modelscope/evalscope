@@ -179,6 +179,44 @@ def _iter_spans(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     return spans
 
 
+def parse_otlp_payload(text: str) -> Dict[str, Any]:
+    """Parse an OTLP/JSON export, accepting one object or a JSONL stream.
+
+    The OpenTelemetry Collector's ``file`` exporter appends one
+    ``{"resourceSpans": [...]}`` envelope per write, so a file with several writes
+    is a JSONL stream, not a single JSON document (``json.loads`` then fails with
+    ``Extra data``). This merges the envelopes' ``resourceSpans`` so a Collector
+    output file imports like a single export.
+    """
+    import json
+
+    text = text.strip()
+    if not text:
+        return {}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    decoder = json.JSONDecoder()
+    resource_spans: List[Dict[str, Any]] = []
+    index, length = 0, len(text)
+    while index < length:
+        while index < length and text[index].isspace():
+            index += 1
+        if index >= length:
+            break
+        try:
+            obj, index = decoder.raw_decode(text, index)
+        except json.JSONDecodeError as exc:
+            raise OTLPImportError(f'OTLP export is neither valid JSON nor JSONL: {exc}') from exc
+        if isinstance(obj, dict):
+            resource_spans.extend(obj.get('resourceSpans', []))
+    if not resource_spans:
+        raise OTLPImportError('OTLP export contains no resourceSpans')
+    return {'resourceSpans': resource_spans}
+
+
 def _start_ns(span: Dict[str, Any]) -> int:
     try:
         return int(span.get('startTimeUnixNano') or 0)
@@ -832,7 +870,6 @@ def load_otlp_trace_for_sample(
             associated with the sample, or ends on a tool call without a final
             answer.
     """
-    import json
     from pathlib import Path
 
     from evalscope.api.evaluator import InferenceResult
@@ -875,11 +912,13 @@ def load_otlp_trace_for_sample(
         )
 
     try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
+        raw = path.read_text(encoding='utf-8')
     except FileNotFoundError as exc:
         raise OTLPImportError(f'OTLP export not found: {path}') from exc
-    except json.JSONDecodeError as exc:
-        raise OTLPImportError(f'OTLP export at {path} is not valid JSON: {exc}') from exc
+    try:
+        payload = parse_otlp_payload(raw)
+    except OTLPImportError as exc:
+        raise OTLPImportError(f'OTLP export at {path} is not valid JSON/JSONL: {exc}') from exc
 
     # OTel import executes nothing, so it cannot provide a sandbox. Report this
     # before evaluation starts rather than letting the sample fall through to a

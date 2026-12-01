@@ -12,6 +12,24 @@ The two exports under ``tests/agent/fixtures/otel/`` were produced by the
 OpenTelemetry Python SDK (see ``_generate.py`` next to them), so this scores a
 real OTLP/JSON export, not a hand-written dict. In a real setup you would
 point ``trace_path`` at your exporter's output directory.
+
+Supported exporter workflow (OpenTelemetry Collector Contrib, ``file`` exporter,
+OTLP/JSON encoding)::
+
+    exporters:
+      file/otel:
+        path: traces.jsonl
+        format: json
+
+The ``file`` exporter appends **one ``resourceSpans`` envelope per line**, so a
+file with several writes is JSONL, not a single JSON document; the importer
+merges the envelopes automatically. To bind runs to samples, either tag each
+run's ``invoke_agent`` span with ``evalscope.sample_id`` (and ``evalscope.subset``
+for a multi-subset dataset), or split the export into ``<sample_id>.otlp.json``
+files (``<subset>/<sample_id>.otlp.json`` when sample ids repeat across subsets).
+v1 scores one dataset per run and imports fresh (``use_cache=None``); a
+``rerun_review`` may reuse saved predictions only when every selected sample has
+one.
 """
 import tempfile
 from pathlib import Path

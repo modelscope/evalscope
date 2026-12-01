@@ -2026,3 +2026,94 @@ def test_committed_fixture_stays_in_sync_with_the_generator():
         regenerated = generator.build_payload(recorder)
         committed = json.loads((fixture_dir / name).read_text(encoding='utf-8'))
         assert _span_structure(regenerated) == _span_structure(committed), name
+
+
+def test_collector_jsonl_file_imports_by_sample_id(tmp_path):
+    """The Collector ``file`` exporter writes one resourceSpans envelope per line.
+
+    A file with several writes is a JSONL stream, not one JSON document; the
+    importer merges the envelopes and filters by ``evalscope.sample_id``, so one
+    Collector output file scores every tagged run.
+    """
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    fixture_dir = Path(__file__).parent / 'fixtures' / 'otel'
+    lines = []
+    for sample_id, name in ((0, '0.otlp.json'), (1, '1.otlp.json')):
+        envelope = json.loads((fixture_dir / name).read_text(encoding='utf-8'))
+        for span in envelope['resourceSpans'][0]['scopeSpans'][0]['spans']:
+            if span['name'] == 'invoke_agent':
+                span.setdefault('attributes', []).append(
+                    {'key': 'evalscope.sample_id', 'value': {'stringValue': str(sample_id)}}
+                )
+        lines.append(json.dumps(envelope))
+    path = tmp_path / 'collector.jsonl'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    config = OTelTraceConfig(trace_path=str(path))
+    zero = load_otlp_trace_for_sample(config, SimpleNamespace(name='m'), SimpleNamespace(id=0), n_subsets_with_id=1)
+    one = load_otlp_trace_for_sample(config, SimpleNamespace(name='m'), SimpleNamespace(id=1), n_subsets_with_id=1)
+
+    assert zero.output.completion == 'The weather in Paris is rainy.'
+    assert one.output.completion == 'The capital of France is Paris.'
+
+
+def test_invalid_export_is_rejected(tmp_path):
+    """A file that is neither JSON nor JSONL is rejected, not silently empty."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from evalscope.api.agent.otel import load_otlp_trace_for_sample
+    from evalscope.api.agent.otel_config import OTelTraceConfig
+
+    path = Path(tmp_path) / 'garbage.json'
+    path.write_text('not json at all', encoding='utf-8')
+
+    with pytest.raises(OTLPImportError, match='not valid JSON/JSONL'):
+        load_otlp_trace_for_sample(
+            OTelTraceConfig(trace_path=str(path)),
+            SimpleNamespace(name='m'),
+            SimpleNamespace(id=0),
+            n_subsets_with_id=1,
+        )
+
+
+def test_otel_mode_rejects_resuming_from_a_prediction_cache():
+    """A replaced trace at the same path cannot be detected, so v1 forbids resume."""
+    from types import SimpleNamespace
+
+    from evalscope.evaluator.evaluator import DefaultEvaluator
+
+    evaluator = object.__new__(DefaultEvaluator)
+    evaluator._otel_mode = True
+    evaluator.use_cache = 'outputs/old_run'
+    evaluator.task_config = SimpleNamespace(rerun_review=False)
+
+    with pytest.raises(OTLPImportError, match='does not resume'):
+        evaluator._collect_work_items({})
+
+
+def test_otel_rerun_review_requires_a_full_prediction_cache():
+    """rerun_review may reuse saved predictions only when every sample has one."""
+    from types import SimpleNamespace
+
+    from evalscope.evaluator.evaluator import DefaultEvaluator
+
+    class _EmptyCache:
+        def filter_prediction_cache(self, subset, dataset):
+            return [], dataset  # nothing cached -> every sample is "missing"
+
+    evaluator = object.__new__(DefaultEvaluator)
+    evaluator._otel_mode = True
+    evaluator.use_cache = 'outputs/old_run'
+    evaluator.task_config = SimpleNamespace(rerun_review=True)
+    evaluator.cache_manager = _EmptyCache()
+    evaluator.benchmark = SimpleNamespace(use_batch_scoring=False)
+
+    with pytest.raises(OTLPImportError, match='cached prediction for every selected sample'):
+        evaluator._collect_work_items({'default': [SimpleNamespace()]})
