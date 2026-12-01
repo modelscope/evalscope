@@ -449,7 +449,7 @@ trie trace 重放依赖 `ignore_eos` 让模型严格生成到录制长度。vLLM
 
 ### Per-Trace Metrics
 
-按对话（trace）维度汇总的指标，跨所有完成的对话算 mean / p50 / p90 / p99 / max：
+按对话（trace）维度计算 mean / p50 / p90 / p99 / max，仅纳入成功完成的对话。失败对话中已发送的轮次仍计入逐请求指标。
 
 | 列 | 含义 | 这个数字异常时该看哪里 |
 |---|---|---|
@@ -460,7 +460,7 @@ trie trace 重放依赖 `ignore_eos` 让模型严格生成到录制长度。vLLM
 | **Cache Hit Rate (%)** | `sum(cached_tokens) / sum(prompt_tokens)`，含 turn 1（贡献 0 但计入分母） | 低 → 服务端 prefix cache 没开启或 evict 太激进 |
 | **Eligible Cache Hit Rate (%)** | 分母只算“理论上应能 cache 的 prefix”，剔除首 turn 与当前 turn 新增内容 | 与 Cache Hit Rate 接近且都低 → 服务端没开 cache；前者高、后者低 → cache 开了但容量不够 |
 
-同时输出 `trace_summary.json` 到结果目录。
+至少有一段正式测量的对话成功完成时，结果目录会生成 `trace_summary.json`。
 
 ```{note}
 多轮走 `/v1/chat/completions` 端点时，chat template 每轮会额外增加 10-50 个 token（role marker、special token 等），导致 Cache Hit Rate 比 raw completions 接口低 2-3pp，这是正常现象。
