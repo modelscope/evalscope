@@ -95,6 +95,7 @@ class BenchmarkSummary(BaseModel):
         'failed_requests',
         'stream_requests',
         'non_stream_requests',
+        'total_reasoning_tokens',
         mode='before',
     )
     @classmethod

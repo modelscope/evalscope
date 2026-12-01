@@ -160,6 +160,24 @@ class TestMultiRunAveraging:
         avg2 = average_results([{'metrics': silent}, {'metrics': reported}])['metrics']
         assert Metrics.TOTAL_REASONING_TOKENS not in avg2
 
+    def test_averaged_result_validates_against_benchmark_summary(self):
+        """Regression: averaging turns Total Reasoning Tokens into a fractional
+        float; print_summary validates the averaged dict with
+        BenchmarkSummary.from_dict, so the int field must round before
+        validation (like concurrency/total_requests)."""
+        from evalscope.perf.utils.db_util import average_results
+
+        runs = []
+        for total in (40, 35, 31):
+            message = _accumulate(_request(total)).to_result().create_message(api_type='openai')
+            runs.append({'metrics': BenchmarkSummary.from_dict(message).to_dict()})
+        avg = average_results(runs)['metrics']
+        assert avg[Metrics.TOTAL_REASONING_TOKENS] == pytest.approx(35.333, abs=0.01)
+
+        # Must not raise ValidationError.
+        summary = BenchmarkSummary.from_dict(avg)
+        assert summary.total_reasoning_tokens == 35
+
 class TestChatCompletionsCapture:
     """usage.completion_tokens_details.reasoning_tokens, stream + non-stream."""
 
