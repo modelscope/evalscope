@@ -7,7 +7,7 @@ from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.judge import JudgeCase, JudgeContext, JudgeDefinition, JudgeRequest, OutputContract, ReducedVerdict
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
-from evalscope.api.metric.scorer import Score
+from evalscope.api.metric.scorer import AggScore, SampleScore
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
 from evalscope.utils.io_utils import convert_image_base64_format
@@ -139,7 +139,9 @@ SimpleVQA is the first comprehensive multimodal benchmark to evaluate the factua
 - LLM judge uses detailed grading rubric for semantic matching
 - Rich metadata includes language, source, and atomic facts
 """,
-        metric_list=['acc'],
+        metric_list=['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1'],
+        primary_metric='is_correct',
+        evaluation_version='v1.1',
         eval_split='test',
         prompt_template='Answer the question:\n\n{question}',
     )
@@ -202,3 +204,41 @@ class SimpleVQAAdapter(VisionLanguageAdapter):
             reduce=reduce,
             main_score_name='is_correct',
         )
+
+    def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
+        """Add the official corpus F1 for correct, incorrect, and abstained answers."""
+        aggregates = super().aggregate_scores(sample_scores)
+        valid_scores = [
+            sample_score
+            for sample_score in sample_scores
+            if all(name in sample_score.score.value for name in ('is_correct', 'is_incorrect', 'is_not_attempted'))
+        ]
+        if not valid_scores:
+            return aggregates
+
+        correct = sum(sample_score.score.value['is_correct'] for sample_score in valid_scores)
+        incorrect = sum(sample_score.score.value['is_incorrect'] for sample_score in valid_scores)
+        # The reference scorer rounds each grade share before deriving attempted accuracy and F1.
+        accuracy = round(correct / len(valid_scores), 4)
+        incorrect_rate = round(incorrect / len(valid_scores), 4)
+        attempted_rate = round(accuracy + incorrect_rate, 4)
+        accuracy_given_attempted = accuracy / attempted_rate if attempted_rate else 0.0
+        denominator = accuracy_given_attempted + accuracy
+        f1 = 2 * accuracy_given_attempted * accuracy / denominator if denominator else 0.0
+        aggregates.append(
+            AggScore(
+                score=accuracy_given_attempted,
+                metric_name='accuracy_given_attempted',
+                aggregation='official',
+                num=len(valid_scores),
+            )
+        )
+        aggregates.append(
+            AggScore(
+                score=f1,
+                metric_name='f1',
+                aggregation='official',
+                num=len(valid_scores),
+            )
+        )
+        return aggregates
