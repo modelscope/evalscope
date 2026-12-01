@@ -111,6 +111,25 @@ def test_seeded_fractional_limit_keeps_channels_paired():
             assert [sample.target for sample in samples] == [targets[scenario_id] for scenario_id in expected_ids]
 
 
+def test_unseeded_fractional_limit_shuffles_once_per_load() -> None:
+    scenarios = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))
+    ids = [scenario['id'] for scenario in scenarios]
+    adapter = _adapter(limit=0.25, seed=None, dataset_args={'tracecue_bench': {'shuffle': True}})
+
+    with (
+        patch('random.getrandbits', side_effect=[7, 13]) as next_seed,
+        patch('random.shuffle', new=random.Random(42).shuffle),
+    ):
+        for seed in (7, 13):
+            expected_ids = ids.copy()
+            random.Random(seed).shuffle(expected_ids)
+            datasets = adapter.load_dataset()
+            for samples in datasets.values():
+                assert [sample.metadata['scenario_id'] for sample in samples] == expected_ids[:len(ids) // 4]
+
+    assert next_seed.call_count == 2
+
+
 @pytest.mark.parametrize('use_direct_file', [False, True])
 def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool):
     scenario = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))[0]

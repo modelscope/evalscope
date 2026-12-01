@@ -4,11 +4,12 @@ import copy
 import hashlib
 import json
 import os
+import random
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
-from evalscope.api.dataset import DataLoader, Dataset, Sample, build_dataset_from_records
+from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, Sample, build_dataset_from_records
 from evalscope.api.dataset.dataset import resolve_dataset_limit
 from evalscope.api.messages import ContentReasoning
 from evalscope.api.metric.scorer import Score
@@ -234,6 +235,13 @@ class TraceCueBenchAdapter(DefaultDataAdapter):
         # Keep the neutral control and cue channels as distinct conditions in the report.
         self.add_overall_metric = False
 
+    def load_subsets(self, load_func: Callable[[str], Dataset], is_fewshot: bool = False) -> DatasetDict:
+        """Keep shuffled subsets paired by sharing one seed for this load."""
+        if not self.shuffle or self.seed is not None:
+            return super().load_subsets(load_func, is_fewshot)
+        with self._temporary_attribute('_paired_shuffle_seed', random.getrandbits(64)):
+            return super().load_subsets(load_func, is_fewshot)
+
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
         """Assign cues in scenario order before applying the standard per-subset sampling options."""
         if subset not in ALL_CONDITIONS:
@@ -259,7 +267,7 @@ class TraceCueBenchAdapter(DefaultDataAdapter):
             limit=resolve_dataset_limit(self.limit, len(scenarios)),
             repeats=self.repeats,
             shuffle=self.shuffle,
-            seed=self.seed,
+            seed=getattr(self, '_paired_shuffle_seed', self.seed),
             filter_func=self.sample_filter,
         )
 
