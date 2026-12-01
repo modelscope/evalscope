@@ -59,7 +59,11 @@ DESCRIPTION = """
 - The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. Transport failures and content-policy refusals are excluded for the affected setting and for its pair.
 - The default samples 32 evenly spaced decoded frames, with original timestamps. Adjust `extra_params.nframe` to the model's image budget. Text+Image sends one more image for the reference. Install PyAV with `pip install av` before evaluation.
 - The ModelScope dataset contains annotations. Extract the original media from the official release and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. The media retain their original licenses.
-- For a smoke run, add `--dataset-args '{"omnicompass_vl":{"extra_params":{"media_dir":"/path/to/media","nframe":4}}}'` to the CLI example and set `--limit 1`.
+- Both examples require `media_dir`. For a smoke run, add the following CLI option and set `--limit 1`.
+  In Python, set `dataset_args['omnicompass_vl']['extra_params']` to the same options.
+```bash
+--dataset-args '{"omnicompass_vl":{"extra_params":{"media_dir":"/path/to/media","nframe":4}}}'
+```
 - The upstream release identifies two videos that require its decoder recovery. For a full run, use the official repository's `python code/extract_frames.py --data <media_dir> --video-id oc_581 --video-id oc_779 --nframe 32 --cache-dir <frame_cache>` with the same frame count as the evaluation, then set `extra_params.frame_cache` to that cache directory.
 """
 
@@ -182,10 +186,16 @@ class OmniCompassVLAdapter(VisionLanguageAdapter):
                 content.append(reference_image)
             content.append(ContentText(text=prompt))
             output = model.generate(input=[*system, ChatMessageUser(content=content)])
+            stop_reason = output.stop_reason if not output.empty else None
+            reply_content = [] if output.empty else output.message.content
+            if isinstance(reply_content, list) and any(
+                isinstance(part, ContentText) and part.refusal for part in reply_content
+            ):
+                stop_reason = 'content_filter'
             outputs[setting] = {
                 'completion': output.completion,
                 'error': output.error,
-                'stop_reason': output.stop_reason if not output.empty else None,
+                'stop_reason': stop_reason,
             }
         return ModelOutput.from_content(model.name, json.dumps(outputs, ensure_ascii=False))
 

@@ -9,23 +9,27 @@
 
 - **任务类型**：时序定位 (TG)、空间定位 (SG) 以及多项选择视频问答 (QA)
 - **输入**：带时间戳的视觉帧和问题，在 Text+Image 设置中额外包含一张参考图像
-- **输出**：一个时间区间、两个边界框或一个多项选择题答案字母
+- **输出**：一个时间区间、两个边界框或一个多项选择题的答案字母
 - **领域**：涵盖七个视频领域，包括体育、监控和纪录片
 
 ## 主要特点
 
-- 包含 820 个视频和 2,460 对 Text 与 Text+Image 标注。两种设置使用相同的目标对象和相同的采样视频帧，但在独立的请求中进行处理。
-- 标注数据来自 [官方发布版本](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass)，遵循 CC BY-NC-SA 4.0 许可协议。
+- 包含 820 个视频以及 2,460 对 Text 和 Text+Image 标注。两种设置使用相同的目标对象，并在独立的请求中使用相同的采样视频帧。
+- 标注数据来自 [官方发布版本](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass)，遵循 CC BY-NC-SA 4.0 协议。
 - 适配器覆盖不含音频的视觉-语言轨道。OmniCompass-AV 轨道具有不同的输入协议。
 
 ## 评估说明
 
-- 主要指标计算三个任务之间跨规范一致性平均值。QA 要求两种设置均回答正确。定位任务衡量每个答案与真实值之间以及两个答案之间的最小重叠度。SG 对其两个关键帧的最小值取平均。
-- 报告还提供了定位任务的单设置平均 IoU、IoU 阈值为 0.3/0.5/0.7 时的准确率、QA 准确率，以及当三种任务均可用时每种设置的三项任务得分平均值。成功返回但无法解析的回答得分为零。传输失败和内容策略拒绝会被排除在受影响的设置及其配对设置之外。
-- 默认均匀采样解码 32 帧，并保留原始时间戳。请根据模型的图像预算调整 `extra_params.nframe`。Text+Image 会额外发送一张参考图像。在评估前请使用 `pip install av` 安装 PyAV。
+- 主要指标计算三个任务之间的跨规范一致性平均值。QA 要求两种设置均回答正确。定位任务衡量每个答案与真实值之间以及两个答案之间的最小重叠度。SG 对其两个关键帧的最小值取平均。
+- 报告还提供定位任务的单设置平均 IoU、IoU 阈值 0.3/0.5/0.7 下的准确率、QA 准确率，以及当三种任务均可用时每种设置的三项任务得分平均值。成功返回但无法解析的回答得分为零。传输失败和内容策略拒绝会被排除在受影响的设置及其配对设置之外。
+- 默认均匀采样 32 个解码帧，并保留原始时间戳。请根据模型的图像预算调整 `extra_params.nframe`。Text+Image 会额外发送一张参考图像。在评估前请使用 `pip install av` 安装 PyAV。
 - ModelScope 数据集包含标注信息。请从官方发布版本中提取原始媒体文件，并将 `extra_params.media_dir` 设置为包含 `videos/` 和 `references/` 的目录。媒体文件保留其原始许可证。
-- 若要进行冒烟测试运行，请在 CLI 示例中添加 `--dataset-args '{"omnicompass_vl":{"extra_params":{"media_dir":"/path/to/media","nframe":4}}}'` 并设置 `--limit 1`。
-- 上游发布版本指出了两个需要其解码器恢复的视频。对于完整运行，请使用官方仓库的 `python code/extract_frames.py --data <media_dir> --video-id oc_581 --video-id oc_779 --nframe 32 --cache-dir <frame_cache>`，并保持与评估相同的帧数，然后将 `extra_params.frame_cache` 设置为该缓存目录。
+- 两个示例都需要 `media_dir`。若要进行冒烟测试，请添加以下 CLI 选项并设置 `--limit 1`。
+  在 Python 中，将 `dataset_args['omnicompass_vl']['extra_params']` 设置为相同的选项。
+```bash
+--dataset-args '{"omnicompass_vl":{"extra_params":{"media_dir":"/path/to/media","nframe":4}}}'
+```
+- 上游发布版本标识出两个需要其解码器恢复功能的视频。对于完整运行，请使用官方仓库的 `python code/extract_frames.py --data <media_dir> --video-id oc_581 --video-id oc_779 --nframe 32 --cache-dir <frame_cache>`，并保持与评估相同的帧数，然后将 `extra_params.frame_cache` 设置为该缓存目录。
 
 
 ## 属性
@@ -37,7 +41,7 @@
 | **论文** | [Paper](https://arxiv.org/abs/2610.18829) |
 | **标签** | `MultiModal`, `Video` |
 | **指标** | `cross_specification`, `iou`, `accuracy`, `overall_score` |
-| **默认样本数** | 0-shot |
+| **默认示例数** | 0-shot |
 | **评估划分** | `test` |
 
 
@@ -65,11 +69,11 @@
 {
   "input": [
     {
-      "id": "5abea6a2",
+      "id": "0e684d6f",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\n\nQuestion: When in the video does the action of preparing to serve first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     },
     {
-      "id": "6fc436ea",
+      "id": "3d88c936",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\n\nQuestion: When in the video does the action shown in the reference image first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     }
   ],
@@ -95,8 +99,8 @@
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `media_dir` | `str` | `` | 包含提取的 videos/ 和 references/ 的目录。 |
-| `nframe` | `int` | `32` | 每个请求中均匀采样的视频帧数。 |
+| `media_dir` | `str` | `` | 包含提取后的 videos/ 和 references/ 的目录。 |
+| `nframe` | `int` | `32` | 每个请求均匀采样的视频帧数。 |
 | `frame_cache` | `str` | `` | 针对两个需要解码器恢复的视频的官方帧提取器缓存。 |
 
 ## 使用方法

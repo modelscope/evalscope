@@ -1,16 +1,20 @@
 import json
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from evalscope import TaskConfig, run_task
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
+from evalscope.api.messages import ChatMessage, ContentText
+from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.omnicompass_vl import omnicompass_vl_adapter
 from evalscope.benchmarks.omnicompass_vl.utils import parse_response, read_recovered_frames, region_scores
 from evalscope.constants import ScoreStatus
+from evalscope.models.mockllm import MockLLM
 
 
 @pytest.mark.parametrize(
@@ -83,7 +87,10 @@ def test_malformed_and_unavailable_predictions_have_different_denominators() -> 
     assert scored.metadata['excluded_settings'] == ['text_image']
 
 
-def test_omnicompass_paired_mock_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('refuse_qa', [False, True])
+def test_omnicompass_paired_mock_smoke(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refuse_qa: bool
+) -> None:
     annotations = tmp_path / 'annotations'
     annotations.mkdir()
     common = {
@@ -116,6 +123,14 @@ def test_omnicompass_paired_mock_smoke(tmp_path: Path, monkeypatch: pytest.Monke
     (annotations / 'test.jsonl').write_text('\n'.join(json.dumps(row) for row in rows), encoding='utf-8')
     monkeypatch.setattr(omnicompass_vl_adapter, 'sample_frames', lambda path, count: [(0.0, b'local video frame')])
 
+    def generate(self: MockLLM, input: list[ChatMessage], **kwargs: Any) -> ModelOutput:
+        output = ModelOutput.from_content('dummy', 'C')
+        prompt = input[-1].content[-1].text
+        if refuse_qa and 'Select the best option' in prompt and 'final image' not in prompt:
+            output.message.content = [ContentText(text='Declined', refusal=True)]
+        return output
+
+    monkeypatch.setattr(MockLLM, 'generate', generate)
     reports = run_task(
         TaskConfig(
             model='dummy',
@@ -133,5 +148,11 @@ def test_omnicompass_paired_mock_smoke(tmp_path: Path, monkeypatch: pytest.Monke
     )
     report = reports['omnicompass_vl']
     primary = next(metric for metric in report.metrics if metric.identity.name == 'cross_specification')
-    assert primary.num == 3
-    assert {subset.name for category in primary.categories for subset in category.subsets} == {'TG', 'SG', 'QA'}
+    expected_subsets = {'TG', 'SG'} if refuse_qa else {'TG', 'SG', 'QA'}
+    assert primary.num == len(expected_subsets)
+    assert {subset.name for category in primary.categories for subset in category.subsets} == expected_subsets
+    if refuse_qa:
+        path = next((tmp_path / 'run').glob('*/reviews/dummy/omnicompass_vl_QA.jsonl'))
+        score = json.loads(path.read_text())['sample_score']['score']
+        assert score['metadata']['excluded_settings'] == ['text']
+        assert score['value'] == {'accuracy_text_image': 1.0, 'overall_score_text_image': 1.0}
