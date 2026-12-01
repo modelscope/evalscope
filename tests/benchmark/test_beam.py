@@ -59,4 +59,3 @@ def test_beam_mock_conversation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     report = reports['beam']
     assert report.num == 2 and report.score == 0.75
     assert len(calls) == 3
-
