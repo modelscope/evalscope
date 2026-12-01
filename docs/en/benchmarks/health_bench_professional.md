@@ -3,27 +3,24 @@
 
 ## Overview
 
-HealthBench Professional evaluates model responses to questions and tasks from clinicians. The public benchmark contains 525 conversations with physician-written rubrics.
+HealthBench Professional tests how well models respond to requests from clinicians.
 
 ## Task Description
 
 - **Task Type**: Medical conversation and professional task completion
-- **Input**: The original conversation ending in a request from a clinician
+- **Input**: A conversation ending with a clinician's request
 - **Output**: The next assistant response
 - **Domain**: Clinical consultation, medical writing, and research
 
 ## Key Features
 
-- The ModelScope mirror contains all 525 public examples with the original conversations and rubric criteria.
-- Physician responses and benchmark canary strings are excluded from the model and judge prompts.
+- Physicians wrote the scoring criteria for each conversation.
+- Criteria can award points for useful clinical content or deduct points for errors.
 
 ## Evaluation Notes
 
-- The judge marks each criterion as met or unmet. Add the points for all met criteria, including negative points.
-  Divide that total by the sum of all positive points in the rubric.
-- The primary score subtracts 0.0147 for every 500 final-answer characters above 2,000, with the corresponding bonus for shorter answers. Both scores are averaged over examples before clipping to [0, 1].
-- For the [public OpenAI reference configuration](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py), configure one judge with model ID `gpt-5.4-2026-03-05`, evaluation type `openai_responses_api`, and `generation_config.reasoning_effort` set to `low`.
-- A judge failure excludes the sample. Results with other judge models can differ from the OpenAI results.
+- The report shows the rubric score and a length-adjusted primary score. The adjustment subtracts 0.0147 per 500 characters above 2,000 and gives the corresponding bonus below 2,000. Scores are averaged before clipping to [0, 1].
+- To match the [OpenAI reference configuration](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py), use one `gpt-5.4-2026-03-05` judge with `openai_responses_api` and `generation_config.reasoning_effort='low'`. Results can vary with the judge.
 
 
 ## Properties
