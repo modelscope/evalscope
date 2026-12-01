@@ -3,33 +3,32 @@
 
 ## Overview
 
-[OmniCompass-VL](https://arxiv.org/abs/2610.18829) measures target-guided understanding and grounding in videos.
+[OmniCompass-VL](https://arxiv.org/abs/2610.18829) tests whether a model can understand and locate the same target in a video from a text description alone or with a reference image.
 
 ## Task Description
 
 - **Task Type**: Temporal grounding (TG), spatial grounding (SG), and multiple-choice video question answering (QA)
-- **Input**: Timestamped visual frames and a question, with an additional reference image in the Text+Image setting
-- **Output**: A time interval, two bounding boxes, or a multiple-choice answer letter
-- **Domain**: Seven video domains, including sports, surveillance, and documentaries
+- **Input**: Timestamped video frames and a question, with a reference image in the Text+Image setting
+- **Output**: A time interval, two bounding boxes, or a choice letter
+- **Domain**: Video understanding across sports, surveillance, documentaries, and other domains
 
 ## Key Features
 
-- 820 videos and 2,460 paired Text and Text+Image annotations. Both settings use the same target and the same sampled video frames in separate requests.
-- Annotations come from the [official release](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass) under CC BY-NC-SA 4.0.
-- The adapter covers the visual-language track without audio. The OmniCompass-AV track has a different input protocol.
+- Each question tests the same target in both settings using the same video frames.
+- Covers the visual-language track of the [official release](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass). Its annotations use CC BY-NC-SA 4.0. The original media retain their licenses.
 
 ## Evaluation Notes
 
-- The main metric averages cross-specification consistency across the three tasks. QA requires both settings to answer correctly. Grounding measures the minimum overlap among each answer and ground truth and between the two answers. Spatial grounding averages the minima across its two keyframes.
-- The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. If a request fails in transport or returns a policy refusal, the report omits that setting and the paired consistency score. The other setting still contributes its single-setting metrics. A transport failure marks the run incomplete.
-- The default samples 32 evenly spaced decoded frames, with original timestamps. Adjust `extra_params.nframe` to the model's image budget. Text+Image sends one more image for the reference. Install PyAV with `pip install av` before evaluation.
-- The ModelScope dataset contains annotations. Extract the original media from the official release and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. The media retain their original licenses.
-- Both examples require `media_dir`. For a smoke run, add the following CLI option and set `--limit 1`.
-  In Python, set `dataset_args['omnicompass_vl']['extra_params']` to the same options.
+- The main score measures correctness and agreement across both settings. QA gives credit when both answers are correct. Grounding compares the predicted times or boxes with each other and with the annotations. The report also shows each setting's scores.
+- A failed or refused response is excluded from its setting and the paired score. The other setting can still contribute its own score.
+- Install PyAV with `pip install av`. Extract the official media and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. Adjust `extra_params.nframe` from its default of 32 to suit your model's image limit.
+- For a full run, use the [official frame extractor](https://github.com/PolyU-VCLab/OmniCompass/blob/d410828c8c15a4596475b1b85ef76a76ec594988/code/extract_frames.py) for videos `oc_581` and `oc_779`. Use the evaluation's `extra_params.nframe` as the extractor's `--nframe`. Set `extra_params.frame_cache` to the extractor's cache directory.
+
+For a smoke test, set `--limit 1` and supply the media directory and frame count. In Python, pass the same options in `dataset_args['omnicompass_vl']['extra_params']`.
+
 ```bash
 --dataset-args '{"omnicompass_vl":{"extra_params":{"media_dir":"/path/to/media","nframe":4}}}'
 ```
-- The upstream release identifies two videos that require its decoder recovery. For a full run, use the official repository's `python code/extract_frames.py --data <media_dir> --video-id oc_581 --video-id oc_779 --nframe 32 --cache-dir <frame_cache>` with the same frame count as the evaluation, then set `extra_params.frame_cache` to that cache directory.
 
 
 ## Properties
@@ -69,11 +68,11 @@
 {
   "input": [
     {
-      "id": "4d2494a9",
+      "id": "433cd1d1",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\n\nQuestion: When in the video does the action of preparing to serve first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     },
     {
-      "id": "10b6b8c9",
+      "id": "deabdea3",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\n\nQuestion: When in the video does the action shown in the reference image first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     }
   ],
