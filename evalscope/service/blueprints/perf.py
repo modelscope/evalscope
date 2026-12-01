@@ -53,6 +53,34 @@ def _root_path() -> str:
     return request.args.get('root_path', current_app.config.get('OUTPUTS_ROOT') or OUTPUT_DIR)
 
 
+def _sum_request_outcomes(result) -> tuple:
+    """Sum succeeded/failed requests across a perf result structure.
+
+    Accepts the run_perf_benchmark return shapes: SLAResult (a pressure-keyed
+    dict subclass) or a dict keyed by ``parallel_x_number_x``; values are
+    ``{'metrics': ...}`` payloads (multi-run entries wrap them in a list).
+    """
+    succeed = failed = 0
+    if not isinstance(result, dict):
+        return succeed, failed
+
+    def _count(metrics):
+        nonlocal succeed, failed
+        if metrics is None:
+            return
+        metrics = metrics.to_dict() if hasattr(metrics, 'to_dict') else metrics
+        if not isinstance(metrics, dict):
+            return
+        succeed += int(metrics.get(Metrics.SUCCEED_REQUESTS, 0) or 0)
+        failed += int(metrics.get(Metrics.FAILED_REQUESTS, 0) or 0)
+
+    for probe in result.values():
+        entries = probe if isinstance(probe, list) else [probe]
+        for entry in entries:
+            _count(entry.get('metrics') if isinstance(entry, dict) else None)
+    return succeed, failed
+
+
 def _build_perf_table(result, api_type: str = None) -> str:
     """Build a Markdown pipe-table from perf benchmark results with Chinese headers.
 
@@ -191,6 +219,22 @@ def run_performance_test():
     try:
         result = run_in_subprocess(run_perf_wrapper, perf_args, task_id=task_id, task_meta=task_meta)
         table_str = _build_perf_table(result, api_type=perf_args.api)
+        succeeded_total, failed_total = _sum_request_outcomes(result)
+        if failed_total > 0 and succeeded_total == 0:
+            # Every request failed: mark the task as failed instead of a
+            # 100%-success-looking 'completed' (issue #2238, finding 2).
+            finish_task(task_id, 'error')
+            logger.error(f'[{task_id}] All {failed_total} requests failed; marking task as error')
+            return json_response(
+                EvalInvokeResponse,
+                {
+                    'status': 'error',
+                    'task_id': task_id,
+                    'result': serialize_result(result),
+                    'table': table_str,
+                    'error': f'All {failed_total} requests failed (0 succeeded)',
+                },
+            )
         finish_task(task_id, 'completed')
         logger.info(f'[{task_id}] Task completed successfully')
         return json_response(
