@@ -157,6 +157,35 @@ def test_complete_body_fields_take_precedence() -> None:
     }
 
 
+def test_min_tokens_is_forwarded_when_configured() -> None:
+    args = Arguments(model='cli-model', api='anthropic', min_tokens=512)
+    body = AnthropicMessagesPlugin(args).build_request([{'role': 'user', 'content': 'hello'}])
+
+    assert body['min_tokens'] == 512
+
+
+def test_min_tokens_is_omitted_when_unset() -> None:
+    args = Arguments(model='cli-model', api='anthropic')
+    body = AnthropicMessagesPlugin(args).build_request([{'role': 'user', 'content': 'hello'}])
+
+    assert 'min_tokens' not in body
+
+
+def test_min_tokens_does_not_override_complete_body() -> None:
+    args = Arguments(model='cli-model', api='anthropic', min_tokens=512)
+    original = {
+        'model': 'body-model',
+        'messages': [{'role': 'user', 'content': 'hello'}],
+        'max_tokens': 17,
+        'min_tokens': 8,
+    }
+    body = AnthropicMessagesPlugin(args).build_request(original)
+
+    # A complete body must be preserved as-is rather than overwritten by CLI options.
+    assert body['min_tokens'] == 8
+    assert original['min_tokens'] == 8
+
+
 def test_custom_anthropic_version_header_is_case_insensitive() -> None:
     args = Arguments(model='test-model', api='anthropic', headers={'Anthropic-Version': 'custom-version'})
     assert args.headers['Anthropic-Version'] == 'custom-version'
