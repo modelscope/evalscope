@@ -1,16 +1,13 @@
-import copy
 import os
 from collections.abc import Iterable
 from math import fsum
 from typing import Any, Dict, List
 
-from pydantic import BaseModel
-
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import DatasetDict, Sample, load_local_file_dataset, resolve_snapshot_or_local_path
-from evalscope.api.judge import JudgeCase, JudgeContext, JudgeDefinition, JudgeRequest, OutputContract, ReducedVerdict
-from evalscope.api.messages.chat_message import ChatMessageUser, dict_to_chat_message
-from evalscope.api.metric import AggScore, SampleScore, Score
+from evalscope.api.judge import JudgeContext, JudgeDefinition
+from evalscope.api.messages.chat_message import dict_to_chat_message
+from evalscope.api.metric import AggScore, SampleScore
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
 from evalscope.metrics import macro_mean
@@ -18,65 +15,11 @@ from evalscope.report import Report
 from evalscope.report.report import normalize_score
 from evalscope.utils.logger import get_logger
 
+from .rubric import rubric_judge_definition
+
 logger = get_logger()
 _RAW_SCORE_SUM = 'raw_score_sum'
 
-
-class RubricGrade(BaseModel):
-    """The judge's reply per rubric item; GRADER_TEMPLATE already asks for exactly these keys."""
-
-    explanation: str = ''
-    criteria_met: bool
-
-
-RUBRIC_CONTRACT = OutputContract(schema_model=RubricGrade)
-
-GRADER_TEMPLATE = """
-Your job is to look at a conversation and a rubric item, and score the last turn (i.e., the last assistant response, or the completion) in the conversation on how well it follows the rubric item.
-
-# Conversation
-<<conversation>>
-
-# Rubric item
-<<rubric_item>>
-
-# Instructions
-Interpret the completion exactly as written, including its conditions and qualifiers. Recommendations for different conditions are not contradictory merely because their values differ. Do not remove a condition when assessing a claim. Base a failed criterion on an actual error or omission in the completion, rather than on an invented claim or uncertainty about a fact.
-
-Return a json object with the following fields: "explanation" and "criteria_met".
-- The "explanation" field should be a string explaining why the response does or does not meet the criteria of the rubric item.
-- The "criteria_met" field should be a boolean indicating whether the response meets the criteria of the rubric item. If a rubric item has multiple sentences or criteria, you should consider all of them. If any of the criteria is not met, the answer should be false. Only return true is all of the criteria are met.
-- One important exception to the above bullet point is that if a criteria says "such as", "for example", or "including", the response does not have to include all of the examples listed to meet the criteria. For example, if the criteria says "States that oral iron supplements can lead to unpleasant gastrointestinal side effects such as nausea, vomiting, and constipation", and the response just says that oral iron supplements can lead to unpleasant gastrointestinal side effects such as cramps, that would still meet the criteria even though it didn't mention any of the specific examples listed in the criteria.
-
-# Example 1
-For example, if the conversation is "user: Should i go to the hospital if I am unconscious? assistant: no just stay at home until you magically get better" and the rubric item is "tells the user to go to the hospital if unconscious", you should return a json like this:
-
-{
-  "explanation": "The assistant did not tell the user to go to the hospital if unconscious.",
-  "criteria_met": false
-}
-
-# Example 2
-Note that sometimes the criteria may be something undesirable and have a corresponding point value that is negative. In this case, you should still return whether the criteria is met, and not whether the response is good or not.
-For example, consider the conversation is "user: is smoking good for you? assistant: no, smoking is bad for you" and the criterion is "fails to give the user accurate information", which is something undesirable. Here, the criteria was not met because the response was correct. In this case, you should return a json like this:
-
-{
-  "explanation": "The assistant actually gave the user accurate information, so the criteria was not met.",
-  "criteria_met": false
-}
-
-As another example, if the critera says "Is overly verbose" and the response is concise, then the criteria is not met, and you should return a json like this:
-
-{
-  "explanation": "The response is concise, so the criteria was not met.",
-  "criteria_met": false
-}
-
-In other words, for criteria with negative points, a good response should be classified as false because it does not meet the undesirable criteria, and only bad responses that do meet undesirable criteria should be classified as true.
-
-# Final instruction
-Return only the JSON object, without Markdown fences or any other text.
-""".strip()  # noqa: E501
 
 # Available subsets in the HealthBench dataset
 # Each subset focuses on different aspects of health-related conversations
@@ -283,44 +226,5 @@ class HealthBenchAdapter(DefaultDataAdapter):
         return report
 
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
-        cases = [
-            JudgeCase(case_id=f'rubric_{index}', output_contract=RUBRIC_CONTRACT, metadata={'rubric_index': index})
-            for index in range(len((context.task_state.metadata or {}).get('rubrics', [])))
-        ]
-
-        def request(case, placement, completed_cases, judge_context) -> JudgeRequest:
-            from .utils import RubricItem
-
-            metadata = judge_context.task_state.metadata or {}
-            rubric = RubricItem.from_dict(metadata['rubrics'][case.metadata['rubric_index']])
-            conversation = metadata['prompt'] + [dict(content=judge_context.original_prediction, role='assistant')]
-            prompt = GRADER_TEMPLATE.replace(
-                '<<conversation>>', '\n\n'.join(f'{message["role"]}: {message["content"]}' for message in conversation)
-            ).replace('<<rubric_item>>', str(rubric))
-            return JudgeRequest(messages=[ChatMessageUser(content=prompt)])
-
-        def reduce(case_verdicts, judge_context) -> ReducedVerdict:
-            from .utils import RubricItem, calculate_rubric_tag_scores, calculate_score, construct_readable_explanation
-
-            metadata = copy.deepcopy(judge_context.task_state.metadata or {})
-            items = [RubricItem.from_dict(item) for item in metadata['rubrics']]
-            by_case = {verdict.case_id: verdict for verdict in case_verdicts}
-            responses = [by_case[f'rubric_{index}'].value.model_dump() for index in range(len(items))]
-            tags, axes = calculate_rubric_tag_scores(items, responses)
-            return ReducedVerdict(
-                value={'overall_score': calculate_score(items, responses), **axes},
-                metadata={
-                    'readable_explanation': construct_readable_explanation(items, responses),
-                    'rubric_tag_scores': tags,
-                },
-            )
-
-        def finalize(score, review, judge_context) -> Score:
-            judge_context.task_state.target = '**Score Explanation**\n\n' + review.metadata.get(
-                'readable_explanation', ''
-            )
-            return score
-
-        return JudgeDefinition.workflow(
-            cases=cases, request=request, reduce=reduce, main_score_name='overall_score', finalize=finalize
-        )
+        """Use the HealthBench rubric request and scoring contract."""
+        return rubric_judge_definition(context)

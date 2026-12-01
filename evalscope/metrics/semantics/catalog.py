@@ -532,6 +532,10 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
     # HealthBench's overall rubric score is a clipped ratio. The generic name carries no shared unit.
     ('health_bench', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score_length_adjusted'): MetricEntry(
+        baseline='quality.score.ratio', metric_name='Length-Adjusted Overall Score'
+    ),
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),
