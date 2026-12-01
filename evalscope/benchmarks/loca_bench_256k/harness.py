@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -82,15 +82,27 @@ def run_react(
             'LOCA_OPENAI_BASE_URL': api_url,
         }
         # The launcher owns the isolated process lifecycle, including any MCP descendants.
-        subprocess.run(
-            command,
-            cwd=root,
-            env=env,
-            check=True,
-            timeout=harness_timeout,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        with TemporaryFile() as stderr:
+            try:
+                subprocess.run(
+                    command,
+                    cwd=root,
+                    env=env,
+                    check=True,
+                    timeout=harness_timeout,
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                stderr.seek(max(0, stderr.tell() - 4096))
+                details = stderr.read().decode(errors='replace').replace(api_key, '[redacted]').strip()
+                failure = (
+                    f'timed out after {harness_timeout}s'
+                    if isinstance(exc, subprocess.TimeoutExpired)
+                    else f'exited with status {exc.returncode}'
+                )
+                message = f'LOCA-Bench launcher {failure}.'
+                raise RuntimeError(f'{message} {details}' if details else message) from None
         task_dir = output_dir / 'tasks' / configuration['name'] / 'state0'
         evaluation = LocaEvaluation.model_validate(_read_harness_json(task_dir / 'eval.json', root))
         trajectory = _read_harness_json(task_dir / 'trajectory.json', root)

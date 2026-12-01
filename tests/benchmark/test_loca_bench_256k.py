@@ -3,7 +3,6 @@
 import json
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import datasets
@@ -62,7 +61,7 @@ def test_official_file_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
         messages = [{'role': 'user', 'content': 'List exams.'}, {'role': 'assistant', 'content': 'Report complete.'}]
         (output / 'trajectory.json').write_text(json.dumps({'conversation': {'full_messages_history': messages}}))
 
-    monkeypatch.setattr(harness, 'subprocess', SimpleNamespace(run=run, DEVNULL=subprocess.DEVNULL))
+    monkeypatch.setattr(harness.subprocess, 'run', run)
     config = _config(tmp_path, ['isolated-loca'])
     if status == 'error':
         with pytest.raises(ValidationError):
@@ -85,3 +84,15 @@ def test_requires_isolated_launcher(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(datasets.config, 'HF_DATASETS_CACHE', str(tmp_path / 'hf-cache'))
     with pytest.raises(ValueError, match='trusted isolated launcher argv'):
         run_task(_config(tmp_path, []))
+
+
+def test_launcher_error_includes_redacted_stderr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(datasets.config, 'HF_DATASETS_CACHE', str(tmp_path / 'hf-cache'))
+
+    def run(command: list[str], **kwargs: Any) -> None:
+        kwargs['stderr'].write(b'provider rejected stub')
+        raise subprocess.CalledProcessError(7, command)
+
+    monkeypatch.setattr(harness.subprocess, 'run', run)
+    with pytest.raises(RuntimeError, match=r'exited with status 7\. provider rejected \[redacted\]'):
+        run_task(_config(tmp_path, ['isolated-loca']))

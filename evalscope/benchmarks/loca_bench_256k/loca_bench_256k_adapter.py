@@ -71,7 +71,14 @@ This adapter runs the official ReAct harness against the 256K configurations.
 - Configure `extra_params.harness_launcher` with the argv of a trusted launcher for the pinned official CLI in an
   isolated runtime. The launcher receives the `loca run` arguments and needs access to the per-sample working
   directory and a scoped OpenAI-compatible model endpoint. Keep the harness and its Python and terminal tools
-  isolated from host files, credentials, and network services.
+  isolated from host files, credentials, and network services. Use a task-scoped model credential.
+  Preinstall the harness dependencies and any MCP server packages before disabling outbound network access.
+- For a smoke run, replace the example's API URL and key with the scoped relay, set `--limit 1`, and add the
+  options below. In Python, pass the same subset and launcher in `TaskConfig.dataset_args`.
+
+```bash
+--dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"],"extra_params":{"harness_launcher":["/path/to/isolated-loca"],"max_tool_uses":8}}}'
+```
 - `extra_params.max_context_size` defaults to 262,144 tokens. Adjust it to the model's context window and allow
   memory and time for long tool results. The adapter runs the official ReAct strategy.
 - The report uses the official per-task accuracy and the mean number of agent steps. Runtime and grading errors
@@ -123,7 +130,7 @@ class LocaBench256KAdapter(AgentAdapter):
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
         if self.eval_type != EvalType.OPENAI_API or not self._task_config.api_url:
             raise ValueError('LOCA-Bench requires an OpenAI-compatible chat endpoint.')
-        if self._task_config.api_key is None:
+        if self._task_config.api_key is None or not self._task_config.api_key.get_secret_value():
             raise ValueError('LOCA-Bench requires a scoped API credential for the harness.')
         launcher = self.extra_params['harness_launcher']
         if (
