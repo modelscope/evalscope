@@ -5,6 +5,7 @@ from typing import Dict, List
 
 from evalscope.api.dataset import Dataset
 from evalscope.api.metric import SampleScore
+from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
 from evalscope.report import ExecutionSubset, ExecutionSummary
 
 
@@ -25,7 +26,10 @@ class ExecutionTracker:
         subsets = {}
         for subset, dataset in dataset_dict.items():
             scores = sample_scores_by_subset.get(subset, [])
-            unavailable = sum(not item.score.status.is_usable for item in scores)
+            unavailable = sum(
+                not item.score.status.is_usable or (item.score.metadata or {}).get(EXECUTION_INCOMPLETE) is True
+                for item in scores
+            )
             subsets[subset] = ExecutionSubset(
                 requested=len(dataset),
                 succeeded=len(scores) - unavailable,

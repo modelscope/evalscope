@@ -3,11 +3,15 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
+import httpx
+from openai import APIConnectionError, APIStatusError
+
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageSystem, ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.metric import AggScore, SampleScore, Score
+from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoreStatus, Tags
@@ -55,8 +59,8 @@ DESCRIPTION = """
 
 ## Evaluation Notes
 
-- The main metric averages cross-specification consistency across the three tasks. QA requires both settings to answer correctly. Grounding measures the minimum overlap among each answer and ground truth and between the two answers. SG averages the minima across its two keyframes.
-- The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. Transport failures and content-policy refusals are excluded for the affected setting and for its pair.
+- The main metric averages cross-specification consistency across the three tasks. QA requires both settings to answer correctly. Grounding measures the minimum overlap among each answer and ground truth and between the two answers. Spatial grounding averages the minima across its two keyframes.
+- The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. If a request fails in transport or returns a policy refusal, the report omits that setting and the paired consistency score. The other setting still contributes its single-setting metrics. A transport failure marks the run incomplete.
 - The default samples 32 evenly spaced decoded frames, with original timestamps. Adjust `extra_params.nframe` to the model's image budget. Text+Image sends one more image for the reference. Install PyAV with `pip install av` before evaluation.
 - The ModelScope dataset contains annotations. Extract the original media from the official release and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. The media retain their original licenses.
 - Both examples require `media_dir`. For a smoke run, add the following CLI option and set `--limit 1`.
@@ -185,7 +189,12 @@ class OmniCompassVLAdapter(VisionLanguageAdapter):
             if setting == 'text_image':
                 content.append(reference_image)
             content.append(ContentText(text=prompt))
-            output = model.generate(input=[*system, ChatMessageUser(content=content)])
+            try:
+                output = model.generate(input=[*system, ChatMessageUser(content=content)])
+            except (APIConnectionError, APIStatusError, httpx.TransportError) as exc:
+                if isinstance(exc, APIStatusError) and exc.status_code not in {408, 409, 429} and exc.status_code < 500:
+                    raise
+                output = ModelOutput(model=model.name, error=type(exc).__name__)
             stop_reason = output.stop_reason if not output.empty else None
             reply_content = [] if output.empty else output.message.content
             if isinstance(reply_content, list) and any(
@@ -209,6 +218,7 @@ class OmniCompassVLAdapter(VisionLanguageAdapter):
             for name, output in outputs.items()
             if output['error'] is not None or output['stop_reason'] in {None, 'content_filter'}
         ]
+        transport_failed = [name for name in failed if outputs[name]['stop_reason'] != 'content_filter']
         parsed = {
             name: None if name in failed else parse_response(task, output['completion'])
             for name, output in outputs.items()
@@ -228,12 +238,17 @@ class OmniCompassVLAdapter(VisionLanguageAdapter):
                     metrics[f'accuracy_{name}_{threshold}'] = float(value >= threshold / 100)
         if not failed:
             metrics[PRIMARY_METRIC] = raw_scores[PRIMARY_METRIC]
+        metadata = {'excluded_settings': failed}
+        status = ScoreStatus.SUCCESS if metrics else ScoreStatus.EXCLUDED
+        if transport_failed:
+            metadata.update({EXECUTION_INCOMPLETE: True, 'transport_failed_settings': transport_failed})
+            status = ScoreStatus.DEGRADED if metrics else ScoreStatus.TRANSPORT_ERROR
         return Score(
             value=metrics,
             prediction=original_prediction,
             extracted_prediction=json.dumps(parsed),
-            metadata={'excluded_settings': failed},
-            status=ScoreStatus.EXCLUDED if not metrics else ScoreStatus.SUCCESS,
+            metadata=metadata,
+            status=status,
             main_score_name=PRIMARY_METRIC if not failed else None,
         )
 

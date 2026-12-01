@@ -8,6 +8,9 @@ from evalscope.constants import ScoreStatus
 
 Value = Dict[str, Union[int, float, bool]]
 
+# A sample may provide usable metrics even when part of its inference failed.
+EXECUTION_INCOMPLETE = 'execution_incomplete'
+
 
 class JudgeSummary(BaseModel):
     """First-class summary of a judge session, for reports and offline inspection."""

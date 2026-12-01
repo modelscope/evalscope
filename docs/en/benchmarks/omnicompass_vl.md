@@ -20,8 +20,8 @@
 
 ## Evaluation Notes
 
-- The main metric averages cross-specification consistency across the three tasks. QA requires both settings to answer correctly. Grounding measures the minimum overlap among each answer and ground truth and between the two answers. SG averages the minima across its two keyframes.
-- The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. Transport failures and content-policy refusals are excluded for the affected setting and for its pair.
+- The main metric averages cross-specification consistency across the three tasks. QA requires both settings to answer correctly. Grounding measures the minimum overlap among each answer and ground truth and between the two answers. Spatial grounding averages the minima across its two keyframes.
+- The report also provides single-setting mean IoU for grounding, accuracy at IoU thresholds 0.3/0.5/0.7, QA accuracy, and the mean of the three task scores per setting when all three are available. Successful but unparseable responses score zero. If a request fails in transport or returns a policy refusal, the report omits that setting and the paired consistency score. The other setting still contributes its single-setting metrics. A transport failure marks the run incomplete.
 - The default samples 32 evenly spaced decoded frames, with original timestamps. Adjust `extra_params.nframe` to the model's image budget. Text+Image sends one more image for the reference. Install PyAV with `pip install av` before evaluation.
 - The ModelScope dataset contains annotations. Extract the original media from the official release and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. The media retain their original licenses.
 - Both examples require `media_dir`. For a smoke run, add the following CLI option and set `--limit 1`.
@@ -69,11 +69,11 @@
 {
   "input": [
     {
-      "id": "0e684d6f",
+      "id": "4d2494a9",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\n\nQuestion: When in the video does the action of preparing to serve first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     },
     {
-      "id": "3d88c936",
+      "id": "10b6b8c9",
       "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\n\nQuestion: When in the video does the action shown in the reference image first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
     }
   ],

@@ -3,7 +3,9 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from openai import APITimeoutError
 
 from evalscope import TaskConfig, run_task
 from evalscope.api.dataset import Sample
@@ -87,9 +89,9 @@ def test_malformed_and_unavailable_predictions_have_different_denominators() -> 
     assert scored.metadata['excluded_settings'] == ['text_image']
 
 
-@pytest.mark.parametrize('refuse_qa', [False, True])
+@pytest.mark.parametrize('qa_failure', [None, 'refusal', 'text', 'text_image', 'both'])
 def test_omnicompass_paired_mock_smoke(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refuse_qa: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qa_failure: str | None
 ) -> None:
     annotations = tmp_path / 'annotations'
     annotations.mkdir()
@@ -126,8 +128,12 @@ def test_omnicompass_paired_mock_smoke(
     def generate(self: MockLLM, input: list[ChatMessage], **kwargs: Any) -> ModelOutput:
         output = ModelOutput.from_content('dummy', 'C')
         prompt = input[-1].content[-1].text
-        if refuse_qa and 'Select the best option' in prompt and 'final image' not in prompt:
-            output.message.content = [ContentText(text='Declined', refusal=True)]
+        if 'Select the best option' in prompt:
+            setting = 'text_image' if 'final image' in prompt else 'text'
+            if qa_failure in {setting, 'both'}:
+                raise APITimeoutError(request=httpx.Request('POST', 'https://example.test/v1/chat/completions'))
+            if qa_failure == 'refusal' and setting == 'text':
+                output.message.content = [ContentText(text='Declined', refusal=True)]
         return output
 
     monkeypatch.setattr(MockLLM, 'generate', generate)
@@ -148,11 +154,30 @@ def test_omnicompass_paired_mock_smoke(
     )
     report = reports['omnicompass_vl']
     primary = next(metric for metric in report.metrics if metric.identity.name == 'cross_specification')
-    expected_subsets = {'TG', 'SG'} if refuse_qa else {'TG', 'SG', 'QA'}
+    expected_subsets = {'TG', 'SG'} if qa_failure else {'TG', 'SG', 'QA'}
     assert primary.num == len(expected_subsets)
     assert {subset.name for category in primary.categories for subset in category.subsets} == expected_subsets
-    if refuse_qa:
-        path = next((tmp_path / 'run').glob('*/reviews/dummy/omnicompass_vl_QA.jsonl'))
-        score = json.loads(path.read_text())['sample_score']['score']
-        assert score['metadata']['excluded_settings'] == ['text']
-        assert score['value'] == {'accuracy_text_image': 1.0, 'overall_score_text_image': 1.0}
+    has_transport_error = qa_failure in {'text', 'text_image', 'both'}
+    assert report.execution_summary.incomplete == has_transport_error
+    assert report.execution_summary.subsets['QA'].succeeded == int(not has_transport_error)
+    assert report.execution_summary.subsets['QA'].errored == int(has_transport_error)
+    if qa_failure is None:
+        return
+
+    path = next((tmp_path / 'run').glob('*/reviews/dummy/omnicompass_vl_QA.jsonl'))
+    score = json.loads(path.read_text())['sample_score']['score']
+    missing = ['text', 'text_image'] if qa_failure == 'both' else ['text' if qa_failure == 'refusal' else qa_failure]
+    assert score['metadata']['excluded_settings'] == missing
+    assert score['metadata'].get('transport_failed_settings', []) == (missing if has_transport_error else [])
+    remaining = {'text', 'text_image'} - set(missing)
+    assert score['value'] == {
+        metric: 1.0
+        for setting in remaining
+        for metric in (f'accuracy_{setting}', f'overall_score_{setting}')
+    }
+    for setting in ('text', 'text_image'):
+        accuracy = next((metric for metric in report.metrics if metric.identity.name == 'accuracy' and metric.identity.dimensions == {'setting': setting}), None)
+        if setting in remaining:
+            assert accuracy.num == 1 and accuracy.score == 1.0
+        else:
+            assert accuracy is None
