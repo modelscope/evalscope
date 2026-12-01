@@ -26,6 +26,7 @@ from evalscope.perf.utils.db_util import (
     insert_benchmark_data,
 )
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
+from evalscope.perf.utils.perf_models import BenchmarkSummary
 
 
 class _DummyPlugin:
@@ -130,6 +131,34 @@ class TestSummaryPersistence:
         assert Metrics.TOTAL_REASONING_TOKENS not in dumped
         assert Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST not in dumped
         assert Metrics.REASONING_REQUEST_COVERAGE_PERCENT not in dumped
+
+class TestMultiRunAveraging:
+    def test_averaging_skips_metrics_missing_from_any_run(self):
+        """Regression: a run whose provider never reported reasoning_tokens omits
+        the keys entirely; averaging must skip them rather than bias the mean
+        with zeros or resurrect the keys as 0."""
+        from evalscope.perf.utils.db_util import average_results
+
+        reported = BenchmarkSummary.from_dict(
+            _accumulate(_request(30), _request(10)).to_result().create_message(api_type='openai')
+        ).to_dict()
+        silent = BenchmarkSummary.from_dict(
+            _accumulate(_request(None)).to_result().create_message(api_type='openai')
+        ).to_dict()
+        assert Metrics.TOTAL_REASONING_TOKENS in reported
+        assert Metrics.TOTAL_REASONING_TOKENS not in silent
+
+        # First run reported, second didn't: keys must not be averaged as zero.
+        avg = average_results([{'metrics': reported}, {'metrics': silent}])['metrics']
+        assert Metrics.TOTAL_REASONING_TOKENS not in avg
+        assert Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST not in avg
+        assert Metrics.REASONING_REQUEST_COVERAGE_PERCENT not in avg
+        # Unrelated metrics still average.
+        assert avg[Metrics.TOTAL_REQUESTS] == 1.5  # (1 + 2) / 2 runs
+
+        # First run silent: keys must not be resurrected from later runs.
+        avg2 = average_results([{'metrics': silent}, {'metrics': reported}])['metrics']
+        assert Metrics.TOTAL_REASONING_TOKENS not in avg2
 
 class TestChatCompletionsCapture:
     """usage.completion_tokens_details.reasoning_tokens, stream + non-stream."""
