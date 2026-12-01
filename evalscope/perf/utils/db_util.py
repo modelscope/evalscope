@@ -342,6 +342,10 @@ def get_percentile_results(
         # NaN marks a sample with no value (e.g. Decode (tok/s) for a reply with no decode phase).
         # Leave it out: sort() can't order NaN, which would scramble every percentile of the column.
         data = [v for v in data if not (isinstance(v, float) and math.isnan(v))]
+        if not data:
+            # No usable sample for this metric (e.g. no request reported reasoning
+            # tokens) — skip the column entirely instead of emitting all-NaN.
+            continue
         metric_percentiles = calculate_percentiles(data, all_percentiles)
         transposed[metric_name] = [metric_percentiles[p] for p in all_percentiles]
 

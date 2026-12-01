@@ -103,6 +103,34 @@ class TestSummaryFields:
         assert Metrics.REASONING_REQUEST_COVERAGE_PERCENT not in message
 
 
+class TestSummaryPersistence:
+    def test_benchmark_summary_persists_reasoning_metrics(self):
+        """Regression: BenchmarkSummary must keep the three reasoning keys instead of
+        silently dropping them (pydantic extra='ignore'), otherwise the summary JSON,
+        HTML report and multi-run averaging never see them."""
+        from evalscope.perf.utils.perf_models import BenchmarkSummary
+
+        metrics = _accumulate(_request(30), _request(10)).to_result()
+        message = metrics.create_message(api_type='openai')
+
+        summary = BenchmarkSummary.from_dict(message)
+        dumped = summary.to_dict()
+
+        assert dumped[Metrics.TOTAL_REASONING_TOKENS] == 40
+        assert dumped[Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST] == pytest.approx(20.0)
+        assert dumped[Metrics.REASONING_REQUEST_COVERAGE_PERCENT] == pytest.approx(100.0)
+
+    def test_benchmark_summary_omits_reasoning_metrics_when_absent(self):
+        from evalscope.perf.utils.perf_models import BenchmarkSummary
+
+        metrics = _accumulate(_request(None)).to_result()
+        summary = BenchmarkSummary.from_dict(metrics.create_message(api_type='openai'))
+
+        dumped = summary.to_dict()
+        assert Metrics.TOTAL_REASONING_TOKENS not in dumped
+        assert Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST not in dumped
+        assert Metrics.REASONING_REQUEST_COVERAGE_PERCENT not in dumped
+
 class TestChatCompletionsCapture:
     """usage.completion_tokens_details.reasoning_tokens, stream + non-stream."""
 
@@ -195,6 +223,24 @@ class TestDatabaseRoundTrip:
         reasoning = flat.get(PercentileMetrics.REASONING_TOKENS)
         assert reasoning is not None and len(reasoning) == 11  # min + 9 percentiles + max, single sample
         assert all(v == 30 for v in reasoning)
+
+    def test_all_null_column_omits_percentile_row(self, tmp_path):
+        """Column exists but no request reported the field: no all-NaN
+        'Reasoning tokens' row should appear in the percentile table."""
+        db_path = str(tmp_path / 'benchmark_data.db')
+        with sqlite3.connect(db_path) as con:
+            cursor = con.cursor()
+            create_result_table(cursor)
+            insert_benchmark_data(cursor, _request(None))
+            insert_benchmark_data(cursor, _request(None))
+            con.commit()
+
+        percentile = get_percentile_results(db_path, api_type='openai')
+        flat = {}
+        for row in percentile.rows:
+            for key, value in row.to_dict().items():
+                flat.setdefault(key, []).append(value)
+        assert PercentileMetrics.REASONING_TOKENS not in flat
 
     def test_old_report_without_column_still_loads(self, tmp_path):
         """A database written before reasoning_tokens existed must still load."""

@@ -78,6 +78,11 @@ class BenchmarkSummary(BaseModel):
     avg_first_turn_ttft: Optional[float] = Field(None, alias=Metrics.AVERAGE_FIRST_TURN_TTFT)
     avg_subsequent_turn_ttft: Optional[float] = Field(None, alias=Metrics.AVERAGE_SUBSEQUENT_TURN_TTFT)
 
+    # --- Reasoning tokens (optional) ---
+    total_reasoning_tokens: Optional[int] = Field(None, alias=Metrics.TOTAL_REASONING_TOKENS)
+    avg_reasoning_tokens: Optional[float] = Field(None, alias=Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST)
+    reasoning_request_coverage_percent: Optional[float] = Field(None, alias=Metrics.REASONING_REQUEST_COVERAGE_PERCENT)
+
     # --- Speculative decoding (optional) ---
     avg_decoded_tokens_per_iter: Optional[float] = Field(None, alias=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER)
     approx_spec_acceptance_rate: Optional[float] = Field(None, alias=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE)
@@ -268,6 +273,28 @@ class BenchmarkSummary(BaseModel):
                     (
                         Metrics.AVERAGE_SUBSEQUENT_TURN_TTFT,
                         _fmt(Metrics.AVERAGE_SUBSEQUENT_TURN_TTFT, self.avg_subsequent_turn_ttft),
+                    )
+                )
+
+        # ── Reasoning Tokens (optional) ──
+        if self.total_reasoning_tokens is not None or self.avg_reasoning_tokens is not None:
+            rows.append(('── Reasoning Tokens ──', ''))
+            if self.total_reasoning_tokens is not None:
+                rows.append(
+                    (Metrics.TOTAL_REASONING_TOKENS, _fmt(Metrics.TOTAL_REASONING_TOKENS, self.total_reasoning_tokens))
+                )
+            if self.avg_reasoning_tokens is not None:
+                rows.append(
+                    (
+                        Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+                        _fmt(Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST, self.avg_reasoning_tokens),
+                    )
+                )
+            if self.reasoning_request_coverage_percent is not None:
+                rows.append(
+                    (
+                        Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+                        _fmt(Metrics.REASONING_REQUEST_COVERAGE_PERCENT, self.reasoning_request_coverage_percent),
                     )
                 )
 

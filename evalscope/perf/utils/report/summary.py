@@ -404,4 +404,20 @@ def build_summary_items(
             ('Avg Output Tokens', _cell(Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST, s.avg_output_tokens)),
         ]
 
+    # Reasoning tokens (only when at least one request reported the field)
+    if getattr(s, 'total_reasoning_tokens', None) is not None:
+        extra.extend(
+            [
+                ('Total Reasoning Tokens', _cell(Metrics.TOTAL_REASONING_TOKENS, s.total_reasoning_tokens)),
+                (
+                    'Avg Reasoning Tokens',
+                    _cell(Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST, s.avg_reasoning_tokens),
+                ),
+                (
+                    'Reasoning Reporting Coverage (%)',
+                    _cell(Metrics.REASONING_REQUEST_COVERAGE_PERCENT, s.reasoning_request_coverage_percent),
+                ),
+            ]
+        )
+
     return [{'key': k, 'value': v} for k, v in base + extra]
