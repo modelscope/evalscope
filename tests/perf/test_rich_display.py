@@ -305,6 +305,45 @@ class TestWorkloadThroughput(unittest.TestCase):
         self.assertNotIn('Workload Throughput', text)
 
 
+class _RunStub:
+    """Minimal run object accepted by build_summary_table."""
+
+    def __init__(self, summary):
+        self.summary = summary
+        self.success_rate = 1.0
+        self.number = 1
+        self.parallel = 1
+        self.args = None
+
+    def get_p99(self, metric):
+        return None
+
+
+class TestGenerationCompareColumns(unittest.TestCase):
+    """The cross-run compare table must surface per-request token counts."""
+
+    def test_contains_avg_input_and_output_tokens(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        runs = [_RunStub(_make_summary(concurrency=2))]
+        columns, _ = build_summary_table(runs, is_embedding_flag=False)
+        keys = {c['key'] for c in columns}
+        self.assertIn('avg_input_tokens', keys)
+        self.assertIn('avg_output_tokens', keys)
+
+    def test_values_are_projected_onto_columns(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        runs = [_RunStub(_make_summary(concurrency=2, avg_input_tokens=500.0, avg_output_tokens=100.0))]
+        columns, rows = build_summary_table(runs, is_embedding_flag=False)
+        values = rows[0]['values']
+        self.assertEqual(values['avg_input_tokens'], 500.0)
+        self.assertEqual(values['avg_output_tokens'], 100.0)
+        # Every column key must resolve to a value (no silently dropped column).
+        for column in columns:
+            self.assertIn(column['key'], values)
+
+
 class TestCollectEntries(unittest.TestCase):
 
     def test_sorted_by_concurrency(self):
