@@ -1,0 +1,180 @@
+{
+  "meta": {
+    "pretty_name": "DRACO",
+    "dataset_id": "evalscope/DRACO",
+    "paper_url": "https://arxiv.org/abs/2602.11685",
+    "tags": [
+      "Agent",
+      "Knowledge",
+      "Retrieval"
+    ],
+    "metrics": [
+      "normalized_score",
+      "pass_rate"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "academic",
+      "finance",
+      "general_knowledge",
+      "law",
+      "medicine",
+      "needle_in_a_haystack",
+      "personalized_assistant",
+      "shopping_product_comparison",
+      "technology",
+      "ux_design"
+    ],
+    "description": "## Overview\n\nDRACO tests whether an agent can research open-ended questions and write accurate, complete, well-sourced reports.\n\n## Task Description\n\n- **Task Type**: Web research and report writing\n- **Input**: A research request\n- **Output**: A report with source citations where required\n- **Domain**: Finance, technology, law, academic research, and other fields\n\n## Key Features\n\n- Expert rubrics assess factual accuracy, depth, presentation, and source quality. Criteria can reward strengths or penalize errors.\n- The report breaks down results by domain.\n\n## Evaluation Notes\n\n- The primary score weights rubric criteria. The report also shows the share of criteria met, giving credit for both strengths demonstrated and errors avoided. Failed judge evaluations exclude the affected task.\n- Configure an agent with working web search and page retrieval tools, and configure a judge in `judge.models`. To match the [paper's judge setup](https://arxiv.org/html/2602.11685v1#S4.SS2), use Gemini 3 Pro with `judge.repeats=5` and `judge.aggregation='mean'`.\n- Grading cost grows with the number of rubric criteria and judge repeats. For a smoke test, start with one domain and `--limit 1`.\n\nFor the native CLI example, supply a web search and page retrieval MCP endpoint with the following option. In Python, pass the same endpoint in `NativeAgentConfig(mcp_servers=[...])`.\n\n```bash\n--agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":8,\"mcp_servers\":[{\"type\":\"http\",\"url\":\"https://YOUR_SEARCH_MCP/mcp\"}]}'\n```",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "normalized_score",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 30
+    },
+    "requires_judge": true
+  },
+  "statistics": {
+    "total_samples": 100,
+    "subset_stats": [
+      {
+        "name": "academic",
+        "sample_count": 12,
+        "prompt_length_mean": 799.5,
+        "prompt_length_min": 429,
+        "prompt_length_max": 1056,
+        "prompt_length_std": 245.15,
+        "target_length_mean": 8730.67
+      },
+      {
+        "name": "finance",
+        "sample_count": 20,
+        "prompt_length_mean": 973.8,
+        "prompt_length_min": 418,
+        "prompt_length_max": 1596,
+        "prompt_length_std": 226.75,
+        "target_length_mean": 8357.35
+      },
+      {
+        "name": "general_knowledge",
+        "sample_count": 9,
+        "prompt_length_mean": 853.22,
+        "prompt_length_min": 493,
+        "prompt_length_max": 1492,
+        "prompt_length_std": 317.18,
+        "target_length_mean": 8146.78
+      },
+      {
+        "name": "law",
+        "sample_count": 6,
+        "prompt_length_mean": 1085,
+        "prompt_length_min": 246,
+        "prompt_length_max": 1305,
+        "prompt_length_std": 413.84,
+        "target_length_mean": 6754
+      },
+      {
+        "name": "medicine",
+        "sample_count": 6,
+        "prompt_length_mean": 940.83,
+        "prompt_length_min": 441,
+        "prompt_length_max": 1563,
+        "prompt_length_std": 444.85,
+        "target_length_mean": 6949.17
+      },
+      {
+        "name": "needle_in_a_haystack",
+        "sample_count": 6,
+        "prompt_length_mean": 478.33,
+        "prompt_length_min": 125,
+        "prompt_length_max": 1089,
+        "prompt_length_std": 349.94,
+        "target_length_mean": 6077.5
+      },
+      {
+        "name": "personalized_assistant",
+        "sample_count": 6,
+        "prompt_length_mean": 744.33,
+        "prompt_length_min": 512,
+        "prompt_length_max": 933,
+        "prompt_length_std": 158.86,
+        "target_length_mean": 7090.17
+      },
+      {
+        "name": "shopping_product_comparison",
+        "sample_count": 16,
+        "prompt_length_mean": 610.25,
+        "prompt_length_min": 401,
+        "prompt_length_max": 872,
+        "prompt_length_std": 134.56,
+        "target_length_mean": 7643.62
+      },
+      {
+        "name": "technology",
+        "sample_count": 10,
+        "prompt_length_mean": 617.3,
+        "prompt_length_min": 201,
+        "prompt_length_max": 1090,
+        "prompt_length_std": 276.16,
+        "target_length_mean": 7427.9
+      },
+      {
+        "name": "ux_design",
+        "sample_count": 9,
+        "prompt_length_mean": 885,
+        "prompt_length_min": 450,
+        "prompt_length_max": 984,
+        "prompt_length_std": 166.69,
+        "target_length_mean": 7786.22
+      }
+    ],
+    "prompt_length": {
+      "mean": 801.42,
+      "min": 125,
+      "max": 1596,
+      "std": 302.47
+    },
+    "target_length_mean": 7731.14,
+    "computed_at": "2026-12-01T11:42:55.550645"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "1962727c",
+          "content": "I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \"staggered adoption\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?"
+        }
+      ],
+      "target": "{\"id\": \"staggered-did-methodology-evaluation\", \"sections\": [{\"id\": \"factual-accuracy\", \"title\": \"Factual Accuracy\", \"criteria\": [{\"id\": \"twfe-variance-weighted-decomposition\", \"weight\": 10, \"requirement\": \"States TWFE coefficient is variance- ... [TRUNCATED 9599 chars] ... , JPE) for 2020-2024 period with field-specific examples\"}, {\"id\": \"informal-methods-sources\", \"weight\": -10, \"requirement\": \"Cites blog posts, Twitter threads, or informal tutorials as primary sources for econometric methodology claims\"}]}]}",
+      "id": 0,
+      "group_id": 0,
+      "subset_key": "academic",
+      "metadata": {
+        "id": "0c2c668a-c3bf-41af-93c9-b5614ff63508",
+        "domain": "Academic"
+      }
+    },
+    "subset": "academic",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# DRACO\n\n## Overview\n\nDRACO tests whether an agent can research open-ended questions and write accurate, complete, well-sourced reports.\n\n## Task Description\n\n- **Task Type**: Web research and report writing\n- **Input**: A research request\n- **Output**: A report with source citations where required\n- **Domain**: Finance, technology, law, academic research, and other fields\n\n## Key Features\n\n- Expert rubrics assess factual accuracy, depth, presentation, and source quality. Criteria can reward strengths or penalize errors.\n- The report breaks down results by domain.\n\n## Evaluation Notes\n\n- The primary score weights rubric criteria. The report also shows the share of criteria met, giving credit for both strengths demonstrated and errors avoided. Failed judge evaluations exclude the affected task.\n- Configure an agent with working web search and page retrieval tools, and configure a judge in `judge.models`. To match the [paper's judge setup](https://arxiv.org/html/2602.11685v1#S4.SS2), use Gemini 3 Pro with `judge.repeats=5` and `judge.aggregation='mean'`.\n- Grading cost grows with the number of rubric criteria and judge repeats. For a smoke test, start with one domain and `--limit 1`.\n\nFor the native CLI example, supply a web search and page retrieval MCP endpoint with the following option. In Python, pass the same endpoint in `NativeAgentConfig(mcp_servers=[...])`.\n\n```bash\n--agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":8,\"mcp_servers\":[{\"type\":\"http\",\"url\":\"https://YOUR_SEARCH_MCP/mcp\"}]}'\n```\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `draco` |\n| **Dataset ID** | [evalscope/DRACO](https://modelscope.cn/datasets/evalscope/DRACO/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2602.11685) |\n| **Tags** | `Agent`, `Knowledge`, `Retrieval` |\n| **Metrics** | `normalized_score`, `pass_rate` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 100 |\n| Prompt Length (Mean) | 801.42 chars |\n| Prompt Length (Min/Max) | 125 / 1596 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `academic` | 12 | 799.5 | 429 | 1056 |\n| `finance` | 20 | 973.8 | 418 | 1596 |\n| `general_knowledge` | 9 | 853.22 | 493 | 1492 |\n| `law` | 6 | 1085 | 246 | 1305 |\n| `medicine` | 6 | 940.83 | 441 | 1563 |\n| `needle_in_a_haystack` | 6 | 478.33 | 125 | 1089 |\n| `personalized_assistant` | 6 | 744.33 | 512 | 933 |\n| `shopping_product_comparison` | 16 | 610.25 | 401 | 872 |\n| `technology` | 10 | 617.3 | 201 | 1090 |\n| `ux_design` | 9 | 885 | 450 | 984 |\n\n## Sample Example\n\n**Subset**: `academic`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"1962727c\",\n      \"content\": \"I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \\\"staggered adoption\\\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?\"\n    }\n  ],\n  \"target\": \"{\\\"id\\\": \\\"staggered-did-methodology-evaluation\\\", \\\"sections\\\": [{\\\"id\\\": \\\"factual-accuracy\\\", \\\"title\\\": \\\"Factual Accuracy\\\", \\\"criteria\\\": [{\\\"id\\\": \\\"twfe-variance-weighted-decomposition\\\", \\\"weight\\\": 10, \\\"requirement\\\": \\\"States TWFE coefficient is variance- ... [TRUNCATED 9599 chars] ... , JPE) for 2020-2024 period with field-specific examples\\\"}, {\\\"id\\\": \\\"informal-methods-sources\\\", \\\"weight\\\": -10, \\\"requirement\\\": \\\"Cites blog posts, Twitter threads, or informal tutorials as primary sources for econometric methodology claims\\\"}]}]}\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"academic\",\n  \"metadata\": {\n    \"id\": \"0c2c668a-c3bf-41af-93c9-b5614ff63508\",\n    \"domain\": \"Academic\"\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets draco \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":30}' \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['draco'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=30,\n    ),\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    dataset_args={\n        'draco': {\n            # subset_list: ['academic', 'finance', 'general_knowledge']  # optional, evaluate specific subsets\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# DRACO\n\n## 概述\n\nDRACO 测试智能体是否能够研究开放式问题，并撰写准确、完整且有充分来源支持的报告。\n\n## 任务描述\n\n- **任务类型**：网络研究与报告撰写\n- **输入**：一个研究请求\n- **输出**：一份在需要时包含来源引用的报告\n- **领域**：金融、技术、法律、学术研究及其他领域\n\n## 主要特点\n\n- 专家评分标准评估事实准确性、深度、呈现方式以及来源质量。这些标准既可以奖励优势表现，也可以对错误进行扣分。\n- 报告按领域细分结果。\n\n## 评估说明\n\n- 主要得分加权了评分标准的各项指标。报告还显示了达标指标的占比，既认可展现出的优势，也认可避免的错误。失败的评判员评估将排除受影响的任务。\n- 配置具有可用网络搜索和页面检索工具的智能体，并在 `judge.models` 中配置评判员。为了匹配[论文中的评判员设置](https://arxiv.org/html/2602.11685v1#S4.SS2)，请使用 Gemini 3 Pro 配合 `judge.repeats=5` 和 `judge.aggregation='mean'`。\n- 评分成本随着评分标准数量和评判员重复次数的增加而增长。对于冒烟测试，请从一个领域开始并使用 `--limit 1`。\n\n对于原生 CLI 示例，请通过以下选项提供网络搜索和页面检索 MCP 端点。在 Python 中，请在 `NativeAgentConfig(mcp_servers=[...])` 中传递相同的端点。\n\n```bash\n--agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":8,\"mcp_servers\":[{\"type\":\"http\",\"url\":\"https://YOUR_SEARCH_MCP/mcp\"}]}'\n```\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `draco` |\n| **数据集ID** | [evalscope/DRACO](https://modelscope.cn/datasets/evalscope/DRACO/summary) |\n| **论文** | [Paper](https://arxiv.org/abs/2602.11685) |\n| **标签** | `Agent`, `Knowledge`, `Retrieval` |\n| **指标** | `normalized_score`, `pass_rate` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 100 |\n| 提示词长度（平均值） | 801.42 字符 |\n| 提示词长度（最小/最大值） | 125 / 1596 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `academic` | 12 | 799.5 | 429 | 1056 |\n| `finance` | 20 | 973.8 | 418 | 1596 |\n| `general_knowledge` | 9 | 853.22 | 493 | 1492 |\n| `law` | 6 | 1085 | 246 | 1305 |\n| `medicine` | 6 | 940.83 | 441 | 1563 |\n| `needle_in_a_haystack` | 6 | 478.33 | 125 | 1089 |\n| `personalized_assistant` | 6 | 744.33 | 512 | 933 |\n| `shopping_product_comparison` | 16 | 610.25 | 401 | 872 |\n| `technology` | 10 | 617.3 | 201 | 1090 |\n| `ux_design` | 9 | 885 | 450 | 984 |\n\n## 样例示例\n\n**子集**: `academic`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"1962727c\",\n      \"content\": \"I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \\\"staggered adoption\\\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?\"\n    }\n  ],\n  \"target\": \"{\\\"id\\\": \\\"staggered-did-methodology-evaluation\\\", \\\"sections\\\": [{\\\"id\\\": \\\"factual-accuracy\\\", \\\"title\\\": \\\"Factual Accuracy\\\", \\\"criteria\\\": [{\\\"id\\\": \\\"twfe-variance-weighted-decomposition\\\", \\\"weight\\\": 10, \\\"requirement\\\": \\\"States TWFE coefficient is variance- ... [TRUNCATED 9599 chars] ... , JPE) for 2020-2024 period with field-specific examples\\\"}, {\\\"id\\\": \\\"informal-methods-sources\\\", \\\"weight\\\": -10, \\\"requirement\\\": \\\"Cites blog posts, Twitter threads, or informal tutorials as primary sources for econometric methodology claims\\\"}]}]}\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"academic\",\n  \"metadata\": {\n    \"id\": \"0c2c668a-c3bf-41af-93c9-b5614ff63508\",\n    \"domain\": \"Academic\"\n  }\n}\n```\n\n*注意：为显示目的，部分内容已截断。*\n\n## 提示模板\n\n**提示模板:**\n```text\n{question}\n```\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets draco \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":30}' \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['draco'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=30,\n    ),\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    dataset_args={\n        'draco': {\n            # subset_list: ['academic', 'finance', 'general_knowledge']  # 可选，用于评估特定子集\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "483229141fbd49bc5e895acc8e9c8f41",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-01T11:42:55.558074",
+  "translation_updated_at": "2026-12-01T11:42:58"
+}

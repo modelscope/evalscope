@@ -539,6 +539,8 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),
+    # DRACO's pass rate measures correctly satisfied or avoided rubric criteria.
+    ('draco', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Criterion Pass Rate'),
 }
 """``(benchmark_name, final_metric_name)`` -> entry, only for same-name / different-meaning
 collisions. Each entry carries the collision reason in a comment."""
