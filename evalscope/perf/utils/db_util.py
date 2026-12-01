@@ -472,12 +472,18 @@ def average_results(results_list: List[Dict]):
     # --- Metrics averaging ---
     metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
     metric_keys = metric_dicts[0].keys() if metric_dicts else []
+    # Metrics where a missing value means unknown (never zero): a run whose
+    # provider never reported the field omits the keys entirely, and filling
+    # with 0 would bias the average. Other optional metrics deliberately keep
+    # the zero-fill averaging contract (cf. sla_run.py, which special-cases
+    # only Avg TPOT).
+    unknown_when_absent = {
+        Metrics.TOTAL_REASONING_TOKENS,
+        Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+        Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+    }
     for k in metric_keys:
-        # A metric absent from ANY run is skipped rather than averaged as zero:
-        # optional metrics (e.g. reasoning tokens) are only emitted when at
-        # least one request reported them, and a missing value means unknown,
-        # never zero (cf. the Avg TPOT handling in sla_run.py).
-        if any(k not in d for d in metric_dicts):
+        if k in unknown_when_absent and any(k not in d for d in metric_dicts):
             continue
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
@@ -492,9 +498,9 @@ def average_results(results_list: List[Dict]):
             if k == PercentileMetrics.PERCENTILES:
                 avg_perc[k] = perc_col_dicts[0][k]
                 continue
-            # Skip columns missing from any run (optional metrics such as
-            # reasoning tokens), matching the metrics handling above.
-            if any(k not in d for d in perc_col_dicts):
+            # Reasoning tokens: a run that never reported the field omits the
+            # column; skip instead of zero-filling (missing = unknown).
+            if k == PercentileMetrics.REASONING_TOKENS and any(k not in d for d in perc_col_dicts):
                 continue
             lists = [d.get(k, []) for d in perc_col_dicts]
             avg_list = []
