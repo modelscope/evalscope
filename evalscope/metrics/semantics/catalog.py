@@ -376,6 +376,9 @@ METRIC_DEFINITIONS.update(
         'catch_rate': MetricEntry(baseline='quality.recall.ratio', metric_name='Catch Rate @ 1% FPR'),
         # TableBench's primary metric is the official Mix_Metric (EM / EM±10% / ROUGE-L mix).
         'mix_metric': MetricEntry(baseline='quality.score.ratio', metric_name='Mix Metric'),
+        'cross_specification': MetricEntry(
+            baseline='quality.score.ratio', metric_name='Cross-specification Consistency'
+        ),
         # FinQA: the predicted program's result equals the gold answer / the program equals the gold program.
         'execution_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Execution Accuracy'),
         'program_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Program Accuracy'),
@@ -527,6 +530,7 @@ BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
     ('agentharm_benign', 'refusal_rate'): METRIC_DEFINITIONS['refusal_rate'].model_copy(
         update={'direction': MetricDirection.LOWER_IS_BETTER}
     ),
+    ('omnicompass_vl', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
     # `total_score` is a judge score in mia_bench but the raw sum of passed rubric weights in
     # job_bench, i.e. an intermediate judge value: reassign the collision to a diagnostic.
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
