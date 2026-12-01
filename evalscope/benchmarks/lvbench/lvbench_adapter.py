@@ -6,6 +6,7 @@ from typing import Any
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
 from evalscope.api.dataset import Sample
+from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, ContentText, ContentVideo
 from evalscope.api.metric import AggScore, MetricSelector, SampleScore
 from evalscope.api.registry import register_benchmark
@@ -21,6 +22,7 @@ QUESTION_TYPES = (
     'summarization',
 )
 OPTION_LABEL = re.compile(r'(?m)^[ \t]*\(([A-D])\)[ \t]*')
+ANSWER_LETTER = re.compile(r'\(?([A-D])\)?[.!]?')
 YOUTUBE_ID = re.compile(r'[A-Za-z0-9_-]{11}')
 PROMPT_TEMPLATE = (
     '{question}\n{choices}\n\nPlease select the best answer from the options above and directly '
@@ -51,8 +53,8 @@ LVBench evaluates whether multimodal models can retrieve information and reason 
 
 ## Key Features
 
-- All 1,549 questions from the [official release](https://huggingface.co/datasets/zai-org/LVBench), covering 103 videos
-  up to about two hours long.
+- The [official release](https://huggingface.co/datasets/zai-org/LVBench) covers a range of video lengths.
+  The longest videos are approximately two hours long.
 - Each question may contribute to multiple capabilities. Every question is counted once in overall accuracy.
 - The ModelScope repository carries the annotations and source video IDs under CC BY-NC-SA 4.0 for noncommercial
   research. The original video creators retain their media rights.
@@ -124,6 +126,13 @@ class LVBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             ]
         )
         return self.process_sample_messages_input(sample.model_copy(update={'input': [message]}), subset)
+
+    def extract_answer(self, prediction: str, task_state: TaskState) -> str:
+        """Accept a standalone choice letter with the punctuation used in LVBench options."""
+        letter = ANSWER_LETTER.fullmatch(prediction.strip())
+        if letter:
+            return super().extract_answer(letter[1], task_state)
+        return super().extract_answer(prediction, task_state)
 
     def aggregate_scores(self, sample_scores: list[SampleScore]) -> list[AggScore]:
         aggregates = super().aggregate_scores(sample_scores)

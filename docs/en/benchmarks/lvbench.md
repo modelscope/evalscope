@@ -14,8 +14,8 @@ LVBench evaluates whether multimodal models can retrieve information and reason 
 
 ## Key Features
 
-- All 1,549 questions from the [official release](https://huggingface.co/datasets/zai-org/LVBench), covering 103 videos
-  up to about two hours long.
+- The [official release](https://huggingface.co/datasets/zai-org/LVBench) covers a range of video lengths.
+  The longest videos are approximately two hours long.
 - Each question may contribute to multiple capabilities. Every question is counted once in overall accuracy.
 - The ModelScope repository carries the annotations and source video IDs under CC BY-NC-SA 4.0 for noncommercial
   research. The original video creators retain their media rights.
@@ -70,7 +70,7 @@ LVBench evaluates whether multimodal models can retrieve information and reason 
 {
   "input": [
     {
-      "id": "769f4f50",
+      "id": "80bd964e",
       "content": [
         {
           "video": "~/.cache/modelscope/hub/datasets/lvbench/videos/Cm73ma6Ibcs.mp4",

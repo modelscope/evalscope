@@ -14,16 +14,17 @@ LVBench 评估多模态模型在长视频中检索信息和进行推理的能力
 
 ## 主要特点
 
-- 包含来自[官方发布版本](https://huggingface.co/datasets/zai-org/LVBench)的全部 1,549 个问题，涵盖时长约两小时的 103 个视频。
-- 每个问题可能涉及多种能力。在计算总体准确率时，每个问题仅计数一次。
-- ModelScope 仓库以 CC BY-NC-SA 4.0 许可提供注释和源视频 ID，用于非商业研究。原始视频创作者保留其媒体权利。
+- [官方发布版本](https://huggingface.co/datasets/zai-org/LVBench)涵盖了不同长度的视频。
+  最长的视频时长约为两小时。
+- 每个问题可能涉及多种能力。在计算整体准确率时，每个问题仅被统计一次。
+- ModelScope 仓库在 CC BY-NC-SA 4.0 许可下提供标注数据和源视频 ID，仅限非商业研究使用。原始视频创作者保留其媒体版权。
 
 ## 评估说明
 
-- 使用论文中的零样本提示、确定性的答案字母提取方法，以及已发布的评分器来计算总体准确率和各能力维度的准确率。论文中描述了一种基于大语言模型的提取回退方案，但未公开实现代码。
-- 请按照[官方源文件说明](https://github.com/zai-org/LVBench#download)准备完整视频，并将其保存为 `<YouTube ID>.mp4` 位于 `extra_params.video_dir` 中（默认：`<dataset_dir>/lvbench/videos`）。例如，第一个视频文件为 `Cm73ma6Ibcs.mp4`。
-- 直接使用 `MsDataset.load('evalscope/LVBench', split='test')` 加载注释。
-- 适配器会发送完整视频并附带 1 FPS 的提示以供支持该功能的提供商使用，并将线索时间戳作为元数据保留。如果后端因视频大小而拒绝处理，请将完整时间线重新编码为较小的纯视频 MP4 文件。
+- 使用论文中的零样本提示词、确定性的答案字母提取方法，以及已发布的评分器来计算整体准确率和分项能力准确率。论文中描述了一种基于 LLM 的提取回退机制，但未公开实现代码。
+- 请按照[官方源文件说明](https://github.com/zai-org/LVBench#download)准备完整视频，并将其保存为 `<YouTube ID>.mp4` 格式，存放于 `extra_params.video_dir` 目录中（默认：`<dataset_dir>/lvbench/videos`）。例如，第一个视频文件为 `Cm73ma6Ibcs.mp4`。
+- 直接使用 `MsDataset.load('evalscope/LVBench', split='test')` 加载标注数据。
+- 适配器会发送完整视频，并为支持的提供商提供 1 FPS 的提示，同时将线索时间戳作为元数据保留。如果后端因视频体积过大而拒绝处理，请将完整时间轴重新编码为较小的纯视频 MP4 文件。
 
 
 ## 属性
@@ -52,7 +53,7 @@ LVBench 评估多模态模型在长视频中检索信息和进行推理的能力
 | 指标 | 值 |
 |--------|-------|
 | 视频总数 | 1,549 |
-| 每个样本的视频数量 | 最小值: 1, 最大值: 1, 平均值: 1 |
+| 每样本视频数 | 最小: 1, 最大: 1, 平均: 1 |
 | 格式 | mp4 |
 
 
@@ -64,7 +65,7 @@ LVBench 评估多模态模型在长视频中检索信息和进行推理的能力
 {
   "input": [
     {
-      "id": "769f4f50",
+      "id": "80bd964e",
       "content": [
         {
           "video": "~/.cache/modelscope/hub/datasets/lvbench/videos/Cm73ma6Ibcs.mp4",

@@ -55,7 +55,7 @@ def test_mock_full_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         _record('2', f'Again, {QUESTION}', 'A', ['reasoning']),
         _record('3', f'Finally, {QUESTION}', 'D', ['entity recognition']),
     ]
-    responses = ['B', 'Not sure', 'A']
+    responses = ['(B)', 'Not sure', 'A']
     scripted = dict(zip((record['question'] for record in records), responses))
     seen = []
 
@@ -83,7 +83,10 @@ def test_mock_full_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         assert metrics[category].num == 2 and metrics[category].score == 0.5
 
 
-def test_shuffled_choices_render_and_score(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('answer_format', ['{}', '({})', '{}.', '{})'])
+def test_shuffled_choices_render_and_score(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer_format: str
+) -> None:
     monkeypatch.setattr(datasets.config, 'HF_DATASETS_CACHE', str(tmp_path / 'hf-cache'))
     record = _record('1', QUESTION, 'B', ['reasoning'])
     config = _config(tmp_path, [record], seed=1)
@@ -93,6 +96,9 @@ def test_shuffled_choices_render_and_score(tmp_path: Path, monkeypatch: pytest.M
     assert sample.target != record['answer']
     assert f'({sample.target}) The door' in sample.input[0].content[-1].text
     state = TaskState(
-        'lvbench-mock', sample, output=ModelOutput.from_content('lvbench-mock', sample.target), completed=True
+        'lvbench-mock',
+        sample,
+        output=ModelOutput.from_content('lvbench-mock', answer_format.format(sample.target)),
+        completed=True,
     )
     assert adapter.calculate_metrics(state).score.value == {'accuracy': 1.0}
