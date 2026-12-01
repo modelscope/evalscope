@@ -38,28 +38,25 @@ _QUESTION_PROMPT = '\n            NOTE: Only provide the answer without any expl
         description="""
 ## Overview
 
-BEAM evaluates whether a model can recall and apply information from very long multi-session conversations. This adapter runs the full-context baseline.
+BEAM tests whether a model remembers and applies information from long conversations spanning multiple sessions.
 
 ## Task Description
 
 - **Task Type**: Long-context conversational memory question answering
-- **Input**: Original user and assistant turns followed by one probing question
-- **Output**: A short answer. Event-ordering questions use one event per line.
-- **Domain**: Recall, preference following, temporal reasoning, and seven other memory abilities
+- **Input**: A complete conversation followed by a question
+- **Output**: A short answer, with one event per line for event-ordering questions
+- **Domain**: Conversational memory, including recall, preference following, and temporal reasoning
 
 ## Key Features
 
-- 100 conversations and 2,000 probing questions across four published scales.
-- The default `100K` split is called 128K in the paper. Set `dataset_args.beam.subset_list` to select one or more scales from `100K`, `500K`, `1M`, and `10M`.
-- The ModelScope mirror preserves both official releases. Each question sees the same original history independently.
-- The sample limit counts conversations. Start with `--limit 1` for the 20 probes from one conversation.
+- Evaluates ten memory abilities across four conversation lengths. Each question uses the same full history independently.
+- The default `100K` split is called 128K in the paper. Use `dataset_args.beam.subset_list` to select `100K`, `500K`, `1M`, or `10M`.
 
 ## Evaluation Notes
 
-- The [reference grader](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) assigns 0, 0.5, or 1 per rubric criterion. Event ordering uses normalized Kendall tau-b after the judge aligns events one-to-one. Undefined rank correlation is scored zero.
-- Each ability score averages the probes within each conversation, then gives each scored conversation equal weight. The overall score for a scale averages its available ability scores.
-- The reference uses one `gpt-4.1-mini` judge at temperature 0. Invalid judge replies exclude the affected probes.
-- Choose a model and transport that can accept the full conversation and output budget. EvalScope sends the complete history and starts each probe independently, so reference runs that trim history or carry over earlier probes use different inputs. This adapter covers the full-context baseline.
+- Each ability score gives equal weight to each conversation. Within a context length, the overall score averages the reported abilities.
+- The [official grader](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/src/evaluation) uses one `gpt-4.1-mini` judge at temperature 0. Invalid judge replies exclude the affected questions.
+- Choose a model endpoint whose context window can fit the full conversation and the answer. Start with `--limit 1` to evaluate one conversation.
 """,
     )
 )
