@@ -300,8 +300,8 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
     for entity_type, entity_text, start_pos, end_pos in entities:
         if not entity_text.strip():
             continue
-        # Search for the text as written first; trim the padding only if that cannot be found.
-        trimmed = entity_text not in original_text and entity_text != entity_text.strip()
+        # Whitespace inside the tag is padding. Exact text is tried first.
+        padded = entity_text != entity_text.strip()
         if entity_text not in original_text:
             entity_text = entity_text.strip()
         # Text-preserving annotations give an exact offset, even for repeated names.
@@ -319,8 +319,11 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
         context_before = _TAG_PATTERN.sub('', xml_text[context_start:start_pos])
         context_after = _TAG_PATTERN.sub('', xml_text[end_pos:context_end])
 
-        # A match that only exists after trimming must cover whole tokens, and is skipped if still ambiguous.
-        if trimmed and entity_start == -1:
+        # After exact-offset alignment fails, a padded entity uses the token-aligned
+        # fallback even when the padded string also occurs in the source. Ambiguous
+        # matches stay untagged.
+        if padded and entity_start == -1:
+            entity_text = entity_text.strip()
             entity_start = _find_token_aligned(
                 original_text, entity_text, context_before, context_after, token_positions, token_ends
             )
