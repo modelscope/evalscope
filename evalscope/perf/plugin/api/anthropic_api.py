@@ -11,6 +11,7 @@ from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
 from evalscope.utils.io_utils import json_to_dict
+from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import is_data_uri, is_http_url
 
 
@@ -32,6 +33,9 @@ def _normalize_dataset_image_urls(message: Dict) -> Dict:
         # Resolve no local files for OpenAI-shaped image URLs.
         parts.append({'type': 'image', 'image': url})
     return {**message, 'content': parts}
+
+
+logger = get_logger()
 
 
 @register_api('anthropic')
@@ -179,11 +183,14 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         if param.max_tokens is not None:
             options['max_tokens'] = _sample_int_or_range(param.max_tokens)
         if param.min_tokens is not None:
-            # Anthropic Messages has no min_tokens parameter; honor the floor by
-            # raising max_tokens so short replies cannot undercut it (issue #2238).
-            min_tokens = _sample_int_or_range(param.min_tokens)
-            if options['max_tokens'] is None or options['max_tokens'] < min_tokens:
-                options['max_tokens'] = min_tokens
+            # The Anthropic Messages API has no min_tokens parameter, and
+            # max_tokens is only a cap - raising it cannot enforce a floor
+            # (issue #2238). Warn and skip instead of silently claiming the
+            # configuration is in effect.
+            logger.warning(
+                'min_tokens is not supported by the Anthropic Messages API and will be ignored; '
+                'short replies cannot be prevented client-side.'
+            )
         overrides = {key: value for key, value in options.items() if value is not None}
         if preserve_existing:
             return {**(param.extra_args or {}), 'max_tokens': 4096, **overrides, **payload}
