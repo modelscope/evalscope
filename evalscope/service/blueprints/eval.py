@@ -8,7 +8,7 @@ from tabulate import tabulate
 
 from evalscope.api.registry import BENCHMARK_REGISTRY, MODEL_APIS
 from evalscope.config import TaskConfig
-from evalscope.constants import EvalType
+from evalscope.constants import EvalBackend, EvalType
 from evalscope.plugins import load_plugins
 from evalscope.report import Report
 from evalscope.report.combinator import get_display_data_frame, get_report_list
@@ -141,7 +141,13 @@ def _parse_request() -> tuple[dict, str]:
 
 
 def _validate_registered_names(task_config: TaskConfig) -> None:
-    """Reject a model API or benchmark that is neither built in nor registered by an enabled plugin."""
+    """Reject a model API or benchmark that is neither built in nor registered by an enabled plugin.
+
+    Only native evaluations resolve these names through the EvalScope registries. Other backends
+    (OpenCompass, VLMEvalKit, RAGEval) take their own dataset names and are not checked here.
+    """
+    if task_config.eval_backend != EvalBackend.NATIVE:
+        return
     if task_config.eval_type not in MODEL_APIS:
         raise RequestValidationError(
             f"Unknown eval_type '{task_config.eval_type}'; use a built-in model API or one registered by an "

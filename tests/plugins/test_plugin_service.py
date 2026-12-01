@@ -95,6 +95,24 @@ def test_eval_request_runs_with_the_service_plugin_list(client, captured: dict, 
     assert config.eval_type == f'{plugin_prefix}_model_api'
 
 
+def test_non_native_backend_request_skips_native_registry_checks(client, captured: dict) -> None:
+    # OpenCompass takes its own dataset names (here ARC_c), which the native registry does not know.
+    payload = {
+        'model': 'dummy',
+        'api_url': 'http://127.0.0.1:8901/v1',
+        'eval_backend': 'OpenCompass',
+        'datasets': ['ARC_c'],
+        'eval_config': {'datasets': ['ARC_c']},
+    }
+
+    response = client.post('/api/v1/eval/invoke', json=payload, headers={'EvalScope-Task-Id': 'eval_opencompass'})
+
+    assert response.status_code == 200, response.get_json()
+    config: TaskConfig = captured['config']
+    assert config.eval_backend == 'OpenCompass'
+    assert config.datasets == ['ARC_c']
+
+
 @pytest.mark.parametrize(
     'overrides, message',
     [
