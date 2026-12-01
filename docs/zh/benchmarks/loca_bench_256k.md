@@ -2,32 +2,31 @@
 
 ## 概述
 
-LOCA-Bench 评估在模拟应用程序中工作的智能体，随着工具结果扩展对话上下文。
-此适配器针对 256K 配置运行官方 ReAct 框架。
+LOCA-Bench 256K 测试智能体在工具输出导致对话上下文增长时，能否完成现实的多步骤任务。
 
 ## 任务描述
 
-- **任务类型**：模拟工作场所中的多步智能体任务
-- **输入**：一个带种子（seeded）的环境、其任务指令以及其模拟的 MCP 工具
-- **输出**：任务完成状态以及模型与工具消息的轨迹
-- **领域**：模拟行政管理、数据分析、金融及商业工作流程
+- **任务类型**：模拟应用程序中的智能体任务
+- **输入**：任务指令以及对应用程序工具的访问权限
+- **输出**：已完成的任务及其交互历史
+- **领域**：教育、行政管理、数据分析、金融和商业
 
 ## 主要特点
 
-- ModelScope `test` 拆分包含 15 个任务族中全部 75 个官方 256K 配置。
-- [固定的官方测试框架](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec)
-  用于创建环境并评估其最终状态。
+- 使用官方的 256K 环境配置和 ReAct 策略，该策略交替进行模型决策和工具调用。
+- 官方运行器会创建每个环境，提供其工具，并对最终状态进行评分。
 
 ## 评估说明
 
-- 在隔离运行时中，使用固定版本的官方 CLI 的可信启动器的 argv 配置 `extra_params.harness_launcher`。该启动器接收 `loca run` 参数，并需要访问每个样本的工作目录以及作用域限定的 OpenAI 兼容模型端点。保持 harness 及其 Python 和终端工具与主机文件、凭据和网络服务隔离。使用任务范围的模型凭据。在禁用出站网络访问之前，预安装 harness 依赖项和任何 MCP 服务器包。
-- 对于冒烟测试运行，将示例中的 API URL 和密钥替换为作用域限定的中继，设置 `--limit 1`，并添加以下选项。在 Python 中，在 `TaskConfig.dataset_args` 中传递相同的子集和启动器。
+- 报告展示了官方任务准确率和平均智能体步骤数。
+- 在隔离环境中安装官方 [LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec#installation)。其安装程序提供 Python 包、Node.js 和常见的 MCP 工具。在运行任务前，请确保这些工具在该环境中可用。
+- 将 `extra_params.harness_launcher` 设置为在该环境中启动官方运行器的命令。使用带有任务范围凭据的 OpenAI 兼容聊天端点。设置 `extra_params.max_context_size` 以适配模型的上下文窗口。
+
+进行冒烟测试时，设置 `--limit 1` 并选择下方的 Canvas 任务。在 Python 中，请在 `TaskConfig.dataset_args` 中传递相同的选项。
 
 ```bash
 --dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"],"extra_params":{"harness_launcher":["/path/to/isolated-loca"],"max_tool_uses":8}}}'
 ```
-- `extra_params.max_context_size` 默认为 262,144 个 token。根据模型的上下文窗口调整此值，并为长工具结果预留内存和时间。适配器运行官方的 ReAct 策略。
-- 报告使用官方的每任务准确率和 agent 步骤的平均数量。运行时和评分错误会显示为评估错误。
 
 ## 属性
 
@@ -43,7 +42,7 @@ LOCA-Bench 评估在模拟应用程序中工作的智能体，随着工具结果
 
 ## 数据统计
 
-| 指标 | 数值 |
+| 指标 | 值 |
 |--------|-------|
 | 总样本数 | 75 |
 | 提示词长度（平均值） | 33.93 字符 |
@@ -77,7 +76,7 @@ LOCA-Bench 评估在模拟应用程序中工作的智能体，随着工具结果
 {
   "input": [
     {
-      "id": "fcf4d6bb",
+      "id": "08975c5b",
       "content": "CanvasArrangeExamS2LEnv (seed 42)"
     }
   ],
@@ -161,10 +160,10 @@ LOCA-Bench 评估在模拟应用程序中工作的智能体，随着工具结果
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `harness_launcher` | `list` | `[]` | 受信任的、隔离的官方 LOCA CLI 启动器的参数向量。 |
+| `harness_launcher` | `list` | `[]` | 可信且隔离的官方 LOCA CLI 启动器的参数向量。 |
 | `max_context_size` | `int` | `262144` | 传递给官方 ReAct 运行器的上下文窗口。 |
-| `max_tool_uses` | `int` | `500` | 每个回合中工具使用的最大次数。 |
-| `harness_timeout` | `int` | `3600` | 每个样本测试框架进程的总体超时时间（秒）。 |
+| `max_tool_uses` | `int` | `500` | 每个 episode 中工具使用的最大次数。 |
+| `harness_timeout` | `int` | `3600` | 每个样本测试框架进程的总超时时间（秒）。 |
 
 ## 使用方法
 

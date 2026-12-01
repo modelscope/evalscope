@@ -3,39 +3,31 @@
 
 ## Overview
 
-LOCA-Bench evaluates agents working in simulated applications as tool results expand the conversation context.
-This adapter runs the official ReAct harness against the 256K configurations.
+LOCA-Bench 256K tests whether agents can complete realistic multi-step tasks as tool outputs grow the conversation context.
 
 ## Task Description
 
-- **Task Type**: Multi-step agent tasks in simulated workplaces
-- **Input**: A seeded environment, its task instructions, and its mock MCP tools
-- **Output**: Task completion and a trajectory of model and tool messages
-- **Domain**: Simulated administration, data analysis, finance, and commerce workflows
+- **Task Type**: Agent tasks in simulated applications
+- **Input**: A task instruction and access to the application's tools
+- **Output**: A completed task and its interaction history
+- **Domain**: Education, administration, data analysis, finance, and commerce
 
 ## Key Features
 
-- The ModelScope `test` split contains all 75 official 256K configurations across 15 task families.
-- The [pinned official harness](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec)
-  creates environments and evaluates their final state.
+- Uses the official 256K environment configurations and the ReAct strategy, which alternates model decisions and tool calls.
+- The official runner creates each environment, provides its tools, and grades the final state.
 
 ## Evaluation Notes
 
-- Configure `extra_params.harness_launcher` with the argv of a trusted launcher for the pinned official CLI in an
-  isolated runtime. The launcher receives the `loca run` arguments and needs access to the per-sample working
-  directory and a scoped OpenAI-compatible model endpoint. Keep the harness and its Python and terminal tools
-  isolated from host files, credentials, and network services. Use a task-scoped model credential.
-  Preinstall the harness dependencies and any MCP server packages before disabling outbound network access.
-- For a smoke run, replace the example's API URL and key with the scoped relay, set `--limit 1`, and add the
-  options below. In Python, pass the same subset and launcher in `TaskConfig.dataset_args`.
+- The report shows official task accuracy and average agent steps.
+- Install the official [LOCA CLI](https://github.com/hkust-nlp/LOCA-bench/tree/8b6fac49d9edd92922593e703b74ea255357c3ec#installation) in an isolated environment. Its installer provides the Python package, Node.js, and common MCP tools. Make the tools available in that environment before running a task.
+- Set `extra_params.harness_launcher` to the command that launches the official runner in that environment. Use an OpenAI-compatible chat endpoint with a task-scoped credential. Set `extra_params.max_context_size` to fit the model's context window.
+
+For a smoke test, set `--limit 1` and select the Canvas task below. In Python, pass the same options in `TaskConfig.dataset_args`.
 
 ```bash
 --dataset-args '{"loca_bench_256k":{"subset_list":["CanvasListTestS2LEnv"],"extra_params":{"harness_launcher":["/path/to/isolated-loca"],"max_tool_uses":8}}}'
 ```
-- `extra_params.max_context_size` defaults to 262,144 tokens. Adjust it to the model's context window and allow
-  memory and time for long tool results. The adapter runs the official ReAct strategy.
-- The report uses the official per-task accuracy and the mean number of agent steps. Runtime and grading errors
-  surface as evaluation errors.
 
 
 ## Properties
@@ -87,7 +79,7 @@ This adapter runs the official ReAct harness against the 256K configurations.
 {
   "input": [
     {
-      "id": "fcf4d6bb",
+      "id": "08975c5b",
       "content": "CanvasArrangeExamS2LEnv (seed 42)"
     }
   ],
