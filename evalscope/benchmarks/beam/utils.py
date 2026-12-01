@@ -17,8 +17,11 @@ from evalscope.api.judge import (
     ReducedVerdict,
 )
 from evalscope.api.messages import ChatMessageSystem, ChatMessageUser
+from evalscope.api.metric import Score
+from evalscope.constants import ScoreStatus
 
 BEAM_SCORE = 'beam_score'
+MAX_EVENT_LINES = 32
 
 
 # The reference rubric prompt is distributed under the included upstream MIT license.
@@ -135,16 +138,25 @@ def _normalized_event_ordering(reference: list[str], output: list[str]) -> float
 
 def _event_ordering_definition(rubric: list[str], prediction: str) -> JudgeDefinition:
     lines = prediction.split('\n')
+    if len(lines) > MAX_EVENT_LINES:
+        reason = f'Event-ordering response exceeds the {MAX_EVENT_LINES}-line scoring limit.'
+        return JudgeDefinition.skip(Score(status=ScoreStatus.EXCLUDED, explanation=reason), reason=reason)
     cases = [
         JudgeCase(
             case_id=f'event_{line_index}_{event_index}',
             output_contract=_ALIGNMENT_CONTRACT,
             metadata={'line': line_index, 'event': event_index},
-            required=False,
         )
         for line_index, _ in enumerate(lines)
         for event_index, _ in enumerate(rubric)
     ]
+
+    def should_run(case: JudgeCase, completed: Sequence[CaseVerdict], context: JudgeContext) -> bool:
+        line, event = case.metadata['line'], case.metadata['event']
+        return not any(
+            verdict.value.same_event and (verdict.metadata['line'] == line or verdict.metadata['event'] == event)
+            for verdict in completed
+        )
 
     def request(
         case: JudgeCase, placement: Placement, completed: Sequence[CaseVerdict], context: JudgeContext
@@ -161,29 +173,17 @@ def _event_ordering_definition(rubric: list[str], prediction: str) -> JudgeDefin
         )
 
     def reduce(verdicts: Sequence[CaseVerdict], context: JudgeContext) -> ReducedVerdict:
-        decisions = {
-            (verdict.metadata['line'], verdict.metadata['event']): verdict.value.same_event for verdict in verdicts
+        matches = {
+            verdict.metadata['line']: rubric[verdict.metadata['event']]
+            for verdict in verdicts
+            if verdict.value.same_event
         }
-        # The reference consumes each gold event at most once, taking the earliest available match.
-        used: set[int] = set()
-        aligned = []
-        for line_index, line in enumerate(lines):
-            for event_index, event in enumerate(rubric):
-                if event_index in used:
-                    continue
-                match = decisions.get((line_index, event_index))
-                if match is None:
-                    return ReducedVerdict(value={})
-                if not match:
-                    continue
-                aligned.append(event)
-                used.add(event_index)
-                break
-            else:
-                aligned.append(line)
+        aligned = [matches.get(index, line) for index, line in enumerate(lines)]
         return ReducedVerdict(value={BEAM_SCORE: _normalized_event_ordering(rubric, aligned)})
 
-    return JudgeDefinition.workflow(cases=cases, request=request, reduce=reduce, main_score_name=BEAM_SCORE)
+    return JudgeDefinition.workflow(
+        cases=cases, request=request, reduce=reduce, main_score_name=BEAM_SCORE, should_run=should_run
+    )
 
 
 def beam_judge_definition(context: JudgeContext) -> JudgeDefinition:

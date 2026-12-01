@@ -14,6 +14,7 @@ from .types import CaseVerdict, JudgeCase, JudgeContext, JudgeRequest, JudgeRevi
 RequestBuilder = Callable[[JudgeCase, Placement, Sequence[CaseVerdict], JudgeContext], JudgeRequest]
 VerdictReducer = Callable[[Sequence[CaseVerdict], JudgeContext], ReducedVerdict]
 CaseExpander = Callable[[int, Sequence[CaseVerdict], JudgeContext], Sequence[JudgeCase]]
+CaseCondition = Callable[[JudgeCase, Sequence[CaseVerdict], JudgeContext], bool]
 FallbackBuilder = Callable[[JudgeCase, JudgeContext], Optional[CaseVerdict]]
 ScoreFinalizer = Callable[[Score, JudgeReview, JudgeContext], Score]
 
@@ -35,6 +36,7 @@ class JudgeDefinition:
     immediate_score: Optional[Score] = None
     skip_reason: Optional[str] = None
     finalize: Optional[ScoreFinalizer] = None
+    should_run: Optional[CaseCondition] = None
 
     def __post_init__(self) -> None:
         """Keep rule short-circuits observable and distinct from judge workflows."""
@@ -147,6 +149,7 @@ class JudgeDefinition:
         expand: Optional[CaseExpander] = None,
         fallback: Optional[FallbackBuilder] = None,
         finalize: Optional[ScoreFinalizer] = None,
+        should_run: Optional[CaseCondition] = None,
     ) -> 'JudgeDefinition':
         """Declare multiple or staged cases with callbacks scoped to this definition."""
         return cls(
@@ -157,6 +160,7 @@ class JudgeDefinition:
             expand=expand,
             fallback=fallback,
             finalize=finalize,
+            should_run=should_run,
         )
 
     @classmethod

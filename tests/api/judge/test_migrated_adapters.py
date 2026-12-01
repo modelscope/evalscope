@@ -36,18 +36,20 @@ class TransportFailingJudge(ScriptedJudge):
         ('abstention', ['{"score": 0.7}'], None),
         ('abstention', ['not JSON'], None),
         ('abstention', ['[ERROR] judge transport unavailable'], None),
-        ('event_ordering', ['{"same_event": true}', 'not used', 'not used', '{"same_event": true}'], 1.0),
-        ('event_ordering', ['{"same_event": false}', '{"same_event": true}', '{"same_event": true}', 'not used'], 0.0),
-        ('event_ordering', ['cannot decide', '{"same_event": true}', '{"same_event": true}', 'not used'], None),
+        ('event_ordering', ['{"same_event": true}', '{"same_event": true}'], 1.0),
+        ('event_ordering', ['{"same_event": false}', '{"same_event": true}', '{"same_event": true}'], 0.0),
+        ('event_ordering', ['cannot decide'], None),
     ],
 )
 def test_beam_contract(ability: str, replies: list[str], expected: float | None) -> None:
     adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
-    adapter.llm_judge = ScriptedJudge(replies)
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
     state = make_state('First event\nSecond event', '')
     state.metadata = {'ability': ability, 'rubric': ['First event', 'Second event']}
 
     scored = adapter.calculate_metrics(state)
+    assert len(judge.calls) == len(replies)
 
     if expected is None:
         assert scored.score.status is ScoreStatus.EXCLUDED
@@ -56,6 +58,18 @@ def test_beam_contract(ability: str, replies: list[str], expected: float | None)
         assert scored.score.main_value == expected
         aggregates = adapter.aggregate_scores([scored])
         assert [(item.dimensions['ability'], item.num) for item in aggregates] == [('all', 1), (ability, 1)]
+
+
+def test_beam_excludes_overlong_ordering_without_judge_requests() -> None:
+    adapter = get_benchmark('beam', TaskConfig(datasets=['beam'], judge={'models': [{'model_id': 'scripted'}]}))
+    judge = ScriptedJudge([])
+    adapter.llm_judge = judge
+    state = make_state('\n'.join(['event'] * 33), '')
+    state.metadata = {'ability': 'event_ordering', 'rubric': ['event']}
+    scored = adapter.calculate_metrics(state)
+    assert scored.score.status is ScoreStatus.EXCLUDED
+    assert not judge.calls
+    assert adapter.aggregate_scores([scored]) == []
 
 
 @pytest.mark.parametrize(
