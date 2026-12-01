@@ -2,32 +2,27 @@
 
 ## 概述
 
-DRACO（Deep Research Accuracy, Completeness, and Objectivity）用于评估那些针对开放式问题进行研究并撰写有来源支持的报告的系统。
+DRACO 测试智能体是否能够研究开放式问题，并撰写准确、完整且有充分来源支持的报告。
 
 ## 任务描述
 
-- **任务类型**：单轮深度研究，采用专家评分标准进行评级
-- **输入**：自然语言形式的研究请求
-- **输出**：包含来源引用的研究报告（在需要时）
-- **领域**：涵盖金融、技术、法律和学术研究等十个领域
+- **任务类型**：网络研究与报告撰写
+- **输入**：一个研究请求
+- **输出**：一份在需要时包含来源引用的报告
+- **领域**：金融、技术、法律、学术研究及其他领域
 
 ## 主要特点
 
-- 公开的英文测试集包含 100 个任务和 3,934 项独立评分标准。EvalScope 为每个领域报告一个子集。
-- 评分标准涵盖事实准确性、分析的广度与深度、呈现质量以及引用质量。某项标准既可以奖励期望的特性，也可以对错误进行扣分。
-- EvalScope 默认加载 [ModelScope 镜像](https://modelscope.cn/datasets/evalscope/DRACO/summary)。[官方数据集](https://huggingface.co/datasets/perplexity-ai/draco)也可通过 `--dataset-hub huggingface` 获取。
+- 专家评分标准评估事实准确性、深度、呈现方式以及来源质量。这些标准既可以奖励优势表现，也可以对错误进行扣分。
+- 报告按领域细分结果。
 
 ## 评估说明
 
-- 被测系统接收已发布的查询。完整运行需要一个具备网络搜索和抓取工具的代理。
-  如果原生代理在仍在搜索时耗尽了其步骤预算，它将获得最后一次机会来撰写报告。
-- [论文](https://arxiv.org/html/2602.11685v1#S4.SS2)使用 `MET` 或 `UNMET` 独立对每个标准进行评分。
-  `normalized_score`（主要指标）将 MET 标准的带符号权重之和除以总正权重，并将每个任务的分数裁剪到 [0, 1] 范围内。`pass_rate` 是标记为 MET 的正向标准或标记为 UNMET 的负向标准的比例。这两个指标均在任务上取平均值并以比率形式报告。
-- 配置 `judge.models` 以指定评判端点和模型 ID。论文使用 Gemini 3 Pro 作为其主要评判模型，并对每个响应平均五次独立的评分运行。设置 `judge.repeats=5` 和 `judge.aggregation='mean'` 以采用相同的重复协议。分数取决于评判模型和被测代理的网络配置。
-- 完整拆分每次评判和重复需要 3,934 次 LLM 评判请求。包含无效或失败的标准判定的运行将被排除在评分之外。建议从一个子集和较小的样本限制开始进行冒烟测试。
+- 主要得分加权了评分标准的各项指标。报告还显示了达标指标的占比，既认可展现出的优势，也认可避免的错误。失败的评判员评估将排除受影响的任务。
+- 配置具有可用网络搜索和页面检索工具的智能体，并在 `judge.models` 中配置评判员。为了匹配[论文中的评判员设置](https://arxiv.org/html/2602.11685v1#S4.SS2)，请使用 Gemini 3 Pro 配合 `judge.repeats=5` 和 `judge.aggregation='mean'`。
+- 评分成本随着评分标准数量和评判员重复次数的增加而增长。对于冒烟测试，请从一个领域开始并使用 `--limit 1`。
 
-对于原生冒烟测试，请将 CLI 示例中的代理配置替换为以下选项。
-使用提供网络搜索和抓取功能的 Streamable HTTP MCP 服务器的 URL。在 Python 中，通过 `NativeAgentConfig(mcp_servers=[...])` 传递相同的服务器。下面的通用示例使用了一个没有网络工具的代理。
+对于原生 CLI 示例，请通过以下选项提供网络搜索和页面检索 MCP 端点。在 Python 中，请在 `NativeAgentConfig(mcp_servers=[...])` 中传递相同的端点。
 
 ```bash
 --agent-config '{"mode":"native","strategy":"function_calling","max_steps":8,"mcp_servers":[{"type":"http","url":"https://YOUR_SEARCH_MCP/mcp"}]}'
@@ -45,13 +40,14 @@ DRACO（Deep Research Accuracy, Completeness, and Objectivity）用于评估那�
 | **默认示例数** | 0-shot |
 | **评估划分** | `test` |
 
+
 ## 数据统计
 
-| 指标 | 数值 |
+| 指标 | 值 |
 |--------|-------|
 | 总样本数 | 100 |
 | 提示词长度（平均值） | 801.42 字符 |
-| 提示词长度（最小/最大） | 125 / 1596 字符 |
+| 提示词长度（最小/最大值） | 125 / 1596 字符 |
 
 **各子集统计：**
 
@@ -76,7 +72,7 @@ DRACO（Deep Research Accuracy, Completeness, and Objectivity）用于评估那�
 {
   "input": [
     {
-      "id": "b5da9236",
+      "id": "1962727c",
       "content": "I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \"staggered adoption\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?"
     }
   ],
@@ -91,11 +87,11 @@ DRACO（Deep Research Accuracy, Completeness, and Objectivity）用于评估那�
 }
 ```
 
-*注：部分内容为显示目的已截断。*
+*注意：为显示目的，部分内容已截断。*
 
 ## 提示模板
 
-**提示模板：**
+**提示模板:**
 ```text
 {question}
 ```

@@ -2,42 +2,27 @@
 
 ## Overview
 
-DRACO (Deep Research Accuracy, Completeness, and Objectivity) evaluates systems that research open-ended questions and
-write source-backed reports.
+DRACO tests whether an agent can research open-ended questions and write accurate, complete, well-sourced reports.
 
 ## Task Description
 
-- **Task Type**: Single-turn deep research with expert-rubric grading
-- **Input**: A natural-language research request
-- **Output**: A research report with source citations where required
-- **Domain**: Ten domains including finance, technology, law, and academic research
+- **Task Type**: Web research and report writing
+- **Input**: A research request
+- **Output**: A report with source citations where required
+- **Domain**: Finance, technology, law, academic research, and other fields
 
 ## Key Features
 
-- The public English test split contains 100 tasks and 3,934 independently graded criteria. EvalScope reports one
-  subset per domain.
-- The rubrics cover factual accuracy, breadth and depth of analysis, presentation quality, and citation quality. A
-  criterion can reward a desired feature or penalize an error.
-- EvalScope loads the [ModelScope mirror](https://modelscope.cn/datasets/evalscope/DRACO/summary) by default. The
-  [official dataset](https://huggingface.co/datasets/perplexity-ai/draco) is also available with `--dataset-hub huggingface`.
+- Expert rubrics assess factual accuracy, depth, presentation, and source quality. Criteria can reward strengths or penalize errors.
+- The report breaks down results by domain.
 
 ## Evaluation Notes
 
-- The tested system receives the published query. A full run needs an agent with web search and fetch tools.
-  If a native agent exhausts its step budget while still searching, it gets one final turn to write a report.
-- The [paper](https://arxiv.org/html/2602.11685v1#S4.SS2) grades each criterion independently using `MET` or `UNMET`.
-  `normalized_score` (primary) divides the sum of signed weights for MET criteria by the total positive weight and clips
-  the per-task score to [0, 1]. `pass_rate` is the fraction of positive criteria marked MET or negative criteria marked
-  UNMET. Both metrics are averaged over tasks and reported as ratios.
-- Configure `judge.models` with the judge endpoint and model ID. The paper used Gemini 3 Pro as its primary judge and
-  averaged five independent grading runs per response. Set `judge.repeats=5` and `judge.aggregation='mean'` for the same
-  repeat protocol. Scores depend on the judge model and the tested agent's web configuration.
-- The full split costs 3,934 LLM judge requests per judge and repeat. A run with an invalid or failed criterion verdict
-  is excluded from scoring. Start with one subset and a small sample limit for a smoke test.
+- The primary score weights rubric criteria. The report also shows the share of criteria met, giving credit for both strengths demonstrated and errors avoided. Failed judge evaluations exclude the affected task.
+- Configure an agent with working web search and page retrieval tools, and configure a judge in `judge.models`. To match the [paper's judge setup](https://arxiv.org/html/2602.11685v1#S4.SS2), use Gemini 3 Pro with `judge.repeats=5` and `judge.aggregation='mean'`.
+- Grading cost grows with the number of rubric criteria and judge repeats. For a smoke test, start with one domain and `--limit 1`.
 
-For a native smoke test, replace the agent configuration in the CLI example with the following option.
-Use the URL of a Streamable HTTP MCP server that provides web search and fetch. In Python, pass the same
-server in `NativeAgentConfig(mcp_servers=[...])`. The generic examples below use an agent without web tools.
+For the native CLI example, supply a web search and page retrieval MCP endpoint with the following option. In Python, pass the same endpoint in `NativeAgentConfig(mcp_servers=[...])`.
 
 ```bash
 --agent-config '{"mode":"native","strategy":"function_calling","max_steps":8,"mcp_servers":[{"type":"http","url":"https://YOUR_SEARCH_MCP/mcp"}]}'
@@ -87,7 +72,7 @@ server in `NativeAgentConfig(mcp_servers=[...])`. The generic examples below use
 {
   "input": [
     {
-      "id": "b5da9236",
+      "id": "1962727c",
       "content": "I'm examining the methodological tensions in Difference-in-Differences (DiD) estimation following the \"staggered adoption\" critique articulated by Goodman-Bacon (2021) and subsequent work by Callaway and Sant'Anna, Sun and Abraham, and Borusy ... [TRUNCATED 514 chars] ...  applications published 2020-2024, based on adoption rates and whether authors justify their choice through Monte Carlo simulations or sensitivity analyses. How do these newer estimators address Roth's (2022) concerns about pre-trend testing?"
     }
   ],
