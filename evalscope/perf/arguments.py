@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from evalscope.constants import DEFAULT_WORK_DIR, VisualizerType
-from evalscope.perf.multi_turn_args import IntOrRange, MultiTurnArgs
+from evalscope.perf.multi_turn_args import IntOrRange, MultiTurnArgs, _get_range_upper
 from evalscope.utils import BaseArgument, get_secret_value, secretize_auth_headers
 from evalscope.utils.logger import get_logger
 
@@ -457,6 +457,13 @@ class Arguments(BaseArgument):
                 raise ValueError(f'--max-tokens range values must be >= 0, got {v}')
         return v
 
+    @field_validator('min_tokens', mode='after')
+    @classmethod
+    def _validate_min_tokens(cls, v: Optional[int]) -> Optional[int]:
+        if v is not None and v < 0:
+            raise ValueError(f'--min-tokens must be >= 0, got {v}')
+        return v
+
     @field_validator('multi_turn_args', mode='before')
     @classmethod
     def _validate_multi_turn_args(cls, v: Any) -> Any:
@@ -562,6 +569,16 @@ class Arguments(BaseArgument):
 
         if self.temperature is None and self.api != 'anthropic':
             self.temperature = 0.0
+
+        # A response cannot be asked to hold at least more tokens than the upper bound it may
+        # generate. ``max_tokens`` may be a [min, max] range, so compare against its upper bound.
+        if self.min_tokens is not None and self.max_tokens is not None:
+            max_tokens_upper = _get_range_upper(self.max_tokens)
+            if self.min_tokens > max_tokens_upper:
+                raise ValueError(
+                    f'--min-tokens ({self.min_tokens}) must be <= the upper bound of --max-tokens '
+                    f'({max_tokens_upper}), got --max-tokens={self.max_tokens}.'
+                )
         if self.api == 'anthropic' and self.n_choices is not None and self.n_choices > 1:
             logger.warning('Anthropic Messages API does not support n_choices > 1; ignoring --n-choices.')
 
