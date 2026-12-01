@@ -460,3 +460,27 @@ def test_incomplete_and_error_streams_fail(provider: tuple[str, dict], mode: str
         accumulator.update(output, plugin)
         result = accumulator.to_result()
         assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+class TestTaskInfoAndReportConfigFiltering:
+    def test_anthropic_task_info_and_report_omit_min_tokens(self):
+        """Regression (AI review on #2275): with warn-and-skip, the recorded
+        config must not claim a min_tokens the requests never carry."""
+        from evalscope.perf.utils.report.summary import build_run_config
+        from evalscope.service.utils.log import build_task_info
+
+        args = Arguments(model='stub', api='anthropic', min_tokens=512, max_tokens=2048, no_timestamp=True)
+
+        info = build_task_info('task-x', 'perf', args, None)
+        recorded = info.model_dump(by_alias=True) if hasattr(info, 'model_dump') else vars(info)
+        # TaskConfigSummary always has the key; it must be None (not the configured 512)
+        assert recorded['config']['min_tokens'] is None
+
+        config = build_run_config(args.to_dict())
+        assert 'min_tokens' not in config
+
+        # OpenAI still records min_tokens.
+        openai_args = Arguments(model='stub', api='openai', min_tokens=512, max_tokens=2048, no_timestamp=True)
+        openai_info = build_task_info('task-y', 'perf', openai_args, None)
+        openai_recorded = openai_info.model_dump(by_alias=True) if hasattr(openai_info, 'model_dump') else vars(openai_info)
+        assert openai_recorded['config']['min_tokens'] == 512
+        assert build_run_config(openai_args.to_dict())['min_tokens'] == '512'

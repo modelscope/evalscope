@@ -15,7 +15,7 @@ from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from evalscope.metrics.semantics import format_perf_value, resolve_perf_semantics
-from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
+from evalscope.perf.utils.perf_constants import UNSUPPORTED_REQUEST_PARAMS, Metrics, PercentileMetrics
 from evalscope.utils.uri_utils import sanitize_endpoint
 
 _CONFIG_COLUMNS = [
@@ -112,7 +112,10 @@ def build_run_config(args_dict: dict, runs: list | None = None) -> dict[str, str
         'max_prompt_length',
         'min_prompt_length',
     )
-    configuration = {key: str(args_dict[key]) for key in fields if args_dict.get(key) is not None}
+    unsupported = UNSUPPORTED_REQUEST_PARAMS.get(args_dict.get('api'), frozenset())
+    configuration = {
+        key: str(args_dict[key]) for key in fields if args_dict.get(key) is not None and key not in unsupported
+    }
     if runs and len(runs) > 1:
         configuration['parallel'] = ', '.join(str(run.parallel) for run in runs)
         configuration['number'] = ', '.join(str(run.number) for run in runs)
