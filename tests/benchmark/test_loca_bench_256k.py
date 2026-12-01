@@ -13,12 +13,13 @@ from evalscope.agent.environments import enclave
 from evalscope.api.agent.types import ExecResult
 from evalscope.report import Report
 
+BASE_URL = 'http://127.0.0.1:12345/v1'
 NAME = 'CanvasListTestS2LEnv'
 ENVIRONMENT = 'gem.envs.canvas_list_test_s2l.canvas_list_test_s2l.CanvasListTestS2LEnv'
 CONFIGURATION = {'name': NAME, 'env_class': ENVIRONMENT, 'env_params': {'seed': 13}, 'mcp_servers': {}}
 
 
-def _config(tmp_path: Path) -> TaskConfig:
+def _config(tmp_path: Path, api_url: str) -> TaskConfig:
     source = tmp_path / 'data'
     source.mkdir()
     row = {'name': NAME, 'env_class': ENVIRONMENT, 'configuration_json': json.dumps(CONFIGURATION)}
@@ -26,7 +27,7 @@ def _config(tmp_path: Path) -> TaskConfig:
     return TaskConfig(
         model='mock-loca',
         eval_type='openai_api',
-        api_url='http://127.0.0.1:12345/v1',
+        api_url=api_url,
         api_key='stub',
         datasets=['loca_bench_256k'],
         dataset_args={
@@ -41,8 +42,20 @@ def _config(tmp_path: Path) -> TaskConfig:
     )
 
 
-@pytest.mark.parametrize('status', ['success', 'error', 'runner_failure', 'timeout'])
-def test_official_file_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+@pytest.mark.parametrize(
+    ('status', 'endpoint_suffix'),
+    [
+        ('success', ''),
+        ('success', '/chat/completions'),
+        ('success', '/chat/completions/'),
+        ('error', ''),
+        ('runner_failure', ''),
+        ('timeout', ''),
+    ],
+)
+def test_official_file_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, endpoint_suffix: str
+) -> None:
     monkeypatch.setattr(datasets.config, 'HF_DATASETS_CACHE', str(tmp_path / 'hf-cache'))
     commands = []
     closed = []
@@ -59,7 +72,7 @@ def test_official_file_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
             elif command[0] == 'loca':
                 assert command[:4] == ['loca', 'run', '--strategy', 'react']
                 assert command[command.index('--config-file') + 1] == 'config.json'
-                assert kwargs['env'] == {'LOCA_OPENAI_BASE_URL': 'http://127.0.0.1:12345/v1', 'LOCA_OPENAI_API_KEY': 'stub'}
+                assert kwargs['env'] == {'LOCA_OPENAI_BASE_URL': BASE_URL, 'LOCA_OPENAI_API_KEY': 'stub'}
                 if status == 'runner_failure':
                     return ExecResult(returncode=7, stderr='provider rejected stub')
                 if status == 'timeout':
@@ -82,7 +95,7 @@ def test_official_file_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
             closed.append(True)
 
     monkeypatch.setattr(enclave, 'EnclaveAgentEnvironment', Sandbox)
-    config = _config(tmp_path)
+    config = _config(tmp_path, f'{BASE_URL}{endpoint_suffix}')
     if status == 'error':
         with pytest.raises(ValidationError):
             run_task(config)

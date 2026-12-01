@@ -126,7 +126,8 @@ class LocaBench256KAdapter(AgentAdapter):
         )
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
-        if self.eval_type != EvalType.OPENAI_API or not self._task_config.api_url:
+        api_url = model.api.base_url
+        if self.eval_type != EvalType.OPENAI_API or not api_url:
             raise ValueError('LOCA-Bench requires an OpenAI-compatible chat endpoint.')
         if self._task_config.api_key is None or not self._task_config.api_key.get_secret_value():
             raise ValueError('LOCA-Bench requires a scoped API credential for the harness.')
@@ -148,7 +149,7 @@ class LocaBench256KAdapter(AgentAdapter):
                 configuration=sample.metadata['configuration'],
                 model_id=model.name,
                 api_key=config.api_key.get_secret_value(),
-                api_url=config.api_url,
+                api_url=api_url,
                 max_context_size=self.extra_params['max_context_size'],
                 max_tool_uses=self.extra_params['max_tool_uses'],
                 harness_timeout=timeout,
