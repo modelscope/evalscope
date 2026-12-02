@@ -77,6 +77,12 @@ METRIC_ALIASES: Dict[str, MetricAlias] = {
     'dpgscore': MetricAlias(
         'dpg_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
     ),
+    'one_igalignment_score': MetricAlias(
+        'oneig_alignment_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
+    ),
+    'one_igtext_score': MetricAlias(
+        'oneig_text_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
+    ),
     'long_text_score': MetricAlias(
         'text_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
     ),

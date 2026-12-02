@@ -558,3 +558,189 @@ class LongTextScore(_TextRenderingMetric):
 
     def _score_counts(self, image_path: str, gt_text: str) -> Tuple[float, float, int]:
         return text_score_counts(gt_text, self._transcribe(image_path), self.lang)
+
+
+class _OneIGVisionJudgeMixin:
+    """Shared vision-API judge for the OneIG scorers (same pattern as LongTextScore)."""
+
+    def _init_judge(
+        self,
+        model: str = 'qwen3.8-flash',
+        api_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        generation_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self.model_name = model
+        self.api_url = api_url
+        self.api_key = api_key
+        self.generation_config = generation_config or {}
+        self._api_model = None
+
+    def _ask(self, image_path: str, prompt: str, max_tokens: int = 128) -> str:
+        import os
+
+        from evalscope.api.messages import ChatMessageUser, ContentImage, ContentText
+        from evalscope.api.model import GenerateConfig, get_model
+        from evalscope.utils.argument_utils import get_secret_value
+
+        if self._api_model is None:
+            base_url = self.api_url or os.getenv(
+                'DASHSCOPE_BASE_URL', 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+            )
+            api_key = get_secret_value(self.api_key) if self.api_key else None
+            if not api_key and self.api_url is None:
+                api_key = os.getenv('DASHSCOPE_API_KEY')
+            api_key = api_key or os.getenv('EVALSCOPE_API_KEY')
+            defaults: Dict[str, Any] = {'max_tokens': max_tokens, 'temperature': 0}
+            if self.model_name == 'qwen3.8-flash':
+                defaults['extra_body'] = {'enable_thinking': False}
+            self._api_model = get_model(
+                self.model_name,
+                eval_type='openai_api',
+                base_url=base_url,
+                api_key=api_key,
+                config=GenerateConfig(**{**defaults, **self.generation_config}),
+                model_args={'max_retries': 0},
+            )
+        output = self._api_model.generate(
+            input=[
+                ChatMessageUser(
+                    content=[
+                        ContentImage(image=image_path),
+                        ContentText(text=prompt),
+                    ]
+                )
+            ]
+        )
+        if output.error or output.empty or output.completion.startswith('[ERROR]'):
+            raise RuntimeError(output.error or 'VLM API judging failed.')
+        if output.stop_reason == 'max_tokens':
+            raise ValueError('VLM reply reached max_tokens; increase the scorer generation_config.max_tokens.')
+        return output.completion.strip()
+
+
+@register_metric(name='OneIGAlignmentScore')
+class OneIGAlignmentScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
+    """OneIG-Bench Alignment: atomic yes/no questions decomposed from the prompt.
+
+    Uses the reference channel for the question metadata JSON (qid, question, dependency).
+    The official judge replies 'Yes' or 'No' and the matcher compares exactly 'Yes'
+    (capitalized); a question whose parent is adjusted to 0 is forced to 0; the per-prompt
+    score is the mean of adjusted scores and the official overall is the mean of per-prompt
+    scores (the framework default aggregation).
+    """
+
+    image_pair_metric = True
+
+    ANSWER_SUFFIX = "Please answer 'Yes' or 'No' only."
+
+    def _init_once(
+        self,
+        model: str = 'qwen3.8-flash',
+        api_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        generation_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self._init_judge(model, api_url, api_key, generation_config)
+
+    def _score_counts(self, image_path: str, questions_json: str) -> Tuple[float, float, int]:
+        import json as _json
+
+        from evalscope.metrics.vision.dpg_scoring import parse_questions
+        from evalscope.metrics.vision.oneig_scoring import alignment_counts
+
+        records = _json.loads(questions_json or '[]')
+        if not records or not isinstance(records[0], dict) or 'proposition_id' not in records[0]:
+            # Text-rendering samples carry a fragment list, not questions; exclude them so
+            # each OneIG dimension only scores its own samples.
+            raise ValueError('The target is not an alignment question list.')
+        questions = parse_questions(records)
+        answers = {
+            q['qid']: self._ask(
+                image_path,
+                f'{q["question"]} {self.ANSWER_SUFFIX}',
+            )
+            for q in questions
+        }
+        return alignment_counts(questions, answers)
+
+
+@register_metric(name='OneIGTextScore')
+class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
+    """OneIG-Bench Text rendering: ED / CR / WAC over the transcribed fragments.
+
+    Uses the reference channel for the ground-truth fragment list (JSON). The corpus
+    counts stash carries the three official accumulators (edit-distance sum, completion
+    matches, word-accuracy tokens); the adapter composes the official text score from the
+    corpus-aggregated values.
+    """
+
+    image_pair_metric = True
+
+    OCR_PROMPT = (
+        'Recognize the text in the image, only reply with the text content, but avoid '
+        "repeating previously mentioned content. If no text is recognized, please reply 'No text recognized'."
+    )
+
+    def _init_once(
+        self,
+        model: str = 'qwen3.8-flash',
+        api_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        generation_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self._init_judge(model, api_url, api_key, generation_config)
+
+    def apply(self, images: List[str], texts: List[str], **kwargs) -> List[Score]:
+        import json
+
+        from evalscope.metrics.vision.oneig_scoring import (
+            TEXT_MAX_EDIT_DISTANCE,
+            detect_language_safe,
+            text_fragment_counts,
+        )
+
+        results = []
+        for image_path, gt_json in zip(images, texts):
+            try:
+                fragments = json.loads(gt_json or '[]')
+                if not isinstance(fragments, list) or not fragments or not isinstance(fragments[0], str):
+                    # Alignment samples carry a question dict list, not fragments.
+                    raise ValueError('The target is not a text fragment list.')
+                language = detect_language_safe(' '.join(str(f) for f in fragments))
+                max_ed = TEXT_MAX_EDIT_DISTANCE.get(language, 100.0)
+                raw_ocr = self._ask(
+                    image_path,
+                    self.OCR_PROMPT,
+                    max_tokens=256 if sum(len(str(f).split()) for f in fragments) > 60 else 128,
+                )
+                counts = text_fragment_counts(fragments, [raw_ocr], max_ed)
+                max_ed_used = counts.pop('max_edit_distance')
+                ed_sum, frag_count = counts['ed']
+                ed_mean = ed_sum / frag_count
+                cr = counts['cr'][0] / frag_count
+                wac = counts['wac'][0] / counts['wac'][1] if counts['wac'][1] else 0.0
+                # No 'overall' component here: the official composite is computed from the
+                # corpus-aggregated ED / CR / WAC by the adapter (see OneIGBenchAdapter).
+                results.append(
+                    Score(
+                        value={
+                            'ed': ed_mean,
+                            'cr': cr,
+                            'wac': wac,
+                        },
+                        metadata={
+                            'corpus_counts': {
+                                'components': {
+                                    'ed': {'numerator': ed_sum, 'denominator': frag_count},
+                                    'cr': {'numerator': counts['cr'][0], 'denominator': frag_count},
+                                    'wac': {'numerator': counts['wac'][0], 'denominator': counts['wac'][1]},
+                                }
+                            },
+                            'max_edit_distance': max_ed_used,
+                        },
+                    )
+                )
+            except Exception as error:
+                results.append(Score(status=ScoreStatus.EXCLUDED, explanation=str(error)))
+        return results

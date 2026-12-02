@@ -1,0 +1,10 @@
+{
+ "000": {
+  "question": "{\"1\": \"Is there a bedroom?\", \"2\": \"Is the bedroom boho style?\", \"3\": \"Is the bedroom for a toddler girl?\", \"4\": \"Is the bed cozy and low?\", \"5\": \"Is the bed frame made of natural wood branches?\"}",
+  "dependency": "{\"1\": [0], \"2\": [1], \"3\": [1], \"4\": [0], \"5\": [0]}"
+ },
+ "001": {
+  "question": "{\"1\": \"Is there a dolphin?\", \"2\": \"Does the dolphin have a bark-like texture?\", \"3\": \"Does the dolphin feature rich brown hues?\", \"4\": \"Does the dolphin have an earthy palette motif?\", \"5\": \"Does the dolphin incorporate a symbol of unique identity?\"}",
+  "dependency": "{\"1\": [0], \"2\": [1], \"3\": [1], \"4\": [1], \"5\": [1]}"
+ }
+}

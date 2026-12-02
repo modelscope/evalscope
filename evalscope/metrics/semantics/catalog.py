@@ -252,6 +252,8 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'cvtg_ned',
         'cvtg_word_accuracy',
         'dpg_score',
+        'oneig_alignment_score',
+        'oneig_text_score',
         'unit_acc',
         'xl_puzzle_acc',
     ),

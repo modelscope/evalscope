@@ -2,6 +2,7 @@
 """Official scoring, native loading, API and report regressions for text-rendering benchmarks."""
 import base64
 import json
+import shutil
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,7 @@ from evalscope.api.metric import SampleScore, Score, SingletonMetric
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.constants import EvalType, FileConstants, ModelTask, ScoreStatus
-from evalscope.metrics.vision import dpg_scoring, text_render
+from evalscope.metrics.vision import dpg_scoring, oneig_scoring, text_render
 from evalscope.run import run_task
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'x2i'
@@ -676,3 +677,168 @@ class TestDPGFullPipeline:
         assert rows['dpg_score' + json.dumps({'component': 'entity'}, sort_keys=True)] == 1.0
         assert rows['dpg_score' + json.dumps({'component': 'attribute'}, sort_keys=True)] == 1.0
         assert rows['dpg_score' + json.dumps({'component': 'relation'}, sort_keys=True)] == 1.0
+
+
+class TestOneIGScoringCore:
+    """OneIG pure scoring core, mirroring the official evaluator scripts."""
+
+    QUESTIONS = [
+        {'proposition_id': 1, 'question': 'Is there a man?', 'dependency': [0], 'category_broad': 'alignment', 'category_detailed': 'alignment'},
+        {'proposition_id': 2, 'question': 'Is he wearing glasses?', 'dependency': [1], 'category_broad': 'alignment', 'category_detailed': 'alignment'},
+    ]
+
+    def test_alignment_counts_strict_capitalized_yes(self):
+        # Official matcher compares exactly 'Yes' (capitalized): 'yes' does not count.
+        questions = dpg_scoring.parse_questions(self.QUESTIONS)
+        score, yes_sum, total = oneig_scoring.alignment_counts(questions, {1: 'Yes', 2: 'yes'})
+        assert (score, yes_sum, total) == (0.5, 1, 2)
+
+    def test_alignment_counts_dependency_propagation(self):
+        questions = dpg_scoring.parse_questions(self.QUESTIONS)
+        score, yes_sum, total = oneig_scoring.alignment_counts(questions, {1: 'No', 2: 'Yes'})
+        assert (score, yes_sum, total) == (0.0, 0, 2)  # q2 forced to 0 by q1
+
+    def test_preprocess_string(self):
+        # Chinese drops all whitespace; English collapses whitespace; case is preserved.
+        assert oneig_scoring.preprocess_string('出口 A 换乘') == '出口A换乘'
+        assert oneig_scoring.preprocess_string('Hello,  World!') == 'Hello World'
+        assert oneig_scoring.preprocess_string('Hello World') == 'Hello World'  # case kept
+
+    def test_clean_ocr_hallucinations(self):
+        assert oneig_scoring.clean_ocr_hallucinations('READ\nNo text recognized.') == 'READ'
+
+    def test_text_fragment_counts(self):
+        counts = oneig_scoring.text_fragment_counts(
+            ['Hello World', '出口A换乘2号线'],
+            ['Hello World', '出口A换乘2号'],
+            max_edit_distance=100.0,
+        )
+        assert counts['ed'] == (0 + 1, 2)  # exact match ED 0; zh ED 1
+        assert counts['cr'] == (1, 2)  # first fragment complete
+        # WAC spans all fragments: en words 2/2 plus zh chars 7/8.
+        assert counts['wac'] == (9, 10)
+        assert counts['max_edit_distance'] == 100.0
+
+    def test_text_composite_score(self):
+        # Official composite: full match on CR -> full score regardless of ED.
+        assert oneig_scoring.text_composite_score(ed_mean=80.0, cr=1.0, wac=0.5, max_edit_distance=100.0) == 1.0
+        # Reviewer-style check: ED 50, CR 0.5, WAC 0.5 -> 1 - 50*0.5*0.5/100 = 0.875.
+        assert abs(oneig_scoring.text_composite_score(50.0, 0.5, 0.5, 100.0) - 0.875) < 1e-9
+
+
+class TestOneIGAdapter:
+    def test_load_subset_joins_official_files(self, tmp_path, monkeypatch):
+        import evalscope.benchmarks.text2image.oneig_bench_adapter as module
+
+        downloads = {}
+
+        def fake_download(repo, filename, **kwargs):
+            source = FIXTURES / filename
+            assert source.exists(), f'missing fixture {filename}'
+            downloads[filename] = True
+            return str(source)
+
+        monkeypatch.setattr(module, 'download_dataset_file', fake_download)
+        adapter = get_benchmark('oneig_bench', TaskConfig(
+            model='test', eval_type='mock_llm', dataset_hub='huggingface',
+            dataset_args={'oneig_bench': {'dataset_id': 'test/oneig'}}))
+        data = adapter.load_dataset()
+        assert set(data.keys()) == {'en', 'zh'}
+        en_records = data['en']
+        dimensions = {json.loads(r.target) is not None for r in en_records}
+        assert all(dimensions)
+        by_dim = {json.loads(r.target) and r.metadata['dimension'] for r in en_records}
+        assert by_dim == {'alignment', 'text'}
+        # Alignment records carry the atomic questions; text records the GT fragments.
+        alignment = next(r for r in en_records if r.metadata['dimension'] == 'alignment')
+        assert json.loads(alignment.target)[0]['question']
+        text = next(r for r in en_records if r.metadata['dimension'] == 'text')
+        assert json.loads(text.target)[0].startswith('The Impact of 5G')
+
+
+class TestOneIGCorpusAggregation:
+    """Component mode for ED/CR/WAC plus the official composite row."""
+
+    @staticmethod
+    def _sample_score(sample_id, components, max_ed=100.0):
+        from evalscope.api.metric import SampleScore, Score
+
+        value = {'oneig_text_score': 0.9}
+        identities = {'oneig_text_score': {'name': 'oneig_text_score', 'dimensions': {}}}
+        for component, counts in components.items():
+            key = f'oneig_text_score:{component}'
+            value[key] = counts['numerator'] / counts['denominator']
+            identities[key] = {'name': 'oneig_text_score', 'dimensions': {'component': component}}
+        metadata = {
+            'metric_identities': identities,
+            'metric_metadata': {'oneig_text_score': {'corpus_counts': {'components': components}, 'max_edit_distance': max_ed}},
+        }
+        return SampleScore(score=Score(value=value, metadata=metadata), sample_id=sample_id, sample_metadata={})
+
+    def test_composite_row_from_corpus_components(self):
+        adapter = get_benchmark('oneig_bench')
+        sample_scores = [
+            self._sample_score(0, {'ed': {'numerator': 10, 'denominator': 2}, 'cr': {'numerator': 1, 'denominator': 2}, 'wac': {'numerator': 4, 'denominator': 6}}),
+            self._sample_score(1, {'ed': {'numerator': 30, 'denominator': 2}, 'cr': {'numerator': 1, 'denominator': 2}, 'wac': {'numerator': 2, 'denominator': 6}}),
+        ]
+        rows = {a.metric_name + json.dumps(a.dimensions, sort_keys=True): a.score for a in adapter.aggregate_scores(sample_scores)}
+        # Corpus aggregates: ED = 40/4 = 10, CR = 2/4 = 0.5, WAC = 6/12 = 0.5.
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)] - 10.0) < 1e-9
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)] - 0.5) < 1e-9
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)] - 0.5) < 1e-9
+        # Official composite: 1 - min(100, 10) * 0.5 * 0.5 / 100 = 0.975.
+        assert abs(rows['oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] - 0.975) < 1e-9
+
+
+class TestOneIGFullPipeline:
+    """Full flow with the official OneIG metadata (truncated fixture) and scripted judge."""
+
+    def test_run_oneig_bench(self, tmp_path, monkeypatch):
+        import evalscope.benchmarks.text2image.oneig_bench_adapter as module
+        from evalscope.metrics.vision.metrics import OneIGAlignmentScore, OneIGTextScore
+
+        source = tmp_path / 'OneIG-Bench.csv'
+        source.write_bytes((FIXTURES / 'OneIG-Bench.csv').read_bytes())
+        (tmp_path / 'Q_D').mkdir()
+        for empty_class in ('anime', 'human'):
+            (tmp_path / 'Q_D' / f'{empty_class}.json').write_text('{}')
+            (tmp_path / 'Q_D' / f'{empty_class}_zh.json').write_text('{}')
+        shutil.copy(FIXTURES / 'Q_D' / 'object.json', tmp_path / 'Q_D' / 'object.json')
+        shutil.copy(FIXTURES / 'text_content.csv', tmp_path / 'text_content.csv')
+        def fake_download(repo, filename, **kwargs):
+            target = tmp_path / filename
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('{}', encoding='utf-8')  # empty Q_D for classes without questions
+            return str(target)
+
+        monkeypatch.setattr(module, 'download_dataset_file', fake_download)
+        monkeypatch.setattr(OneIGAlignmentScore, '_ask', lambda self, image_path, prompt, max_tokens=128: 'Yes')
+        monkeypatch.setattr(OneIGTextScore, '_ask', lambda self, image_path, prompt, max_tokens=128: 'The Impact of 5G Technology')
+
+        with _api_service() as api_url:
+            task_cfg = TaskConfig(
+                model='test-image-model',
+                model_task=ModelTask.IMAGE_GENERATION,
+                eval_type=EvalType.TEXT2IMAGE,
+                api_url=api_url,
+                api_key='test-key',
+                work_dir=str(tmp_path),
+                datasets=['oneig_bench'],
+                dataset_args={'oneig_bench': {'dataset_id': 'test/oneig', 'dataset_hub': 'huggingface'}},
+            )
+            run_task(task_cfg=task_cfg)
+
+        rows = _read_report_scores(tmp_path, 'oneig_bench')
+        alignment_key = 'oneig_alignment_score' + json.dumps({'scope': 'overall'}, sort_keys=True)
+        assert rows[alignment_key] == 1.0
+        # The scripted OCR covers only the first ground-truth fragment, so ED > 0 and
+        # CR < 1; the composite must equal the official formula over the corpus values.
+        ed = rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)]
+        cr = rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)]
+        wac = rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)]
+        composite_key = 'oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)
+        expected = 1 - min(100.0, ed) * (1 - cr) * (1 - wac) / 100.0
+        # The report serializes the score at display precision (4 decimals).
+        assert abs(rows[composite_key] - expected) < 1e-3
+        assert 0.0 < rows[composite_key] < 1.0  # partial OCR match, not saturated

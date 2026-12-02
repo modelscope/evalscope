@@ -1,0 +1,47 @@
+{
+  "meta": {
+    "pretty_name": "OneIG-Bench",
+    "dataset_id": "evalscope/OneIG-Bench",
+    "paper_url": "https://arxiv.org/abs/2506.07977",
+    "tags": [
+      "TextToImage"
+    ],
+    "metrics": [
+      "OneIGAlignmentScore",
+      "OneIGTextScore"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "en",
+      "zh"
+    ],
+    "description": "\n## Overview\n\nOneIG-Bench (SJTU/StepFun, arXiv:2506.07977, NeurIPS 2025 D&B) evaluates text-to-image\nmodels on 1,120 English and Chinese prompts across anime/stylization, portrait, general\nobject, text rendering and knowledge/reasoning scenes.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: Prompt (English or Chinese)\n- **Output**: Image scored per dimension through the official evaluator protocols\n- **Domain**: Multi-dimensional text-to-image alignment, text rendering and reasoning\n\n## Key Features\n\n- **Alignment** (anime / portrait / object classes): atomic yes/no questions with\n  dependency structure answered by a vision judge; exact 'Yes' matching, dependency\n  propagation, per-prompt mean as in the official evaluator.\n- **Text** (text rendering class): the transcribed text is compared with the ground-truth\n  fragments; the official composite 1 - min(MAX_ED, ED) * (1 - CR) * (1 - WAC) / MAX_ED is\n  computed from corpus-aggregated ED / CR / WAC (MAX_ED is 100 for English and 50 for\n  Chinese).\n\n## Evaluation Notes\n\n- The Reasoning, Style and Diversity dimensions require dedicated encoder weights\n  (LLM2CLIP, CSD, StyleEncoder, DreamSim) and are not part of this adapter.\n- A vision judge defaults to qwen3.8-flash on DashScope (set DASHSCOPE_API_KEY); the\n  official evaluator uses Qwen2.5-VL-7B locally, so numbers across judges are not directly\n  comparable. API failures are excluded rather than scored zero.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "aigc",
+    "primary_metric": {
+      "name": "oneig_alignment_score",
+      "aggregation": "mean",
+      "dimensions": {
+        "scope": "overall"
+      }
+    },
+    "eval_type": "text2image",
+    "requires_local_dataset": false
+  },
+  "statistics": {},
+  "sample_example": {},
+  "readme": {
+    "en": "# OneIG-Bench\n\n\n## Overview\n\nOneIG-Bench (SJTU/StepFun, arXiv:2506.07977, NeurIPS 2025 D&B) evaluates text-to-image\nmodels on 1,120 English and Chinese prompts across anime/stylization, portrait, general\nobject, text rendering and knowledge/reasoning scenes.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: Prompt (English or Chinese)\n- **Output**: Image scored per dimension through the official evaluator protocols\n- **Domain**: Multi-dimensional text-to-image alignment, text rendering and reasoning\n\n## Key Features\n\n- **Alignment** (anime / portrait / object classes): atomic yes/no questions with\n  dependency structure answered by a vision judge; exact 'Yes' matching, dependency\n  propagation, per-prompt mean as in the official evaluator.\n- **Text** (text rendering class): the transcribed text is compared with the ground-truth\n  fragments; the official composite 1 - min(MAX_ED, ED) * (1 - CR) * (1 - WAC) / MAX_ED is\n  computed from corpus-aggregated ED / CR / WAC (MAX_ED is 100 for English and 50 for\n  Chinese).\n\n## Evaluation Notes\n\n- The Reasoning, Style and Diversity dimensions require dedicated encoder weights\n  (LLM2CLIP, CSD, StyleEncoder, DreamSim) and are not part of this adapter.\n- A vision judge defaults to qwen3.8-flash on DashScope (set DASHSCOPE_API_KEY); the\n  official evaluator uses Qwen2.5-VL-7B locally, so numbers across judges are not directly\n  comparable. API failures are excluded rather than scored zero.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `oneig_bench` |\n| **Dataset ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2506.07977) |\n| **Tags** | `TextToImage` |\n| **Metrics** | `OneIGAlignmentScore`, `OneIGTextScore` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n*Statistics not available.*\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets oneig_bench \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['oneig_bench'],\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "",
+    "content_hash": "833b4940b3628c135262c0a28a170901",
+    "needs_translation": true
+  },
+  "updated_at": "2026-12-02T16:29:58.803289"
+}
