@@ -284,6 +284,7 @@
  "tool_bench": "evalscope.benchmarks.tool_bench.tool_bench_adapter",
  "toolathlon": "evalscope.benchmarks.toolathlon.toolathlon_adapter",
  "torgo": "evalscope.benchmarks.torgo.torgo_adapter",
+ "tracecue_bench": "evalscope.benchmarks.tracecue_bench.tracecue_bench_adapter",
  "trivia_qa": "evalscope.benchmarks.trivia_qa.trivia_qa_adapter",
  "triviaqa_indic": "evalscope.benchmarks.triviaqa_indic.triviaqa_indic_adapter",
  "truthful_qa": "evalscope.benchmarks.truthful_qa.truthful_qa_adapter",
