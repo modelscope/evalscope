@@ -45,4 +45,4 @@ python examples/agent/otel_trace_import.py --data cases.jsonl --traces /out/trac
 python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/<run>
 ```
 
-重评使用已保存的预测和工具结果。每个选中样本都需要有匹配的预测，原 OTLP 文件移走后也可重评。如果旧预测中的工具调用缺少来源 span ID，需要先用原始录制重新导入一次。接入其他任务时，在自定义适配器中写明所需证据和评分规则。
+重评使用已保存的预测和工具结果。每个选中样本都需要有匹配的预测，原 OTLP 文件移走后也可重评。接入其他任务时，在自定义适配器中写明所需证据和评分规则。

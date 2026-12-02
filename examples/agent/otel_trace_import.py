@@ -100,16 +100,13 @@ class OTelTraceDemoAdapter(AgentAdapter):
                 observed = {m.tool_call_id for m in messages if isinstance(m, ChatMessageTool)}
                 if not observed:
                     raise ValueError(f'Missing tool evidence for {subset}/{case_id} (trace {trace.trial_id})')
-                if config.rerun_review:
-                    recorded = {
-                        e.payload.get('id')
-                        for e in trace.events
-                        if e.type == EventType.TOOL_CALL and e.payload.get('span_id')
-                    }
-                    if observed - recorded:
-                        raise ValueError(
-                            f'Cannot verify saved tool calls for {subset}/{case_id}. Re-import the original OTLP recording.'
-                        )
+                recorded = {
+                    event.payload['id']
+                    for event in trace.events
+                    if event.type == EventType.TOOL_CALL and event.payload.get('id') and event.payload.get('span_id')
+                }
+                if observed - recorded:
+                    raise ValueError(f'Tool observation without a recorded source call for {subset}/{case_id}')
         return datasets
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:

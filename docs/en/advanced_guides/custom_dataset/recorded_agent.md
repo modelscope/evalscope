@@ -45,4 +45,4 @@ For a new recording, run a fresh import. To apply an updated scoring rule to the
 python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/<run>
 ```
 
-Re-review reads the saved predictions, including tool observations. It requires a matching prediction for every selected case and works after the original OTLP file is moved. Predictions saved without source span IDs for their tool calls require one fresh import from the original recording. To adapt this to another task, implement its evidence checks and scoring rule in the custom adapter.
+Re-review reads the saved predictions, including tool observations. It requires a matching prediction for every selected case and works after the original OTLP file is moved. To adapt this to another task, implement its evidence checks and scoring rule in the custom adapter.
