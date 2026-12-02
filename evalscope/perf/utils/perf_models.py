@@ -15,6 +15,7 @@ Public classes
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -81,6 +82,15 @@ class BenchmarkSummary(BaseModel):
     # --- Speculative decoding (optional) ---
     avg_decoded_tokens_per_iter: Optional[float] = Field(None, alias=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER)
     approx_spec_acceptance_rate: Optional[float] = Field(None, alias=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE)
+
+    def measured_average(self, field: str) -> Optional[float]:
+        """Read a recorded non-negative average, excluding defaults and unavailable values."""
+        if field not in self.model_fields_set:
+            return None
+        value = getattr(self, field)
+        if value is None or not math.isfinite(value) or value < 0:
+            return None
+        return value
 
     # Multi-run averaging produces fractional ints; round before validation.
     @field_validator(

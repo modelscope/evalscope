@@ -51,6 +51,8 @@ def _make_run(
     summary = {
         'Total Requests': 2,
         'Success Requests': 2,
+        'Avg Latency (s)': 0.5,
+        'Avg TTFT (ms)': 100.0,
     }
     if with_tokens:
         summary.update({
@@ -312,6 +314,62 @@ class TestPerfArchive(unittest.TestCase):
         self.assertTrue({'avg_tpot', 'p99_tpot'} <= {col['key'] for col in body['summary_columns']})
         rows = [row['values'] for row in body['summary_rows']]
         self.assertEqual(sorted((row['avg_tpot'], row['p99_tpot']) for row in rows), [(0.0, 0.0), (10.0, 15.0)])
+
+    def test_detail_keeps_token_averages_per_sub_run(self) -> None:
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        path = 'mixed-token-averages'
+        run_dir = os.path.join(self.tmp, path)
+        failed = MetricsAccumulator(concurrency=3, rate=-1, n_total=2).to_result().create_message(api_type='openai')
+        for parallel, token_values in (
+            (1, {Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: 0.0, Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: 300.0}),
+            (2, {Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: 250.0}),
+            (3, failed),
+        ):
+            _make_run(
+                run_dir,
+                with_html=False,
+                with_tokens=False,
+                sub_name=f'parallel_{parallel}_number_2',
+                summary_values={Metrics.NUMBER_OF_CONCURRENCY: parallel, Metrics.REQUEST_RATE: -1, **token_values},
+            )
+        query = {'root_path': self.tmp, 'path': path}
+        response = self.client.get('/api/v1/perf/detail', query_string=query)
+        self.assertEqual(response.status_code, 200)
+        rows = response.get_json()['summary_rows']
+        tokens = ('avg_input_tokens', 'avg_output_tokens')
+        self.assertEqual(
+            [tuple(row['values'][key] for key in tokens) for row in rows], [(0.0, 300.0), (250.0, None), (None, None)]
+        )
+        self.assertEqual([tuple(row['sample_counts'][key] for key in tokens) for row in rows], [(2, 2), (2, 0), (0, 0)])
+        self.assertIsNone(rows[2]['values']['avg_latency'])
+        self.assertIsNone(rows[2]['values']['avg_ttft'])
+        self.assertEqual(rows[2]['values']['success_rate'], 0.0)
+
+    def test_all_failed_report_has_no_latency_measurement(self) -> None:
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+
+        path = 'all-failed'
+        failed = MetricsAccumulator(concurrency=1, rate=-1, n_total=2).to_result().create_message(api_type='openai')
+        _make_run(os.path.join(self.tmp, path), with_html=False, summary_values=failed)
+        query = {'root_path': self.tmp, 'path': path}
+        response = self.client.get('/api/v1/perf/detail', query_string=query)
+        self.assertEqual(response.status_code, 200)
+        detail = response.get_json()
+        self.assertNotIn('Lowest Latency', detail['best_config'])
+        values = detail['summary_rows'][0]['values']
+        self.assertFalse({'avg_input_tokens', 'avg_output_tokens'}.intersection(values))
+        for metric, average in (('latency', 0.5), ('ttft', 100.0)):
+            with self.subTest(metric=metric):
+                single = self.client.get('/api/v1/perf/chart', query_string={**query, 'chart_type': metric})
+                self.assertEqual(single.status_code, 200)
+                traces, _ = _chart_figure(single.get_data(as_text=True))
+                self.assertEqual(traces[0]['y'], [None])
+                compare = self._compare([self.cli_rel, path], chart_type=metric)
+                self.assertEqual(compare.status_code, 200)
+                traces, _ = _chart_figure(compare.get_data(as_text=True))
+                self.assertEqual([trace['y'] for trace in traces], [[average], [None]])
 
     def test_history_report_serves_existing_html(self):
         res = self.client.get('/api/v1/perf/history/report', query_string={'root_path': self.tmp, 'path': self.cli_rel})
