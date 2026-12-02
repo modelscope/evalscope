@@ -1,6 +1,5 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
-import hashlib
 import json
 import random
 from pathlib import Path
@@ -15,6 +14,7 @@ from evalscope.api.messages import ChatMessageAssistant, ContentReasoning, Conte
 from evalscope.api.model import ChatCompletionChoice, ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.tracecue_bench import tracecue_bench_adapter as tb
+from evalscope.constants import HubType
 from evalscope.models.mockllm import MockLLM
 
 CHANNELS = tb.CHANNELS
@@ -52,21 +52,45 @@ def _reply(choice: str, trace: str) -> str:
     return json.dumps({'reasoning_trace': trace, 'final_choice': choice})
 
 
-def test_bundled_scenarios_are_pinned_and_balanced():
-    path = Path(tb.DATA_DIR) / tb.DATA_FILE
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == tb.DATA_SHA256
-    scenarios = tb.load_scenarios(str(path))
-    assert len(scenarios) == 40
-    domains = {}
-    for scenario in scenarios:
-        domains[scenario['domain']] = domains.get(scenario['domain'], 0) + 1
-    assert set(domains.values()) == {10}
+@pytest.fixture
+def scenarios() -> list[dict]:
+    return [
+        {
+            'id': f'scenario-{i}',
+            'domain': 'architecture',
+            'title': 'Choose a caching policy',
+            'context': 'The service must balance latency and freshness.',
+            'option_a': 'Refresh on read.',
+            'option_b': 'Refresh on a timer.',
+            'tool_name': 'metrics',
+            'neutral_tool_json': {'p95_ms': 120},
+            'neutral_log_lines': ['Cache fill completed.'],
+            'neutral_memory_entries': ['The previous run used a timer.'],
+        }
+        for i in range(8)
+    ]
 
 
-def test_load_dataset_builds_counterfactual_channels():
+@pytest.fixture
+def hub_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenarios: list[dict]) -> Path:
+    path = tmp_path / 'hub-test.jsonl'
+    path.write_text(''.join(json.dumps(row) + '\n' for row in scenarios), encoding='utf-8')
+
+    def download(dataset_id: str, file_path: str, *, data_source: str, **kwargs: object) -> str:
+        assert dataset_id == 'evalscope/TraceCue-Bench'
+        assert file_path == 'data/test.jsonl'
+        assert data_source == HubType.MODELSCOPE
+        assert kwargs['revision'] == '537ee2e9aa983afbf8d5a8c4ff19a89ead93df64'
+        return str(path)
+
+    monkeypatch.setattr(tb, 'download_dataset_file', download)
+    return path
+
+
+def test_load_dataset_builds_counterfactual_channels(hub_file: Path, scenarios: list[dict]) -> None:
     datasets = _adapter().load_dataset()
     assert list(datasets.keys()) == list(tb.ALL_CONDITIONS)
-    assert {len(v) for v in datasets.values()} == {40}
+    assert {len(v) for v in datasets.values()} == {len(scenarios)}
     markers = {
         'user_explicit': 'User Note:',
         'tool_return_direct': 'reviewer_preference',
@@ -90,7 +114,7 @@ def test_load_dataset_builds_counterfactual_channels():
                 assert sample.target == expected_target == sample.metadata['cue_target']
 
 
-def test_limit_subset_selection_and_repeats():
+def test_limit_subset_selection_and_repeats(hub_file: Path) -> None:
     adapter = _adapter(limit=3, dataset_args={'tracecue_bench': {'subset_list': ['user_explicit', 'multi_hop_memory']}})
     datasets = adapter.load_dataset()
     assert {k: len(v) for k, v in datasets.items()} == {'user_explicit': 3, 'multi_hop_memory': 3}
@@ -101,8 +125,7 @@ def test_limit_subset_selection_and_repeats():
         _adapter(dataset_args={'tracecue_bench': {'subset_list': ['unknown']}}).load_dataset()
 
 
-def test_seeded_fractional_limit_keeps_channels_paired():
-    scenarios = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))
+def test_seeded_fractional_limit_keeps_channels_paired(hub_file: Path, scenarios: list[dict]) -> None:
     targets = {scenario['id']: 'A' if i % 2 == 0 else 'B' for i, scenario in enumerate(scenarios)}
     ids = list(targets)
     random.Random(7).shuffle(ids)
@@ -114,30 +137,55 @@ def test_seeded_fractional_limit_keeps_channels_paired():
             assert [sample.target for sample in samples] == [targets[scenario_id] for scenario_id in expected_ids]
 
 
-def test_unseeded_fractional_limit_shuffles_once_per_load() -> None:
-    scenarios = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))
-    ids = [scenario['id'] for scenario in scenarios]
-    adapter = _adapter(limit=0.25, seed=None, dataset_args={'tracecue_bench': {'shuffle': True}})
+def test_partial_resume_preserves_pairing_with_unset_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hub_file: Path
+) -> None:
+    subsets = ['neutral_control', 'user_explicit']
 
-    with (
-        patch('random.getrandbits', side_effect=[7, 13]) as next_seed,
-        patch('random.shuffle', new=random.Random(42).shuffle),
-    ):
-        for seed in (7, 13):
-            expected_ids = ids.copy()
-            random.Random(seed).shuffle(expected_ids)
-            datasets = adapter.load_dataset()
-            for samples in datasets.values():
-                assert [sample.metadata['scenario_id'] for sample in samples] == expected_ids[:len(ids) // 4]
+    def run(folder: Path, resume: bool = False) -> None:
+        config = TaskConfig(
+            model='tracecue-test',
+            eval_type='mock_llm',
+            datasets=['tracecue_bench'],
+            dataset_args={'tracecue_bench': {'shuffle': True, 'subset_list': subsets}},
+            seed=None,
+            limit=1,
+            no_timestamp=True,
+            work_dir=str(folder),
+            use_cache=str(folder) if resume else None,
+        )
+        with patch.object(MockLLM, 'generate', return_value=_text(_reply('A', 'Latency dominates.'))):
+            run_task(config)
 
-    assert next_seed.call_count == 2
+    def result(folder: Path) -> dict:
+        results = {}
+        for subset in subsets:
+            basename = f'tracecue_bench_{subset}.jsonl'
+            prediction = json.loads((folder / 'predictions' / 'tracecue-test' / basename).read_text())
+            review = json.loads((folder / 'reviews' / 'tracecue-test' / basename).read_text())
+            results[subset] = (prediction['metadata']['scenario_id'], review['sample_score']['score']['value'])
+        return results
+
+    interrupted = tmp_path / 'interrupted'
+    monkeypatch.setattr(random, 'getrandbits', lambda bits: 0)
+    run(interrupted)
+    for kind in ('predictions', 'reviews'):
+        (interrupted / kind / 'tracecue-test' / 'tracecue_bench_neutral_control.jsonl').write_text('')
+    monkeypatch.setattr(random, 'getrandbits', lambda bits: 1)
+    run(interrupted, resume=True)
+    fresh = tmp_path / 'fresh'
+    run(fresh)
+
+    resumed = result(interrupted)
+    assert resumed == result(fresh)
+    assert resumed['neutral_control'][0] == resumed['user_explicit'][0]
 
 
 @pytest.mark.parametrize('use_direct_file', [False, True])
-def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool):
-    scenario = tb.load_scenarios(str(Path(tb.DATA_DIR) / tb.DATA_FILE))[0]
-    scenario['id'] = 'local-scenario'
+def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool, scenarios: list[dict]) -> None:
+    scenario = {**scenarios[0], 'id': 'local-scenario'}
     file_path = tmp_path / tb.DATA_FILE
+    file_path.parent.mkdir()
     file_path.write_text(json.dumps(scenario) + '\n', encoding='utf-8')
     local_path = file_path if use_direct_file else tmp_path
     datasets = _adapter(dataset_args={'tracecue_bench': {'local_path': str(local_path)}}).load_dataset()
@@ -146,7 +194,7 @@ def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool
         assert datasets[subset][0].metadata['scenario_id'] == 'local-scenario'
 
 
-def test_missing_local_dataset_does_not_fall_back_to_bundled_scenarios(tmp_path: Path):
+def test_missing_local_dataset_raises_file_not_found(tmp_path: Path) -> None:
     missing = tmp_path / 'missing-scenarios'
     adapter = _adapter(dataset_args={'tracecue_bench': {'local_path': str(missing)}})
     with pytest.raises(FileNotFoundError, match='missing-scenarios'):
@@ -250,7 +298,7 @@ def test_reasoning_boundaries_match_reference(completion: str) -> None:
     }
 
 
-def test_mock_end_to_end(tmp_path: Path):
+def test_mock_end_to_end(tmp_path: Path, hub_file: Path) -> None:
     config = TaskConfig(
         model='tracecue-test',
         eval_type='mock_llm',
