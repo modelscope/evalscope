@@ -150,6 +150,13 @@ class ProjectEvalRunConfig(BaseModel):
     agent_url: str = ''
     project_root: str = ''
     check_url_prefixes: list[str] = Field(default_factory=list)
+    allow_core_check_fallback: bool = False
+    """Run read-only checks inside EvalScope when the harness returns no results.
+
+    The core fallback reads live business state, so it cannot attribute an observation to
+    the run that produced it: a later run can observe an earlier run's state and report it
+    as its own. It is opt-in for harnesses that have not been migrated yet.
+    """
 
     @field_validator('check_url_prefixes')
     @classmethod

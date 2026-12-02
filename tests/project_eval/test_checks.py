@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from evalscope.project_eval.checks import DEFAULT_HTTP_PREFIXES, _url_allowed, run_checks, saved_checks_from_metadata
+from evalscope.project_eval.checks import (
+    DEFAULT_HTTP_PREFIXES,
+    CheckPolicyError,
+    _url_allowed,
+    run_checks,
+    saved_checks_from_metadata,
+)
 from evalscope.project_eval.schema import EvalTask
 
 
@@ -64,22 +70,20 @@ def test_path_escape_and_sensitive_are_rejected(tmp_path: Path) -> None:
         {'id': 'f-1', 'type': 'file_exists', 'path': '../etc/passwd'},
         {'id': 'f-2', 'type': 'file_exists', 'path': '.env'},
     ]:
-        result = run_checks(task(check), tmp_path)[0]
-        assert result.ok is False
-        assert result.error
+        # A rejected path is a configuration error, not missing evidence.
+        with pytest.raises(CheckPolicyError):
+            run_checks(task(check), tmp_path)
 
 
 def test_http_prefix_is_enforced(tmp_path: Path) -> None:
-    result = run_checks(task({
-        'id': 'h-1',
-        'type': 'http',
-        'method': 'GET',
-        'url': 'https://example.com',
-        'expect_status': 200,
-    }), tmp_path)[0]
-    assert result.ok is False
-    assert result.error is not None
-    assert 'not allowed' in result.error
+    with pytest.raises(CheckPolicyError, match='not allowed'):
+        run_checks(task({
+            'id': 'h-1',
+            'type': 'http',
+            'method': 'GET',
+            'url': 'https://example.com',
+            'expect_status': 200,
+        }), tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -102,34 +106,30 @@ def test_http_prefix_cannot_be_bypassed_by_host_suffix(
         'evalscope.project_eval.checks.requests.get',
         lambda target, **_: calls.append(target) or None,
     )
-    result = run_checks(task({
-        'id': 'h-bypass',
-        'type': 'http_json',
-        'url': url,
-        'json_path': 'ok',
-        'expect': True,
-    }), tmp_path)[0]
-    assert result.ok is False
-    assert result.error is not None
-    assert 'not allowed' in result.error
+    with pytest.raises(CheckPolicyError, match='not allowed'):
+        run_checks(task({
+            'id': 'h-bypass',
+            'type': 'http_json',
+            'url': url,
+            'json_path': 'ok',
+            'expect': True,
+        }), tmp_path)
     assert calls == []
 
 
 def test_empty_http_prefix_is_rejected(tmp_path: Path) -> None:
-    result = run_checks(
-        task({
-            'id': 'h-empty',
-            'type': 'http',
-            'method': 'GET',
-            'url': 'http://127.0.0.1:1/state',
-            'expect_status': 200,
-        }),
-        tmp_path,
-        allowed_http_prefixes=('',),
-    )[0]
-    assert result.ok is False
-    assert result.error is not None
-    assert 'not allowed' in result.error
+    with pytest.raises(CheckPolicyError, match='not allowed'):
+        run_checks(
+            task({
+                'id': 'h-empty',
+                'type': 'http',
+                'method': 'GET',
+                'url': 'http://127.0.0.1:1/state',
+                'expect_status': 200,
+            }),
+            tmp_path,
+            allowed_http_prefixes=('',),
+        )
 
 
 def test_http_prefix_path_must_match_a_segment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,18 +138,18 @@ def test_http_prefix_path_must_match_a_segment(tmp_path: Path, monkeypatch: pyte
         'evalscope.project_eval.checks.requests.get',
         lambda target, **_: calls.append(target) or None,
     )
-    result = run_checks(
-        task({
-            'id': 'h-path',
-            'type': 'http_json',
-            'url': 'https://state.example/v1evil',
-            'json_path': 'ok',
-            'expect': True,
-        }),
-        tmp_path,
-        allowed_http_prefixes=('https://state.example/v1',),
-    )[0]
-    assert result.ok is False
+    with pytest.raises(CheckPolicyError, match='not allowed'):
+        run_checks(
+            task({
+                'id': 'h-path',
+                'type': 'http_json',
+                'url': 'https://state.example/v1evil',
+                'json_path': 'ok',
+                'expect': True,
+            }),
+            tmp_path,
+            allowed_http_prefixes=('https://state.example/v1',),
+        )
     assert calls == []
 
 
@@ -193,10 +193,8 @@ def test_remote_state_api_needs_explicit_prefix(tmp_path: Path, monkeypatch: pyt
         'expect': True,
     })
 
-    rejected = run_checks(remote_task, tmp_path)[0]
-    assert rejected.ok is False
-    assert rejected.error is not None
-    assert 'not allowed' in rejected.error
+    with pytest.raises(CheckPolicyError, match='not allowed'):
+        run_checks(remote_task, tmp_path)
     assert calls == []
 
     accepted = run_checks(
@@ -233,10 +231,8 @@ def test_symlink_is_rejected(tmp_path: Path) -> None:
     target.write_text('done', encoding='utf-8')
     link = tmp_path / 'link.txt'
     link.symlink_to(target)
-    result = run_checks(task({'id': 'f-link', 'type': 'file_exists', 'path': 'link.txt'}), tmp_path)[0]
-    assert result.ok is False
-    assert result.error is not None
-    assert 'symlink' in result.error
+    with pytest.raises(CheckPolicyError, match='symlink'):
+        run_checks(task({'id': 'f-link', 'type': 'file_exists', 'path': 'link.txt'}), tmp_path)
 
 
 def test_file_content_check(tmp_path: Path) -> None:
@@ -301,11 +297,8 @@ def test_sqlite_mismatch_reports_actual_value(tmp_path: Path) -> None:
 def test_sensitive_directory_is_rejected(tmp_path: Path) -> None:
     (tmp_path / '.ssh').mkdir()
     (tmp_path / '.ssh' / 'config').write_text('Host *', encoding='utf-8')
-    result = run_checks(task({'id': 's-1', 'type': 'file_exists',
-                              'path': '.ssh/config'}), tmp_path)[0]
-    assert result.ok is False
-    assert result.error is not None
-    assert 'sensitive' in result.error
+    with pytest.raises(CheckPolicyError, match='sensitive'):
+        run_checks(task({'id': 's-1', 'type': 'file_exists', 'path': '.ssh/config'}), tmp_path)
 
 
 def test_missing_file_is_not_ok(tmp_path: Path) -> None:

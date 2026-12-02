@@ -121,11 +121,18 @@ The harness owns isolation: key or reset its state by `run_id`, not only by
 its own. EvalScope can verify that the returned `run_id` matches the current
 call, but it cannot inspect the harness's state store.
 
-When the Agent response has no `checks`, EvalScope falls back to running the
-read-only checks itself against `project_root` and logs a warning. That fallback
-is kept for compatibility but cannot isolate one run's state from another, so
-the harness form is preferred. `exec.type=http` uses this fallback because its
-direct request does not carry a `run_id`.
+When the Agent response has no `checks`, EvalScope does not read live state for a
+task that declares them: the results are recorded as `unavailable`, so a later
+run cannot credit an earlier run's state to itself. Two paths still collect
+checks inside EvalScope: `exec.type=http`, whose direct request carries no
+`run_id`, and a run that sets `dataset_args.project_eval.allow_core_check_fallback`
+to opt in for a harness that has not been migrated yet. Both log a warning,
+because the core fallback cannot isolate one run's state from another.
+
+A check that violates the read-only policy — a path escaping `project_root`, a
+symlink, a sensitive file, or an untrusted URL — is a configuration error. It
+aborts the run instead of being recorded as missing evidence, so a policy
+violation cannot pass for an uncollected observation.
 
 `judge_definition()` reads `metadata.runtime_checks`; it does not re-read live
 business state. Cached reviews, including a plain `use_cache` resume without

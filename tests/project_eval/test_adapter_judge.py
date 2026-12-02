@@ -14,7 +14,7 @@ from evalscope.api.model import ModelOutput
 from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentTurn
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter, RubricVerdict
 from evalscope.constants import ScoreStatus
-from evalscope.project_eval.checks import checks_fingerprint, run_checks
+from evalscope.project_eval.checks import CheckResult, checks_fingerprint, run_checks
 from evalscope.project_eval.schema import CHECK_FINGERPRINT_KEY, EvalTask
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
@@ -315,7 +315,12 @@ def test_cached_review_uses_saved_end_state_checks(tmp_path: Path) -> None:
 
     class FakeClient:
         def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
-            return AgentTurn(reply='已退款')
+            # The harness verifies the state this run produced and echoes the run id.
+            return AgentTurn(
+                reply='已退款',
+                run_id=run_id,
+                check_results=[CheckResult(check_id='state-1', status='passed', evidence={'rows': [[1]]})],
+            )
 
     adapter._client_for = lambda _sample: FakeClient()
     result = adapter._on_inference(None, sample)

@@ -29,11 +29,15 @@ class _Handler(BaseHTTPRequestHandler):
                 connection.commit()
                 connection.close()
                 steps = [{'type': 'tool', 'name': 'get_balance', 'arguments': {}, 'result': {'balance_cent': 200000}}]
+            # The harness reads the state this run produced and echoes the run id, so the
+            # evidence is attributable to this call rather than to whatever is on disk.
             payload = {
                 'reply': '当前余额 2000 元',
                 'steps': steps,
                 'state': {'session_id': session_id},
                 'usage': {'total_tokens': 4},
+                'run_id': body.get('run_id'),
+                'checks': _harness_checks(body),
             }
         else:
             payload = {
@@ -50,6 +54,27 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
+
+
+def _harness_checks(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """Run the declared SQLite checks against the state this run produced."""
+    results = []
+    for check in request.get('checks') or []:
+        try:
+            connection = sqlite3.connect(f'file:{DB_PATH}?mode=ro', uri=True)
+            try:
+                value = connection.execute(check['query']).fetchone()[0]
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            results.append({'check_id': check['id'], 'status': 'unavailable', 'error': str(exc)})
+            continue
+        results.append({
+            'check_id': check['id'],
+            'status': 'passed' if str(value) == str(check['expect']) else 'failed',
+            'evidence': {'value': value, 'expect': check['expect']},
+        })
+    return results
 
 
 def _task(task_id: str, question: str, expect_count: int) -> dict[str, Any]:

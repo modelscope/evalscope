@@ -29,6 +29,15 @@ _SENSITIVE_DIRS = {'.git', '.ssh', '.aws', '.gnupg', '.docker'}
 DEFAULT_HTTP_PREFIXES = ('http://127.0.0.1', 'http://localhost', 'http://[::1]')
 
 
+class CheckPolicyError(RuntimeError):
+    """A check violates the read-only policy or its task's trust configuration.
+
+    This is a configuration error, not a missing observation: a path that escapes the
+    state root, a symlink, a sensitive file or an untrusted URL must stop the run instead
+    of being recorded as ``unavailable`` evidence the reviewer might never notice.
+    """
+
+
 class CheckResult(BaseModel):
     """One read-only check result with evidence or an explicit unavailable state."""
 
@@ -61,24 +70,28 @@ def _is_sensitive(relative: Path) -> bool:
 
 
 def assert_within_root(path: str, root: Path) -> Path:
-    """Resolve a user path and reject escapes, symlinks and sensitive names."""
+    """Resolve a user path and reject escapes, symlinks and sensitive names.
+
+    Raises:
+        CheckPolicyError: The path violates the read-only state-root policy.
+    """
     if not path or path.startswith('/'):
-        raise ValueError('path must be relative to the project root')
+        raise CheckPolicyError('path must be relative to the project root')
     if '..' in Path(path).parts:
-        raise ValueError('path outside root')
+        raise CheckPolicyError('path outside root')
     root_resolved = root.resolve()
     candidate = root_resolved / path
     for parent in (candidate, *candidate.parents):
         if parent == root_resolved:
             break
         if parent.is_symlink():
-            raise ValueError('path must not be a symlink')
+            raise CheckPolicyError('path must not be a symlink')
     resolved = candidate.resolve()
     if os.path.commonpath([str(root_resolved), str(resolved)]) != str(root_resolved):
-        raise ValueError('path outside root')
+        raise CheckPolicyError('path outside root')
     relative = resolved.relative_to(root_resolved)
     if _is_sensitive(relative):
-        raise ValueError('sensitive path denied')
+        raise CheckPolicyError('sensitive path denied')
     return resolved
 
 
@@ -266,7 +279,7 @@ def handle_sqlite(check: CheckSpec, root: Path, _: tuple[str, ...], started: flo
 def handle_http(check: CheckSpec, _: Path, prefixes: tuple[str, ...], started: float) -> CheckResult:
     """Send one read-only HTTP request and compare its status."""
     if not _url_allowed(check.url, prefixes):
-        raise ValueError('http url is not allowed')
+        raise CheckPolicyError('http url is not allowed')
     response = requests.request(check.method, check.url, timeout=10, allow_redirects=False)
     return CheckResult(
         check_id=check.id,
@@ -283,7 +296,7 @@ def handle_http(check: CheckSpec, _: Path, prefixes: tuple[str, ...], started: f
 def handle_http_json(check: CheckSpec, _: Path, prefixes: tuple[str, ...], started: float) -> CheckResult:
     """Fetch a read-only JSON endpoint and compare a dotted path value."""
     if not _url_allowed(check.url, prefixes):
-        raise ValueError('http url is not allowed')
+        raise CheckPolicyError('http url is not allowed')
     response = requests.get(check.url, timeout=10, allow_redirects=False)
     response.raise_for_status()
     try:
@@ -330,6 +343,10 @@ def _run_check(check: CheckSpec, root: Path, allowed_http_prefixes: tuple[str, .
         if handler is None:
             raise ValueError(f'unsupported check type: {check.type}')
         return handler(check, root, allowed_http_prefixes, started)
+    except CheckPolicyError:
+        # A rejected path, symlink or URL is a configuration error. Recording it as missing
+        # evidence would let a policy violation slip into the review queue unremarked.
+        raise
     except Exception as exc:
         return CheckResult(
             check_id=check.id,
@@ -352,6 +369,7 @@ def run_checks(
 
 __all__ = [
     'DEFAULT_HTTP_PREFIXES',
+    'CheckPolicyError',
     'CheckResult',
     'assert_within_root',
     'checks_fingerprint',

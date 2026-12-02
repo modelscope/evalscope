@@ -11,7 +11,7 @@ from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, 
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter
 from evalscope.config import TaskConfig
 from evalscope.project_eval.checks import CheckResult
-from evalscope.project_eval.schema import EvalTask
+from evalscope.project_eval.schema import EvalTask, ProjectEvalRunConfig
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
 
@@ -191,14 +191,30 @@ def test_non_loopback_reset_url_is_rejected() -> None:
 
 
 def test_missing_project_root_with_checks_is_rejected() -> None:
+    """The opt-in core fallback still requires a state root for local checks."""
     turn = AgentTurn(reply='ok', steps=[], trace_available=False)
     adapter = adapter_with(turn)
+    adapter._run_config = lambda: ProjectEvalRunConfig(allow_core_check_fallback=True)
     row = {
         **ROW,
         'checks': [{'id': 'f-1', 'type': 'file_exists', 'path': 'state.json'}],
     }
     with pytest.raises(AgentProtocolError, match='missing project_root'):
         adapter._on_inference(None, adapter.record_to_sample(row))
+
+
+def test_harness_without_check_results_does_not_read_live_state() -> None:
+    """A harness that returns no checks must not credit an earlier run's state."""
+    turn = AgentTurn(reply='ok', steps=[], trace_available=False)
+    adapter = adapter_with(turn)
+    sample = adapter.record_to_sample({
+        **ROW,
+        'checks': [{'id': 'f-1', 'type': 'file_exists', 'path': 'state.json'}],
+    })
+    adapter._on_inference(None, sample)
+    saved = sample.metadata['runtime_checks']
+    assert [result['status'] for result in saved] == ['unavailable']
+    assert 'harness returned no check results' in saved[0]['error']
 
 
 def test_remote_only_checks_do_not_require_project_root() -> None:
@@ -331,3 +347,23 @@ def test_harness_check_results_must_match_task_checks() -> None:
     sample = adapter.record_to_sample(CHECKED_ROW)
     with pytest.raises(AgentProtocolError, match='do not match the task checks'):
         adapter._on_inference(None, sample)
+
+
+def test_core_fallback_opt_in_reads_live_state(tmp_path: Path) -> None:
+    """A run that explicitly opts in keeps the pre-harness behaviour for old integrations."""
+    (tmp_path / 'state.json').write_text(json.dumps({'ok': True}), encoding='utf-8')
+    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
+    adapter._run_config = lambda: ProjectEvalRunConfig(allow_core_check_fallback=True)
+    adapter._client_for = lambda sample: _NoChecksClient()
+    sample = adapter.record_to_sample({
+        **CHECKED_ROW,
+        'checks': [{'id': 'j-1', 'type': 'file_exists', 'path': 'state.json'}],
+    })
+    sample.metadata['project_root'] = str(tmp_path)
+    adapter._on_inference(None, sample)
+    assert sample.metadata['runtime_checks'][0]['status'] == 'passed'
+
+
+class _NoChecksClient:
+    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
+        return AgentTurn(reply='已处理', trace_available=False)

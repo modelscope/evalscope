@@ -111,9 +111,15 @@ predictions/*.jsonl
 否则后一次运行可能读到上一次运行留下的状态并当成自己的结果。EvalScope 只能校验
 返回的 `run_id` 与当前调用一致，无法检查 harness 的状态存储。
 
-Agent 响应没有 `checks` 时，EvalScope 会退回自己按 `project_root` 执行只读检查，
-并打印警告。该回退用于兼容旧接入，但无法隔离不同运行之间的状态，因此优先使用
-harness 形式。`exec.type=http` 使用该回退，因为它的直接请求不携带 `run_id`。
+Agent 响应没有 `checks` 时，对于声明了检查的任务，EvalScope 不会读取实时状态，
+而是把结果记为 `unavailable`，避免后一次运行把上一次运行留下的状态当成自己的结果。
+仍有两类路径会在 EvalScope 内部采集检查：`exec.type=http`（其直接请求不携带
+`run_id`），以及显式设置 `dataset_args.project_eval.allow_core_check_fallback`
+的旧接入。两者都会打印警告，因为核心回退无法隔离不同运行之间的状态。
+
+违反只读策略的检查——路径逃逸 `project_root`、符号链接、敏感文件或不受信任的
+URL——属于配置错误，会中断运行，而不会被记为「证据未采集」，避免策略违规被当成
+一次普通的观测失败。
 
 `judge_definition()` 读取 `metadata.runtime_checks`，不再重新读取实时业务状态。
 缓存 review（包括不带 `rerun_review` 的普通 `use_cache`）只有在 task id 和

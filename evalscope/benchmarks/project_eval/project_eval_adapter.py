@@ -336,7 +336,10 @@ class ProjectEvalAdapter(AgentAdapter):
             if turn.run_id != run_id:
                 raise AgentProtocolError('harness check results are not tied to this run')
             checks = self._validate_harness_checks(task, turn.check_results)
-        else:
+        elif task.exec.type == 'http' or self._run_config().allow_core_check_fallback:
+            # The core fallback reads live state, so it cannot tell this run's observation
+            # from an earlier run's. It stays available only where the harness cannot carry
+            # a run id, or when a run explicitly opts in for a not-yet-migrated harness.
             if task.checks and not self._core_fallback_warned:
                 logger.warning(
                     'project_eval: no harness check results; core read-only checks cannot isolate '
@@ -346,6 +349,20 @@ class ProjectEvalAdapter(AgentAdapter):
             root = self._root_for(task, sample.metadata)
             prefixes = tuple(DEFAULT_HTTP_PREFIXES) + tuple(self._run_config().check_url_prefixes)
             checks = run_checks(task, root, prefixes)
+        elif task.checks:
+            # The task declares end-state checks but the harness returned none. Reading live
+            # state here would credit an earlier run's state to this one, so report the
+            # evidence as uncollected and let the sample stay out of the pass rate.
+            checks = [
+                CheckResult(
+                    check_id=check.id,
+                    status='unavailable',
+                    error='harness returned no check results for this run',
+                )
+                for check in task.checks
+            ]
+        else:
+            checks = []
         sample.metadata[RUNTIME_CHECKS_KEY] = [result.model_dump() for result in checks]
 
         output = ModelOutput.from_content(model=getattr(model, 'name', None) or 'project-eval', content=turn.reply)
