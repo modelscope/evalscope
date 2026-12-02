@@ -8,6 +8,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.judge import JudgeCase, JudgeContext, JudgeDefinition, JudgeRequest, OutputContract, ReducedVerdict
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.metric.scorer import AggScore, SampleScore
+from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
 from evalscope.utils.io_utils import convert_image_base64_format
@@ -140,7 +141,7 @@ SimpleVQA is the first comprehensive multimodal benchmark to evaluate the factua
 - Rich metadata includes language, source, and atomic facts
 """,
         metric_list=['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1'],
-        primary_metric='is_correct',
+        primary_metric=MetricSelector(name='is_correct', aggregation='mean'),
         evaluation_version='v1.1',
         eval_split='test',
         prompt_template='Answer the question:\n\n{question}',

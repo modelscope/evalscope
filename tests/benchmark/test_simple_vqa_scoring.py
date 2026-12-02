@@ -3,6 +3,7 @@
 import pytest
 
 from evalscope.api.metric.scorer import SampleScore, Score
+from evalscope.api.metric.semantics import MetricIdentity
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.simple_vqa.simple_vqa_adapter import SimpleVQAAdapter
 from evalscope.config import TaskConfig
@@ -85,3 +86,18 @@ def test_report_keeps_accuracy_primary_and_exposes_f1() -> None:
     assert metrics['is_correct'].score == pytest.approx(0.25)
     assert metrics['accuracy_given_attempted'].score == pytest.approx(0.5)
     assert metrics['f1'].score == pytest.approx(0.3333)
+
+
+def test_report_selects_mean_accuracy_with_multiple_aggregations() -> None:
+    config = TaskConfig(
+        datasets=['simple_vqa'],
+        judge={'models': [{'model_id': 'scripted'}]},
+        dataset_args={'simple_vqa': {'aggregation': 'mean_and_pass_at_k'}},
+        repeats=2,
+    )
+    adapter = get_benchmark('simple_vqa', config)
+    aggregates = adapter.aggregate_scores([_score(i // 2, verdict) for i, verdict in enumerate('AABB')])
+
+    report = adapter._on_generate_report({'test': aggregates}, model_name='mock')
+
+    assert report.primary_metric_identity == MetricIdentity(name='is_correct', aggregation='mean')
