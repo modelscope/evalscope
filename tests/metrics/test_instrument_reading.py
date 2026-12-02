@@ -37,9 +37,20 @@ def score_answer(name: str, prediction: str, target: str = '', metadata: dict[st
         ('105.01', '100', 0),
         ('95', '100', 1),
         ('94.99', '100', 0),
+        ('0.95', '1', 1),
+        ('1.05', '1', 1),
+        ('0.5985', '0.57', 1),
+        ('-1.05', '-1', 1),
+        ('94.999999999999999999999999999999', '100', 0),
+        ('105.000000000000000000000000000001', '100', 0),
         ('-105', '-100', 1),
         ('18%', '0.18', 1),
+        ('10.5%', '0.1', 1),
+        ('0.0095', '1%', 1),
         ('10', '10%', 0),
+        ('NaN', 'NaN', 0),
+        ('inf', 'inf', 0),
+        ('1__0', '10', 0),
         ('blue', 'Blue', 1),
         ('red', 'Blue', 0),
     ],
@@ -48,6 +59,13 @@ def test_chartqa_zero_and_existing_relaxed_rules(prediction: str, target: str, e
     score = score_answer('chartqa', f'ANSWER: {prediction}', target)
     assert score.status is ScoreStatus.SUCCESS
     assert score.value == {'relaxed_acc': expected}
+
+
+def test_chartqa_custom_relative_tolerance() -> None:
+    from evalscope.benchmarks.chartqa.utils import relaxed_correctness
+
+    assert relaxed_correctness('1.1', '1', max_relative_change=0.1)
+    assert not relaxed_correctness('1.1000000000000001', '1', max_relative_change=0.1)
 
 
 @pytest.mark.parametrize(
