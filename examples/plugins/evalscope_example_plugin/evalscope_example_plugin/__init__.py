@@ -5,8 +5,6 @@ Importing this module registers, through the existing EvalScope decorators:
 - model API ``example_arith_api`` (``evalscope eval --eval-type``)
 - benchmark ``example_arith`` (``evalscope eval --datasets``)
 - metric ``example_numeric_match`` (used by the ``example_arith`` benchmark)
-- perf API protocol ``example_arith`` (``evalscope perf --api``)
-- perf dataset ``example_arith_prompts`` (``evalscope perf --dataset``)
 
 All of them talk to the toy HTTP endpoint in :mod:`evalscope_example_plugin.server`, which speaks
 a small non-OpenAI "arith" protocol.
@@ -15,13 +13,8 @@ a small non-OpenAI "arith" protocol.
 import json
 import os
 import re
-import sys
-import time
-import traceback
 import urllib.request
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
-
-import aiohttp
+from typing import Any, Dict, List, Optional
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
@@ -32,14 +25,8 @@ from evalscope.api.model.model_output import ModelUsage
 from evalscope.api.registry import register_benchmark, register_metric, register_model_api
 from evalscope.api.tool import ToolChoice, ToolInfo
 from evalscope.constants import Tags
-from evalscope.perf.arguments import Arguments
-from evalscope.perf.plugin.api.base import ApiPluginBase
-from evalscope.perf.plugin.datasets.base import DatasetPluginBase
-from evalscope.perf.plugin.registry import register_api, register_dataset
-from evalscope.perf.utils.benchmark_util import BenchmarkData
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
-DATA_FILE = os.path.join(DATA_DIR, 'test.jsonl')
 
 
 # --- Model API: one request per sample, no retries; raw response and request id kept in metadata.
@@ -145,66 +132,3 @@ A 20-question arithmetic set that demonstrates a benchmark shipped by an EvalSco
 class ExampleArithAdapter(DefaultDataAdapter):
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         return Sample(input=record['question'], target=record['answer'])
-
-
-# --- Perf API protocol and perf dataset for the same endpoint.
-
-
-@register_api('example_arith')
-class ExampleArithPerfPlugin(ApiPluginBase):
-    """Sends ``{"model", "prompt", "max_tokens"}`` and reads ``{"text", "usage"}`` back."""
-
-    def build_request(self, messages: Union[List[Dict], str], param: Optional[Arguments] = None) -> Dict:
-        param = param or self.param
-        if isinstance(messages, str):
-            prompt = messages
-        else:
-            prompt = '\n'.join(str(message.get('content', '')) for message in messages)
-        body: Dict[str, Any] = {'model': param.model, 'prompt': prompt}
-        if isinstance(param.max_tokens, int):
-            body['max_tokens'] = param.max_tokens
-        return body
-
-    def parse_responses(self, responses: List[Dict], request: str = None, **kwargs: Any) -> Tuple[int, int]:
-        usage = (responses[-1] if responses else {}).get('usage', {})
-        return usage.get('input_tokens', 0), usage.get('output_tokens', 0)
-
-    async def process_request(
-        self, client_session: aiohttp.ClientSession, url: str, headers: Dict, body: Dict
-    ) -> BenchmarkData:
-        output = BenchmarkData()
-        output.request = json.dumps(body, ensure_ascii=False)
-        start = time.perf_counter()
-        output.start_time = start
-        try:
-            async with client_session.post(url, json=body, headers=headers) as response:
-                if response.status != 200:
-                    output.status_code = response.status
-                    output.error = await response.text()
-                else:
-                    payload = await response.json()
-                    output.response_messages.append(payload)
-                    output.generated_text = payload.get('text', '')
-                    output.prompt_tokens, output.completion_tokens = self.parse_responses([payload])
-                    output.success = True
-        except Exception:
-            output.error = ''.join(traceback.format_exception(*sys.exc_info()))
-        output.completed_time = time.perf_counter()
-        output.query_latency = output.completed_time - start
-        # The protocol is not streamed, so the first output arrives with the whole response.
-        output.first_chunk_latency = output.query_latency
-        return output
-
-
-@register_dataset('example_arith_prompts')
-class ExampleArithPrompts(DatasetPluginBase):
-    """Questions from the plugin's bundled arithmetic set, one request each."""
-
-    requires_model = True
-
-    def build_messages(self) -> Iterator[List[Dict]]:
-        with open(DATA_FILE, 'r', encoding='utf-8') as f:
-            for line in f:
-                messages = self.prepare_messages(json.loads(line)['question'])
-                if messages is not None:
-                    yield messages

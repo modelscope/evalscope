@@ -72,7 +72,7 @@ def fake_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Fa
         importlib.invalidate_caches()
 
 
-#: Source of a plugin that registers one component of every kind the dashboard offers.
+#: Source of a plugin that registers a model API, a metric and a benchmark using it.
 FULL_PLUGIN = '''
 from typing import List
 
@@ -81,8 +81,6 @@ from evalscope.api.dataset import Sample
 from evalscope.api.metric import Metric
 from evalscope.api.registry import register_benchmark, register_metric, register_model_api
 from evalscope.models.mockllm import MockLLM
-from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
-from evalscope.perf.plugin.registry import register_api
 
 
 @register_model_api('{prefix}_model_api')
@@ -109,11 +107,6 @@ class FakeMetric(Metric):
 class FakeAdapter(DefaultDataAdapter):
     def record_to_sample(self, record) -> Sample:
         return Sample(input=record['q'], target=record['a'])
-
-
-@register_api('{prefix}_perf_api')
-class FakePerfPlugin(OpenaiPlugin):
-    pass
 '''
 
 

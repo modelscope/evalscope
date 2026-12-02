@@ -23,7 +23,7 @@ from evalscope.constants import (
     JudgeStrategy,
     ModelTask,
 )
-from evalscope.plugins import load_plugins, normalize_plugin_names, plugin_records
+from evalscope.plugins import loaded_plugin_records
 from evalscope.utils.argument_utils import BaseArgument, parse_int_or_float
 from evalscope.utils.deprecation_utils import deprecated_warning
 from evalscope.utils.import_utils import check_import
@@ -389,31 +389,10 @@ class TaskConfig(BaseArgument):
     it. ``dict`` inputs accept ``{'mode': 'external',
     'framework': 'claude-code'}`` style payloads."""
 
-    plugins: List[str] = Field(default_factory=list)
-    """Installed plugins to load before the run, by entry point name in the ``evalscope.plugins``
-    group. Loading a plugin runs its ``register_*`` decorators; the registered model APIs,
-    benchmarks and metrics are then selected with ``eval_type``, ``datasets`` and benchmark
-    ``metric_list`` as usual. The package name and version of each plugin are recorded in
-    ``task_config.yaml`` under ``plugin_packages``."""
-
     evalscope_version: Optional[str] = _evalscope_version
     """EvalScope version used for the evaluation."""
 
     # --- Field validators (single-field logic) ---
-
-    @model_validator(mode='before')
-    @classmethod
-    def _load_plugins_first(cls, data: Any) -> Any:
-        # Field validators such as ``agent_config`` resolve names a plugin may register (an external
-        # agent runner, for example), so plugins must load before any field is validated.
-        if isinstance(data, dict) and data.get('plugins'):
-            load_plugins(normalize_plugin_names(data['plugins']))
-        return data
-
-    @field_validator('plugins', mode='before')
-    @classmethod
-    def _normalize_plugins(cls, v: Any) -> List[str]:
-        return normalize_plugin_names(v)
 
     @field_validator('repeats', mode='before')
     @classmethod
@@ -843,8 +822,10 @@ class TaskConfig(BaseArgument):
         try:
             logger.info(f'Dump task config to {task_cfg_file}')
             payload = self.to_dict()
-            if self.plugins:
-                payload['plugin_packages'] = plugin_records(self.plugins)
+            # Plugins loaded in this process can affect the run, so record their package versions.
+            plugin_packages = loaded_plugin_records()
+            if plugin_packages:
+                payload['plugin_packages'] = plugin_packages
             if generated_metadata:
                 payload.update(generated_metadata)
             os.makedirs(output_dir, exist_ok=True)
@@ -859,13 +840,6 @@ class TaskConfig(BaseArgument):
 
     def to_dict(self) -> dict:
         return self._serialize('yaml')
-
-    def plugin_identities(self) -> List[Dict[str, Any]]:
-        """Return the name, distribution and version of each enabled plugin, used in cache identities."""
-        return [
-            {'name': record['name'], 'distribution': record['distribution'], 'version': record['version']}
-            for record in plugin_records(self.plugins)
-        ]
 
 
 def _strip_generated_evaluation_metadata(task_cfg: Dict[str, Any]) -> Dict[str, Any]:

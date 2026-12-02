@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 from pydantic import BaseModel, Field
 
 from evalscope.api.model.generate_config import GenerateConfig
+from evalscope.plugins import loaded_plugin_identities
 
 if TYPE_CHECKING:
     from evalscope.api.benchmark import BenchmarkMeta, DataAdapter
@@ -374,11 +375,12 @@ def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
 
 def _fingerprint_task_config(task_config: 'TaskConfig') -> Dict[str, Any]:
     result = _fingerprint_task_mapping(task_config.to_dict())
-    # A plugin can replace the model API, benchmark, metric or filters a run uses, so cached
-    # predictions must not be reused across plugin versions. The key is added only when plugins
-    # are enabled, so fingerprints of plugin-free runs are unchanged.
-    if task_config.plugins:
-        result['plugins'] = task_config.plugin_identities()
+    # A plugin loaded in this process can replace the model API, benchmark, metric or filters a
+    # run uses, so cached predictions must not be reused across plugin versions. The key is added
+    # only when plugins are loaded, so fingerprints of plugin-free runs are unchanged.
+    plugins = loaded_plugin_identities()
+    if plugins:
+        result['plugins'] = plugins
     return result
 
 

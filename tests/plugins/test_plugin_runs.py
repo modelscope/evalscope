@@ -1,10 +1,9 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
-"""Running with plugins: TaskConfig / perf Arguments, run records, spawned workers, cache identity
-across plugin upgrades, and end-to-end runs of the example plugin in ``examples/plugins``."""
+"""Running with plugins loaded at process startup: run records, cache identity across plugin
+upgrades, and end-to-end runs of the example plugin in ``examples/plugins``."""
 
 import json
 import os
-import pickle
 import shutil
 import subprocess
 import sys
@@ -15,34 +14,55 @@ from typing import Iterator
 
 import pytest
 
-from evalscope import plugins
-from evalscope.api.registry import MODEL_APIS
 from evalscope.config import TaskConfig, parse_task_config
-from evalscope.perf.arguments import Arguments as PerfArguments
+from evalscope.evaluation_versioning import _fingerprint_task_config
+from evalscope.plugins import load_plugins
 from evalscope.run import run_task
 from evalscope.utils.io_utils import yaml_to_dict
 
 from .conftest import full_plugin_source
 
 
-def test_task_config_loads_plugins_and_records_versions(fake_plugins, tmp_path: Path) -> None:
+def _config(**overrides: object) -> TaskConfig:
+    return TaskConfig(**{'model': 'dummy', 'eval_type': 'mock_llm', 'datasets': ['gsm8k'], **overrides})
+
+
+def test_run_records_the_loaded_plugins(fake_plugins, tmp_path: Path) -> None:
     prefix = fake_plugins.prefix
     fake_plugins.install('company-audit', full_plugin_source(prefix), distribution='company-audit', version='0.4.2')
+    load_plugins(['company-audit'])
 
-    config = TaskConfig(
-        plugins='company-audit', model='dummy', eval_type=f'{prefix}_model_api', datasets=[f'{prefix}_benchmark']
-    )
-    config.dump_yaml(str(tmp_path))
+    _config(eval_type=f'{prefix}_model_api', datasets=[f'{prefix}_benchmark']).dump_yaml(str(tmp_path))
 
     snapshot = yaml_to_dict(str(tmp_path / 'task_config.yaml'))
-    assert snapshot['plugins'] == ['company-audit']
     [record] = snapshot['plugin_packages']
     assert record['name'] == 'company-audit'
     assert record['distribution'] == 'company-audit'
     assert record['version'] == '0.4.2'
     assert record['registrations']['model_api'] == [f'{prefix}_model_api']
     # The recorded snapshot can be re-run as a config; the generated record is not an input field.
-    assert parse_task_config(snapshot).plugins == ['company-audit']
+    assert parse_task_config(snapshot).eval_type == f'{prefix}_model_api'
+
+
+def test_run_without_plugins_records_none(fake_plugins, tmp_path: Path) -> None:
+    _config().dump_yaml(str(tmp_path))
+
+    snapshot = yaml_to_dict(str(tmp_path / 'task_config.yaml'))
+    assert 'plugin_packages' not in snapshot
+    assert 'plugins' not in _fingerprint_task_config(_config())
+
+
+def test_cache_identity_follows_the_loaded_plugins(fake_plugins) -> None:
+    fake_plugins.install('company-audit', full_plugin_source(fake_plugins.prefix), version='0.4.2')
+    config = _config()
+    without_plugin = _fingerprint_task_config(config)
+
+    load_plugins(['company-audit'])
+    with_plugin = _fingerprint_task_config(config)
+
+    # The same config gets a different identity once a plugin is loaded in the process.
+    assert with_plugin['plugins'] == [{'name': 'company-audit', 'distribution': 'fake-plugin', 'version': '0.4.2'}]
+    assert {key: value for key, value in with_plugin.items() if key != 'plugins'} == without_plugin
 
 
 def test_task_config_resolves_agent_runner_registered_by_plugin(fake_plugins) -> None:
@@ -63,92 +83,11 @@ class FakeRunner(AgentRunner):
         return None
 """,
     )
+    load_plugins(['runner-plugin'])
 
-    # Nothing preloads the plugin: agent_config is validated against the runner registry, so the
-    # plugin must load before the field validators run.
-    config = TaskConfig(
-        plugins=['runner-plugin'],
-        model='dummy',
-        eval_type='mock_llm',
-        datasets=['gsm8k'],
-        agent_config={'mode': 'external', 'framework': f'{prefix}-runner'},
-    )
+    config = _config(agent_config={'mode': 'external', 'framework': f'{prefix}-runner'})
 
     assert config.agent_config.framework == f'{prefix}-runner'
-    assert [info.name for info in plugins.loaded_plugins()] == ['runner-plugin']
-
-
-def test_perf_arguments_resolve_dataset_registered_by_plugin(fake_plugins) -> None:
-    prefix = fake_plugins.prefix
-    fake_plugins.install(
-        'dataset-plugin',
-        f"""
-from evalscope.perf.plugin.datasets.base import DatasetPluginBase
-from evalscope.perf.plugin.registry import register_dataset
-
-
-@register_dataset('{prefix}_dataset')
-class ModelInRequestDataset(DatasetPluginBase):
-    requires_model = False
-
-    def build_messages(self):
-        yield {{'model': 'from-request', 'messages': []}}
-""",
-    )
-
-    # Without --model, validation asks the plugin's dataset whether a model is required.
-    args = PerfArguments(plugins=['dataset-plugin'], dataset=f'{prefix}_dataset', url='http://127.0.0.1:8000/v1')
-
-    assert args.model is None
-
-
-def test_task_config_without_plugins_records_nothing(tmp_path: Path) -> None:
-    TaskConfig(model='dummy', eval_type='mock_llm', datasets=['gsm8k']).dump_yaml(str(tmp_path))
-
-    snapshot = yaml_to_dict(str(tmp_path / 'task_config.yaml'))
-    assert snapshot['plugins'] == []
-    assert 'plugin_packages' not in snapshot
-
-
-def test_perf_arguments_load_plugins_and_record_versions(fake_plugins) -> None:
-    prefix = fake_plugins.prefix
-    fake_plugins.install('company-audit', full_plugin_source(prefix), distribution='company-audit', version='0.4.2')
-
-    args = PerfArguments(
-        plugins=['company-audit'], model='dummy', api=f'{prefix}_perf_api', url='http://127.0.0.1:8000/v1/chat'
-    )
-    record = args.to_dict()
-
-    assert record['plugins'] == ['company-audit']
-    assert record['plugin_packages'][0]['version'] == '0.4.2'
-    assert record['plugin_packages'][0]['registrations']['perf_api'] == [f'{prefix}_perf_api']
-    assert 'plugin_packages' not in PerfArguments(model='dummy', url='http://127.0.0.1:8000/v1').to_dict()
-    # A recorded benchmark_args.json can be replayed as input.
-    assert PerfArguments(**record).plugins == ['company-audit']
-
-
-def test_unpickled_config_reloads_plugins_in_a_fresh_worker(fake_plugins, monkeypatch: pytest.MonkeyPatch) -> None:
-    prefix = fake_plugins.prefix
-    fake_plugins.install('company-audit', full_plugin_source(prefix))
-    config = TaskConfig(
-        plugins=['company-audit'], model='dummy', eval_type=f'{prefix}_model_api', datasets=['gsm8k'], dry_run=True
-    )
-    payload = pickle.dumps(config)
-
-    # Simulate a spawned worker: nothing is loaded and unpickling skips TaskConfig validation.
-    tracked = plugins._tracked_registries()
-    for kind, mapping in tracked:
-        for key in [key for key in dict.keys(mapping) if key.startswith(prefix)]:
-            dict.__delitem__(mapping, key)
-    monkeypatch.setattr(plugins, '_loaded', {})
-    for name in [name for name in list(__import__('sys').modules) if name.startswith(prefix)]:
-        __import__('sys').modules.pop(name)
-    assert f'{prefix}_model_api' not in MODEL_APIS
-
-    run_task(pickle.loads(payload))
-
-    assert f'{prefix}_model_api' in MODEL_APIS
-    assert [info.name for info in plugins.loaded_plugins()] == ['company-audit']
 
 
 # --- Plugin upgrades and the evaluation cache
@@ -195,11 +134,13 @@ class VersionedAdapter(DefaultDataAdapter):
 RUN_SCRIPT = """
 import json, sys
 from evalscope import TaskConfig, run_task
+from evalscope.plugins import load_plugins
 
 work_dir, use_cache = sys.argv[1], sys.argv[2] or None
+load_plugins(['versioned'])
 try:
     result = run_task(TaskConfig(
-        plugins=['versioned'], eval_type='versioned_api', model='versioned-model',
+        eval_type='versioned_api', model='versioned-model',
         datasets=['versioned_bench'], work_dir=work_dir, no_timestamp=True, use_cache=use_cache,
     ))
 except ValueError as e:
@@ -305,21 +246,21 @@ def arith_endpoint(example_plugin: str) -> Iterator[str]:
         server.server_close()
 
 
-def test_example_plugin_runs_an_evaluation(example_plugin: str, arith_endpoint: str, tmp_path: Path) -> None:
-    from evalscope.run import run_task
-
-    result = run_task(
-        TaskConfig(
-            plugins=[example_plugin],
-            eval_type='example_arith_api',
-            model='arith-demo',
-            api_url=arith_endpoint,
-            datasets=['example_arith'],
-            limit=5,
-            work_dir=str(tmp_path),
-            no_timestamp=True,
-        )
+def _example_config(endpoint: str, work_dir: Path) -> TaskConfig:
+    return TaskConfig(
+        eval_type='example_arith_api',
+        model='arith-demo',
+        api_url=endpoint,
+        datasets=['example_arith'],
+        limit=5,
+        work_dir=str(work_dir),
+        no_timestamp=True,
     )
+
+
+def test_example_plugin_runs_an_evaluation(example_plugin: str, arith_endpoint: str, tmp_path: Path) -> None:
+    load_plugins([example_plugin])
+    result = run_task(_example_config(arith_endpoint, tmp_path))
 
     report = result['example_arith']
     assert report.metrics[0].name.startswith('example_numeric_match')
@@ -332,25 +273,18 @@ def test_example_plugin_runs_an_evaluation(example_plugin: str, arith_endpoint: 
     assert snapshot['plugin_packages'][0]['version'] == '0.1.0'
 
 
-def test_example_plugin_runs_a_perf_benchmark(example_plugin: str, arith_endpoint: str, tmp_path: Path) -> None:
-    from evalscope.perf.main import run_perf_benchmark
+def test_later_runs_in_the_process_record_the_loaded_plugin(
+    example_plugin: str, arith_endpoint: str, tmp_path: Path
+) -> None:
+    # Registrations cannot be undone, so a second run in the same process still uses the plugin's
+    # benchmark; its record and cache identity must say so.
+    load_plugins([example_plugin])
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    run_task(_example_config(arith_endpoint, first))
+    run_task(_example_config(arith_endpoint, second))
 
-    results = run_perf_benchmark(
-        PerfArguments(
-            plugins=[example_plugin],
-            api='example_arith',
-            dataset='example_arith_prompts',
-            model='arith-demo',
-            url=f'{arith_endpoint}/arith',
-            parallel=[1],
-            number=[4],
-            outputs_dir=str(tmp_path),
-            no_test_connection=True,
-        )
-    )
-
-    [run] = results.values()
-    assert run['metrics'].succeed_requests == 4
-    [args_file] = list(tmp_path.rglob('benchmark_args.json'))
-    record = json.loads(args_file.read_text())
-    assert record['plugin_packages'][0]['registrations']['perf_api'] == ['example_arith']
+    snapshots = [yaml_to_dict(str(run / 'configs' / 'task_config.yaml')) for run in (first, second)]
+    for snapshot in snapshots:
+        assert [record['version'] for record in snapshot['plugin_packages']] == ['0.1.0']
+    fingerprints = [snapshot['evaluation_identity']['benchmarks']['example_arith']['fingerprint'] for snapshot in snapshots]
+    assert fingerprints[0] == fingerprints[1]

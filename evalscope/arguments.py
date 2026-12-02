@@ -67,8 +67,9 @@ def check_eval_type(eval_type: Optional[str]) -> None:
         return
     choices = ', '.join(repr(name) for name in MODEL_APIS.list_keys())
     raise ValueError(
-        f'argument --eval-type: invalid choice: {eval_type!r} (choose from {choices}, or enable the plugin that registers it with --plugin)'
-    )  # noqa: E501
+        f'argument --eval-type: invalid choice: {eval_type!r} '
+        f'(choose from {choices}, or enable the plugin that registers it with --plugin)'
+    )
 
 
 def add_argument(parser: argparse.ArgumentParser):

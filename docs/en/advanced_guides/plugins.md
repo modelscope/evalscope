@@ -1,8 +1,8 @@
 # Plugins
 
-A plugin is a separately installed Python package that adds model APIs, benchmarks, metrics,
-perf API protocols or perf datasets with the existing `register_*` decorators. It works in
-`evalscope eval`, `evalscope perf` and `evalscope service` without forking EvalScope.
+A plugin is a separately installed Python package that adds model APIs, benchmarks, metrics or
+filters to native evaluation with the existing `register_*` decorators. It works with the stock
+`evalscope eval` command and the Python API without forking EvalScope.
 
 ## Declare a plugin
 
@@ -17,57 +17,51 @@ company-audit = "company_audit.evalscope_plugin"
 
 ```python
 # company_audit/evalscope_plugin.py
-from . import benchmarks, metrics, model_api, perf_api  # each module uses @register_* decorators
+from . import benchmarks, metrics, model_api  # each module uses @register_* decorators
 ```
 
 Installing the package does not change EvalScope's behavior: a plugin is imported only when it is
 enabled by its entry point name.
 
-## Enable it
+## Enable it when the process starts
 
 ```bash
 evalscope eval --plugin company-audit --eval-type company_api --datasets company_bench ...
-evalscope perf --plugin company-audit --api company_protocol ...
 ```
 
-`--plugin` can be repeated or followed by several names. In Python, use `TaskConfig(plugins=[...])`
-or perf `Arguments(plugins=[...])`. What the plugin registers is still selected with `--eval-type`,
-`--datasets`, `--api` and `--dataset`.
+`--plugin` can be repeated or followed by several names. In Python, load plugins once before
+running tasks:
+
+```python
+from evalscope import TaskConfig, run_task
+from evalscope.plugins import load_plugins
+
+load_plugins(['company-audit'])
+run_task(TaskConfig(eval_type='company_api', datasets=['company_bench'], ...))
+```
+
+What the plugin registers is still selected with `--eval-type`, `--datasets` and the benchmark's
+metrics. Registrations cannot be undone, so every later run in the same process uses the loaded
+plugins.
 
 ## Errors
 
 - An enabled name that no installed package provides stops the run and lists the installed plugins.
 - A plugin that fails to import stops the run. The error names the plugin, its package and version,
-  and the original exception; anything it registered before failing is removed.
+  and the original exception; anything it registered before failing is removed, while built-in
+  entries that its imports registered are kept.
 - A plugin that registers a name that is already registered (built-in or from another plugin)
-  stops the run with a conflict error naming the registry and the name. This also applies to perf
-  API protocols and datasets, which are otherwise overwritten silently.
+  stops the run with a conflict error naming the registry and the name.
 
 ## Reproducibility
 
-Each run records the enabled plugins with their package name, version and registered names under
-`plugin_packages`: in `configs/task_config.yaml` for evaluations and in `benchmark_args.json` for
-perf runs. The log also contains a `Using plugin ...` line.
-
-## Service and dashboard
-
-The operator chooses the plugins when starting the service:
-
-```bash
-evalscope service --plugin company-audit
-```
-
-They are loaded at startup, so a broken plugin prevents the service from starting. Requests are
-validated against the built-in names plus those of the enabled plugins, and every task worker loads
-the same plugins. A request may not enable other plugins. `GET /api/v1/plugins` lists the enabled
-plugins and what they registered.
-
-In the dashboard, the evaluation form offers the enabled plugins' model APIs under
-*Plugin model API*, the perf form offers their protocols under *Plugin API protocol*, and plugin
-benchmarks appear in the dataset suggestions and the benchmark list.
+Each run records the plugins loaded in the process, with their package name, version and
+registered names, under `plugin_packages` in `configs/task_config.yaml`. The log also contains a
+`Using plugin ...` line. The cache identity includes the loaded plugin versions, so `use_cache`
+refuses predictions made with another version unless `rerun_review=True` explicitly reuses them.
 
 ## Example
 
 [`examples/plugins/evalscope_example_plugin`](https://github.com/modelscope/evalscope/tree/main/examples/plugins/evalscope_example_plugin)
-registers a model API, a benchmark, a metric, a perf API protocol and a perf dataset, and ships a
-toy endpoint so that every command in its README runs locally.
+registers a model API, a benchmark and a metric, and ships a toy endpoint so that every command in
+its README runs locally.

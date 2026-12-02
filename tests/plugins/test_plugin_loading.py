@@ -14,8 +14,6 @@ import pytest
 from evalscope import plugins
 from evalscope.api.registry import BENCHMARK_REGISTRY, METRIC_REGISTRY, MODEL_APIS
 from evalscope.arguments import check_eval_type
-from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
-from evalscope.perf.plugin.registry import ApiRegistry
 from evalscope.plugins import (
     PluginConflictError,
     PluginLoadError,
@@ -46,12 +44,10 @@ def test_installed_plugin_is_imported_only_when_enabled(fake_plugins) -> None:
         'benchmark': [f'{prefix}_benchmark'],
         'model_api': [f'{prefix}_model_api'],
         'metric': [f'{prefix}_metric'],
-        'perf_api': [f'{prefix}_perf_api'],
     }
     assert f'{prefix}_model_api' in MODEL_APIS
     assert f'{prefix}_metric' in METRIC_REGISTRY
     assert BENCHMARK_REGISTRY.is_registered(f'{prefix}_benchmark')
-    assert ApiRegistry.get_class(f'{prefix}_perf_api').__module__ == module
 
 
 def test_other_installed_plugins_stay_unloaded(fake_plugins) -> None:
@@ -100,10 +96,8 @@ def test_import_failure_is_reported_and_rolled_back(fake_plugins) -> None:
         'broken',
         f"""
 from evalscope.api.registry import register_model_api
-from evalscope.perf.plugin.registry import register_dataset
 
 register_model_api('{prefix}_partial')(object)
-register_dataset('{prefix}_partial_dataset')(object)
 raise RuntimeError('missing provider SDK')
 """,
         distribution='broken-plugin',
@@ -129,10 +123,8 @@ raise RuntimeError('missing provider SDK')
          "Model API 'openai_api' is already registered"),
         ("from evalscope.api.registry import register_metric\nregister_metric(name='acc')(object)\n",
          "Metric 'acc' is already registered"),
-        ("from evalscope.perf.plugin.registry import register_api\nregister_api('openai')(object)\n",
-         "perf_api 'openai'"),
     ],
-    ids=['model-api', 'metric', 'perf-api'],
+    ids=['model-api', 'metric'],
 )
 def test_name_conflict_with_builtin_is_rejected(fake_plugins, source: str, expected: str) -> None:
     fake_plugins.install('clashing', source, distribution='clashing-plugin', version='1.0.0')
@@ -141,7 +133,8 @@ def test_name_conflict_with_builtin_is_rejected(fake_plugins, source: str, expec
         load_plugins(['clashing'])
 
     assert "plugin 'clashing' (clashing-plugin 1.0.0" in str(excinfo.value)
-    assert ApiRegistry.get_class('openai') is OpenaiPlugin
+    assert MODEL_APIS['openai_api'].__module__.startswith('evalscope.')
+    assert METRIC_REGISTRY['acc'].__module__.startswith('evalscope.')
 
 
 def test_benchmark_conflict_with_builtin_is_rejected(fake_plugins) -> None:
@@ -200,15 +193,15 @@ raise RuntimeError('plugin setup failed')
 
 def test_name_conflict_between_plugins_is_rejected(fake_plugins) -> None:
     prefix = fake_plugins.prefix
-    source = f"from evalscope.perf.plugin.registry import register_api\nregister_api('{prefix}_shared')(type('P', (), {{}}))\n"
+    source = f"from evalscope.api.registry import register_model_api\nregister_model_api('{prefix}_shared')(type('P', (), {{}}))\n"
     fake_plugins.install('first', source, distribution='first-plugin')
     fake_plugins.install('second', source, distribution='second-plugin')
 
     load_plugins(['first'])
-    with pytest.raises(PluginConflictError, match=f"perf_api '{prefix}_shared'"):
+    with pytest.raises(PluginConflictError, match=f"Model API '{prefix}_shared' is already registered"):
         load_plugins(['second'])
 
-    assert ApiRegistry.get_class(f'{prefix}_shared').__module__ == fake_plugins.module_name('first')
+    assert MODEL_APIS[f'{prefix}_shared'].__module__ == fake_plugins.module_name('first')
 
 
 def test_entry_point_name_provided_twice_is_ambiguous(fake_plugins) -> None:

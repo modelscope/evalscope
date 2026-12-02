@@ -8,9 +8,13 @@ A plugin is an installed distribution that declares a module in the
     company-audit = "company_audit.evalscope_plugin"
 
 Importing that module runs the existing ``@register_*`` decorators (model APIs,
-benchmarks, metrics, perf API protocols, perf datasets, ...). Nothing is imported
-unless the plugin is enabled by name, e.g. ``evalscope eval --plugin company-audit``
-or ``TaskConfig(plugins=['company-audit'])``.
+benchmarks, metrics, filters, ...). Nothing is imported unless the plugin is enabled
+by name when the process starts: ``evalscope eval --plugin company-audit``, or
+``load_plugins(['company-audit'])`` before ``run_task`` in Python.
+
+Registrations cannot be undone, so every run in the process uses the loaded plugins.
+Run records and cache identities therefore list the plugins actually loaded in the
+process (see :func:`loaded_plugin_records`), not the plugins a run asked for.
 """
 
 import argparse
@@ -48,7 +52,7 @@ class PluginInfo(BaseModel):
     """Version of that distribution."""
 
     registrations: Dict[str, List[str]] = Field(default_factory=dict)
-    """Names registered by the plugin, keyed by registry kind (e.g. ``model_api``, ``perf_api``)."""
+    """Names registered by the plugin, keyed by registry kind (e.g. ``model_api``, ``benchmark``)."""
 
     def describe(self) -> str:
         """Return a one-line identity for logs and error messages."""
@@ -73,7 +77,7 @@ class PluginConflictError(PluginLoadError):
 
 
 def add_plugin_argument(parser: argparse.ArgumentParser) -> None:
-    """Add the repeatable ``--plugin`` option shared by the eval, perf and service commands."""
+    """Add the repeatable ``--plugin`` option of the eval command."""
     parser.add_argument(
         '--plugin',
         dest='plugins',
@@ -122,9 +126,9 @@ def loaded_plugins() -> List[PluginInfo]:
 def load_plugins(names: Union[None, str, Sequence[str]]) -> List[PluginInfo]:
     """Import the named plugins once per process and return their identities.
 
-    Loading is explicit: only the named entry points are imported. A plugin that is
-    already loaded is not imported again, so callers may pass the same names on every
-    run (the service does this in each spawned worker).
+    Loading is explicit: only the named entry points are imported. Call it once when the
+    process starts, before any evaluation. A plugin that is already loaded is not imported
+    again.
 
     Raises:
         PluginNotFoundError: a name is not provided by any installed distribution.
@@ -143,9 +147,16 @@ def load_plugins(names: Union[None, str, Sequence[str]]) -> List[PluginInfo]:
         return [_loaded[name].model_copy(deep=True) for name in names]
 
 
-def plugin_records(names: Union[None, str, Sequence[str]]) -> List[Dict[str, Any]]:
-    """Return JSON-ready identities of the named plugins for run records."""
-    return [info.model_dump(mode='json') for info in load_plugins(names)]
+def loaded_plugin_records() -> List[Dict[str, Any]]:
+    """Return JSON-ready identities of the plugins loaded in this process, for run records."""
+    return [info.model_dump(mode='json') for info in loaded_plugins()]
+
+
+def loaded_plugin_identities() -> List[Dict[str, Optional[str]]]:
+    """Return the name, distribution and version of each loaded plugin, for cache identities."""
+    return [
+        {'name': info.name, 'distribution': info.distribution, 'version': info.version} for info in loaded_plugins()
+    ]
 
 
 # --- internals -------------------------------------------------------------
@@ -204,16 +215,6 @@ def _tracked_registries() -> List[Tuple[str, MutableMapping[str, Any]]]:
         ('agent_runner', registry.RUNNER_REGISTRY),
         ('agent_tool', registry.AGENT_TOOL_REGISTRY),
     ]
-    try:
-        # Importing the package registers the built-in perf plugins first, so that a
-        # plugin re-registering one of their names is reported instead of silently winning.
-        import evalscope.perf.plugin  # noqa: F401
-        from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
-    except ImportError as e:
-        logger.debug(f'Perf registries are unavailable for plugin tracking: {e}')
-    else:
-        tracked.append(('perf_api', ApiRegistry._registry))
-        tracked.append(('perf_dataset', DatasetRegistry._registry))
     return tracked
 
 

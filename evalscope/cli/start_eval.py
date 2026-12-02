@@ -28,7 +28,8 @@ class EvalCMD(CLICommand):
         from evalscope.run import run_task
 
         try:
-            load_plugins(self.args.plugins)
+            # Plugins load once, when the process starts; ``--plugin`` is not a TaskConfig field.
+            load_plugins(vars(self.args).pop('plugins', None))
             check_eval_type(self.args.eval_type)
         except (PluginError, ValueError) as e:
             raise SystemExit(f'evalscope eval: error: {e}') from None
