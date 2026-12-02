@@ -139,8 +139,6 @@ class _Transcript:
             )
 
     def observation(self, call_id: str, value: Any, timestamp: int) -> None:
-        if call_id not in self.calls:
-            raise ValueError(f'Tool result has no recorded call {call_id!r}')
         text = _result_text(value)
         if call_id in self.observations:
             if text != self.observations[call_id].text:

@@ -264,7 +264,7 @@ def test_re_review_uses_complete_saved_evidence(tmp_path: Path) -> None:
         _run(tmp_path, trace, cases, output)
 
 
-def test_re_review_checks_tool_provenance_in_older_predictions(tmp_path: Path) -> None:
+def test_re_review_rejects_tool_evidence_without_a_source_span(tmp_path: Path) -> None:
     trace = _file(tmp_path, _runs())
     assert _run(tmp_path, trace) == 2
     output = tmp_path / 'outputs'
@@ -278,7 +278,7 @@ def test_re_review_checks_tool_provenance_in_older_predictions(tmp_path: Path) -
     trace.unlink()
     review = next((output / 'reviews').rglob('*.jsonl'))
     before = review.read_bytes()
-    with pytest.raises(ValueError, match='Re-import the original OTLP recording'):
+    with pytest.raises(ValueError, match='Tool observation without a recorded source call'):
         _run(tmp_path, trace, cache=output)
     assert review.read_bytes() == before
 
