@@ -720,23 +720,25 @@ class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
                 ed_mean = ed_sum / frag_count
                 cr = counts['cr'][0] / frag_count
                 wac = counts['wac'][0] / counts['wac'][1] if counts['wac'][1] else 0.0
+                # Components with a zero denominator (e.g. WAC over a fragment whose
+                # ground truth has no tokens) contribute nothing and must not be stored:
+                # the corpus aggregation raises on zero denominators. The value side
+                # mirrors this so a token-less sample does not dilute the WAC mean.
+                components = {
+                    'ed': {'numerator': ed_sum, 'denominator': frag_count},
+                    'cr': {'numerator': counts['cr'][0], 'denominator': frag_count},
+                }
+                value = {'ed': ed_mean, 'cr': cr}
+                if counts['wac'][1] > 0:
+                    components['wac'] = {'numerator': counts['wac'][0], 'denominator': counts['wac'][1]}
+                    value['wac'] = wac
                 # No 'overall' component here: the official composite is computed from the
                 # corpus-aggregated ED / CR / WAC by the adapter (see OneIGBenchAdapter).
                 results.append(
                     Score(
-                        value={
-                            'ed': ed_mean,
-                            'cr': cr,
-                            'wac': wac,
-                        },
+                        value=value,
                         metadata={
-                            'corpus_counts': {
-                                'components': {
-                                    'ed': {'numerator': ed_sum, 'denominator': frag_count},
-                                    'cr': {'numerator': counts['cr'][0], 'denominator': frag_count},
-                                    'wac': {'numerator': counts['wac'][0], 'denominator': counts['wac'][1]},
-                                }
-                            },
+                            'corpus_counts': {'components': components},
                             'max_edit_distance': max_ed_used,
                         },
                     )

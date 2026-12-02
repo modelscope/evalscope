@@ -789,6 +789,24 @@ class TestOneIGCorpusAggregation:
         # Official composite: 1 - min(100, 10) * 0.5 * 0.5 / 100 = 0.975.
         assert abs(rows['oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] - 0.975) < 1e-9
 
+    def test_zero_wac_denominator_does_not_abort_aggregation(self):
+        # Reviewer finding: a WAC denominator of 0 (a ground-truth fragment without
+        # tokens) used to abort the whole subset aggregation with a raise.
+        adapter = get_benchmark('oneig_bench')
+        sample_scores = [
+            # Sample 0 has no WAC tokens (no 'wac' component at all).
+            self._sample_score(0, {'ed': {'numerator': 5, 'denominator': 1}, 'cr': {'numerator': 0, 'denominator': 1}}),
+            self._sample_score(1, {'ed': {'numerator': 3, 'denominator': 1}, 'cr': {'numerator': 1, 'denominator': 1}, 'wac': {'numerator': 4, 'denominator': 6}}),
+        ]
+        rows = {a.metric_name + json.dumps(a.dimensions, sort_keys=True): a.score for a in adapter.aggregate_scores(sample_scores)}
+        # Corpus aggregates: ED = 8/2 = 4, CR = 1/2 = 0.5, WAC = 4/6 (from the one sample with tokens).
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)] - 4.0) < 1e-9
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)] - 0.5) < 1e-9
+        assert abs(rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)] - 4 / 6) < 1e-9
+        # Official composite: 1 - min(100, 4) * 0.5 * (1 - 4/6) / 100 = 1 - 4 * 0.5 * 1/3 / 100.
+        expected = 1 - min(100.0, 4.0) * 0.5 * (1 - 4 / 6) / 100.0
+        assert abs(rows['oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] - expected) < 1e-9
+
 
 class TestOneIGFullPipeline:
     """Full flow with the official OneIG metadata (truncated fixture) and scripted judge."""

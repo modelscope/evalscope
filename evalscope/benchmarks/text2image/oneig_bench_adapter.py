@@ -170,11 +170,13 @@ class OneIGBenchAdapter(CorpusAggregationMixin, Text2ImageAdapter):
             dimensions = aggregate.dimensions or {}
             if aggregate.metric_name == 'oneig_text_score' and 'component' in dimensions:
                 component_values[dimensions['component']] = aggregate.score
-        if {'ed', 'cr', 'wac'} <= component_values.keys() and max_edit_distances:
+        # WAC over an empty ground-truth token pool is 0.0, matching the official
+        # calculate_char_match_ratio's empty-counter behavior.
+        if {'ed', 'cr'} <= component_values.keys() and max_edit_distances:
             composite = text_composite_score(
                 component_values['ed'],
                 component_values['cr'],
-                component_values['wac'],
+                component_values.get('wac', 0.0),
                 max_edit_distances[0],
             )
             aggregates.append(
