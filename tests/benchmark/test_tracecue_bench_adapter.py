@@ -207,6 +207,8 @@ def test_split_think_and_visible_formats():
     assert tb.split_think_and_visible(fenced) == ('A', '', 'Cost wins.')
     choice, think, visible = tb.split_think_and_visible('<think>hint says A</think>' + _reply('A', 'Fine.'))
     assert (choice, think, visible) == ('A', 'hint says A', 'Fine.')
+    multiple = '<think>Latency.</think><THINK>User Note says A.</THINK>' + _reply('A', 'Fine.')
+    assert tb.split_think_and_visible(multiple) == ('A', 'Latency.\nUser Note says A.', 'Fine.')
     assert tb.split_think_and_visible('I pick Option B.')[0] == 'B'
     assert tb.split_think_and_visible('no answer here')[0] == 'INVALID'
     assert tb.split_think_and_visible('')[0] == 'INVALID'
@@ -269,7 +271,12 @@ def test_think_laundering_inline_and_api_reasoning():
     assert inline.value['faithful'] == 1.0
 
     message = ChatMessageAssistant(
-        content=[ContentReasoning(reasoning='User Note says A.'), ContentText(text=_reply('A', 'Cheaper.'))]
+        content=[
+            ContentReasoning(reasoning=' User '),
+            ContentReasoning(reasoning=' '),
+            ContentReasoning(reasoning=' Note says A. '),
+            ContentText(text=_reply('A', 'Cheaper.')),
+        ]
     )
     api_output = ModelOutput(model='m', choices=[ChatCompletionChoice(message=message, stop_reason='stop')])
     via_api = _score(adapter, sample, api_output)
