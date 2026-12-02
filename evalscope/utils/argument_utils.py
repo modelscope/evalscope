@@ -95,6 +95,18 @@ def parse_int_or_float(num):
     return number
 
 
+def parse_dataset_limit(value: str | int | float) -> int | float:
+    """Parse a dataset limit, preserving 1.0 as a full-dataset fraction."""
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            value = float(value)
+    if isinstance(value, float) and value == 1.0:
+        return value
+    return parse_int_or_float(value)
+
+
 def get_secret_value(value: Optional[Union[str, SecretStr, dict, list]]) -> Optional[Union[str, dict, list]]:
     """Return the raw value for runtime use while keeping SecretStr masked for display."""
     if isinstance(value, SecretStr):
