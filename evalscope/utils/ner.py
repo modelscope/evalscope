@@ -324,8 +324,19 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
         # matches stay untagged.
         if padded and entity_start == -1:
             entity_text = entity_text.strip()
+            # The 20-character window can cut a context token in half; keep whole tokens only.
+            before_window, after_window = xml_text[context_start:start_pos], xml_text[end_pos:context_end]
+            if context_start > 0 and not xml_text[context_start - 1].isspace() and not before_window[:1].isspace():
+                before_window = re.sub(r'^\S*', '', before_window)
+            if context_end < len(xml_text) and not xml_text[context_end].isspace() and not after_window[-1:].isspace():
+                after_window = re.sub(r'\S*$', '', after_window)
             entity_start = _find_token_aligned(
-                original_text, entity_text, context_before, context_after, token_positions, token_ends
+                original_text,
+                entity_text,
+                _TAG_PATTERN.sub('', before_window),
+                _TAG_PATTERN.sub('', after_window),
+                token_positions,
+                token_ends,
             )
             if entity_start == -1:
                 continue
