@@ -336,6 +336,20 @@ def skip_reason(count: int, files: list[dict], diff: bytes | None) -> str:
     return ''
 
 
+def review_prompt(paths: list[str]) -> str:
+    prompt = Path(__file__).with_name('dsh_review_prompt.md').read_text()
+    if 'evalscope/perf/utils/benchmark_util.py' in paths and any(
+        fnmatchcase(path, 'evalscope/perf/plugin/api/*.py') for path in paths
+    ):
+        prompt += (
+            '\n\nPriority check for this PR: trace each changed response field from the raw service payload through '
+            'the API decoder to the first metric calculation. For changed numeric fields, trace a missing field, '
+            'a measured zero, and a JSON string containing a number. Find the exact runtime check or coercion '
+            'before assuming a type annotation validates service data. Compare the result with the base behavior.'
+        )
+    return prompt
+
+
 def prepare(number: int, sha: str, command: int, directory: Path) -> None:
     pr = current_pr(number, sha)
     if pr is None:
@@ -379,7 +393,7 @@ def prepare(number: int, sha: str, command: int, directory: Path) -> None:
         return
     event = {'repository': pr['base']['repo'], 'action': 'synchronize', 'pull_request': pr}
     (directory / 'pull-request.json').write_text(json.dumps(event))
-    (directory / 'prompt.txt').write_text(Path(__file__).with_name('dsh_review_prompt.md').read_text())
+    (directory / 'prompt.txt').write_text(review_prompt(paths))
     (directory / 'changes.diff').write_bytes(diff)
     (directory / 'ci.json').write_text(json.dumps(ci_evidence(sha, runs), ensure_ascii=False, indent=2))
     output(decision='review')
