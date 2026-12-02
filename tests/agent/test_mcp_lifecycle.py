@@ -160,3 +160,17 @@ class TestMCPToolPagination(unittest.TestCase):
         server._session = make_session('more')
         with self.assertRaisesRegex(RuntimeError, str(MAX_LIST_TOOLS_PAGES)):
             AsyncioLoopRunner.run(server.list_tools(), timeout=10)
+
+    def test_list_tools_repeated_cursor_raises(self) -> None:
+        """A server that repeats a cursor is a discovery error, not a silent partial list."""
+
+        class Session:
+
+            async def list_tools(self, cursor: Optional[str] = None) -> SimpleNamespace:
+                name = 'first' if cursor is None else 'second'
+                return SimpleNamespace(tools=[SimpleNamespace(name=name)], nextCursor='same')
+
+        server = MCPServer(MCPServerConfigHTTP(url='http://mcp.test/mcp'))
+        server._session = Session()
+        with self.assertRaisesRegex(RuntimeError, 'repeated cursor'):
+            AsyncioLoopRunner.run(server.list_tools(), timeout=10)

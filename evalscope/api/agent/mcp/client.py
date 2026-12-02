@@ -134,8 +134,12 @@ class MCPServer:
         tools = list(result.tools)
         seen_cursors = set()
         pages = 1
-        # A repeated cursor would never terminate, so stop there.
-        while result.nextCursor is not None and result.nextCursor not in seen_cursors:
+        while result.nextCursor is not None:
+            if result.nextCursor in seen_cursors:
+                raise RuntimeError(
+                    f'MCPServer[{self.name}]: tools/list repeated cursor {result.nextCursor!r}; '
+                    'the server pagination is broken'
+                )
             # ``cursor=`` was added in mcp 1.9; ``params=`` is missing before 1.18.
             if 'cursor' not in inspect.signature(self._session.list_tools).parameters:
                 logger.warning(f'MCPServer[{self.name}]: upgrade to mcp>=1.9 to list tools beyond the first page')
