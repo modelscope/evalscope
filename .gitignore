@@ -185,3 +185,4 @@ website/.astro/
 # Docker build artifacts (pre-cloned agent sources)
 evalscope/agent/external/dockerfiles/hermes-agent-src/
 evalscope/agent/external/dockerfiles/hermes-install.sh
+tests/benchmark/fixtures/x2i/*.prompts.jsonl
