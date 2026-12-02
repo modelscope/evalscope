@@ -128,6 +128,8 @@ class OpenLoopStrategy(BenchmarkStrategy):
                         )
                     )
                     in_flight.add(task)
+                # Reuse the measured trace window for the phase drain log.
+                deadline = actual_deadline
             elif rate == -1 or n == 0:
                 # Unlimited rate: fire all requests as fast as the loop allows.
                 for request in requests:

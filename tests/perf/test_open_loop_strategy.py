@@ -103,3 +103,39 @@ def test_trace_duration_starts_at_first_measured_dispatch(
     monkeypatch.setattr(open_loop.time, 'perf_counter', perf_counter)
     monkeypatch.setattr(open_loop.asyncio, 'sleep', sleep)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('last_offset', [5.25, 6.0])
+def test_trace_drain_log_uses_measured_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    last_offset: float,
+) -> None:
+    current_time = 0.0
+
+    def perf_counter() -> float:
+        return current_time
+
+    async def sleep(seconds: float) -> None:
+        nonlocal current_time
+        current_time += seconds
+
+    async def request_generator() -> AsyncIterator[Tuple[dict, bool]]:
+        yield {'id': 0, BODY_META_ARRIVAL_OFFSET: 0.0, BODY_META_IS_WARMUP: True}, False
+        yield {'id': 1, BODY_META_ARRIVAL_OFFSET: 5.0}, False
+        yield {'id': 2, BODY_META_ARRIVAL_OFFSET: last_offset}, False
+
+    async def run() -> None:
+        args = Arguments(model='m', api='openai', open_loop=True, rate=1.0, duration=0.5)
+        args.rate = 1.0
+        client = FakeClient()
+        strategy = OpenLoopStrategy(args, None, client, asyncio.Queue(), request_generator())
+        await strategy.run()
+        assert sorted(client.request_ids) == ([0, 1, 2] if last_offset < 5.5 else [0, 1])
+
+    monkeypatch.setattr(open_loop.time, 'perf_counter', perf_counter)
+    monkeypatch.setattr(open_loop.asyncio, 'sleep', sleep)
+    with caplog.at_level('INFO', logger='evalscope'):
+        asyncio.run(run())
+    drain_logs = [record.message for record in caplog.records if 'in-flight request(s)' in record.message]
+    assert bool(drain_logs) == (last_offset >= 5.5)
