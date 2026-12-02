@@ -2117,3 +2117,84 @@ def test_otel_rerun_review_requires_a_full_prediction_cache():
 
     with pytest.raises(OTLPImportError, match='cached prediction for every selected sample'):
         evaluator._collect_work_items({'default': [SimpleNamespace()]})
+
+
+def test_collector_jsonl_file_scores_through_run_task(tmp_path):
+    """A tagged Collector JSONL file scores every sample end to end."""
+    import json
+    from pathlib import Path
+
+    from evalscope.api.benchmark import BenchmarkMeta
+    from evalscope.api.benchmark.adapters.agent_adapter import AgentAdapter
+    from evalscope.api.dataset import DatasetDict, Sample
+    from evalscope.api.metric import Score
+    from evalscope.api.registry import BENCHMARK_REGISTRY, register_benchmark
+    from evalscope.config import TaskConfig
+    from evalscope.run import run_task
+
+    fixture_dir = Path(__file__).parent / 'fixtures' / 'otel'
+    lines = []
+    for sample_id, name in ((0, '0.otlp.json'), (1, '1.otlp.json')):
+        envelope = json.loads((fixture_dir / name).read_text(encoding='utf-8'))
+        for span in envelope['resourceSpans'][0]['scopeSpans'][0]['spans']:
+            if span['name'] == 'invoke_agent':
+                span.setdefault('attributes', []).append(
+                    {'key': 'evalscope.sample_id', 'value': {'stringValue': str(sample_id)}}
+                )
+        lines.append(json.dumps(envelope))
+    jsonl = tmp_path / 'collector.jsonl'
+    jsonl.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    name = 'otel_jsonl_e2e'
+
+    @register_benchmark(
+        BenchmarkMeta(
+            name=name,
+            pretty_name='OTel JSONL E2E',
+            dataset_id='local',
+            description='Scores a Collector JSONL export against its samples.',
+            subset_list=['default'],
+            metric_list=['acc'],
+            eval_split='test',
+            prompt_template='{question}',
+        )
+    )
+    class _JsonlAdapter(AgentAdapter):
+        scoring_requires = ()
+
+        def load(self):
+            return DatasetDict(
+                {
+                    'default': [
+                        Sample(id=0, input='What is the weather in Paris?', target='rainy'),
+                        Sample(id=1, input='What is the capital of France?', target='Paris'),
+                    ]
+                }
+            ), None
+
+        def match_score(self, original_prediction, filtered_prediction, reference, task_state):
+            tool_results = [m.text for m in task_state.messages if isinstance(m, ChatMessageTool)]
+            correct = reference in (filtered_prediction or '') and reference in tool_results
+            return Score(
+                extracted_prediction=filtered_prediction,
+                prediction=original_prediction,
+                value={'acc': 1.0 if correct else 0.0},
+            )
+
+    try:
+        scores = run_task(
+            TaskConfig(
+                model='mock',
+                datasets=[name],
+                agent_config={'mode': 'otel_trace', 'trace_path': str(jsonl)},
+                eval_type='mock_llm',
+                work_dir=str(tmp_path / 'out'),
+                limit=2,
+            )
+        )
+    finally:
+        BENCHMARK_REGISTRY.pop(name, None)
+
+    metric = scores[name].metrics[0]
+    assert metric.num == 2
+    assert metric.num_correct == 2

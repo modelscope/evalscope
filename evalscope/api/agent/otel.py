@@ -194,7 +194,11 @@ def parse_otlp_payload(text: str) -> Dict[str, Any]:
     if not text:
         return {}
     try:
-        return json.loads(text)
+        parsed = json.loads(text)
+        # A single document must be an object; a bare array / scalar falls
+        # through to the JSONL path, which rejects it cleanly.
+        if isinstance(parsed, dict):
+            return parsed
     except json.JSONDecodeError:
         pass
 
