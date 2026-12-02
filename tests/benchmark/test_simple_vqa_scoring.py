@@ -101,3 +101,19 @@ def test_report_selects_mean_accuracy_with_multiple_aggregations() -> None:
     report = adapter._on_generate_report({'test': aggregates}, model_name='mock')
 
     assert report.primary_metric_identity == MetricIdentity(name='is_correct', aggregation='mean')
+    assert report.score == 0.5
+
+
+def test_report_selects_clipped_mean_accuracy_when_emitted() -> None:
+    config = TaskConfig(
+        datasets=['simple_vqa'],
+        judge={'models': [{'model_id': 'scripted'}]},
+        dataset_args={'simple_vqa': {'aggregation': 'clipped_mean'}},
+    )
+    adapter = get_benchmark('simple_vqa', config)
+    aggregates = adapter.aggregate_scores([_score(i, verdict) for i, verdict in enumerate('AABC')])
+
+    report = adapter._on_generate_report({'test': aggregates}, model_name='mock')
+
+    assert report.primary_metric_identity == MetricIdentity(name='is_correct', aggregation='clipped_mean')
+    assert report.score == 0.5

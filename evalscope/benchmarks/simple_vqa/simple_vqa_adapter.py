@@ -152,6 +152,8 @@ class SimpleVQAAdapter(VisionLanguageAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if self.aggregation == 'clipped_mean':
+            self._benchmark_meta.primary_metric = MetricSelector(name='is_correct', aggregation='clipped_mean')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         content_list: list[Content] = [ContentText(text=self.prompt_template.format(question=record['question']))]
