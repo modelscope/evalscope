@@ -50,11 +50,30 @@ _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Optional generation metrics a run reports only when measured: summary attribute
 # -> the (avg, p99) column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
+    'avg_input_tokens': ('avg_input_tokens',),
+    'avg_output_tokens': ('avg_output_tokens',),
     'avg_tpot': ('avg_tpot', 'p99_tpot'),
     'avg_pd_handoff_latency': ('avg_pd_handoff_latency', 'p99_pd_handoff_latency'),
     'avg_pd_handoff_overhead': ('avg_pd_handoff_overhead', 'p99_pd_handoff_overhead'),
     'avg_steady_itl': ('avg_steady_itl', 'p99_steady_itl'),
 }
+
+
+def _is_measured(summary: Any, attr: str) -> bool:
+    """Return True when *summary* carries a real measurement for *attr*.
+
+    Historical ``benchmark_summary.json`` files omit the token fields entirely;
+    :class:`BenchmarkSummary` still defaults them to ``0.0``, so a plain
+    ``is not None`` check would render a missing measurement as a legitimate
+    zero. When the summary is a pydantic model, consult ``model_fields_set`` to
+    tell "not recorded" apart from "recorded as zero".
+    """
+    if getattr(summary, attr, None) is None:
+        return False
+    fields_set = getattr(summary, 'model_fields_set', None)
+    if fields_set is not None:
+        return attr in fields_set
+    return True
 
 
 def _cell(field_key: str, value: float, include_unit: bool = False) -> str:
@@ -217,7 +236,7 @@ def build_summary_table(
     specs = _summary_specs(is_embedding_flag)
     if not is_embedding_flag:
         for attr, keys in _OPTIONAL_SUMMARY_COLUMNS.items():
-            if not all(getattr(r.summary, attr) is not None for r in runs):
+            if not all(_is_measured(r.summary, attr) for r in runs):
                 specs = [spec for spec in specs if spec[0] not in keys]
 
     semantics = resolve_perf_semantics(field_key for _, _, field_key in specs if field_key is not None)

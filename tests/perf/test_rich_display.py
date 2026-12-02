@@ -344,6 +344,51 @@ class TestGenerationCompareColumns(unittest.TestCase):
             self.assertIn(column['key'], values)
 
 
+    def test_legacy_summary_without_token_fields_drops_columns(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # Historical benchmark_summary.json files predate the token fields: the
+        # payload omits them (Defaults still 0.0) and they must not be rendered
+        # as a real zero average with a positive sample count.
+        legacy = BenchmarkSummary(
+            time_taken=10.0,
+            concurrency=2,
+            request_rate=-1,
+            total_requests=20,
+            succeed_requests=20,
+            request_throughput=2.0,
+            avg_latency=1.5,
+        )
+        self.assertNotIn('avg_input_tokens', legacy.model_fields_set)
+        columns, rows = build_summary_table([_RunStub(legacy)], is_embedding_flag=False)
+        keys = {c['key'] for c in columns}
+        self.assertNotIn('avg_input_tokens', keys)
+        self.assertNotIn('avg_output_tokens', keys)
+        self.assertNotIn('avg_input_tokens', rows[0]['values'])
+
+    def test_token_columns_kept_when_zero_is_recorded(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # A summary that explicitly recorded zero tokens is a real measurement
+        # and must still be shown.
+        zero = BenchmarkSummary(
+            time_taken=10.0,
+            concurrency=2,
+            request_rate=-1,
+            total_requests=20,
+            succeed_requests=20,
+            request_throughput=2.0,
+            avg_latency=1.5,
+            avg_input_tokens=0.0,
+            avg_output_tokens=0.0,
+        )
+        columns, rows = build_summary_table([_RunStub(zero)], is_embedding_flag=False)
+        keys = {c['key'] for c in columns}
+        self.assertIn('avg_input_tokens', keys)
+        self.assertIn('avg_output_tokens', keys)
+        self.assertEqual(rows[0]['values']['avg_input_tokens'], 0.0)
+
+
 class TestCollectEntries(unittest.TestCase):
 
     def test_sorted_by_concurrency(self):
