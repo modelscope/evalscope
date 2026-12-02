@@ -86,6 +86,10 @@ class DataAdapter(LLMJudgeMixin, ABC):
                 f'Benchmark {self.name!r} supports few_shot_num values: {allowed}; got {self.few_shot_num}.'
             )
 
+    def is_prediction_cache_valid(self, task_state: TaskState) -> bool:
+        """Return whether a cached prediction still applies to the current task contract."""
+        return True
+
     def is_review_cache_valid(self, task_state: TaskState, sample_score: SampleScore) -> bool:
         """Return whether a cached review still applies to the current task contract."""
         return True

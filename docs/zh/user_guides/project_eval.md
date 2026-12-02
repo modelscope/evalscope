@@ -25,10 +25,7 @@ run_task(TaskConfig(
     dataset_args={
         'project_eval': {
             'local_path': '/path/eval_set.v1.jsonl',
-            'project_root': '/path/runtime-state',
             'agent_url': 'http://127.0.0.1:8080',
-            # 可选：显式信任一个非 loopback 的只读状态 API。
-            'check_url_prefixes': ['https://agent.company.com'],
         },
     },
     judge={
@@ -43,11 +40,8 @@ run_task(TaskConfig(
 ))
 ```
 
-`project_root` 是运行时状态目录，相对检查路径按它解析。任务带本地 checks
-（file、JSON 或 SQLite）时它必填；缺失会直接报错，不再回退到当前工作目录。
-只有远程 HTTP checks 时不需要本地 root。`check_url_prefixes` 默认为空，HTTP
-检查只允许 loopback；业务状态 API 分开部署时再显式加入可信 http(s) 前缀
-（不能包含 user info、query 或 fragment）。
+EvalScope 不读取本地业务状态，因此没有需要配置的状态目录：状态和读取状态的
+checks 都由 harness 负责。
 
 ### 2. Agent 调用
 
@@ -98,7 +92,7 @@ EvalScope 拒绝该结果；匹配的结果会随预测保存。多轮任务应�
 ```text
 predictions/*.jsonl
   ├── metadata.run_id
-  ├── metadata.checks_fingerprint   # 任务 check 定义的摘要
+  ├── metadata.snapshot_fingerprint # 整个任务定义的摘要
   ├── metadata.agent_state          # 协议返回的 Agent 状态（存在时）
   └── metadata.runtime_checks[]
         ├── check_id
@@ -113,21 +107,16 @@ predictions/*.jsonl
 
 Agent 响应没有 `checks` 时，对于声明了检查的任务，EvalScope 不会读取实时状态，
 而是把结果记为 `unavailable`，避免后一次运行把上一次运行留下的状态当成自己的结果。
-仍有两类路径会在 EvalScope 内部采集检查：`exec.type=http`（其直接请求不携带
-`run_id`），以及显式设置 `dataset_args.project_eval.allow_core_check_fallback`
-的旧接入。两者都会打印警告，因为核心回退无法隔离不同运行之间的状态。
-
-违反只读策略的检查——路径逃逸 `project_root`、符号链接、敏感文件或不受信任的
-URL——属于配置错误，会中断运行，而不会被记为「证据未采集」，避免策略违规被当成
-一次普通的观测失败。
+没有任何回退路径：声明了 checks 的 `exec.type=http` 任务同样需要 harness 回传结果。
 
 `judge_definition()` 读取 `metadata.runtime_checks`，不再重新读取实时业务状态。
-缓存 review（包括不带 `rerun_review` 的普通 `use_cache`）只有在 task id 和
-`checks_fingerprint` 都匹配时才会复用。check 定义发生变化时，旧 review 会被丢弃，
-review 会明确失败，直到新运行重新采集证据。没有保存检查、保存为空、记录无法解析，
-或 check id 不一致时同样失败。`must_pass` 的 outcome 检查为 `failed` 时得分为
-`0`；为 `unavailable` 或缺失时，该样本不计入 `task_pass` 和 `rubric_score`，并
-标记 `needs_review`。
+缓存 prediction 和 review（包括不带 `rerun_review` 的普通 `use_cache`）只有在 task 的
+`snapshot_fingerprint` 仍然匹配时才会复用。该指纹覆盖整个任务定义——question、
+version、rubric 和 checks——因此改动其中任何一项都会让缓存行失效，任务会被重新执行。
+没有保存检查、保存为空、记录无法解析，或 check id 不一致时仍会明确失败。`must_pass`
+的 outcome 检查为 `failed` 时得分为 `0`；为 `unavailable` 或缺失时，该样本不计入
+`task_pass` 和 `rubric_score`，其必需 outcome 判据也不计入 `evidence_coverage`，
+并标记 `needs_review`。
 
 ### 4. 报告
 
@@ -135,14 +124,56 @@ review 会明确失败，直到新运行重新采集证据。没有保存检查�
 verdicts 和检查证据写入 `reviews/*.jsonl`，属于报告产物；渲染它们的 Web 管理页
 是后续改动。汇总指标不能替代逐题证据。
 
+## 完整示例：在本次运行中新建订单
+
+一个任务 `order-001` 要求 Agent 新建订单。真正要验证的不是「Agent 有没有回复」，
+而是「**本次运行**有没有新建订单」：
+
+```json
+{"id":"order-001","version":1,"question":"新建一个订单","rubric":[{"id":"c1","criterion":"本次运行新建了订单","must_pass":true,"evidence_requirement":"outcome"}],"checks":[{"id":"order-created","type":"sqlite","dsn":"state.db","query":"select count(*) from orders where run_id='order-001'","expect":1}],"exec":{"type":"agent_api","protocol":"rest_steps","trace":{"mode":"none"}}}
+```
+
+harness 在每次调用中拿到 `run_id`，把订单记录到该 id 下，并回传它产生的那份状态
+的检查结果。下面三种结果的差别只在证据。
+
+**通过** —— harness 确认本次运行新建了订单：
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"passed","evidence":{"rows":[[1]]}}]}
+```
+
+该样本 `task_pass=1.0`，并计入通过率分母。
+
+**失败** —— Agent 回复「已创建订单」，但 harness 确认没有新订单：
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"failed","evidence":{"rows":[[0]]}}]}
+```
+
+必需 outcome 检查确凿失败时记 `0` 分。回复与通过用例完全相同，只有证据区分了它们。
+
+**待复核** —— harness 无法验证结果：
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"unavailable","error":"state database locked"}]}
+```
+
+该样本不计入 `task_pass` 和 `rubric_score`，其必需 outcome 判据不计入
+`evidence_coverage`，并标记 `needs_review`：既不算失败，也不算通过。
+
+对已保存的运行重新 review 会复现原结果，即使 `state.db` 已发生变化——因为
+`judge_definition()` 读取的是 `metadata.runtime_checks`，而不是实时数据库。只有任务
+自身的定义（question、version、rubric 或 checks）改变，才会让已保存的 prediction 和
+review 失效，此时必须重新执行而不是复评。
+
 ## 契约与限制
 
 - `question` 必填；`messages` 是可选的 user 多轮补充。加载时拒绝重复 task id。
   `repeats` 只能为 `1`：每个任务会重置并驱动一个以 task id 为键的有状态业务会话，
   重复运行会共用状态，因此 `repeats > 1` 会在加载评测集之前直接报配置错误。
-- 检查只读，支持 file、SQLite、JSON 和 HTTP/JSON；`http` 只允许 GET/HEAD 且必须是
-  http(s) URL。文件、内容和 JSON path 检查找不到文件时是 `failed`；无法读取证据的
-  检查（例如 SQLite 打不开）是 `unavailable`。
+- 检查定义描述 file、SQLite、JSON 和 HTTP/JSON 状态；`http` 只允许 GET/HEAD 且必须
+  是 http(s) URL。检查由 harness 执行并回传 `passed`、`failed` 或 `unavailable`。
+  证据无法采集时（SQLite 打不开、文件被锁）是 `unavailable`，与 `failed` 不同。
 - 带 `must_pass` outcome criterion 的任务，任意检查为 `failed` 即判失败；
   `unavailable` 或必需证据缺失的样本不计入 `task_pass` 和 `rubric_score`，对应的
   必需 outcome 判据不计入 `evidence_coverage`，并标记 `needs_review`。只放必须通过

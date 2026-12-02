@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Sequence
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
@@ -42,27 +41,20 @@ from evalscope.benchmarks.project_eval.agent_clients import (
 from evalscope.benchmarks.project_eval.trace import build_agent_trace, model_usage
 from evalscope.constants import ScoreStatus, ScoringPolicy, Tags
 from evalscope.project_eval.checks import (
-    DEFAULT_HTTP_PREFIXES,
     CheckResult,
-    checks_fingerprint,
-    run_checks,
     saved_checks_from_metadata,
+    snapshot_fingerprint,
 )
 from evalscope.project_eval.schema import (
     AGENT_CAPABILITY_KEY,
     AGENT_STATE_KEY,
-    CHECK_FINGERPRINT_KEY,
-    PROJECT_ROOT_KEY,
     RUN_ID_KEY,
     RUNTIME_CHECKS_KEY,
+    SNAPSHOT_FINGERPRINT_KEY,
     EvalTask,
     ProjectEvalRunConfig,
     RubricCriterion,
 )
-from evalscope.utils.logger import get_logger
-
-logger = get_logger()
-
 
 if TYPE_CHECKING:
     from evalscope.config import TaskConfig
@@ -76,7 +68,6 @@ class RubricVerdict(BaseModel):
 
 
 RUBRIC_CONTRACT = OutputContract(schema_model=RubricVerdict, allow_json_fences=True)
-_LOCAL_CHECK_TYPES = frozenset({'file_exists', 'file_content', 'json_path', 'sqlite'})
 
 
 def _trace_context(trace: AgentTrace | None) -> tuple[str, str]:
@@ -151,13 +142,13 @@ def _render_judge_prompt(
             '- **Domain**: Enterprise business agents with local or remote business state.\n\n'
             '## Key Features\n'
             '- Consumes externally authored eval sets; EvalScope does not read project source.\n'
-            '- Supports SQLite, HTTP/JSON, JSON file and file checks.\n'
+            '- Check definitions cover SQLite, HTTP/JSON, JSON file and file state; the\n'
+            '  harness executes them and reports structured results.\n'
             '- Supports L0 and L2 inline trace; process criteria are not evaluable without trace.\n\n'
             '## Evaluation Notes\n'
             '- Metrics: task_pass, rubric_score and evidence_coverage; task_pass is primary.\n'
-            '- Checks are read-only; any failed check fails a task that carries a must-pass outcome criterion.\n'
-            '- `project_root` is required when local checks are present; remote HTTP checks do not '
-            'need it. Remote state APIs need explicit `check_url_prefixes`.\n'
+            '- Checks are read-only and owned by the harness: a failed check fails a task that '
+            'carries a must-pass outcome criterion, and missing evidence keeps it out of the pass rate.\n'
             '- `trace.mode=inline` requires inline steps; all-process rubrics without trace are excluded '
             'from metrics and marked `needs_review`.\n'
         ),
@@ -174,9 +165,8 @@ class ProjectEvalAdapter(AgentAdapter):
 
     scoring_policy = ScoringPolicy.JUDGE_ONLY
     _runtime_keys = {
-        PROJECT_ROOT_KEY,
         RUNTIME_CHECKS_KEY,
-        CHECK_FINGERPRINT_KEY,
+        SNAPSHOT_FINGERPRINT_KEY,
         RUN_ID_KEY,
         AGENT_CAPABILITY_KEY,
         AGENT_STATE_KEY,
@@ -185,7 +175,6 @@ class ProjectEvalAdapter(AgentAdapter):
     def __init__(self, benchmark_meta: BenchmarkMeta, task_config: 'TaskConfig | None' = None) -> None:
         super().__init__(benchmark_meta=benchmark_meta, task_config=task_config)
         self._tasks_by_id: dict[str, EvalTask] = {}
-        self._core_fallback_warned = False
 
     def load_from_disk(self, use_local_loader: bool = False) -> tuple[DatasetDict, DatasetDict | None]:
         """Load the local JSONL eval set, rejecting unsupported repeats and duplicate task ids."""
@@ -236,28 +225,32 @@ class ProjectEvalAdapter(AgentAdapter):
             raise AgentProtocolError(f'task {task_id!r} is not part of the current eval set')
         return self._task_from_metadata(metadata)
 
+    def _task_for_snapshot(self, metadata: dict[str, Any]) -> EvalTask | None:
+        """Return the current task a sample belongs to, or None when it is no longer declared."""
+        return self._tasks_by_id.get(str(metadata.get('id') or ''))
+
     @staticmethod
     def _fingerprint_matches(task: EvalTask, metadata: dict[str, Any] | None) -> bool:
-        """Return whether provenance metadata matches the current task's check definitions."""
-        saved_fingerprint = metadata.get(CHECK_FINGERPRINT_KEY) if isinstance(metadata, dict) else None
-        if saved_fingerprint is not None:
-            return saved_fingerprint == checks_fingerprint(task.checks)
-        if task.checks:
+        """Return whether provenance metadata matches the current task snapshot."""
+        saved_fingerprint = metadata.get(SNAPSHOT_FINGERPRINT_KEY) if isinstance(metadata, dict) else None
+        if saved_fingerprint is None:
             return False
-        return not (metadata or {}).get(RUNTIME_CHECKS_KEY)
+        return saved_fingerprint == snapshot_fingerprint(task)
+
+    def is_prediction_cache_valid(self, task_state: TaskState) -> bool:
+        """A cached prediction is reusable only while the eval-set snapshot is unchanged."""
+        task = self._task_for_snapshot(task_state.metadata)
+        if task is None:
+            return False
+        return self._fingerprint_matches(task, task_state.metadata)
 
     def is_review_cache_valid(self, task_state: TaskState, sample_score: SampleScore) -> bool:
         """A cached review is reusable only when its own provenance matches the current task."""
-        try:
-            task = self._fresh_task(task_state.metadata)
-        except AgentProtocolError:
+        task = self._task_for_snapshot(task_state.metadata)
+        if task is None:
             return False
         review_metadata = sample_score.sample_metadata if isinstance(sample_score.sample_metadata, dict) else None
-        if review_metadata:
-            return self._fingerprint_matches(task, review_metadata)
-        if task.checks:
-            return False
-        return not task_state.metadata.get(RUNTIME_CHECKS_KEY)
+        return self._fingerprint_matches(task, review_metadata)
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         task = EvalTask.model_validate(record)
@@ -310,7 +303,9 @@ class ProjectEvalAdapter(AgentAdapter):
             raise AgentProtocolError(f'reset failed: {exc}') from exc
 
     def _on_inference(self, model: Any, sample: Sample) -> InferenceResult:
-        task = self._task_from_metadata(sample.metadata)
+        # Read the task from the current eval set. A cached row may still carry an older
+        # definition for the same id, so fall back to matching the recorded snapshot.
+        task = self._task_for_snapshot(sample.metadata) or self._fresh_task(sample.metadata)
         self._reset_if_configured(task)
         client = self._client_for(sample)
         run_id = uuid.uuid4().hex
@@ -331,28 +326,14 @@ class ProjectEvalAdapter(AgentAdapter):
             sample.metadata[AGENT_STATE_KEY] = turn.state
         if task.exec.type != 'http':
             sample.metadata[RUN_ID_KEY] = run_id
-        sample.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint(task.checks)
+        sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task)
         if turn.check_results is not None:
             if turn.run_id != run_id:
                 raise AgentProtocolError('harness check results are not tied to this run')
             checks = self._validate_harness_checks(task, turn.check_results)
-        elif task.exec.type == 'http' or self._run_config().allow_core_check_fallback:
-            # The core fallback reads live state, so it cannot tell this run's observation
-            # from an earlier run's. It stays available only where the harness cannot carry
-            # a run id, or when a run explicitly opts in for a not-yet-migrated harness.
-            if task.checks and not self._core_fallback_warned:
-                logger.warning(
-                    'project_eval: no harness check results; core read-only checks cannot isolate '
-                    'state across runs. Use a harness that keys state by run_id.'
-                )
-                self._core_fallback_warned = True
-            root = self._root_for(task, sample.metadata)
-            prefixes = tuple(DEFAULT_HTTP_PREFIXES) + tuple(self._run_config().check_url_prefixes)
-            checks = run_checks(task, root, prefixes)
         elif task.checks:
-            # The task declares end-state checks but the harness returned none. Reading live
-            # state here would credit an earlier run's state to this one, so report the
-            # evidence as uncollected and let the sample stay out of the pass rate.
+            # The harness owns the business evidence. Reading live state here would let one
+            # run credit an earlier run's state to itself, so an absent result stays missing.
             checks = [
                 CheckResult(
                     check_id=check.id,
@@ -388,18 +369,6 @@ class ProjectEvalAdapter(AgentAdapter):
                 f'harness check results do not match the task checks: expected {expected}, got {list(by_id)}'
             )
         return [by_id[check_id] for check_id in expected]
-
-    def _root_for(self, task: EvalTask, metadata: dict[str, Any] | None) -> Path:
-        metadata = metadata or {}
-        root = metadata.get(PROJECT_ROOT_KEY) or self._run_config().project_root
-        if not root:
-            has_local_checks = any(check.type in _LOCAL_CHECK_TYPES for check in task.checks)
-            if has_local_checks:
-                raise AgentProtocolError(
-                    'missing project_root: configure dataset_args.project_eval.project_root for local read-only checks'
-                )
-            root = os.getcwd()
-        return Path(root)
 
     @staticmethod
     def _trace_available(trace: AgentTrace | None) -> bool:
@@ -574,8 +543,15 @@ class ProjectEvalAdapter(AgentAdapter):
                 total_weight += criterion.weight
                 if criterion.must_pass and not met:
                     all_must_pass_met = False
-            rubric_score = weighted / total_weight if total_weight else 0.0
-            task_pass = all_must_pass_met and rubric_score >= task.pass_threshold
+            if total_weight:
+                rubric_score = weighted / total_weight
+                passed_threshold = rubric_score >= task.pass_threshold
+            else:
+                # Every criterion carries zero weight, so the rubric score says nothing.
+                # Pass then rests on the must-pass verdicts alone rather than on 0.0 >= 0.6.
+                rubric_score = 1.0 if all_must_pass_met else 0.0
+                passed_threshold = True
+            task_pass = all_must_pass_met and passed_threshold
             return ReducedVerdict(
                 value={
                     'task_pass': float(task_pass),

@@ -72,7 +72,12 @@ class CacheManager:
         except Exception:  # noqa: BLE01 - never propagate from __del__
             pass
 
-    def filter_prediction_cache(self, subset: str, dataset: Dataset) -> Tuple[List[TaskState], Dataset]:
+    def filter_prediction_cache(
+        self,
+        subset: str,
+        dataset: Dataset,
+        validator: Optional[Callable[[TaskState], bool]] = None,
+    ) -> Tuple[List[TaskState], Dataset]:
         """
         Load cached prediction results and filter them from the dataset.
 
@@ -83,6 +88,7 @@ class CacheManager:
         Args:
             subset: Name of the dataset subset
             dataset: The dataset to filter
+            validator: Optional predicate deciding whether a cached prediction still applies
 
         Returns:
             Tuple of (cached task states, filtered dataset with remaining samples)
@@ -94,6 +100,7 @@ class CacheManager:
 
         cached_by_sample_id = {}
         duplicate_rows = 0
+        invalidated_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
 
         # Process each cached item
@@ -113,12 +120,20 @@ class CacheManager:
 
             if cached_state is None:
                 continue
+            if validator is not None and not validator(cached_state):
+                invalidated_rows += 1
+                continue
             if cached_state.sample_id in cached_by_sample_id:
                 duplicate_rows += 1
             cached_by_sample_id[cached_state.sample_id] = cached_state
 
         cached_task_states = list(cached_by_sample_id.values())
-        if duplicate_rows:
+        if invalidated_rows:
+            logger.warning(
+                f'Dropped {invalidated_rows} invalidated, {duplicate_rows} duplicate rows '
+                f'from prediction cache: {cache_file}'
+            )
+        elif duplicate_rows:
             logger.warning(f'Dropped {duplicate_rows} duplicate rows from prediction cache: {cache_file}')
 
         # Remove cached samples from the dataset to avoid reprocessing
@@ -415,22 +430,16 @@ class ModelResult(BaseModel):
             logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
             return None
 
-        cached_task_id = self.metadata.get('id') if isinstance(self.metadata, dict) else None
-        current_task_id = sample.metadata.get('id') if isinstance(sample.metadata, dict) else None
-        if cached_task_id is not None and current_task_id is not None and str(cached_task_id) != str(current_task_id):
-            logger.warning(
-                f'Cached prediction for sample {self.index} belongs to task {cached_task_id!r}, '
-                f'current task is {current_task_id!r}; ignoring cache row.'
-            )
-            return None
-
-        # update metadata if exists
+        # Restore the cached metadata onto a copy: the dataset sample is shared with the
+        # remaining work items, so mutating it would leak a discarded row's fields (its task
+        # id, for one) into samples that are about to be re-run.
+        restored = sample.model_copy(deep=True)
         if self.metadata:
-            sample.metadata.update(self.metadata)
+            restored.metadata.update(self.metadata)
 
         task_state = TaskState(
             model=self.model,
-            sample=sample,
+            sample=restored,
             messages=self.messages,
             output=ModelOutput.model_validate(self.model_output),
             completed=True,  # Mark as completed since it was cached

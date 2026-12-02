@@ -129,7 +129,6 @@ def _config(
         datasets=['project_eval'],
         dataset_args={'project_eval': {
             'local_path': str(eval_set),
-            'project_root': str(tmp_path),
             'agent_url': f'http://127.0.0.1:{port}',
         }},
         eval_batch_size=1,
@@ -226,15 +225,11 @@ def test_rerun_review_rejects_changed_check_definition(tmp_path: Path) -> None:
         run_task(_config(tmp_path, eval_set, port))
         assert chat_calls[0] == 1
 
-        # Same task id and same saved answer, but the required end state changed.
+        # Same task id and same saved answer, but the required end state changed. The
+        # snapshot no longer matches, so the cached prediction is dropped and re-run.
         eval_set.write_text(json.dumps(_task('ok', 300000)), encoding='utf-8')
-        with pytest.raises(AgentProtocolError, match='check definitions changed'):
-            run_task(_config(tmp_path, eval_set, port, rerun_review=True, use_cache=True))
-        assert chat_calls[0] == 1, 'rerun_review regenerated the Agent answer'
-
-        # A fresh run collects fresh evidence and applies the new definition.
-        run_task(_config(tmp_path, eval_set, port))
-        assert chat_calls[0] == 2
+        run_task(_config(tmp_path, eval_set, port, rerun_review=True, use_cache=True))
+        assert chat_calls[0] == 2, 'a changed snapshot must collect fresh evidence'
     finally:
         server.shutdown()
 
@@ -252,10 +247,10 @@ def test_use_cache_rejects_changed_check_definition(tmp_path: Path) -> None:
         run_task(_config(tmp_path, eval_set, port))
         assert chat_calls[0] == 1
 
+        # A changed check definition is a changed snapshot, so the cached prediction is dropped.
         eval_set.write_text(json.dumps(_task('ok', 300000)), encoding='utf-8')
-        with pytest.raises(AgentProtocolError, match='check definitions changed'):
-            run_task(_config(tmp_path, eval_set, port, use_cache=True))
-        assert chat_calls[0] == 1, 'use_cache regenerated the Agent answer'
+        run_task(_config(tmp_path, eval_set, port, use_cache=True))
+        assert chat_calls[0] == 2, 'a changed snapshot must not reuse the cached answer'
     finally:
         server.shutdown()
 
@@ -281,6 +276,26 @@ def test_use_cache_drops_prediction_when_task_id_changes(tmp_path: Path) -> None
     predictions = list((tmp_path / 'outputs' / 'predictions').rglob('*.jsonl'))
     prediction_text = '\n'.join(path.read_text(encoding='utf-8') for path in predictions)
     assert '"new"' in prediction_text
+
+
+def test_use_cache_drops_prediction_when_question_changes(tmp_path: Path) -> None:
+    """Editing the question under the same task id and checks must not reuse the old answer."""
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(_task('ok', 200000)), encoding='utf-8')
+
+    chat_calls = [0]
+    server, _, port = _start_server(chat_calls, state_root=tmp_path)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 1
+
+        edited = {**_task('ok', 200000), 'question': '查一下账户余额并说明', 'version': 2}
+        eval_set.write_text(json.dumps(edited), encoding='utf-8')
+        run_task(_config(tmp_path, eval_set, port, use_cache=True))
+        assert chat_calls[0] == 2, 'an edited question reused the cached answer'
+    finally:
+        server.shutdown()
 
 
 def test_plain_use_cache_reuses_unchanged_review(tmp_path: Path) -> None:
@@ -346,7 +361,6 @@ def test_missing_required_process_evidence_leaves_sample_out_of_pass_rate(tmp_pa
     server, _, port = _start_server(chat_calls, state_root=tmp_path)
     try:
         run_config = _config(tmp_path, eval_set, port)
-        run_config.dataset_args['project_eval']['project_root'] = str(tmp_path)
         run_task(run_config)
     finally:
         server.shutdown()

@@ -11,13 +11,13 @@ Evaluate externally generated business-agent eval sets with rubric judging and r
 
 ## Key Features
 - Consumes externally authored eval sets; EvalScope does not read project source.
-- Supports SQLite, HTTP/JSON, JSON file and file checks.
+- Check definitions cover SQLite, HTTP/JSON, JSON file and file state; the
+  harness executes them and reports structured results.
 - Supports L0 and L2 inline trace; process criteria are not evaluable without trace.
 
 ## Evaluation Notes
 - Metrics: task_pass, rubric_score and evidence_coverage; task_pass is primary.
-- Checks are read-only; any failed check fails a task that carries a must-pass outcome criterion.
-- `project_root` is required when local checks are present; remote HTTP checks do not need it. Remote state APIs need explicit `check_url_prefixes`.
+- Checks are read-only and owned by the harness: a failed check fails a task that carries a must-pass outcome criterion, and missing evidence keeps it out of the pass rate.
 - `trace.mode=inline` requires inline steps; all-process rubrics without trace are excluded from metrics and marked `needs_review`.
 
 

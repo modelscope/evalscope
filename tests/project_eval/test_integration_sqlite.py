@@ -132,8 +132,7 @@ def test_sqlite_checks_read_real_database(tmp_path: Path, monkeypatch: pytest.Mo
             datasets=['project_eval'],
             dataset_args={'project_eval': {
                 'local_path': str(eval_set),
-                'project_root': str(tmp_path),
-            }},
+                }},
             eval_batch_size=1,
             work_dir=str(tmp_path / 'outputs'),
             no_timestamp=True,

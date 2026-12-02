@@ -7,14 +7,13 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 RUNTIME_CHECKS_KEY = 'runtime_checks'
-CHECK_FINGERPRINT_KEY = 'checks_fingerprint'
+SNAPSHOT_FINGERPRINT_KEY = 'snapshot_fingerprint'
 RUN_ID_KEY = 'run_id'
 AGENT_CAPABILITY_KEY = 'agent_capability'
 AGENT_STATE_KEY = 'agent_state'
-PROJECT_ROOT_KEY = 'project_root'
 
 
 class RubricCriterion(BaseModel):
@@ -148,34 +147,6 @@ class ProjectEvalRunConfig(BaseModel):
     model_config = ConfigDict(extra='ignore')
 
     agent_url: str = ''
-    project_root: str = ''
-    check_url_prefixes: list[str] = Field(default_factory=list)
-    allow_core_check_fallback: bool = False
-    """Run read-only checks inside EvalScope when the harness returns no results.
-
-    The core fallback reads live business state, so it cannot attribute an observation to
-    the run that produced it: a later run can observe an earlier run's state and report it
-    as its own. It is opt-in for harnesses that have not been migrated yet.
-    """
-
-    @field_validator('check_url_prefixes')
-    @classmethod
-    def _validate_prefixes(cls, prefixes: list[str]) -> list[str]:
-        for prefix in prefixes:
-            parsed = urlsplit(prefix)
-            if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
-                raise ValueError(f'invalid check_url_prefix: {prefix!r}')
-            try:
-                parsed.port
-            except ValueError as exc:
-                raise ValueError(f'invalid check_url_prefix port: {prefix!r}') from exc
-            if parsed.username or parsed.password:
-                raise ValueError('check_url_prefix must not contain user info')
-            if parsed.query or parsed.fragment:
-                raise ValueError('check_url_prefix must not contain a query or fragment')
-            if '..' in parsed.path.split('/'):
-                raise ValueError('check_url_prefix must not contain dot segments')
-        return prefixes
 
 
 class Material(BaseModel):
@@ -250,14 +221,13 @@ def load_eval_set(path: str | Path) -> list[EvalTask]:
 __all__ = [
     'AGENT_CAPABILITY_KEY',
     'AGENT_STATE_KEY',
-    'CHECK_FINGERPRINT_KEY',
+    'SNAPSHOT_FINGERPRINT_KEY',
     'CheckSpec',
     'EvalTask',
     'ExecSpec',
     'HttpRequestSpec',
     'Material',
     'MessageSpec',
-    'PROJECT_ROOT_KEY',
     'ProjectEvalRunConfig',
     'RUNTIME_CHECKS_KEY',
     'RUN_ID_KEY',

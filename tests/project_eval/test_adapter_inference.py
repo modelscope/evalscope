@@ -190,19 +190,6 @@ def test_non_loopback_reset_url_is_rejected() -> None:
         adapter._on_inference(None, adapter.record_to_sample(row))
 
 
-def test_missing_project_root_with_checks_is_rejected() -> None:
-    """The opt-in core fallback still requires a state root for local checks."""
-    turn = AgentTurn(reply='ok', steps=[], trace_available=False)
-    adapter = adapter_with(turn)
-    adapter._run_config = lambda: ProjectEvalRunConfig(allow_core_check_fallback=True)
-    row = {
-        **ROW,
-        'checks': [{'id': 'f-1', 'type': 'file_exists', 'path': 'state.json'}],
-    }
-    with pytest.raises(AgentProtocolError, match='missing project_root'):
-        adapter._on_inference(None, adapter.record_to_sample(row))
-
-
 def test_harness_without_check_results_does_not_read_live_state() -> None:
     """A harness that returns no checks must not credit an earlier run's state."""
     turn = AgentTurn(reply='ok', steps=[], trace_available=False)
@@ -217,9 +204,33 @@ def test_harness_without_check_results_does_not_read_live_state() -> None:
     assert 'harness returned no check results' in saved[0]['error']
 
 
-def test_remote_only_checks_do_not_require_project_root() -> None:
+def test_direct_http_task_also_reports_missing_evidence() -> None:
+    """Direct HTTP has no harness, so its declared checks stay uncollected rather than live-read."""
     adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
-    row = {
+    adapter._client_for = lambda sample: HttpTaskClient(
+        'http://agent',
+        transport=lambda method, url, body, timeout: {'reply': 'done', 'status': 'done'},
+    )
+    sample = adapter.record_to_sample({
+        **ROW,
+        'checks': [{'id': 'f-1', 'type': 'file_exists', 'path': 'state.json'}],
+        'exec': {
+            'type': 'http',
+            'base_url_env': 'EVAL_AGENT_URL',
+            'request': {'method': 'POST', 'path': '/release', 'json': {'id': 'doc-1'}},
+            'trace': {'mode': 'none'},
+            'session': {'id_from': 'sample_id'},
+        },
+    })
+    adapter._on_inference(None, sample)
+    saved = sample.metadata['runtime_checks']
+    assert [result['status'] for result in saved] == ['unavailable']
+
+
+def test_http_only_checks_need_no_local_state_root() -> None:
+    """Remote state checks run in the harness, so no local root is required or read."""
+    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
+    sample = adapter.record_to_sample({
         **ROW,
         'checks': [{
             'id': 'state-1',
@@ -228,10 +239,8 @@ def test_remote_only_checks_do_not_require_project_root() -> None:
             'json_path': 'ok',
             'expect': True,
         }],
-    }
-    sample = adapter.record_to_sample(row)
-    task = adapter._task_from_metadata(sample.metadata)
-    assert adapter._root_for(task, sample.metadata) == Path.cwd()
+    })
+    assert 'project_root' not in sample.metadata
 
 
 def test_inline_trace_mode_requires_steps() -> None:
@@ -318,13 +327,12 @@ def test_harness_check_results_are_saved_for_the_current_run() -> None:
         lambda run_id: [CheckResult(check_id='j-1', status='passed', evidence={'run_id': run_id})]
     )
     sample = adapter.record_to_sample(CHECKED_ROW)
-    sample.metadata.pop('project_root', None)
     adapter._on_inference(None, sample)
     assert sample.metadata['run_id']
     saved = sample.metadata['runtime_checks']
     assert saved[0]['status'] == 'passed'
     assert saved[0]['evidence']['run_id'] == sample.metadata['run_id']
-    assert sample.metadata['checks_fingerprint']
+    assert sample.metadata['snapshot_fingerprint']
 
 
 def test_harness_check_results_must_belong_to_the_current_run() -> None:
@@ -347,23 +355,3 @@ def test_harness_check_results_must_match_task_checks() -> None:
     sample = adapter.record_to_sample(CHECKED_ROW)
     with pytest.raises(AgentProtocolError, match='do not match the task checks'):
         adapter._on_inference(None, sample)
-
-
-def test_core_fallback_opt_in_reads_live_state(tmp_path: Path) -> None:
-    """A run that explicitly opts in keeps the pre-harness behaviour for old integrations."""
-    (tmp_path / 'state.json').write_text(json.dumps({'ok': True}), encoding='utf-8')
-    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
-    adapter._run_config = lambda: ProjectEvalRunConfig(allow_core_check_fallback=True)
-    adapter._client_for = lambda sample: _NoChecksClient()
-    sample = adapter.record_to_sample({
-        **CHECKED_ROW,
-        'checks': [{'id': 'j-1', 'type': 'file_exists', 'path': 'state.json'}],
-    })
-    sample.metadata['project_root'] = str(tmp_path)
-    adapter._on_inference(None, sample)
-    assert sample.metadata['runtime_checks'][0]['status'] == 'passed'
-
-
-class _NoChecksClient:
-    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
-        return AgentTurn(reply='已处理', trace_available=False)

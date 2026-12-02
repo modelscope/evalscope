@@ -282,7 +282,9 @@ class DefaultEvaluator(Evaluator):
 
         for subset, dataset in dataset_dict.items():
             cached_pred_states, remaining_dataset = (
-                self.cache_manager.filter_prediction_cache(subset, dataset) if self.use_cache else ([], dataset)
+                self.cache_manager.filter_prediction_cache(subset, dataset, self.benchmark.is_prediction_cache_valid)
+                if self.use_cache
+                else ([], dataset)
             )
 
             if self.benchmark.use_batch_scoring:

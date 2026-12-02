@@ -27,10 +27,7 @@ run_task(TaskConfig(
     dataset_args={
         'project_eval': {
             'local_path': '/path/eval_set.v1.jsonl',
-            'project_root': '/path/runtime-state',
             'agent_url': 'http://127.0.0.1:8080',
-            # Optional: explicitly trust a non-loopback read-only state API.
-            'check_url_prefixes': ['https://agent.company.com'],
         },
     },
     judge={
@@ -45,13 +42,8 @@ run_task(TaskConfig(
 ))
 ```
 
-`project_root` is the runtime state directory; relative check paths resolve
-against it. It is required when a task has local checks (file, JSON or SQLite);
-a missing root fails the run instead of falling back to the current working
-directory. Remote-only HTTP checks do not need a local root. `check_url_prefixes`
-is empty by default, so HTTP checks are limited to loopback; add a trusted
-http(s) prefix (without user info, query or fragment) when the business state
-API is deployed separately.
+EvalScope does not read local business state, so there is no state root to
+configure: the harness owns the state and the checks that read it.
 
 ### 2. Agent call
 
@@ -107,7 +99,7 @@ final state.
 ```text
 predictions/*.jsonl
   ├── metadata.run_id
-  ├── metadata.checks_fingerprint   # digest of the task's check definitions
+  ├── metadata.snapshot_fingerprint # digest of the whole task definition
   ├── metadata.agent_state          # Agent state returned by the protocol, when present
   └── metadata.runtime_checks[]
         ├── check_id
@@ -121,29 +113,22 @@ The harness owns isolation: key or reset its state by `run_id`, not only by
 its own. EvalScope can verify that the returned `run_id` matches the current
 call, but it cannot inspect the harness's state store.
 
-When the Agent response has no `checks`, EvalScope does not read live state for a
+When the Agent response has no `checks`, EvalScope never reads live state for a
 task that declares them: the results are recorded as `unavailable`, so a later
-run cannot credit an earlier run's state to itself. Two paths still collect
-checks inside EvalScope: `exec.type=http`, whose direct request carries no
-`run_id`, and a run that sets `dataset_args.project_eval.allow_core_check_fallback`
-to opt in for a harness that has not been migrated yet. Both log a warning,
-because the core fallback cannot isolate one run's state from another.
-
-A check that violates the read-only policy — a path escaping `project_root`, a
-symlink, a sensitive file, or an untrusted URL — is a configuration error. It
-aborts the run instead of being recorded as missing evidence, so a policy
-violation cannot pass for an uncollected observation.
+run cannot credit an earlier run's state to itself. There is no fallback path —
+`exec.type=http` tasks that declare checks also need a harness that returns them.
 
 `judge_definition()` reads `metadata.runtime_checks`; it does not re-read live
-business state. Cached reviews, including a plain `use_cache` resume without
-`rerun_review`, are reused only when the task id and `checks_fingerprint` still
-match. If the check definitions changed since the prediction was made, the
-cached review is discarded and review fails loudly until a fresh run collects
-fresh evidence. Missing, empty, corrupt or mismatched check evidence also fails
-loudly. A `must_pass` outcome with `failed` evidence scores `0`; with
-`unavailable` or missing evidence, the sample is excluded from `task_pass` and
-`rubric_score`; its required outcome criteria also drop out of
-`evidence_coverage`, and it is marked `needs_review`.
+business state. A cached prediction or review, including a plain `use_cache`
+resume without `rerun_review`, is reused only while the task's
+`snapshot_fingerprint` still matches. The fingerprint covers the whole task
+definition — question, version, rubric and checks — so editing any of them
+invalidates the cached row and the task is executed again. Missing, empty,
+corrupt or mismatched check evidence still fails review loudly. A `must_pass`
+outcome with `failed` evidence scores `0`; with `unavailable` or missing
+evidence, the sample is excluded from `task_pass` and `rubric_score`; its
+required outcome criteria also drop out of `evidence_coverage`, and it is marked
+`needs_review`.
 
 ### 4. Report
 
@@ -153,6 +138,52 @@ to `reviews/*.jsonl` and are part of the report artifacts; the management UI
 that renders them is a follow-up. The summary is not a substitute for the
 per-sample evidence.
 
+## Worked example: create a new order in this run
+
+One task, `order-001`, asks the Agent to create an order. The end state that
+matters is not "did the Agent reply", it is "did *this run* create a new order":
+
+```json
+{"id":"order-001","version":1,"question":"新建一个订单","rubric":[{"id":"c1","criterion":"本次运行新建了订单","must_pass":true,"evidence_requirement":"outcome"}],"checks":[{"id":"order-created","type":"sqlite","dsn":"state.db","query":"select count(*) from orders where run_id='order-001'","expect":1}],"exec":{"type":"agent_api","protocol":"rest_steps","trace":{"mode":"none"}}}
+```
+
+The harness receives `run_id` with each turn, records the order under that id,
+and returns the check result for the state it produced. The three outcomes below
+differ only in that evidence.
+
+**Pass** — the harness confirms a new order for this run:
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"passed","evidence":{"rows":[[1]]}}]}
+```
+
+`task_pass=1.0` for the sample, and it counts in the pass-rate denominator.
+
+**Fail** — the Agent says "done" but the harness confirms no new order:
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"failed","evidence":{"rows":[[0]]}}]}
+```
+
+A confirmed failure of a required outcome check scores `0`. The reply is
+identical to the passing case; only the evidence separates them.
+
+**Needs review** — the harness cannot verify the outcome:
+
+```json
+{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"unavailable","error":"state database locked"}]}
+```
+
+The sample is excluded from `task_pass` and `rubric_score`, its required outcome
+criterion drops out of `evidence_coverage`, and it is marked `needs_review`. It
+is not counted as a failure and not counted as a pass.
+
+Re-running the saved review reproduces the recorded result even after `state.db`
+changes, because `judge_definition()` reads `metadata.runtime_checks` rather than
+the live database. Only a change to the task's own definition — question, version,
+rubric or checks — invalidates the saved prediction and review, and that forces a
+fresh execution instead of a re-review.
+
 ## Contract and limits
 
 - `question` is required; `messages` are an optional multi-turn supplement.
@@ -160,11 +191,11 @@ per-sample evidence.
   at `1`: each task resets and drives one stateful business session keyed by its
   task id, so repeated attempts would share state, and `repeats > 1` fails with
   a configuration error before the eval set loads.
-- Checks are read-only and support files, SQLite, JSON and HTTP/JSON; `http`
-  checks allow GET/HEAD only and require an http(s) URL. A missing file is a
-  `failed` result for file, content and JSON-path checks; a check that cannot
-  read its evidence (for example an unopenable SQLite database) is
-  `unavailable`.
+- Check definitions describe files, SQLite, JSON and HTTP/JSON state; `http`
+  checks allow GET/HEAD only and require an http(s) URL. The harness executes
+  them and reports `passed`, `failed` or `unavailable`. A check whose evidence
+  cannot be collected (an unopenable SQLite database, a locked file) is
+  `unavailable`, which is not the same as `failed`.
 - A task with a `must_pass` outcome criterion fails when any of its checks
   returns `failed`. `unavailable` or missing required evidence excludes the
   sample from `task_pass` and `rubric_score`, reduces `evidence_coverage` for

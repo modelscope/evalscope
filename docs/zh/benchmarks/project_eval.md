@@ -14,7 +14,7 @@
 ## 主要特性
 
 - 消费外部编写的评测集；EvalScope 不读取项目源码。
-- 支持 SQLite、HTTP/JSON、JSON 文件和文件检查。
+- 检查定义覆盖 SQLite、HTTP/JSON、JSON 文件和文件状态；由 harness 执行并回传结构化结果。
 - 支持 L0 和 L2 inline trace；没有 trace 时 process 判据不可评估。
 
 ## 评测说明

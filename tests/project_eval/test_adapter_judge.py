@@ -14,8 +14,8 @@ from evalscope.api.model import ModelOutput
 from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentTurn
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter, RubricVerdict
 from evalscope.constants import ScoreStatus
-from evalscope.project_eval.checks import CheckResult, checks_fingerprint, run_checks
-from evalscope.project_eval.schema import CHECK_FINGERPRINT_KEY, EvalTask
+from evalscope.project_eval.checks import CheckResult, snapshot_fingerprint
+from evalscope.project_eval.schema import SNAPSHOT_FINGERPRINT_KEY, EvalTask
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
 
@@ -48,16 +48,24 @@ ROW: dict[str, Any] = {
 
 
 def _attach_checks(adapter: ProjectEvalAdapter, sample: Any, root: Path) -> None:
+    """Record the evidence a harness would have returned for this task."""
     task = adapter._task_from_metadata(sample.metadata)
-    sample.metadata['runtime_checks'] = [result.model_dump() for result in run_checks(task, root)]
-    sample.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint(task.checks)
+    document = json.loads((root / 'state.json').read_text(encoding='utf-8'))
+    sample.metadata['runtime_checks'] = [
+        CheckResult(
+            check_id=check.id,
+            status='passed' if document.get(check.json_path) == check.expect else 'failed',
+            evidence={'value': document.get(check.json_path), 'expect': check.expect},
+        ).model_dump()
+        for check in task.checks
+    ]
+    sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task)
 
 
 def context(tmp_path: Path, balance: int, trace_available: bool = False) -> tuple[ProjectEvalAdapter, JudgeContext]:
     (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': balance}))
     adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
     sample = adapter.record_to_sample(ROW)
-    sample.metadata['project_root'] = str(tmp_path)
     state = TaskState(
         model='m',
         sample=sample,
@@ -118,7 +126,6 @@ def _definition_with(
     (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
     adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
     sample = adapter.record_to_sample(row)
-    sample.metadata['project_root'] = str(tmp_path)
     state = TaskState(model='m', sample=sample,
                       output=ModelOutput.from_content(model='m', content='余额 2000 元'),
                       completed=True)
@@ -148,6 +155,31 @@ def test_weighted_score_and_threshold_fail(tmp_path: Path) -> None:
     ], ctx)
     assert reduced.value['rubric_score'] == 0.5
     assert reduced.value['task_pass'] == 0.0
+
+
+def test_all_zero_weight_rubric_passes_on_must_pass_verdicts(tmp_path: Path) -> None:
+    """With no weight anywhere the score is undefined, so pass rests on must-pass alone."""
+    definition, ctx = _definition_with(tmp_path, [
+        {'id': 'c1', 'criterion': '余额正确', 'weight': 0, 'must_pass': True,
+         'evidence_requirement': 'outcome'},
+    ])
+    reduced = definition.reduce([
+        CaseVerdict(case_id='c1', value=RubricVerdict(criteria_met=True)),
+    ], ctx)
+    assert reduced.value['task_pass'] == 1.0
+    assert reduced.value['rubric_score'] == 1.0
+
+
+def test_all_zero_weight_rubric_fails_when_a_must_pass_is_unmet(tmp_path: Path) -> None:
+    definition, ctx = _definition_with(tmp_path, [
+        {'id': 'c1', 'criterion': '余额正确', 'weight': 0, 'must_pass': True,
+         'evidence_requirement': 'outcome'},
+    ])
+    reduced = definition.reduce([
+        CaseVerdict(case_id='c1', value=RubricVerdict(criteria_met=False)),
+    ], ctx)
+    assert reduced.value['task_pass'] == 0.0
+    assert reduced.value['rubric_score'] == 0.0
 
 
 def test_must_pass_answer_criterion_fails_task(tmp_path: Path) -> None:
@@ -268,7 +300,6 @@ def test_judge_request_includes_reference_and_expected_facts(tmp_path: Path) -> 
     (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
     adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
     sample = adapter.record_to_sample(row)
-    sample.metadata['project_root'] = str(tmp_path)
     state = TaskState(model='m', sample=sample,
                       output=ModelOutput.from_content(model='m', content='余额 2000 元'),
                       completed=True)
@@ -311,7 +342,6 @@ def test_cached_review_uses_saved_end_state_checks(tmp_path: Path) -> None:
     }
     adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
     sample = adapter.record_to_sample(row)
-    sample.metadata['project_root'] = str(tmp_path)
 
     class FakeClient:
         def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
@@ -407,10 +437,11 @@ def test_unavailable_required_outcome_check_is_excluded(tmp_path: Path) -> None:
 def test_required_outcome_without_checks_is_excluded(tmp_path: Path) -> None:
     adapter, ctx = context(tmp_path, 200000)
     task = adapter._fresh_task(ctx.task_state.metadata)
-    adapter._remember_task(task.model_copy(update={'checks': []}))
+    without_checks = task.model_copy(update={'checks': []})
+    adapter._remember_task(without_checks)
     ctx.task_state.metadata['checks'] = []
     ctx.task_state.metadata['runtime_checks'] = []
-    ctx.task_state.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint([])
+    ctx.task_state.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(without_checks)
     definition = adapter.judge_definition(ctx)
     assert definition.immediate_score is not None
     assert definition.immediate_score.status == ScoreStatus.EXCLUDED
@@ -442,12 +473,12 @@ def test_review_cache_rejects_review_row_with_stale_fingerprint(tmp_path: Path) 
     stale = SampleScore.model_validate({
         'sample_id': 0,
         'score': {'value': {'task_pass': 1.0}},
-        'sample_metadata': {CHECK_FINGERPRINT_KEY: 'stale'},
+        'sample_metadata': {SNAPSHOT_FINGERPRINT_KEY: 'stale'},
     })
     current = SampleScore.model_validate({
         'sample_id': 0,
         'score': {'value': {'task_pass': 1.0}},
-        'sample_metadata': {CHECK_FINGERPRINT_KEY: checks_fingerprint(task.checks)},
+        'sample_metadata': {SNAPSHOT_FINGERPRINT_KEY: snapshot_fingerprint(task)},
     })
     assert adapter.is_review_cache_valid(ctx.task_state, stale) is False
     assert adapter.is_review_cache_valid(ctx.task_state, current) is True

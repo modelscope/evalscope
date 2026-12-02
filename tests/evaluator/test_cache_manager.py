@@ -238,13 +238,16 @@ def test_filter_review_cache_drops_rows_rejected_by_validator(
     assert '1 invalidated rows' in caplog_evalscope.text
 
 
-def test_to_task_state_drops_prediction_when_metadata_task_id_changes() -> None:
+def test_to_task_state_restores_metadata_without_mutating_the_dataset_sample() -> None:
+    """A restored row must not write its cached fields back onto the shared dataset sample."""
     state = _make_task_state(0)
     state.metadata['id'] = 'old'
     cached = ModelResult.from_task_state(state)
 
-    changed = Sample(id=0, input='question-0', target='answer', metadata={'id': 'new'})
-    assert cached.to_task_state(MemoryDataset([changed])) is None
+    sample = Sample(id=0, input='question-0', target='answer', metadata={'id': 'new'})
+    restored = cached.to_task_state(MemoryDataset([sample]))
 
-    same = Sample(id=0, input='question-0', target='answer', metadata={'id': 'old'})
-    assert cached.to_task_state(MemoryDataset([same])) is not None
+    assert restored is not None
+    assert restored.metadata['id'] == 'old'
+    # The dataset sample is shared with the work items that still have to run.
+    assert sample.metadata['id'] == 'new'

@@ -139,21 +139,10 @@ def test_reference_fields_default_and_round_trip(tmp_path: Path) -> None:
     assert loaded.expected_facts == ['2000 元']
 
 
-def test_run_config_rejects_unsafe_http_prefixes() -> None:
-    for prefix in ['', 'http://user@state.example', 'http://state.example?x=1',
-                   'https://state.example/api/../admin']:
-        with pytest.raises(ValidationError):
-            ProjectEvalRunConfig(check_url_prefixes=[prefix])
-    config = ProjectEvalRunConfig(check_url_prefixes=['https://state.example'])
-    assert config.check_url_prefixes == ['https://state.example']
-
-
 def test_run_config_ignores_loader_keys() -> None:
     config = ProjectEvalRunConfig.model_validate({
         'local_path': '/tmp/eval.jsonl',
         'filters': {'remove_until': 'x'},
         'agent_url': 'http://127.0.0.1:8080',
-        'project_root': '/tmp/state',
     })
     assert config.agent_url == 'http://127.0.0.1:8080'
-    assert config.project_root == '/tmp/state'
