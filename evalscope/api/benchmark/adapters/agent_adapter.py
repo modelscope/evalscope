@@ -17,7 +17,7 @@ Two extension modes are supported:
    wires together :class:`AgentLoop` + ``build_*`` hooks.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from evalscope.agent.tools.bash import apply_bash_command_timeout_defaults
 from evalscope.api.agent import AgentLoopResult, NativeAgentConfig, prepare_environment, run_agent_loop
@@ -40,14 +40,6 @@ class AgentAdapter(DefaultDataAdapter):
     :class:`AgentLoop` orchestration, subclass :class:`AgentLoopAdapter`
     instead.
     """
-
-    #: Evidence this benchmark's scorer needs beyond the trajectory itself.
-    #: A static OTel trace can provide only ``messages`` and ``trace``; anything
-    #: else is reported before evaluation starts. Agent benchmarks almost always
-    #: score from live-run state (a verifier result, a sandbox artifact, the
-    #: submission), so this defaults to requiring it: a subclass that genuinely
-    #: scores from messages + trace alone opts out with ``scoring_requires = ()``.
-    scoring_requires: Tuple[str, ...] = ('benchmark_metadata',)
 
     pass
 

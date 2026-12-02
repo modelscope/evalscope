@@ -133,15 +133,6 @@ class DefaultEvaluator(Evaluator):
         self.use_cache = task_config.use_cache
         """Whether to use cache for predictions."""
 
-        # OTel trace import executes nothing, so a cached prediction is cheap to
-        # recompute — and a stale one cannot be detected, because trace contents
-        # are not part of the prediction cache key. v1 imports fresh: resuming
-        # from ``use_cache`` is rejected below, and ``rerun_review`` may reuse
-        # saved predictions only when every selected sample has one.
-        from evalscope.api.agent.otel_config import OTelTraceConfig
-
-        self._otel_mode = isinstance(task_config.agent_config, OTelTraceConfig)
-
         # Initialize cache manager for storing and retrieving cached results
         self.cache_manager = CacheManager(
             outputs=outputs,
@@ -284,33 +275,10 @@ class DefaultEvaluator(Evaluator):
         cached_scores_by_subset: Dict[str, List[SampleScore]] = defaultdict(list)
         review_pending_by_subset: Dict[str, List[TaskState]] = defaultdict(list)
 
-        # OTel import cannot detect a replaced trace at the same path (trace
-        # contents are not in the cache key), so resuming from a prediction
-        # cache would silently reuse the old answer. v1 imports fresh; an
-        # explicit ``rerun_review`` may reuse saved predictions, checked per
-        # subset below.
-        if getattr(self, '_otel_mode', False) and self.use_cache and not self.task_config.rerun_review:
-            from evalscope.api.agent.otel import OTLPImportError
-
-            raise OTLPImportError(
-                'OTel trace import does not resume from a prediction cache: a replaced trace at '
-                'the same path cannot be detected. Use a fresh output directory (use_cache=None), '
-                'or set rerun_review=True to re-score with saved predictions.'
-            )
-
         for subset, dataset in dataset_dict.items():
             cached_pred_states, remaining_dataset = (
                 self.cache_manager.filter_prediction_cache(subset, dataset) if self.use_cache else ([], dataset)
             )
-
-            if getattr(self, '_otel_mode', False) and self.task_config.rerun_review and remaining_dataset:
-                from evalscope.api.agent.otel import OTLPImportError
-
-                raise OTLPImportError(
-                    f'OTel rerun_review requires a cached prediction for every selected sample, '
-                    f'but {len(remaining_dataset)} in subset {subset!r} have none. Run with a '
-                    f'fresh output directory (use_cache=None) to import all traces.'
-                )
 
             if self.benchmark.use_batch_scoring:
                 # Prediction runs in the pool; review is deferred until all
@@ -415,11 +383,7 @@ class DefaultEvaluator(Evaluator):
             ``(task_state, sample_score)`` where ``sample_score`` is ``None``
             for batch-scoring benchmarks (review deferred).
         """
-        task_state = (
-            self._predict_sample(item.sample, model_prediction_dir, item.subset)
-            if item.needs_predict
-            else item.task_state
-        )
+        task_state = self._predict_sample(item.sample, model_prediction_dir) if item.needs_predict else item.task_state
         if item.needs_predict:
             # A review can fail independently of inference. Persist prediction first so offline
             # re-review never has to regenerate an already completed answer.
@@ -548,24 +512,19 @@ class DefaultEvaluator(Evaluator):
 
         return agg_score_dict
 
-    def _predict_sample(self, sample: Sample, model_prediction_dir: str, subset: Optional[str] = None) -> TaskState:
+    def _predict_sample(self, sample: Sample, model_prediction_dir: str) -> TaskState:
         """
         Run model inference on a single sample.
 
         Args:
             sample: The sample to predict.
             model_prediction_dir: Directory for storing model predictions.
-            subset: Name of the subset ``sample`` belongs to. Threaded through to
-                ``run_inference`` so an OTel trace import can bind the run to the
-                right subset when sample ids repeat across subsets.
 
         Returns:
             TaskState: The task state containing the prediction result.
         """
         logger.debug(f'\n{sample.pretty_print()}')
-        task_state = self.benchmark.run_inference(
-            model=self.model, sample=sample, output_dir=model_prediction_dir, subset=subset
-        )
+        task_state = self.benchmark.run_inference(model=self.model, sample=sample, output_dir=model_prediction_dir)
         return task_state
 
     def _review_task_state(self, task_state: TaskState) -> SampleScore:

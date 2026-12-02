@@ -150,10 +150,6 @@ task Docker image, runs the selected agent or oracle in that image, then execute
 class SkillsBenchAdapter(AgentAdapter):
     """SkillsBench adapter for the current task.md + verifier/test.sh contract."""
 
-    # The scorer reads ``task_state.metadata['reward']``, written by the live
-    # verifier; a static trace cannot provide it.
-    scoring_requires = ('benchmark_metadata',)
-
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.tasks_dir = Path(str(self.extra_params.get('tasks_dir') or self.dataset_id)).expanduser()

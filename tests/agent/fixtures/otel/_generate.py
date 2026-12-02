@@ -22,8 +22,8 @@ primitives), so regenerating there produces an empty message history. The
 structure-drift test therefore skips unless this exact version is installed;
 regenerate with ``pip install opentelemetry-sdk==1.45.2`` to reproduce.
 
-Timestamps are pinned so re-running the script produces a stable diff; the
-trace and span ids are random and are frozen once the files are committed.
+Trace IDs, span IDs and timestamps come from the SDK. The regression test
+compares span names and captured attributes across regenerations.
 """
 import json
 import os
@@ -154,7 +154,8 @@ def _record_weather_run(tracer: trace.Tracer) -> None:
     """One run: ask for the weather, call a tool, answer from the tool result."""
     with tracer.start_as_current_span('invoke_agent', kind=SpanKind.INTERNAL) as run:
         run.set_attribute('gen_ai.operation.name', 'invoke_agent')
-        run.set_attribute('gen_ai.agent.name', 'weather_agent')
+        run.set_attribute('evalscope.sample_id', '0')
+        run.set_attribute('gen_ai.input.messages', [_user('What is the weather in Paris?')])
 
         with tracer.start_as_current_span('chat', kind=SpanKind.CLIENT) as chat:
             chat.set_attribute('gen_ai.operation.name', 'chat')
@@ -183,13 +184,15 @@ def _record_weather_run(tracer: trace.Tracer) -> None:
                 [_user('What is the weather in Paris?'), _tool_response_part('call_weather_1', 'rainy')],
             )
             chat.set_attribute('gen_ai.output.messages', [_assistant('The weather in Paris is rainy.')])
+        run.set_attribute('gen_ai.output.messages', [_assistant('The weather in Paris is rainy.')])
 
 
 def _record_capital_run(tracer: trace.Tracer) -> None:
     """One run: ask for the capital, call a tool, answer from the tool result."""
     with tracer.start_as_current_span('invoke_agent', kind=SpanKind.INTERNAL) as run:
         run.set_attribute('gen_ai.operation.name', 'invoke_agent')
-        run.set_attribute('gen_ai.agent.name', 'geo_agent')
+        run.set_attribute('evalscope.sample_id', '1')
+        run.set_attribute('gen_ai.input.messages', [_user('What is the capital of France?')])
 
         with tracer.start_as_current_span('chat', kind=SpanKind.CLIENT) as chat:
             chat.set_attribute('gen_ai.operation.name', 'chat')
@@ -218,6 +221,7 @@ def _record_capital_run(tracer: trace.Tracer) -> None:
                 [_user('What is the capital of France?'), _tool_response_part('call_capital_1', 'Paris')],
             )
             chat.set_attribute('gen_ai.output.messages', [_assistant('The capital of France is Paris.')])
+        run.set_attribute('gen_ai.output.messages', [_assistant('The capital of France is Paris.')])
 
 
 def build_payload(recorder) -> Dict[str, Any]:

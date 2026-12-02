@@ -456,9 +456,6 @@ class DefaultDataAdapter(DataAdapter):
             # Local import to avoid pulling the bridge stack at module load.
             from evalscope.agent.external.config import ExternalAgentConfig
 
-            # ``otel_trace`` is intercepted in ``run_inference`` (via
-            # ``_maybe_import_otel_trace``) *before* this polymorphic dispatch,
-            # so it never reaches here. Keep a single import dispatch point.
             if isinstance(ac, ExternalAgentConfig):
                 return self._on_external_agent_inference(model, sample)
             return self._on_agent_inference(model, sample)
@@ -558,71 +555,6 @@ class DefaultDataAdapter(DataAdapter):
         )
 
     @override
-    def _maybe_import_otel_trace(
-        self, model: Model, sample: Sample, subset: Optional[str] = None
-    ) -> Optional[InferenceResult]:
-        """Import a recorded OTel trace as this sample's inference result.
-
-        Returns ``None`` for every other agent-config mode, so the normal
-        dispatch runs unchanged. A benchmark whose scorer needs evidence a
-        static trace cannot provide (a sandbox, a live submission, ...)
-        declares it in ``scoring_requires``; the mismatch is reported here,
-        before any score exists.
-        """
-        from evalscope.api.agent.otel import (
-            PROVIDABLE_EVIDENCE,
-            OTLPImportError,
-            load_otlp_trace_for_sample,
-            missing_evidence_error,
-        )
-        from evalscope.api.agent.otel_config import OTelTraceConfig
-
-        ac = self._task_config.agent_config if self._task_config is not None else None
-        if not isinstance(ac, OTelTraceConfig):
-            return None
-
-        # Each dataset runs its own evaluator over the same ``trace_path``, so a
-        # ``<subset>/<sample_id>.otlp.json`` would bind the same file to a sample
-        # in every dataset. v1 scores one dataset per run; reject the ambiguity
-        # before any sample is predicted.
-        datasets = getattr(self._task_config, 'datasets', None) if self._task_config is not None else None
-        if datasets is not None and len(datasets) > 1:
-            raise OTLPImportError(
-                f'OTel trace import supports one dataset per run; this task evaluates {len(datasets)} '
-                f'datasets ({list(datasets)}), so traces/<subset>/<sample_id>.otlp.json would bind the '
-                f'same file to a sample in each. Run each dataset as its own task.'
-            )
-
-        required = tuple(getattr(self, 'scoring_requires', ()) or ())
-        missing = [requirement for requirement in required if requirement not in PROVIDABLE_EVIDENCE]
-        if missing:
-            raise missing_evidence_error(type(self).__name__, missing)
-
-        n_samples = None
-        n_subsets_with_id = 1
-        test_dataset = getattr(self, 'test_dataset', None)
-        if test_dataset is not None:
-            n_samples = sum(len(dataset) for dataset in test_dataset.datasets.values())
-            # A sample id is unique only within its subset; count the subsets
-            # that contain this id so an ambiguous bare binding is rejected.
-            # Cache the id→subset count once: rescanning the whole dataset per
-            # sample is O(N²) and needless within one evaluation.
-            counts = getattr(self, '_otel_id_subset_counts', None)
-            if counts is None:
-                from collections import Counter
-
-                counts = Counter(s.id for dataset in test_dataset.datasets.values() for s in dataset)
-                self._otel_id_subset_counts = counts
-            n_subsets_with_id = counts.get(sample.id, 0) or 1
-        return load_otlp_trace_for_sample(
-            ac,
-            model,
-            sample,
-            n_samples=n_samples,
-            subset=subset,
-            n_subsets_with_id=n_subsets_with_id,
-        )
-
     def run_inference(self, model: Model, sample: Sample, output_dir: str, **kwargs) -> TaskState:
         """
         Execute the complete inference pipeline for a single sample.
@@ -641,12 +573,7 @@ class DefaultDataAdapter(DataAdapter):
             TaskState: Complete state object containing inference results
         """
         self._on_inference_start(model, sample)
-        # Importing a recorded trace executes nothing: intercept before the
-        # polymorphic dispatch so adapters that override ``_on_inference``
-        # (cybench, bfcl, tau_bench, ...) still accept ``mode='otel_trace'``.
-        result = self._maybe_import_otel_trace(model, sample, subset=kwargs.get('subset'))
-        if result is None:
-            result = self._on_inference(model, sample)
+        result = self._on_inference(model, sample)
 
         # ``_on_inference`` may return either a plain ``ModelOutput`` (single
         # -turn benchmarks) or a richer ``InferenceResult`` carrying agent
