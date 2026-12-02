@@ -31,6 +31,10 @@ def _remove(span: dict, key: str) -> None:
     span['attributes'] = [a for a in span['attributes'] if a['key'] != key]
 
 
+def _messages(span: dict, direction: str) -> list[dict]:
+    return _attr(span, f'gen_ai.{direction}.messages')['arrayValue']['values']
+
+
 def _root(run: dict) -> dict:
     return next(s for s in _spans(run) if s['name'] == 'invoke_agent')
 
@@ -64,7 +68,7 @@ def _set_output(span: dict, text: str) -> None:
     next(field for field in part if field['key'] == 'content')['value']['stringValue'] = text
 
 
-@pytest.mark.parametrize('result_source', ['both', 'chat', 'span'])
+@pytest.mark.parametrize('result_source', ['both', 'chat', 'span', 'no_tool_span', 'no_model_call'])
 def test_score_and_native_trace_view(tmp_path: Path, result_source: str) -> None:
     runs = _runs()
     tool = next(s for s in _spans(runs[0]) if s['name'].startswith('execute_tool'))
@@ -73,6 +77,10 @@ def test_score_and_native_trace_view(tmp_path: Path, result_source: str) -> None
         _remove(tool, 'gen_ai.tool.call.result')
     if result_source == 'span':
         _attr(final, 'gen_ai.input.messages')['arrayValue']['values'].pop()
+    if result_source == 'no_tool_span':
+        _spans(runs[0]).remove(tool)
+    if result_source == 'no_model_call':
+        _spans(runs[0]).remove(next(s for s in _spans(runs[0]) if s['name'] == 'chat'))
     assert _run(tmp_path, _file(tmp_path, runs)) == 2
     review_path = next((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
     record = next(
@@ -104,6 +112,77 @@ def test_agent_return_wins_over_background_chat(tmp_path: Path) -> None:
     _set_output(auxiliary, 'Audit note recorded.')
     _spans(runs[0]).append(auxiliary)
     assert _run(tmp_path, _file(tmp_path, runs)) == 2
+
+
+@pytest.mark.parametrize('has_current_call', [False, True])
+def test_prompt_examples_cannot_supply_scoring_evidence(tmp_path: Path, has_current_call: bool) -> None:
+    weather, capital = _runs()
+    demo = [s for s in _spans(weather) if s['name'] == 'chat']
+    history = [*_messages(demo[0], 'input'), *_messages(demo[0], 'output'), _messages(demo[1], 'input')[-1]]
+    chats = [s for s in _spans(capital) if s['name'] == 'chat']
+    if not has_current_call:
+        _spans(capital)[:] = [chats[-1], _root(capital)]
+        _messages(chats[-1], 'input').pop()
+    for chat in chats:
+        _messages(chat, 'input')[:0] = history
+    _set_output(_root(capital), 'rainy')
+    cases = tmp_path / 'cases.jsonl'
+    cases.write_text((FIXTURES / 'cases.jsonl').read_text().replace('"answer":"Paris"', '"answer":"rainy"'))
+    trace = _file(tmp_path, [weather, capital])
+    if not has_current_call:
+        with pytest.raises(ValueError, match='Missing tool evidence for default/1'):
+            _run(tmp_path, trace, cases)
+        return
+    assert _run(tmp_path, trace, cases) == 1
+    result = read_recordings(trace, 'm')[('default', '1')]
+    assert [m.text for m in result.messages if m.role == 'user'] == ['What is the capital of France?']
+    assert [e.payload['id'] for e in result.trace.events if e.type == EventType.TOOL_CALL] == ['call_capital_1']
+
+
+@pytest.mark.parametrize('model_args', ['omitted', 'identical', 'empty', 'different'])
+def test_tool_span_arguments_are_merged_when_recorded(tmp_path: Path, model_args: str) -> None:
+    run = _runs()[0]
+    first_chat = next(s for s in _spans(run) if s['name'] == 'chat')
+    tool = next(s for s in _spans(run) if s['name'].startswith('execute_tool'))
+    entry = _messages(first_chat, 'output')[0]['kvlistValue']['values']
+    parts = next(f['value'] for f in entry if f['key'] == 'parts')['arrayValue']['values']
+    fields = parts[0]['kvlistValue']['values']
+    arguments = next(f for f in fields if f['key'] == 'arguments')
+    tool['attributes'].append({'key': 'gen_ai.tool.call.arguments', 'value': deepcopy(arguments['value'])})
+    if model_args == 'omitted':
+        fields.remove(arguments)
+    elif model_args == 'empty':
+        arguments['value'] = {'kvlistValue': {}}
+    elif model_args == 'different':
+        arguments['value'] = {'stringValue': '{"city":"London"}'}
+    trace = _file(tmp_path, [run])
+    if model_args in {'empty', 'different'}:
+        with pytest.raises(ValueError, match='Conflicting tool details'):
+            read_recordings(trace, 'm')
+        return
+    result = read_recordings(trace, 'm')[('default', '0')]
+    event = next(e for e in result.trace.events if e.type == EventType.TOOL_CALL)
+    message = next(m for m in result.messages if m.id == event.message_id)
+    assert message.tool_calls[0].function.arguments == event.payload['arguments'] == {'city': 'Paris'}
+
+
+def test_prompt_and_current_run_cannot_reuse_a_call_id(tmp_path: Path) -> None:
+    run = _runs()[0]
+    chat = next(s for s in _spans(run) if s['name'] == 'chat')
+    _messages(chat, 'input').insert(0, deepcopy(_messages(chat, 'output')[0]))
+    with pytest.raises(ValueError, match='already used in the input history'):
+        read_recordings(_file(tmp_path, [run]), 'm')
+
+
+def test_prompt_result_before_the_question_cannot_complete_a_recorded_call(tmp_path: Path) -> None:
+    run = _runs()[0]
+    spans = _spans(run)
+    spans.remove(next(s for s in spans if s['name'].startswith('execute_tool')))
+    final = [s for s in spans if s['name'] == 'chat'][-1]
+    history = _messages(final, 'input')
+    history.insert(0, history.pop())
+    with pytest.raises(ValueError, match='precedes the recorded question'):
+        read_recordings(_file(tmp_path, [run]), 'm')
 
 
 @pytest.mark.parametrize(
@@ -183,6 +262,25 @@ def test_re_review_uses_complete_saved_evidence(tmp_path: Path) -> None:
     pred.write_text(pred.read_text().splitlines()[0] + '\n')
     with pytest.raises(ValueError, match='Incomplete saved predictions'):
         _run(tmp_path, trace, cases, output)
+
+
+def test_re_review_checks_tool_provenance_in_older_predictions(tmp_path: Path) -> None:
+    trace = _file(tmp_path, _runs())
+    assert _run(tmp_path, trace) == 2
+    output = tmp_path / 'outputs'
+    pred = next((output / 'predictions').rglob('*.jsonl'))
+    rows = [json.loads(line) for line in pred.read_text().splitlines()]
+    for row in rows:
+        for event in row['agent_trace']['events']:
+            if event['type'] == EventType.TOOL_CALL:
+                del event['payload']['span_id']
+    pred.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    trace.unlink()
+    review = next((output / 'reviews').rglob('*.jsonl'))
+    before = review.read_bytes()
+    with pytest.raises(ValueError, match='Re-import the original OTLP recording'):
+        _run(tmp_path, trace, cache=output)
+    assert review.read_bytes() == before
 
 
 def test_collector_can_split_one_trace_across_writes(tmp_path: Path) -> None:

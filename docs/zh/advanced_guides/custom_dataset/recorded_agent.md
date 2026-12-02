@@ -16,7 +16,9 @@
 - `gen_ai.input.messages` 包含一条用户消息，正文与数据集里的原始问题完全一致。
 - `gen_ai.output.messages` 包含一条助手文本消息。在应用向调用方返回答复时写入实际返回的内容。后续内部模型调用可能生成其他文本。
 
-同时录制子模型调用和工具结果。助手的 `tool_call`、工具 span 的 `gen_ai.tool.call.id` 及聊天历史中的 `tool_call_response` 使用相同的调用 ID。结果可写入工具 span 的 `gen_ai.tool.call.result` 或历史消息的 `response`。示例支持顺序执行、工具成功返回且最终答复为文本的单 Agent 任务。依赖沙箱产物或外部系统终态的任务需要额外的评分证据。
+工具调用必须出现在本轮模型输出或 `execute_tool` span 中。两处都记录时，模型的 `tool_call.id` 与工具 span 的 `gen_ai.tool.call.id` 必须一致。参数可以写入 `tool_call.arguments` 或 `gen_ai.tool.call.arguments`，两处都有时必须一致。工具结果可以来自 `gen_ai.tool.call.result`，也可以来自后续模型输入中具有相同调用 ID 的 `tool_call_response.response`。只出现在提示示例中的工具调用不参与评分。
+
+示例支持顺序执行、工具成功返回且最终答复为文本的单 Agent 任务。依赖沙箱产物或外部系统终态的任务需要额外的评分证据。
 
 在 Collector Contrib 的 traces pipeline 中配置文件导出器。
 
@@ -43,4 +45,4 @@ python examples/agent/otel_trace_import.py --data cases.jsonl --traces /out/trac
 python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/<run>
 ```
 
-重评使用已保存的预测和工具结果。每个选中样本都需要有匹配的预测，原 OTLP 文件移走后也可重评。接入其他任务时，在自定义适配器中写明所需证据和评分规则。
+重评使用已保存的预测和工具结果。每个选中样本都需要有匹配的预测，原 OTLP 文件移走后也可重评。如果旧预测中的工具调用缺少来源 span ID，需要先用原始录制重新导入一次。接入其他任务时，在自定义适配器中写明所需证据和评分规则。

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent.otel import read_recordings
+from evalscope.api.agent.trace import EventType
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters.agent_adapter import AgentAdapter
 from evalscope.api.dataset import DatasetDict, Sample
@@ -27,7 +28,7 @@ NAME = 'otel_trace_demo'
         pretty_name='Recorded tool-assisted QA',
         dataset_id=str(FIXTURES / 'cases.jsonl'),
         description='Offline scoring of a recorded answer and its tool observation.',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         subset_list=['default'],
         metric_list=['acc'],
         eval_split='test',
@@ -96,8 +97,19 @@ class OTelTraceDemoAdapter(AgentAdapter):
                     raise ValueError(
                         f'Recording does not match {subset}/{case_id} (trace {getattr(trace, "trial_id", None)})'
                     )
-                if not any(isinstance(m, ChatMessageTool) for m in messages):
+                observed = {m.tool_call_id for m in messages if isinstance(m, ChatMessageTool)}
+                if not observed:
                     raise ValueError(f'Missing tool evidence for {subset}/{case_id} (trace {trace.trial_id})')
+                if config.rerun_review:
+                    recorded = {
+                        e.payload.get('id')
+                        for e in trace.events
+                        if e.type == EventType.TOOL_CALL and e.payload.get('span_id')
+                    }
+                    if observed - recorded:
+                        raise ValueError(
+                            f'Cannot verify saved tool calls for {subset}/{case_id}. Re-import the original OTLP recording.'
+                        )
         return datasets
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:

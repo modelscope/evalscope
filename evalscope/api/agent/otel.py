@@ -67,7 +67,7 @@ def _result_text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def _assistant(entry: dict) -> ChatMessageAssistant:
+def _assistant(entry: dict, tool_arguments: dict[str, Any]) -> ChatMessageAssistant:
     if entry['role'] != 'assistant':
         raise ValueError('Expected assistant output')
     texts, calls = [], []
@@ -75,12 +75,13 @@ def _assistant(entry: dict) -> ChatMessageAssistant:
         if part['type'] == 'text':
             texts.append(part['content'])
         elif part['type'] == 'tool_call':
+            call_id = _text(part['id'])
             calls.append(
                 ToolCall(
-                    id=_text(part['id']),
+                    id=call_id,
                     function=ToolFunction(
                         name=_text(part['name']),
-                        arguments=part.get('arguments', {}),
+                        arguments=part.get('arguments', tool_arguments.get(call_id, {})),
                     ),
                 )
             )
@@ -96,10 +97,13 @@ def _failed(span: dict) -> bool:
 
 
 class _Transcript:
-    def __init__(self, trace_id: str, question: str) -> None:
+    def __init__(self, trace_id: str, question: str, tool_arguments: dict[str, Any]) -> None:
         self.trace = AgentTrace(framework='otel-import', trial_id=trace_id)
+        self.question = question
         self.messages: list[ChatMessage] = [ChatMessageUser(content=question)]
         self.calls: dict[str, ToolCall] = {}
+        self.tool_arguments = tool_arguments
+        self.context_call_ids: set[str] = set()
         self.observations: dict[str, ChatMessageTool] = {}
         self.step = -1
 
@@ -114,17 +118,24 @@ class _Transcript:
             )
         )
 
-    def assistant(self, message: ChatMessageAssistant, timestamp: int) -> None:
+    def assistant(self, message: ChatMessageAssistant, timestamp: int, span_id: str) -> None:
         self.messages.append(message)
         for call in message.tool_calls or []:
             if call.id in self.calls:
                 raise ValueError(f'Duplicate call {call.id!r}')
+            if call.id in self.context_call_ids:
+                raise ValueError(f'Call ID {call.id!r} is already used in the input history')
             self.calls[call.id] = call
             self.event(
                 EventType.TOOL_CALL,
                 timestamp,
                 message,
-                payload={'id': call.id, 'name': call.function.name, 'arguments': call.function.arguments},
+                payload={
+                    'id': call.id,
+                    'name': call.function.name,
+                    'arguments': call.function.arguments,
+                    'span_id': span_id,
+                },
             )
 
     def observation(self, call_id: str, value: Any, timestamp: int) -> None:
@@ -152,7 +163,9 @@ class _Transcript:
         if call_id not in self.calls:
             name = _text(data['gen_ai.tool.name'])
             fn = ToolFunction(name=name, arguments=data.get('gen_ai.tool.call.arguments', {}))
-            self.assistant(ChatMessageAssistant(content='', tool_calls=[ToolCall(id=call_id, function=fn)]), begin)
+            self.assistant(
+                ChatMessageAssistant(content='', tool_calls=[ToolCall(id=call_id, function=fn)]), begin, span['spanId']
+            )
         else:
             recorded = self.calls[call_id].function
             completed = ToolFunction(
@@ -167,25 +180,42 @@ class _Transcript:
     def merge_history(self, data: dict, begin: int) -> None:
         # Match re-sent history in order. Preserve new instructions and tool messages.
         cursor = 0
-        for entry in data.get(_INPUT, []):
+        entries = data.get(_INPUT, [])
+        question_index = next(
+            (i for i, e in enumerate(entries) if e['role'] == 'user' and _text_message([e], 'user') == self.question),
+            0,
+        )
+        for position, entry in enumerate(entries):
             role = entry['role']
             if role == 'tool':
                 for part in entry['parts']:
                     if part['type'] != 'tool_call_response':
                         raise ValueError('Expected tool_call_response')
-                    self.observation(_text(part['id']), part['response'], begin)
-                    index = self.messages.index(self.observations[part['id']])
+                    call_id = _text(part['id'])
+                    if call_id not in self.calls:
+                        self.context_call_ids.add(call_id)
+                        continue
+                    if position < question_index:
+                        raise ValueError(f'Tool result for {call_id!r} precedes the recorded question')
+                    self.observation(call_id, part['response'], begin)
+                    index = self.messages.index(self.observations[call_id])
                     if index < cursor:
                         raise ValueError('Conflicting tool observation order in model history')
                     cursor = index + 1
                 continue
             if role == 'assistant':
-                msg = _assistant(entry)
+                msg = _assistant(entry, self.tool_arguments)
+                if msg.tool_calls:
+                    # Re-sent calls are context. Only model output and execute_tool spans establish a call.
+                    self.context_call_ids.update(c.id for c in msg.tool_calls if c.id not in self.calls)
+                    continue
             elif role in {'user', 'system'}:
                 cls = ChatMessageUser if role == 'user' else ChatMessageSystem
                 msg = cls(content=_text_message([entry], role))
             else:
                 raise ValueError(f'Unsupported role {role!r}')
+            if position < question_index and role != 'system':
+                continue
             if (
                 role == 'system'
                 and self.step == 0
@@ -205,18 +235,15 @@ class _Transcript:
                     cursor = index + 1
                     break
             else:
-                if role == 'assistant':
-                    self.assistant(msg, begin)
-                else:
-                    self.messages.append(msg)
+                self.messages.append(msg)
                 cursor = len(self.messages)
 
-    def chat(self, data: dict, begin: int, finish: int) -> None:
+    def chat(self, span_id: str, data: dict, begin: int, finish: int) -> None:
         self.merge_history(data, begin)
         outputs = data.get(_OUTPUT, [])
         if len(outputs) > 1:
             raise ValueError('Ambiguous model candidates')
-        message = _assistant(outputs[0]) if outputs else None
+        message = _assistant(outputs[0], self.tool_arguments) if outputs else None
         usage = {
             name: data[field]
             for name, field in (('input', 'gen_ai.usage.input_tokens'), ('output', 'gen_ai.usage.output_tokens'))
@@ -230,7 +257,7 @@ class _Transcript:
             EventType.MODEL_GENERATE, finish, message, latency_ms=(finish - begin) / 1e6, token_usage=usage or None
         )
         if message:
-            self.assistant(message, finish)
+            self.assistant(message, finish, span_id)
 
     def finish(self, answer: str, end: int, model: str) -> InferenceResult:
         if missing := self.calls.keys() - self.observations.keys():
@@ -263,7 +290,12 @@ def _recording(spans: list[dict], model: str) -> tuple[tuple[str, str], Inferenc
         raise ValueError(f'{key}: incomplete agent invocation')
     question = _text_message(root_attrs.get(_INPUT, []), 'user')
     answer = _text_message(root_attrs.get(_OUTPUT, []), 'assistant')
-    transcript = _Transcript(root['traceId'], question)
+    tool_arguments = {
+        _text(data['gen_ai.tool.call.id']): data['gen_ai.tool.call.arguments']
+        for data in attrs.values()
+        if data.get(_OPERATION) == 'execute_tool' and 'gen_ai.tool.call.arguments' in data
+    }
+    transcript = _Transcript(root['traceId'], question, tool_arguments)
     transcript.event(EventType.RUN_START, start, payload={'sample_id': key[1], 'subset': key[0], 'question': question})
     previous_end = start
     for span in sorted(spans, key=lambda s: int(s['startTimeUnixNano'])):
@@ -296,7 +328,7 @@ def _recording(spans: list[dict], model: str) -> tuple[tuple[str, str], Inferenc
                     finish,
                     payload={'span_id': span_id, 'message': span.get('status', {}).get('message')},
                 )
-            transcript.chat(data, begin, finish)
+            transcript.chat(span_id, data, begin, finish)
     return key, transcript.finish(answer, end, model)
 
 

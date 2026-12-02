@@ -16,7 +16,9 @@ Enable content capture in the application that runs the agent. On the single com
 - `gen_ai.input.messages` with one user message containing the original question, exactly as written in the dataset.
 - `gen_ai.output.messages` with one assistant text message containing the reply actually returned to the caller. Set it at the point where the application returns the answer. Later internal model calls can produce other text.
 
-Record the child model calls and tool observations. Use the same call ID in the assistant's `tool_call`, the tool span's `gen_ai.tool.call.id`, and any `tool_call_response` in the chat history. Store the result in `gen_ai.tool.call.result` or the history part's `response` field. The example supports a sequential single-agent conversation with successful tool calls and text replies. Its scorer needs the observations themselves. It cannot grade a sandbox artifact or an external state change.
+A tool call must appear in this run's model output or an `execute_tool` span. Match the model's `tool_call.id` with the tool span's `gen_ai.tool.call.id`. Either source can record the arguments (`tool_call.arguments` or `gen_ai.tool.call.arguments`). If both provide them, the values must agree. Supply the result in `gen_ai.tool.call.result` or a subsequent model input's `tool_call_response.response` with that ID. Tool calls shown only as prompt examples are excluded from scoring.
+
+The example supports a sequential single-agent conversation with successful tool calls and text replies. Its scorer needs the observations themselves. It cannot grade a sandbox artifact or an external state change.
 
 Configure the Collector Contrib file exporter in your traces pipeline:
 
@@ -43,4 +45,4 @@ For a new recording, run a fresh import. To apply an updated scoring rule to the
 python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/<run>
 ```
 
-Re-review reads the saved predictions, including tool observations. It requires a matching prediction for every selected case and works after the original OTLP file is moved. To adapt this to another task, implement its evidence checks and scoring rule in the custom adapter.
+Re-review reads the saved predictions, including tool observations. It requires a matching prediction for every selected case and works after the original OTLP file is moved. Predictions saved without source span IDs for their tool calls require one fresh import from the original recording. To adapt this to another task, implement its evidence checks and scoring rule in the custom adapter.
