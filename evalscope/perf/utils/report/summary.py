@@ -27,9 +27,12 @@ _COMMON_METRIC_COLUMNS = [
     ('avg_latency', 'Avg Lat.(s)', Metrics.AVERAGE_LATENCY),
     ('p99_latency', 'P99 Lat.(s)', PercentileMetrics.LATENCY),
 ]
+_INPUT_TOKEN_AVERAGE = ('avg_input_tokens', 'Avg Input Tokens / Request', Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST)
+_OUTPUT_TOKEN_AVERAGE = ('avg_output_tokens', 'Avg Output Tokens / Request', Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST)
+_TOKEN_AVERAGE_KEYS = (_INPUT_TOKEN_AVERAGE[0], _OUTPUT_TOKEN_AVERAGE[0])
 _EMBEDDING_METRIC_COLUMNS = [
     ('input_token_throughput', 'Avg Inp.TPS', Metrics.INPUT_TOKEN_THROUGHPUT),
-    ('avg_input_tokens', 'Avg Inp.Tok', Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST),
+    _INPUT_TOKEN_AVERAGE,
 ]
 _GENERATION_METRIC_COLUMNS = [
     ('avg_ttft', 'Avg TTFT(ms)', Metrics.AVERAGE_TIME_TO_FIRST_TOKEN),
@@ -43,6 +46,8 @@ _GENERATION_METRIC_COLUMNS = [
     ('avg_pd_handoff_overhead', 'Avg PD Overhead(ms)', Metrics.AVERAGE_PD_HANDOFF_OVERHEAD),
     ('p99_pd_handoff_overhead', 'P99 PD Overhead(ms)', PercentileMetrics.PD_HANDOFF_OVERHEAD),
     ('output_token_throughput', 'Gen. tok/s', Metrics.OUTPUT_TOKEN_THROUGHPUT),
+    _INPUT_TOKEN_AVERAGE,
+    _OUTPUT_TOKEN_AVERAGE,
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Optional generation metrics a run reports only when measured: summary attribute
@@ -55,7 +60,7 @@ _OPTIONAL_SUMMARY_COLUMNS = {
 }
 
 
-def _cell(field_key: str, value: float, include_unit: bool = False) -> str:
+def _cell(field_key: str, value: Optional[float], include_unit: bool = False) -> str:
     """Format one perf table cell through the semantics registry."""
     return format_perf_value(value, field_key, include_unit=include_unit)
 
@@ -134,27 +139,27 @@ def _summary_specs(is_embedding_flag: bool) -> list:
     return specs
 
 
-def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, float]:
+def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[float]]:
     """Return unformatted summary values keyed by stable API field names."""
     summary = run.summary
     values = {
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
         'request_throughput': summary.request_throughput,
-        'avg_latency': summary.avg_latency,
+        'avg_latency': summary.measured_average('avg_latency'),
         'p99_latency': run.get_p99('latency'),
     }
     if is_embedding_flag:
         values.update(
             {
                 'input_token_throughput': summary.input_token_throughput,
-                'avg_input_tokens': summary.avg_input_tokens,
+                'avg_input_tokens': summary.measured_average('avg_input_tokens'),
             }
         )
     else:
         values.update(
             {
-                'avg_ttft': summary.avg_ttft,
+                'avg_ttft': summary.measured_average('avg_ttft'),
                 'p99_ttft': run.get_p99('ttft'),
                 'avg_tpot': summary.avg_tpot,
                 'p99_tpot': run.get_p99('tpot'),
@@ -165,6 +170,8 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, float]:
                 'avg_pd_handoff_overhead': summary.avg_pd_handoff_overhead,
                 'p99_pd_handoff_overhead': run.get_p99('pd_handoff_overhead'),
                 'output_token_throughput': summary.output_token_throughput,
+                'avg_input_tokens': summary.measured_average('avg_input_tokens'),
+                'avg_output_tokens': summary.measured_average('avg_output_tokens'),
             }
         )
     values['success_rate'] = run.success_rate
@@ -199,6 +206,7 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
         'avg_pd_handoff_overhead': generation_successful,
         'p99_pd_handoff_overhead': generation_successful,
         'output_token_throughput': successful,
+        'avg_output_tokens': successful,
         'success_rate': total,
     }
 
@@ -210,6 +218,12 @@ def build_summary_table(
 ) -> tuple:
     """Build a structured, unformatted cross-run summary table."""
     specs = _summary_specs(is_embedding_flag)
+    values_by_run = [_summary_values(run, is_embedding_flag) for run in runs]
+    specs = [
+        spec
+        for spec in specs
+        if spec[0] not in _TOKEN_AVERAGE_KEYS or any(values[spec[0]] is not None for values in values_by_run)
+    ]
     if not is_embedding_flag:
         for attr, keys in _OPTIONAL_SUMMARY_COLUMNS.items():
             if not all(getattr(r.summary, attr) is not None for r in runs):
@@ -224,17 +238,17 @@ def build_summary_table(
         }
         for key, label, field_key in specs
     ]
-    # Columns are the single source of truth: project each row onto the surviving
-    # keys so row keys match columns and no unmeasured metric leaks a None value.
+    # Keep values and sample counts aligned with the surviving columns.
     kept_keys = {key for key, _, _ in specs}
     rows = []
-    for index, run in enumerate(runs):
-        values = _summary_values(run, is_embedding_flag)
+    for index, (run, values) in enumerate(zip(runs, values_by_run)):
         counts = _summary_sample_counts(run, request_counts[index] if request_counts else None)
         rows.append(
             {
                 'values': {key: value for key, value in values.items() if key in kept_keys},
-                'sample_counts': {key: count for key, count in counts.items() if key in kept_keys},
+                'sample_counts': {
+                    key: count if values[key] is not None else 0 for key, count in counts.items() if key in kept_keys
+                },
             }
         )
     return columns, rows
@@ -280,10 +294,15 @@ def build_best_config(runs: list) -> OrderedDict:
         f'{best_rps.name} ({_cell(Metrics.REQUEST_THROUGHPUT, best_rps.summary.request_throughput, include_unit=True)})'
     )
 
-    best_lat = min(runs, key=lambda r: r.summary.avg_latency if r.summary.avg_latency >= 0 else float('inf'))
-    best['Lowest Latency'] = (
-        f'{best_lat.name} ({_cell(Metrics.AVERAGE_LATENCY, best_lat.summary.avg_latency, include_unit=True)})'
+    best_lat = min(
+        (r for r in runs if r.summary.measured_average('avg_latency') is not None),
+        key=lambda r: r.summary.avg_latency,
+        default=None,
     )
+    if best_lat is not None:
+        best['Lowest Latency'] = (
+            f'{best_lat.name} ({_cell(Metrics.AVERAGE_LATENCY, best_lat.summary.avg_latency, include_unit=True)})'
+        )
 
     return best
 
@@ -350,13 +369,16 @@ def build_summary_items(
         ('Time Taken (s)', _cell(Metrics.TIME_TAKEN_FOR_TESTS, s.time_taken)),
         ('Request Rate (req/s)', rate_str),
         ('Request Throughput (req/s)', _cell(Metrics.REQUEST_THROUGHPUT, s.request_throughput)),
-        ('Avg Latency (s)', _cell(Metrics.AVERAGE_LATENCY, s.avg_latency)),
+        ('Avg Latency (s)', _cell(Metrics.AVERAGE_LATENCY, s.measured_average('avg_latency'))),
     ]
 
     if is_embedding_flag:
         extra = [
             ('Input Tok Throughput (tok/s)', _cell(Metrics.INPUT_TOKEN_THROUGHPUT, s.input_token_throughput)),
-            ('Avg Input Tokens', _cell(Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST, s.avg_input_tokens)),
+            (
+                'Avg Input Tokens',
+                _cell(Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST, s.measured_average('avg_input_tokens')),
+            ),
         ]
     else:
         extra = [
@@ -377,7 +399,7 @@ def build_summary_items(
                 if s.device_count is not None
                 else []
             ),
-            ('Avg TTFT (ms)', _cell(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, s.avg_ttft)),
+            ('Avg TTFT (ms)', _cell(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, s.measured_average('avg_ttft'))),
             ('Avg TPOT (ms)', _cell(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, s.avg_tpot)),
             ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, s.avg_itl)),
             *(
@@ -400,8 +422,14 @@ def build_summary_items(
                 if s.avg_pd_handoff_overhead is not None
                 else []
             ),
-            ('Avg Input Tokens', _cell(Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST, s.avg_input_tokens)),
-            ('Avg Output Tokens', _cell(Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST, s.avg_output_tokens)),
+            (
+                'Avg Input Tokens',
+                _cell(Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST, s.measured_average('avg_input_tokens')),
+            ),
+            (
+                'Avg Output Tokens',
+                _cell(Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST, s.measured_average('avg_output_tokens')),
+            ),
         ]
 
     return [{'key': k, 'value': v} for k, v in base + extra]

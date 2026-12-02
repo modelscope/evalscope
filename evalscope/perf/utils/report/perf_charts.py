@@ -264,7 +264,7 @@ def build_latency_chart(runs: List[RunData], theme: str = 'dark') -> str:
     traces = [
         dict(
             x=xs,
-            y=[r.summary.avg_latency for r in runs],
+            y=[r.summary.measured_average('avg_latency') for r in runs],
             mode='lines+markers',
             name='Avg Latency',
             line=dict(color=ACCENT, width=2),
@@ -288,7 +288,7 @@ def build_ttft_chart(runs: List[RunData], theme: str = 'dark') -> str:
     traces = [
         dict(
             x=xs,
-            y=[r.summary.avg_ttft for r in runs],
+            y=[r.summary.measured_average('avg_ttft') for r in runs],
             mode='lines+markers',
             name='Avg TTFT',
             line=dict(color=GREEN, width=2),
@@ -437,13 +437,13 @@ _COMPARE_Y_TITLE = {
 }
 
 
-def _compare_y(metric: str, r: 'RunData', is_embedding: bool) -> float:
+def _compare_y(metric: str, r: 'RunData', is_embedding: bool) -> Optional[float]:
     """Return the y-value of *metric* for a single sweep sub-run."""
     s = r.summary
     if metric == 'latency':
-        return s.avg_latency
+        return s.measured_average('avg_latency')
     if metric == 'ttft':
-        return s.avg_ttft
+        return s.measured_average('avg_ttft')
     if metric == 'tpot':
         return s.avg_tpot
     if metric == 'rps':
@@ -455,7 +455,7 @@ def _compare_y(metric: str, r: 'RunData', is_embedding: bool) -> float:
     return 0.0
 
 
-def _finite_metric(value: float) -> Optional[float]:
+def _finite_metric(value: Optional[float]) -> Optional[float]:
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
