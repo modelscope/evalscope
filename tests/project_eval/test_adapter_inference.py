@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,23 @@ from evalscope.api.evaluator import InferenceResult
 from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentStep, AgentTurn, HttpTaskClient
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter
 from evalscope.config import TaskConfig
+from evalscope.project_eval.checks import CheckResult
 from evalscope.project_eval.schema import EvalTask
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
+
+CHECKED_ROW: dict[str, Any] = {
+    'id': 't1',
+    'question': '查余额',
+    'rubric': [{
+        'id': 'c1',
+        'criterion': '余额正确',
+        'must_pass': True,
+        'evidence_requirement': 'outcome',
+    }],
+    'checks': [{'id': 'j-1', 'type': 'file_exists', 'path': 'state.json'}],
+    'exec': {'type': 'agent_api', 'protocol': 'rest_steps', 'trace': {'mode': 'auto'}},
+}
 
 ROW: dict[str, Any] = {
     'id': 't1',
@@ -42,7 +57,7 @@ ROW: dict[str, Any] = {
 
 def adapter_with(turn: AgentTurn | None) -> ProjectEvalAdapter:
     class StubClient:
-        def chat(self, task: EvalTask, session_id: str) -> AgentTurn:
+        def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
             assert turn is not None
             return turn
 
@@ -139,6 +154,7 @@ def test_http_exec_uses_task_client() -> None:
     result = adapter._on_inference(None, sample)
     assert result.output.completion == 'published'
     assert sample.metadata['agent_state'] == {'reply': 'published', 'status': 'published'}
+    assert 'run_id' not in sample.metadata
     assert result.trace.events[0].payload['trace_available'] is False
 
 
@@ -264,3 +280,54 @@ def test_repeats_above_one_is_rejected_before_expansion(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match='does not support repeats > 1'):
         adapter.load_from_disk()
+
+
+def _harness_adapter(results_for: Callable[[str | None], list[CheckResult]]) -> ProjectEvalAdapter:
+    class StubClient:
+        def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
+            return AgentTurn(
+                reply='已处理',
+                trace_available=False,
+                run_id=run_id,
+                check_results=results_for(run_id),
+            )
+
+    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
+    adapter._client_for = lambda sample: StubClient()
+    return adapter
+
+
+def test_harness_check_results_are_saved_for_the_current_run() -> None:
+    adapter = _harness_adapter(
+        lambda run_id: [CheckResult(check_id='j-1', status='passed', evidence={'run_id': run_id})]
+    )
+    sample = adapter.record_to_sample(CHECKED_ROW)
+    sample.metadata.pop('project_root', None)
+    adapter._on_inference(None, sample)
+    assert sample.metadata['run_id']
+    saved = sample.metadata['runtime_checks']
+    assert saved[0]['status'] == 'passed'
+    assert saved[0]['evidence']['run_id'] == sample.metadata['run_id']
+    assert sample.metadata['checks_fingerprint']
+
+
+def test_harness_check_results_must_belong_to_the_current_run() -> None:
+    adapter = _harness_adapter(lambda run_id: [CheckResult(check_id='j-1', status='passed')])
+    sample = adapter.record_to_sample(CHECKED_ROW)
+    client = adapter._client_for(sample)
+    original = client.chat
+
+    def stale_chat(task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
+        return original(task, session_id, run_id='stale-run')
+
+    client.chat = stale_chat
+    adapter._client_for = lambda sample: client
+    with pytest.raises(AgentProtocolError, match='not tied to this run'):
+        adapter._on_inference(None, sample)
+
+
+def test_harness_check_results_must_match_task_checks() -> None:
+    adapter = _harness_adapter(lambda run_id: [CheckResult(check_id='other', status='passed')])
+    sample = adapter.record_to_sample(CHECKED_ROW)
+    with pytest.raises(AgentProtocolError, match='do not match the task checks'):
+        adapter._on_inference(None, sample)

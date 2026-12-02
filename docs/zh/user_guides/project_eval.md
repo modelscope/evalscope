@@ -66,24 +66,62 @@ Content-Type: application/json
 JSON 保存为 `agent_state` 并展示给 Judge。每个任务前会调用 loopback `reset_url`
 恢复 seed 状态。
 
-### 3. 保存终态证据
+### 3. 按运行保存终态证据
 
-Agent 调用后，EvalScope 立即执行所有只读检查，把结构化结果写入预测 metadata：
+状态初始化和被测动作都由 harness 负责。EvalScope 在每次 REST 调用中发送新的
+`run_id` 和任务的 `checks` 定义：
+
+```http
+POST {agent_url}/v1/eval/chat
+Content-Type: application/json
+
+{"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","checks":[{"id":"audit-1","type":"sqlite","dsn":"agent.db","query":"..."}]}
+```
+
+Agent 完成动作后，harness 检查本次运行产生的状态，并回传相同 `run_id` 和结构化结果：
+
+```json
+{
+  "reply": "已退款 45 元",
+  "run_id": "8f14e45f...",
+  "checks": [
+    {"check_id": "audit-1", "status": "passed", "evidence": {"rows": [[1]]}}
+  ]
+}
+```
+
+每条结果的 `status` 为 `passed`、`failed` 或 `unavailable`。`unavailable` 表示
+证据未能采集，不等同于执行失败。`run_id` 或 check id 与当前调用、任务不一致时，
+EvalScope 拒绝该结果；匹配的结果会随预测保存。多轮任务应在最后一轮回传 checks，
+前面轮次的检查结果不会当作终态：
 
 ```text
 predictions/*.jsonl
-  ├── metadata.agent_state        # 协议返回的 Agent 状态（存在时）
+  ├── metadata.run_id
+  ├── metadata.checks_fingerprint   # 任务 check 定义的摘要
+  ├── metadata.agent_state          # 协议返回的 Agent 状态（存在时）
   └── metadata.runtime_checks[]
         ├── check_id
-        ├── ok
-        ├── evidence   # SQL rows、HTTP/JSON 值、文件路径等
+        ├── status                  # passed | failed | unavailable
+        ├── evidence                # SQL rows、HTTP/JSON 值、文件路径等
         └── error
 ```
 
+隔离由 harness 负责：状态必须按 `run_id` 建立或重置，不能只按 `session_id`，
+否则后一次运行可能读到上一次运行留下的状态并当成自己的结果。EvalScope 只能校验
+返回的 `run_id` 与当前调用一致，无法检查 harness 的状态存储。
+
+Agent 响应没有 `checks` 时，EvalScope 会退回自己按 `project_root` 执行只读检查，
+并打印警告。该回退用于兼容旧接入，但无法隔离不同运行之间的状态，因此优先使用
+harness 形式。`exec.type=http` 使用该回退，因为它的直接请求不携带 `run_id`。
+
 `judge_definition()` 读取 `metadata.runtime_checks`，不再重新读取实时业务状态。
-因此缓存 `rerun_review` 使用的是该次 Agent 运行保存的证据。任务声明了 checks 时，
-预测里没有保存检查、保存为空、记录无法解析，或 check id 与任务 checks 不一致，
-review 会明确失败，而不是静默按另一份状态打分。
+缓存 review（包括不带 `rerun_review` 的普通 `use_cache`）只有在 task id 和
+`checks_fingerprint` 都匹配时才会复用。check 定义发生变化时，旧 review 会被丢弃，
+review 会明确失败，直到新运行重新采集证据。没有保存检查、保存为空、记录无法解析，
+或 check id 不一致时同样失败。`must_pass` 的 outcome 检查为 `failed` 时得分为
+`0`；为 `unavailable` 或缺失时，该样本不计入 `task_pass` 和 `rubric_score`，并
+标记 `needs_review`。
 
 ### 4. 报告
 
@@ -96,9 +134,13 @@ verdicts 和检查证据写入 `reviews/*.jsonl`，属于报告产物；渲染�
 - `question` 必填；`messages` 是可选的 user 多轮补充。加载时拒绝重复 task id。
   `repeats` 只能为 `1`：每个任务会重置并驱动一个以 task id 为键的有状态业务会话，
   重复运行会共用状态，因此 `repeats > 1` 会在加载评测集之前直接报配置错误。
-- 检查只读，支持文件、SQLite、JSON 和 HTTP/JSON；`http` 检查只允许 GET/HEAD，
-  且 URL 必须是 http(s)。
-- 带 `must_pass` outcome criterion 的任务，只要任意检查失败就判失败；只放必须通过的检查。
+- 检查只读，支持 file、SQLite、JSON 和 HTTP/JSON；`http` 只允许 GET/HEAD 且必须是
+  http(s) URL。文件、内容和 JSON path 检查找不到文件时是 `failed`；无法读取证据的
+  检查（例如 SQLite 打不开）是 `unavailable`。
+- 带 `must_pass` outcome criterion 的任务，任意检查为 `failed` 即判失败；
+  `unavailable` 或必需证据缺失的样本不计入 `task_pass` 和 `rubric_score`，对应的
+  必需 outcome 判据不计入 `evidence_coverage`，并标记 `needs_review`。只放必须通过
+  的检查。
 - 支持 L0 和 L2 inline trace；`trace.mode` 接受 `auto`、`inline`、`none`；
   `inline` 要求内联 steps，`auto` 接受 L0，`none` 关闭 trace 证据并清空内联
   trace id。L1（从外部 trace 系统 fetch）是后续改动，schema 不接受。

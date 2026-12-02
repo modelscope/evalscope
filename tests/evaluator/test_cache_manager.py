@@ -217,3 +217,34 @@ def test_filter_prediction_cache_keeps_distinct_repeat_samples(tmp_path: Path) -
     assert [state.sample_id for state in cached_states] == [0, 1]
     assert [state.group_id for state in cached_states] == [0, 0]
     assert len(remaining_dataset) == 0
+
+
+def test_filter_review_cache_drops_rows_rejected_by_validator(
+    tmp_path: Path,
+    caplog_evalscope: pytest.LogCaptureFixture,
+) -> None:
+    manager = _make_manager(tmp_path)
+    task_states = [_make_task_state(0), _make_task_state(1)]
+    _write_review_cache(manager, 'default', [_review_row(0, 1.0), _review_row(1, 0.0)])
+
+    cached_scores, remaining_states = manager.filter_review_cache(
+        'default',
+        task_states,
+        lambda state, score: state.sample_id == 1,
+    )
+
+    assert [score.sample_id for score in cached_scores] == [1]
+    assert [state.sample_id for state in remaining_states] == [0]
+    assert '1 invalidated rows' in caplog_evalscope.text
+
+
+def test_to_task_state_drops_prediction_when_metadata_task_id_changes() -> None:
+    state = _make_task_state(0)
+    state.metadata['id'] = 'old'
+    cached = ModelResult.from_task_state(state)
+
+    changed = Sample(id=0, input='question-0', target='answer', metadata={'id': 'new'})
+    assert cached.to_task_state(MemoryDataset([changed])) is None
+
+    same = Sample(id=0, input='question-0', target='answer', metadata={'id': 'old'})
+    assert cached.to_task_state(MemoryDataset([same])) is not None

@@ -86,6 +86,10 @@ class DataAdapter(LLMJudgeMixin, ABC):
                 f'Benchmark {self.name!r} supports few_shot_num values: {allowed}; got {self.few_shot_num}.'
             )
 
+    def is_review_cache_valid(self, task_state: TaskState, sample_score: SampleScore) -> bool:
+        """Return whether a cached review still applies to the current task contract."""
+        return True
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert the benchmark metadata to a dictionary."""
         return self._benchmark_meta.to_string_dict()

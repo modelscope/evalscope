@@ -19,7 +19,8 @@ from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAd
 from evalscope.config import TaskConfig
 from evalscope.constants import JudgeScoreType, ScoreStatus
 from evalscope.metrics.judge.llm_judge import DEFAULT_NUMERIC_SCORE_TEMPLATE
-from evalscope.project_eval.checks import run_checks
+from evalscope.project_eval.checks import checks_fingerprint, run_checks
+from evalscope.project_eval.schema import CHECK_FINGERPRINT_KEY
 from tests.api.judge.helpers import ScriptedJudge, make_state
 
 
@@ -1025,6 +1026,7 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
     sample.metadata['project_root'] = str(tmp_path)
     task = adapter._task_from_metadata(sample.metadata)
     sample.metadata['runtime_checks'] = [result.model_dump() for result in run_checks(task, tmp_path)]
+    sample.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint(task.checks)
     adapter.llm_judge = judge
     state = TaskState(
         model='m',

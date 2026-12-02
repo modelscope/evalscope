@@ -1,7 +1,7 @@
 import copy
 import os
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -167,7 +167,10 @@ class CacheManager:
         return model_result
 
     def filter_review_cache(
-        self, subset: str, task_states: List[TaskState]
+        self,
+        subset: str,
+        task_states: List[TaskState],
+        validator: Optional[Callable[[TaskState, SampleScore], bool]] = None,
     ) -> Tuple[List[SampleScore], List[TaskState]]:
         """
         Load cached review results and filter corresponding task states.
@@ -178,6 +181,7 @@ class CacheManager:
         Args:
             subset: Name of the dataset subset
             task_states: List of task states to potentially review
+            validator: Optional predicate deciding whether a cached review still applies
 
         Returns:
             Tuple of (cached sample scores, filtered task states for remaining reviews)
@@ -188,9 +192,11 @@ class CacheManager:
             return [], task_states
 
         cached_by_sample_id = {}
-        valid_sample_ids = {state.sample_id for state in task_states}
+        state_by_sample_id = {state.sample_id: state for state in task_states}
+        valid_sample_ids = set(state_by_sample_id)
         orphan_rows = 0
         duplicate_rows = 0
+        invalidated_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
 
         # Process each cached review result
@@ -205,12 +211,20 @@ class CacheManager:
             if sample_score.sample_id not in valid_sample_ids:
                 orphan_rows += 1
                 continue
+            if validator is not None and not validator(state_by_sample_id[sample_score.sample_id], sample_score):
+                invalidated_rows += 1
+                continue
             if sample_score.sample_id in cached_by_sample_id:
                 duplicate_rows += 1
             cached_by_sample_id[sample_score.sample_id] = sample_score
 
         cached_sample_scores: List[SampleScore] = list(cached_by_sample_id.values())
-        if orphan_rows or duplicate_rows:
+        if invalidated_rows:
+            logger.warning(
+                f'Dropped {orphan_rows} orphan, {duplicate_rows} duplicate and '
+                f'{invalidated_rows} invalidated rows from review cache: {cache_file}'
+            )
+        elif orphan_rows or duplicate_rows:
             logger.warning(
                 f'Dropped {orphan_rows} orphan and {duplicate_rows} duplicate rows from review cache: {cache_file}'
             )
@@ -399,6 +413,15 @@ class ModelResult(BaseModel):
             sample = dataset[self.index]
         except IndexError:
             logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
+            return None
+
+        cached_task_id = self.metadata.get('id') if isinstance(self.metadata, dict) else None
+        current_task_id = sample.metadata.get('id') if isinstance(sample.metadata, dict) else None
+        if cached_task_id is not None and current_task_id is not None and str(cached_task_id) != str(current_task_id):
+            logger.warning(
+                f'Cached prediction for sample {self.index} belongs to task {cached_task_id!r}, '
+                f'current task is {current_task_id!r}; ignoring cache row.'
+            )
             return None
 
         # update metadata if exists

@@ -139,3 +139,89 @@ def test_http_task_client_returns_state() -> None:
 def test_openai_compat_missing_choices_is_protocol_error() -> None:
     with pytest.raises(AgentProtocolError, match='choices'):
         OpenAICompatClient('http://agent', 'm', transport=lambda *a, **k: {}).chat(TASK, 't1')
+
+
+CHECKED_TASK = EvalTask.model_validate({
+    **TASK.model_dump(),
+    'checks': [{'id': 'j-1', 'type': 'file_exists', 'path': 'state.json'}],
+})
+
+
+def test_rest_client_sends_run_id_and_check_definitions() -> None:
+    calls: list[dict[str, Any]] = []
+
+    def transport(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        calls.append(payload)
+        return {
+            'reply': 'done',
+            'run_id': payload['run_id'],
+            'checks': [{'check_id': 'j-1', 'status': 'passed', 'evidence': {'path': 'state.json'}}],
+        }
+
+    turn = RestStepsClient('http://agent', transport=transport).chat(CHECKED_TASK, 't1', run_id='run-1')
+    assert calls[0]['run_id'] == 'run-1'
+    assert calls[0]['checks'] == [CHECKED_TASK.checks[0].model_dump()]
+    assert turn.run_id == 'run-1'
+    assert turn.check_results is not None
+    assert turn.check_results[0].status == 'passed'
+
+
+def test_rest_client_requires_check_results_to_echo_run_id() -> None:
+    with pytest.raises(AgentProtocolError, match='echo the request run_id'):
+        RestStepsClient(
+            'http://agent',
+            transport=lambda *a, **k: {
+                'reply': 'done',
+                'checks': [{'check_id': 'j-1', 'status': 'passed'}],
+            },
+        ).chat(CHECKED_TASK, 't1', run_id='run-1')
+
+
+def test_rest_client_rejects_malformed_check_results() -> None:
+    with pytest.raises(AgentProtocolError, match='invalid check result'):
+        RestStepsClient(
+            'http://agent',
+            transport=lambda *a, **k: {
+                'reply': 'done',
+                'run_id': 'run-1',
+                'checks': [{'check_id': 'j-1', 'status': 'ok'}],
+            },
+        ).chat(CHECKED_TASK, 't1', run_id='run-1')
+
+
+def test_multi_turn_does_not_reuse_an_earlier_turns_check_results() -> None:
+    multi = EvalTask.model_validate({
+        **CHECKED_TASK.model_dump(),
+        'messages': [{'role': 'user', 'content': '第一轮'}, {'role': 'user', 'content': '确认'}],
+    })
+    calls: list[dict[str, Any]] = []
+
+    def transport(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        calls.append(payload)
+        if len(calls) == 1:
+            return {
+                'reply': '预览',
+                'run_id': payload['run_id'],
+                'checks': [{'check_id': 'j-1', 'status': 'passed', 'evidence': {'turn': 1}}],
+            }
+        return {'reply': '完成', 'run_id': payload['run_id']}
+
+    turn = RestStepsClient('http://agent', transport=transport).chat(multi, 't1', run_id='run-1')
+    assert turn.check_results is None
+
+
+def test_multi_turn_check_results_must_echo_run_id_on_their_own_turn() -> None:
+    multi = EvalTask.model_validate({
+        **CHECKED_TASK.model_dump(),
+        'messages': [{'role': 'user', 'content': '第一轮'}, {'role': 'user', 'content': '确认'}],
+    })
+    calls: list[dict[str, Any]] = []
+
+    def transport(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        calls.append(payload)
+        if len(calls) == 1:
+            return {'reply': '预览', 'run_id': payload['run_id']}
+        return {'reply': '完成', 'checks': [{'check_id': 'j-1', 'status': 'passed'}]}
+
+    with pytest.raises(AgentProtocolError, match='echo the request run_id'):
+        RestStepsClient('http://agent', transport=transport).chat(multi, 't1', run_id='run-1')

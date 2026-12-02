@@ -9,12 +9,13 @@ from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.evaluator import TaskState
 from evalscope.api.evaluator.cache import ModelResult
 from evalscope.api.judge import CaseVerdict, JudgeContext, JudgeDefinition
+from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
 from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentTurn
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter, RubricVerdict
 from evalscope.constants import ScoreStatus
-from evalscope.project_eval.checks import run_checks
-from evalscope.project_eval.schema import EvalTask
+from evalscope.project_eval.checks import checks_fingerprint, run_checks
+from evalscope.project_eval.schema import CHECK_FINGERPRINT_KEY, EvalTask
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
 
@@ -49,6 +50,7 @@ ROW: dict[str, Any] = {
 def _attach_checks(adapter: ProjectEvalAdapter, sample: Any, root: Path) -> None:
     task = adapter._task_from_metadata(sample.metadata)
     sample.metadata['runtime_checks'] = [result.model_dump() for result in run_checks(task, root)]
+    sample.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint(task.checks)
 
 
 def context(tmp_path: Path, balance: int, trace_available: bool = False) -> tuple[ProjectEvalAdapter, JudgeContext]:
@@ -312,7 +314,7 @@ def test_cached_review_uses_saved_end_state_checks(tmp_path: Path) -> None:
     sample.metadata['project_root'] = str(tmp_path)
 
     class FakeClient:
-        def chat(self, task: EvalTask, session_id: str) -> AgentTurn:
+        def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
             return AgentTurn(reply='已退款')
 
     adapter._client_for = lambda _sample: FakeClient()
@@ -381,3 +383,78 @@ def test_saved_check_ids_must_match_task_checks(tmp_path: Path) -> None:
     ctx.task_state.metadata['runtime_checks'] = saved
     with pytest.raises(AgentProtocolError, match='missing saved end-state checks'):
         adapter.judge_definition(ctx)
+
+
+def test_unavailable_required_outcome_check_is_excluded(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    saved = list(ctx.task_state.metadata['runtime_checks'])
+    saved[0] = {**saved[0], 'status': 'unavailable', 'error': 'OperationalError: unable to open database file'}
+    ctx.task_state.metadata['runtime_checks'] = saved
+    definition = adapter.judge_definition(ctx)
+    assert definition.immediate_score is not None
+    assert definition.immediate_score.status == ScoreStatus.EXCLUDED
+    assert definition.immediate_score.metadata['needs_review'] is True
+    assert definition.immediate_score.value == {'evidence_coverage': 0.0}
+    assert definition.immediate_score.metadata['not_evaluable'] == ['c1']
+    assert 'task_pass' not in definition.immediate_score.value
+
+
+def test_required_outcome_without_checks_is_excluded(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    task = adapter._fresh_task(ctx.task_state.metadata)
+    adapter._remember_task(task.model_copy(update={'checks': []}))
+    ctx.task_state.metadata['checks'] = []
+    ctx.task_state.metadata['runtime_checks'] = []
+    ctx.task_state.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint([])
+    definition = adapter.judge_definition(ctx)
+    assert definition.immediate_score is not None
+    assert definition.immediate_score.status == ScoreStatus.EXCLUDED
+    assert definition.immediate_score.metadata['needs_review'] is True
+    assert definition.immediate_score.value == {'evidence_coverage': 0.0}
+    assert 'task_pass' not in definition.immediate_score.value
+
+
+def test_changed_check_definition_rejects_cached_evidence(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    # The current eval set now expects a different end state under the same check id.
+    changed = EvalTask.model_validate({**ROW, 'checks': [{**ROW['checks'][0], 'expect': 300000}]})
+    adapter._remember_task(changed)
+    with pytest.raises(AgentProtocolError, match='check definitions changed'):
+        adapter.judge_definition(ctx)
+
+
+def test_missing_task_id_does_not_fall_back_to_cached_metadata(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    adapter._tasks_by_id.pop('t1')
+    adapter.record_to_sample({**ROW, 'id': 'other'})
+    with pytest.raises(AgentProtocolError, match='not part of the current eval set'):
+        adapter.judge_definition(ctx)
+
+
+def test_review_cache_rejects_review_row_with_stale_fingerprint(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    task = adapter._fresh_task(ctx.task_state.metadata)
+    stale = SampleScore.model_validate({
+        'sample_id': 0,
+        'score': {'value': {'task_pass': 1.0}},
+        'sample_metadata': {CHECK_FINGERPRINT_KEY: 'stale'},
+    })
+    current = SampleScore.model_validate({
+        'sample_id': 0,
+        'score': {'value': {'task_pass': 1.0}},
+        'sample_metadata': {CHECK_FINGERPRINT_KEY: checks_fingerprint(task.checks)},
+    })
+    assert adapter.is_review_cache_valid(ctx.task_state, stale) is False
+    assert adapter.is_review_cache_valid(ctx.task_state, current) is True
+
+
+def test_review_cache_rejects_legacy_review_after_checks_are_removed(tmp_path: Path) -> None:
+    adapter, ctx = context(tmp_path, 200000)
+    task = adapter._fresh_task(ctx.task_state.metadata)
+    adapter._remember_task(task.model_copy(update={'checks': []}))
+    legacy = SampleScore.model_validate({
+        'sample_id': 0,
+        'score': {'value': {'task_pass': 1.0}},
+        'sample_metadata': {'runtime_checks': [{'check_id': 'j-1', 'status': 'passed'}]},
+    })
+    assert adapter.is_review_cache_valid(ctx.task_state, legacy) is False

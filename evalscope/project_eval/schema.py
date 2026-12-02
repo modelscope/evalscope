@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 RUNTIME_CHECKS_KEY = 'runtime_checks'
+CHECK_FINGERPRINT_KEY = 'checks_fingerprint'
+RUN_ID_KEY = 'run_id'
 AGENT_CAPABILITY_KEY = 'agent_capability'
 AGENT_STATE_KEY = 'agent_state'
 PROJECT_ROOT_KEY = 'project_root'
@@ -241,6 +243,7 @@ def load_eval_set(path: str | Path) -> list[EvalTask]:
 __all__ = [
     'AGENT_CAPABILITY_KEY',
     'AGENT_STATE_KEY',
+    'CHECK_FINGERPRINT_KEY',
     'CheckSpec',
     'EvalTask',
     'ExecSpec',
@@ -250,6 +253,7 @@ __all__ = [
     'PROJECT_ROOT_KEY',
     'ProjectEvalRunConfig',
     'RUNTIME_CHECKS_KEY',
+    'RUN_ID_KEY',
     'RubricCriterion',
     'SessionConfig',
     'TraceConfig',

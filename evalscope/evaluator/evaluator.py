@@ -292,7 +292,9 @@ class DefaultEvaluator(Evaluator):
                     work_items.append(_WorkItem(subset=subset, sample=sample))
 
                 if self.use_cache and not self.task_config.rerun_review:
-                    cached_scores, need_review = self.cache_manager.filter_review_cache(subset, cached_pred_states)
+                    cached_scores, need_review = self.cache_manager.filter_review_cache(
+                        subset, cached_pred_states, self.benchmark.is_review_cache_valid
+                    )
                     cached_scores_by_subset[subset].extend(cached_scores)
                     review_pending_by_subset[subset].extend(need_review)
                 else:
@@ -302,7 +304,9 @@ class DefaultEvaluator(Evaluator):
             else:
                 # Predict + review happen atomically per sample inside the pool.
                 if self.use_cache and not self.task_config.rerun_review:
-                    cached_scores, need_review = self.cache_manager.filter_review_cache(subset, cached_pred_states)
+                    cached_scores, need_review = self.cache_manager.filter_review_cache(
+                        subset, cached_pred_states, self.benchmark.is_review_cache_valid
+                    )
                     cached_scores_by_subset[subset].extend(cached_scores)
                     for ts in need_review:  # Tier 2: review-only items
                         work_items.append(_WorkItem(subset=subset, task_state=ts))

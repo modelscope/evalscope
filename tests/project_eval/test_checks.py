@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from evalscope.project_eval.checks import DEFAULT_HTTP_PREFIXES, _url_allowed, run_checks
+from evalscope.project_eval.checks import DEFAULT_HTTP_PREFIXES, _url_allowed, run_checks, saved_checks_from_metadata
 from evalscope.project_eval.schema import EvalTask
 
 
@@ -312,3 +312,75 @@ def test_missing_file_is_not_ok(tmp_path: Path) -> None:
     result = run_checks(task({'id': 'f-9', 'type': 'file_exists',
                               'path': 'missing.txt'}), tmp_path)[0]
     assert result.ok is False
+
+
+def test_missing_content_file_is_failed_not_unavailable(tmp_path: Path) -> None:
+    result = run_checks(task({
+        'id': 'f-1',
+        'type': 'file_content',
+        'path': 'missing.txt',
+        'contains': 'done',
+    }), tmp_path)[0]
+    assert result.status == 'failed'
+    assert result.evidence['missing'] is True
+
+
+def test_missing_json_file_is_failed_not_unavailable(tmp_path: Path) -> None:
+    result = run_checks(task({
+        'id': 'j-1',
+        'type': 'json_path',
+        'path': 'missing.json',
+        'json_path': 'ok',
+        'expect': True,
+    }), tmp_path)[0]
+    assert result.status == 'failed'
+    assert result.evidence['missing'] is True
+
+
+def test_missing_json_field_is_failed_not_unavailable(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'other': 1}))
+    result = run_checks(task({
+        'id': 'j-1',
+        'type': 'json_path',
+        'path': 'state.json',
+        'json_path': 'missing',
+        'expect': True,
+    }), tmp_path)[0]
+    assert result.status == 'failed'
+    assert result.evidence['missing_path'] is True
+
+
+def test_sqlite_missing_table_is_failed_not_unavailable(tmp_path: Path) -> None:
+    db = tmp_path / 'agent.db'
+    con = sqlite3.connect(db)
+    con.execute('create table other(x integer)')
+    con.commit()
+    con.close()
+    result = run_checks(task({
+        'id': 'db-1',
+        'type': 'sqlite',
+        'dsn': 'agent.db',
+        'query': 'select count(*) from agent_audit_log',
+        'expect': 1,
+    }), tmp_path)[0]
+    assert result.status == 'failed'
+    assert result.evidence['missing_schema'] is True
+
+
+def test_http_json_missing_field_is_failed_not_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('evalscope.project_eval.checks.requests.get', lambda url, **_: _RemoteStateResponse())
+    result = run_checks(task({
+        'id': 'hj-1',
+        'type': 'http_json',
+        'url': 'http://127.0.0.1/v1/state',
+        'json_path': 'missing',
+        'expect': True,
+    }), tmp_path)[0]
+    assert result.status == 'failed'
+    assert result.evidence['missing_path'] is True
+
+
+def test_legacy_ok_check_records_are_rejected_instead_of_mis_scored() -> None:
+    assert saved_checks_from_metadata({'runtime_checks': [{'check_id': 'c1', 'ok': True}]}) is None

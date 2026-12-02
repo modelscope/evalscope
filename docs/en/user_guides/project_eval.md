@@ -72,26 +72,71 @@ configured request is sent directly, its JSON body is saved as `agent_state`,
 and that state is shown to the Judge. A loopback `reset_url` is called before
 each task to restore the seed state.
 
-### 3. Saved end-state evidence
+### 3. Run-scoped end-state evidence
 
-Immediately after the Agent call, EvalScope runs every read-only check and
-writes the structured results into the prediction metadata:
+The harness owns state setup and the action under test. EvalScope sends a fresh
+`run_id` and the task's `checks` definitions with every REST turn:
+
+```http
+POST {agent_url}/v1/eval/chat
+Content-Type: application/json
+
+{"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","checks":[{"id":"audit-1","type":"sqlite","dsn":"agent.db","query":"..."}]}
+```
+
+After the turn, the harness verifies the state produced by that run and returns
+the structured results, echoing the same `run_id`:
+
+```json
+{
+  "reply": "已退款 45 元",
+  "run_id": "8f14e45f...",
+  "checks": [
+    {"check_id": "audit-1", "status": "passed", "evidence": {"rows": [[1]]}}
+  ]
+}
+```
+
+Each result has `status` = `passed`, `failed` or `unavailable`. `unavailable`
+means evidence could not be collected; it is not a failed outcome. EvalScope
+rejects results whose `run_id` or check ids do not match the current call and
+task, then saves them with the prediction. For a multi-turn task, return the
+checks with the final turn; an earlier turn's results are not treated as the
+final state.
 
 ```text
 predictions/*.jsonl
-  ├── metadata.agent_state        # Agent state returned by the protocol, when present
+  ├── metadata.run_id
+  ├── metadata.checks_fingerprint   # digest of the task's check definitions
+  ├── metadata.agent_state          # Agent state returned by the protocol, when present
   └── metadata.runtime_checks[]
         ├── check_id
-        ├── ok
-        ├── evidence   # SQL rows, HTTP/JSON value, file path, ...
+        ├── status                  # passed | failed | unavailable
+        ├── evidence                # rows, HTTP/JSON value, file path, ...
         └── error
 ```
 
+The harness owns isolation: key or reset its state by `run_id`, not only by
+`session_id`, or a later run can observe an earlier run's state and report it as
+its own. EvalScope can verify that the returned `run_id` matches the current
+call, but it cannot inspect the harness's state store.
+
+When the Agent response has no `checks`, EvalScope falls back to running the
+read-only checks itself against `project_root` and logs a warning. That fallback
+is kept for compatibility but cannot isolate one run's state from another, so
+the harness form is preferred. `exec.type=http` uses this fallback because its
+direct request does not carry a `run_id`.
+
 `judge_definition()` reads `metadata.runtime_checks`; it does not re-read live
-business state. A cached `rerun_review` therefore uses the evidence captured
-with that Agent run. When a task declares checks, a prediction with no saved
-checks, an empty list, a corrupt record, or check ids that do not match the task
-checks fails review loudly instead of silently scoring a different state.
+business state. Cached reviews, including a plain `use_cache` resume without
+`rerun_review`, are reused only when the task id and `checks_fingerprint` still
+match. If the check definitions changed since the prediction was made, the
+cached review is discarded and review fails loudly until a fresh run collects
+fresh evidence. Missing, empty, corrupt or mismatched check evidence also fails
+loudly. A `must_pass` outcome with `failed` evidence scores `0`; with
+`unavailable` or missing evidence, the sample is excluded from `task_pass` and
+`rubric_score`; its required outcome criteria also drop out of
+`evidence_coverage`, and it is marked `needs_review`.
 
 ### 4. Report
 
@@ -109,9 +154,15 @@ per-sample evidence.
   task id, so repeated attempts would share state, and `repeats > 1` fails with
   a configuration error before the eval set loads.
 - Checks are read-only and support files, SQLite, JSON and HTTP/JSON; `http`
-  checks allow GET/HEAD only and require an http(s) URL.
+  checks allow GET/HEAD only and require an http(s) URL. A missing file is a
+  `failed` result for file, content and JSON-path checks; a check that cannot
+  read its evidence (for example an unopenable SQLite database) is
+  `unavailable`.
 - A task with a `must_pass` outcome criterion fails when any of its checks
-  fails; include only checks that must pass for the outcome.
+  returns `failed`. `unavailable` or missing required evidence excludes the
+  sample from `task_pass` and `rubric_score`, reduces `evidence_coverage` for
+  the affected required outcome criteria, and marks it `needs_review`. Include
+  only checks that must pass for the outcome.
 - L0 and L2 inline trace are supported. `trace.mode` accepts `auto`, `inline`
   and `none`; `inline` requires inline steps, `auto` accepts L0, and `none`
   disables trace evidence and clears the inline trace id. L1 (`fetch` an

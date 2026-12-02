@@ -5,11 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pytest
 
 from evalscope import TaskConfig, run_task
+from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError
 
 
-def _handler(chat_calls: list[int]) -> type[BaseHTTPRequestHandler]:
+def _handler(chat_calls: list[int], judge_calls: list[int] | None = None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             length = int(self.headers.get('content-length', '0'))
@@ -25,6 +27,8 @@ def _handler(chat_calls: list[int]) -> type[BaseHTTPRequestHandler]:
                     'usage': {'total_tokens': 10},
                 }
             else:
+                if judge_calls is not None:
+                    judge_calls[0] += 1
                 payload = {
                     'id': 'stub', 'model': 'stub-judge',
                     'choices': [{'message': {'content': json.dumps({'explanation': 'ok', 'criteria_met': True})}}],
@@ -116,8 +120,10 @@ def _config(
     )
 
 
-def _start_server(chat_calls: list[int]) -> tuple[ThreadingHTTPServer, threading.Thread, int]:
-    server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(chat_calls))
+def _start_server(
+    chat_calls: list[int], judge_calls: list[int] | None = None
+) -> tuple[ThreadingHTTPServer, threading.Thread, int]:
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(chat_calls, judge_calls))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread, server.server_address[1]
@@ -174,8 +180,99 @@ def test_project_eval_rerun_review_reuses_saved_checks(tmp_path: Path) -> None:
     reviews = list((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
     review_text = '\n'.join(path.read_text(encoding='utf-8') for path in reviews)
     assert 'runtime_checks' in review_text
-    assert '"ok": true' in review_text
+    assert '"status": "passed"' in review_text
     assert '"task_pass": 1.0' in review_text
+
+
+def test_rerun_review_rejects_changed_check_definition(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(_task('ok', 200000)), encoding='utf-8')
+
+    chat_calls = [0]
+    server, _, port = _start_server(chat_calls)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 1
+
+        # Same task id and same saved answer, but the required end state changed.
+        eval_set.write_text(json.dumps(_task('ok', 300000)), encoding='utf-8')
+        with pytest.raises(AgentProtocolError, match='check definitions changed'):
+            run_task(_config(tmp_path, eval_set, port, rerun_review=True, use_cache=True))
+        assert chat_calls[0] == 1, 'rerun_review regenerated the Agent answer'
+
+        # A fresh run collects fresh evidence and applies the new definition.
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 2
+    finally:
+        server.shutdown()
+
+    assert _metric_scores(tmp_path)['task_pass'] == (0.0, 1)
+
+
+def test_use_cache_rejects_changed_check_definition(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(_task('ok', 200000)), encoding='utf-8')
+
+    chat_calls = [0]
+    server, _, port = _start_server(chat_calls)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 1
+
+        eval_set.write_text(json.dumps(_task('ok', 300000)), encoding='utf-8')
+        with pytest.raises(AgentProtocolError, match='check definitions changed'):
+            run_task(_config(tmp_path, eval_set, port, use_cache=True))
+        assert chat_calls[0] == 1, 'use_cache regenerated the Agent answer'
+    finally:
+        server.shutdown()
+
+
+def test_use_cache_drops_prediction_when_task_id_changes(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(_task('old', 200000)), encoding='utf-8')
+
+    chat_calls = [0]
+    server, _, port = _start_server(chat_calls)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 1
+
+        eval_set.write_text(json.dumps(_task('new', 200000)), encoding='utf-8')
+        run_task(_config(tmp_path, eval_set, port, use_cache=True))
+        assert chat_calls[0] == 2, 'the prediction for the removed task id was reused'
+    finally:
+        server.shutdown()
+
+    assert _metric_scores(tmp_path)['task_pass'] == (1.0, 1)
+    predictions = list((tmp_path / 'outputs' / 'predictions').rglob('*.jsonl'))
+    prediction_text = '\n'.join(path.read_text(encoding='utf-8') for path in predictions)
+    assert '"new"' in prediction_text
+
+
+def test_plain_use_cache_reuses_unchanged_review(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(_task('ok', 200000)), encoding='utf-8')
+
+    chat_calls = [0]
+    judge_calls = [0]
+    server, _, port = _start_server(chat_calls, judge_calls)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert chat_calls[0] == 1 and judge_calls[0] == 1
+
+        # Live state no longer matters when the unchanged review cache is reused.
+        (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 1}))
+        run_task(_config(tmp_path, eval_set, port, use_cache=True))
+        assert chat_calls[0] == 1
+        assert judge_calls[0] == 1
+    finally:
+        server.shutdown()
+
+    assert _metric_scores(tmp_path)['task_pass'] == (1.0, 1)
 
 
 def _metric_scores(tmp_path: Path) -> dict[str, tuple[float, int]]:
@@ -203,7 +300,12 @@ def test_missing_required_process_evidence_leaves_sample_out_of_pass_rate(tmp_pa
             _task('ok', 200000),
             _task('unresolved', 200000, rubric=[
                 {'id': 'c1', 'criterion': '余额正确', 'must_pass': True, 'evidence_requirement': 'outcome'},
-                {'id': 'c2', 'criterion': '调用了查询工具', 'must_pass': True, 'evidence_requirement': 'process'},
+                {
+                    'id': 'c2',
+                    'criterion': '调用了查询工具',
+                    'must_pass': True,
+                    'evidence_requirement': 'process',
+                },
             ], trace_mode='none'),
         ]),
         encoding='utf-8',
@@ -240,4 +342,50 @@ def test_missing_required_process_evidence_leaves_sample_out_of_pass_rate(tmp_pa
     rows = _prediction_rows(tmp_path)
     unresolved = next(row for row in rows if row['Status'] == 'excluded')
     # pandas widens a mixed column to float, so a missing score arrives as NaN, not None.
+    assert pd.isna(unresolved['NScore'])
+
+
+def _unavailable_task(task_id: str) -> dict[str, Any]:
+    task = _task(task_id, 200000)
+    task['checks'] = [{
+        'id': 'j-1',
+        'type': 'sqlite',
+        'dsn': 'missing.db',
+        'query': 'select count(*) from agent_audit_log',
+        'expect': 1,
+    }]
+    return task
+
+
+def test_unavailable_required_outcome_is_excluded_from_pass_rate(tmp_path: Path) -> None:
+    (tmp_path / 'state.json').write_text(json.dumps({'balance_cent': 200000}))
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(
+        '\n'.join(json.dumps(task) for task in [_task('ok', 200000), _unavailable_task('unavailable')]),
+        encoding='utf-8',
+    )
+
+    chat_calls = [0]
+    server, _, port = _start_server(chat_calls)
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+    finally:
+        server.shutdown()
+
+    assert chat_calls[0] == 2
+    scores = _metric_scores(tmp_path)
+    assert scores['task_pass'] == (1.0, 1)
+    assert scores['rubric_score'] == (1.0, 1)
+    assert scores['evidence_coverage'] == (0.5, 2)
+
+    reviews = list((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
+    review_text = '\n'.join(path.read_text(encoding='utf-8') for path in reviews)
+    assert '"status": "unavailable"' in review_text
+    assert '"needs_review": true' in review_text
+
+    reports = list((tmp_path / 'outputs' / 'reports').glob('*/*.json'))
+    execution = json.loads(reports[0].read_text(encoding='utf-8'))['execution_summary']
+    assert execution['errored'] == 0, execution
+    rows = _prediction_rows(tmp_path)
+    unresolved = next(row for row in rows if row['Status'] == 'excluded')
     assert pd.isna(unresolved['NScore'])

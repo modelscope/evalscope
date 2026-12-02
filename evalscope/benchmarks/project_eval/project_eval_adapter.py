@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 import requests
@@ -14,7 +15,7 @@ from pydantic import BaseModel
 from evalscope.api.agent import AgentTrace, EventType
 from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
 from evalscope.api.dataset import DatasetDict, Sample
-from evalscope.api.evaluator import InferenceResult
+from evalscope.api.evaluator import InferenceResult, TaskState
 from evalscope.api.judge import (
     CaseVerdict,
     JudgeCase,
@@ -27,7 +28,7 @@ from evalscope.api.judge import (
     ReducedVerdict,
 )
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageSystem, ChatMessageUser, dict_to_chat_message
-from evalscope.api.metric import Score
+from evalscope.api.metric import SampleScore, Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import register_benchmark
@@ -42,18 +43,29 @@ from evalscope.benchmarks.project_eval.trace import build_agent_trace, model_usa
 from evalscope.constants import ScoreStatus, ScoringPolicy, Tags
 from evalscope.project_eval.checks import (
     DEFAULT_HTTP_PREFIXES,
+    CheckResult,
+    checks_fingerprint,
     run_checks,
     saved_checks_from_metadata,
 )
 from evalscope.project_eval.schema import (
     AGENT_CAPABILITY_KEY,
     AGENT_STATE_KEY,
+    CHECK_FINGERPRINT_KEY,
     PROJECT_ROOT_KEY,
+    RUN_ID_KEY,
     RUNTIME_CHECKS_KEY,
     EvalTask,
     ProjectEvalRunConfig,
     RubricCriterion,
 )
+from evalscope.utils.logger import get_logger
+
+logger = get_logger()
+
+
+if TYPE_CHECKING:
+    from evalscope.config import TaskConfig
 
 
 class RubricVerdict(BaseModel):
@@ -161,7 +173,19 @@ class ProjectEvalAdapter(AgentAdapter):
     """Consume eval_set.v1.jsonl and call the business agent through HTTP."""
 
     scoring_policy = ScoringPolicy.JUDGE_ONLY
-    _runtime_keys = {PROJECT_ROOT_KEY, RUNTIME_CHECKS_KEY, AGENT_CAPABILITY_KEY, AGENT_STATE_KEY}
+    _runtime_keys = {
+        PROJECT_ROOT_KEY,
+        RUNTIME_CHECKS_KEY,
+        CHECK_FINGERPRINT_KEY,
+        RUN_ID_KEY,
+        AGENT_CAPABILITY_KEY,
+        AGENT_STATE_KEY,
+    }
+
+    def __init__(self, benchmark_meta: BenchmarkMeta, task_config: 'TaskConfig | None' = None) -> None:
+        super().__init__(benchmark_meta=benchmark_meta, task_config=task_config)
+        self._tasks_by_id: dict[str, EvalTask] = {}
+        self._core_fallback_warned = False
 
     def load_from_disk(self, use_local_loader: bool = False) -> tuple[DatasetDict, DatasetDict | None]:
         """Load the local JSONL eval set, rejecting unsupported repeats and duplicate task ids."""
@@ -199,8 +223,45 @@ class ProjectEvalAdapter(AgentAdapter):
     def _task_from_metadata(cls, metadata: dict[str, Any]) -> EvalTask:
         return EvalTask.model_validate({key: value for key, value in metadata.items() if key not in cls._runtime_keys})
 
+    def _remember_task(self, task: EvalTask) -> None:
+        self._tasks_by_id[task.id] = task
+
+    def _fresh_task(self, metadata: dict[str, Any]) -> EvalTask:
+        """Return the task loaded from the current eval set, not cached prediction metadata."""
+        task_id = str(metadata.get('id') or '')
+        task = self._tasks_by_id.get(task_id)
+        if task is not None:
+            return task
+        if self._tasks_by_id:
+            raise AgentProtocolError(f'task {task_id!r} is not part of the current eval set')
+        return self._task_from_metadata(metadata)
+
+    @staticmethod
+    def _fingerprint_matches(task: EvalTask, metadata: dict[str, Any] | None) -> bool:
+        """Return whether provenance metadata matches the current task's check definitions."""
+        saved_fingerprint = metadata.get(CHECK_FINGERPRINT_KEY) if isinstance(metadata, dict) else None
+        if saved_fingerprint is not None:
+            return saved_fingerprint == checks_fingerprint(task.checks)
+        if task.checks:
+            return False
+        return not (metadata or {}).get(RUNTIME_CHECKS_KEY)
+
+    def is_review_cache_valid(self, task_state: TaskState, sample_score: SampleScore) -> bool:
+        """A cached review is reusable only when its own provenance matches the current task."""
+        try:
+            task = self._fresh_task(task_state.metadata)
+        except AgentProtocolError:
+            return False
+        review_metadata = sample_score.sample_metadata if isinstance(sample_score.sample_metadata, dict) else None
+        if review_metadata:
+            return self._fingerprint_matches(task, review_metadata)
+        if task.checks:
+            return False
+        return not task_state.metadata.get(RUNTIME_CHECKS_KEY)
+
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         task = EvalTask.model_validate(record)
+        self._remember_task(task)
         if task.messages:
             input_messages = [dict_to_chat_message(message.model_dump()) for message in task.messages]
         else:
@@ -250,15 +311,15 @@ class ProjectEvalAdapter(AgentAdapter):
 
     def _on_inference(self, model: Any, sample: Sample) -> InferenceResult:
         task = self._task_from_metadata(sample.metadata)
-        root = self._root_for(task, sample.metadata)
         self._reset_if_configured(task)
         client = self._client_for(sample)
+        run_id = uuid.uuid4().hex
         if task.exec.type == 'http':
             if not isinstance(client, HttpTaskClient):
                 raise AgentProtocolError('http task requires HttpTaskClient')
             turn = client.call(task.exec.request)
         else:
-            turn = cast(AgentClient, client).chat(task, session_id=str(sample.metadata['id']))
+            turn = cast(AgentClient, client).chat(task, session_id=str(sample.metadata['id']), run_id=run_id)
         if task.exec.trace.mode == 'none':
             turn.steps = []
             turn.trace_id = None
@@ -268,8 +329,24 @@ class ProjectEvalAdapter(AgentAdapter):
         sample.metadata[AGENT_CAPABILITY_KEY] = detect_capability(turn)
         if turn.state:
             sample.metadata[AGENT_STATE_KEY] = turn.state
-        prefixes = tuple(DEFAULT_HTTP_PREFIXES) + tuple(self._run_config().check_url_prefixes)
-        sample.metadata[RUNTIME_CHECKS_KEY] = [result.model_dump() for result in run_checks(task, root, prefixes)]
+        if task.exec.type != 'http':
+            sample.metadata[RUN_ID_KEY] = run_id
+        sample.metadata[CHECK_FINGERPRINT_KEY] = checks_fingerprint(task.checks)
+        if turn.check_results is not None:
+            if turn.run_id != run_id:
+                raise AgentProtocolError('harness check results are not tied to this run')
+            checks = self._validate_harness_checks(task, turn.check_results)
+        else:
+            if task.checks and not self._core_fallback_warned:
+                logger.warning(
+                    'project_eval: no harness check results; core read-only checks cannot isolate '
+                    'state across runs. Use a harness that keys state by run_id.'
+                )
+                self._core_fallback_warned = True
+            root = self._root_for(task, sample.metadata)
+            prefixes = tuple(DEFAULT_HTTP_PREFIXES) + tuple(self._run_config().check_url_prefixes)
+            checks = run_checks(task, root, prefixes)
+        sample.metadata[RUNTIME_CHECKS_KEY] = [result.model_dump() for result in checks]
 
         output = ModelOutput.from_content(model=getattr(model, 'name', None) or 'project-eval', content=turn.reply)
         output.usage = model_usage(turn.usage)
@@ -280,6 +357,20 @@ class ProjectEvalAdapter(AgentAdapter):
             messages=messages,
             trace=build_agent_trace(turn, task),
         )
+
+    @staticmethod
+    def _validate_harness_checks(task: EvalTask, results: list[CheckResult]) -> list[CheckResult]:
+        expected = [check.id for check in task.checks]
+        by_id: dict[str, CheckResult] = {}
+        for result in results:
+            if result.check_id in by_id:
+                raise AgentProtocolError(f'duplicate harness check result: {result.check_id}')
+            by_id[result.check_id] = result
+        if set(by_id) != set(expected):
+            raise AgentProtocolError(
+                f'harness check results do not match the task checks: expected {expected}, got {list(by_id)}'
+            )
+        return [by_id[check_id] for check_id in expected]
 
     def _root_for(self, task: EvalTask, metadata: dict[str, Any] | None) -> Path:
         metadata = metadata or {}
@@ -305,8 +396,14 @@ class ProjectEvalAdapter(AgentAdapter):
         return False
 
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
-        task = self._task_from_metadata(context.task_state.metadata)
-        saved = saved_checks_from_metadata(context.task_state.metadata)
+        metadata = context.task_state.metadata
+        task = self._fresh_task(metadata)
+        if not self._fingerprint_matches(task, metadata):
+            raise AgentProtocolError(
+                'check definitions changed since this answer was generated; '
+                'rerun without cache to collect fresh evidence'
+            )
+        saved = saved_checks_from_metadata(metadata)
         if task.checks:
             if saved is None or [result.check_id for result in saved] != [check.id for check in task.checks]:
                 raise AgentProtocolError(
@@ -320,27 +417,34 @@ class ProjectEvalAdapter(AgentAdapter):
         raw_agent_state = context.task_state.metadata.get(AGENT_STATE_KEY)
         agent_state = raw_agent_state if isinstance(raw_agent_state, dict) else None
 
+        has_must_pass_outcome = any(
+            criterion.must_pass and criterion.evidence_requirement == 'outcome' for criterion in task.rubric
+        )
+        failed_checks = [result for result in checks if result.status == 'failed']
+        unavailable_checks = [result for result in checks if result.status == 'unavailable']
+        required_outcome_missing = (
+            has_must_pass_outcome and not failed_checks and (not checks or bool(unavailable_checks))
+        )
+
         trace_available = self._trace_available(context.task_state.agent_trace)
         evaluable = []
         not_evaluable = []
         for criterion in task.rubric:
             if criterion.evidence_requirement == 'process' and not trace_available:
                 not_evaluable.append(criterion.id)
+            elif required_outcome_missing and criterion.must_pass and criterion.evidence_requirement == 'outcome':
+                not_evaluable.append(criterion.id)
             else:
                 evaluable.append(criterion)
         coverage = len(evaluable) / len(task.rubric)
         needs_review = any(criterion.must_pass and criterion.id in not_evaluable for criterion in task.rubric)
         base_metadata = {
+            'run_id': metadata.get(RUN_ID_KEY),
             'checks': check_records,
             'not_evaluable': not_evaluable,
             'agent_capability': capability,
             'agent_state': agent_state,
         }
-
-        has_must_pass_outcome = any(
-            criterion.must_pass and criterion.evidence_requirement == 'outcome' for criterion in task.rubric
-        )
-        failed_checks = [result for result in checks if not result.ok]
         if failed_checks and has_must_pass_outcome:
             score = Score(
                 value={'task_pass': 0.0, 'rubric_score': 0.0, 'evidence_coverage': coverage},
@@ -348,6 +452,16 @@ class ProjectEvalAdapter(AgentAdapter):
                 metadata={**base_metadata, 'needs_review': needs_review},
             )
             return JudgeDefinition.skip(score, reason='must_pass check failed')
+
+        if required_outcome_missing:
+            missing = 'no end-state checks' if not checks else f'unavailable check: {unavailable_checks[0].check_id}'
+            score = Score(
+                value={'evidence_coverage': coverage},
+                status=ScoreStatus.EXCLUDED,
+                explanation=f'required outcome evidence is missing ({missing}); sample needs review',
+                metadata={**base_metadata, 'needs_review': True},
+            )
+            return JudgeDefinition.skip(score, reason='required outcome evidence missing')
 
         if not evaluable:
             score = Score(

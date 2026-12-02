@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import posixpath
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterable, cast
+from typing import Any, Callable, Iterable, Literal, cast
 from urllib.parse import unquote, urlsplit
 
 import requests
@@ -29,14 +30,19 @@ DEFAULT_HTTP_PREFIXES = ('http://127.0.0.1', 'http://localhost', 'http://[::1]')
 
 
 class CheckResult(BaseModel):
-    """One read-only check result with evidence or an error."""
+    """One read-only check result with evidence or an explicit unavailable state."""
 
     model_config = ConfigDict(extra='forbid')
 
     check_id: str
-    ok: bool
+    status: Literal['passed', 'failed', 'unavailable']
     evidence: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        """Compatibility view for code that only cares whether the check passed."""
+        return self.status == 'passed'
 
 
 def _is_sensitive(relative: Path) -> bool:
@@ -74,6 +80,13 @@ def assert_within_root(path: str, root: Path) -> Path:
     if _is_sensitive(relative):
         raise ValueError('sensitive path denied')
     return resolved
+
+
+def checks_fingerprint(checks: list[CheckSpec]) -> str:
+    """Stable digest of the check definitions used by one evaluation task."""
+    payload = [check.model_dump(mode='json') for check in checks]
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
 def _url_allowed(url: str, prefixes: Iterable[str]) -> bool:
@@ -144,7 +157,7 @@ def handle_file_exists(check: CheckSpec, root: Path, _: tuple[str, ...], started
     candidate = assert_within_root(check.path, root)
     return CheckResult(
         check_id=check.id,
-        ok=candidate.exists(),
+        status='passed' if candidate.exists() else 'failed',
         evidence={'path': str(candidate.relative_to(root.resolve())), 'elapsed_ms': _elapsed_ms(started)},
     )
 
@@ -153,10 +166,18 @@ def handle_file_content(check: CheckSpec, root: Path, _: tuple[str, ...], starte
     """Check whether a file contains the expected text."""
     contains = cast(str, check.contains)
     candidate = assert_within_root(check.path, root)
-    text = candidate.read_text(encoding='utf-8', errors='replace')
+    try:
+        text = candidate.read_text(encoding='utf-8', errors='replace')
+    except FileNotFoundError:
+        return CheckResult(
+            check_id=check.id,
+            status='failed',
+            evidence={'path': check.path, 'missing': True, 'elapsed_ms': _elapsed_ms(started)},
+            error='file not found',
+        )
     return CheckResult(
         check_id=check.id,
-        ok=contains in text,
+        status='passed' if contains in text else 'failed',
         evidence={
             'path': str(candidate.relative_to(root.resolve())),
             'contains': contains,
@@ -168,11 +189,33 @@ def handle_file_content(check: CheckSpec, root: Path, _: tuple[str, ...], starte
 def handle_json_path(check: CheckSpec, root: Path, _: tuple[str, ...], started: float) -> CheckResult:
     """Compare a dotted JSON path in a file with the expected value."""
     candidate = assert_within_root(check.path, root)
-    document = json.loads(candidate.read_text(encoding='utf-8'))
-    value = _json_path_value(document, check.json_path)
+    try:
+        text = candidate.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        return CheckResult(
+            check_id=check.id,
+            status='failed',
+            evidence={'path': check.path, 'missing': True, 'elapsed_ms': _elapsed_ms(started)},
+            error='file not found',
+        )
+    document = json.loads(text)
+    try:
+        value = _json_path_value(document, check.json_path)
+    except (KeyError, IndexError, TypeError) as exc:
+        return CheckResult(
+            check_id=check.id,
+            status='failed',
+            evidence={
+                'path': check.path,
+                'json_path': check.json_path,
+                'missing_path': True,
+                'elapsed_ms': _elapsed_ms(started),
+            },
+            error=f'{type(exc).__name__}: {exc}',
+        )
     return CheckResult(
         check_id=check.id,
-        ok=value == check.expect,
+        status='passed' if value == check.expect else 'failed',
         evidence={
             'path': str(candidate.relative_to(root.resolve())),
             'json_path': check.json_path,
@@ -186,15 +229,31 @@ def handle_json_path(check: CheckSpec, root: Path, _: tuple[str, ...], started: 
 def handle_sqlite(check: CheckSpec, root: Path, _: tuple[str, ...], started: float) -> CheckResult:
     """Run a read-only SQLite query and compare its first value."""
     candidate = assert_within_root(check.dsn, root)
-    connection = sqlite3.connect(f'{candidate.as_uri()}?mode=ro', uri=True)
     try:
-        rows = connection.execute(check.query).fetchall()
-    finally:
-        connection.close()
+        connection = sqlite3.connect(f'{candidate.as_uri()}?mode=ro', uri=True)
+        try:
+            rows = connection.execute(check.query).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.OperationalError as exc:
+        message = str(exc).lower()
+        if 'no such table' in message or 'no such column' in message:
+            return CheckResult(
+                check_id=check.id,
+                status='failed',
+                evidence={
+                    'dsn': check.dsn,
+                    'query': check.query,
+                    'missing_schema': True,
+                    'elapsed_ms': _elapsed_ms(started),
+                },
+                error=f'{type(exc).__name__}: {exc}',
+            )
+        raise
     value = rows[0][0] if rows else None
     return CheckResult(
         check_id=check.id,
-        ok=str(value) == str(check.expect),
+        status='passed' if str(value) == str(check.expect) else 'failed',
         evidence={
             'dsn': str(candidate.relative_to(root.resolve())),
             'query': check.query,
@@ -211,7 +270,7 @@ def handle_http(check: CheckSpec, _: Path, prefixes: tuple[str, ...], started: f
     response = requests.request(check.method, check.url, timeout=10, allow_redirects=False)
     return CheckResult(
         check_id=check.id,
-        ok=response.status_code == check.expect_status,
+        status='passed' if response.status_code == check.expect_status else 'failed',
         evidence={
             'url': check.url,
             'status': response.status_code,
@@ -227,10 +286,23 @@ def handle_http_json(check: CheckSpec, _: Path, prefixes: tuple[str, ...], start
         raise ValueError('http url is not allowed')
     response = requests.get(check.url, timeout=10, allow_redirects=False)
     response.raise_for_status()
-    value = _json_path_value(response.json(), check.json_path)
+    try:
+        value = _json_path_value(response.json(), check.json_path)
+    except (KeyError, IndexError, TypeError) as exc:
+        return CheckResult(
+            check_id=check.id,
+            status='failed',
+            evidence={
+                'url': check.url,
+                'json_path': check.json_path,
+                'missing_path': True,
+                'elapsed_ms': _elapsed_ms(started),
+            },
+            error=f'{type(exc).__name__}: {exc}',
+        )
     return CheckResult(
         check_id=check.id,
-        ok=value == check.expect,
+        status='passed' if value == check.expect else 'failed',
         evidence={
             'url': check.url,
             'json_path': check.json_path,
@@ -261,7 +333,7 @@ def _run_check(check: CheckSpec, root: Path, allowed_http_prefixes: tuple[str, .
     except Exception as exc:
         return CheckResult(
             check_id=check.id,
-            ok=False,
+            status='unavailable',
             evidence={'elapsed_ms': _elapsed_ms(started)},
             error=f'{type(exc).__name__}: {exc}',
         )
@@ -282,6 +354,7 @@ __all__ = [
     'DEFAULT_HTTP_PREFIXES',
     'CheckResult',
     'assert_within_root',
+    'checks_fingerprint',
     'run_checks',
     'saved_checks_from_metadata',
 ]

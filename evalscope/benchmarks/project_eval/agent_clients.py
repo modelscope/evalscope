@@ -8,6 +8,7 @@ from typing import Any, Callable, Literal, Protocol
 import requests
 from pydantic import BaseModel, ConfigDict, Field
 
+from evalscope.project_eval.checks import CheckResult
 from evalscope.project_eval.schema import EvalTask, ExecSpec, HttpRequestSpec
 
 
@@ -61,12 +62,14 @@ class AgentTurn(BaseModel):
     usage: dict[str, Any] = Field(default_factory=dict)
     trace_available: bool = True
     conversation: list[dict[str, str]] = Field(default_factory=list)
+    run_id: str | None = None
+    check_results: list[CheckResult] | None = None
 
 
 class AgentClient(Protocol):
     """Conversation client used by `agent_api` tasks."""
 
-    def chat(self, task: EvalTask, session_id: str) -> AgentTurn: ...
+    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn: ...
 
 
 Transport = Callable[..., Any]
@@ -127,7 +130,7 @@ class RestStepsClient:
     def _post(self, url: str, payload: dict[str, Any], timeout: float) -> Any:
         return _json_request('POST', url, payload, timeout)
 
-    def chat(self, task: EvalTask, session_id: str) -> AgentTurn:
+    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
         messages = _messages(task)
         user_messages = [message for message in messages if message.get('role') == 'user']
         if not user_messages:
@@ -139,13 +142,21 @@ class RestStepsClient:
         usage: dict[str, Any] = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}
         trace_id: str | None = None
         conversation: list[dict[str, str]] = []
+        check_results: list[CheckResult] | None = None
+        response_run_id: str | None = None
         for message in user_messages:
+            check_results = None
+            response_run_id = None
             payload: dict[str, Any] = {
                 'session_id': session_id,
                 'message': message.get('content', ''),
             }
             if task.system:
                 payload['system'] = task.system
+            if run_id:
+                payload['run_id'] = run_id
+            if task.checks:
+                payload['checks'] = [check.model_dump() for check in task.checks]
             data = self.transport(f'{self.base_url}/v1/eval/chat', payload, self.timeout)
             if not isinstance(data, dict) or not isinstance(data.get('reply'), str):
                 raise AgentProtocolError('missing reply: expected a string')
@@ -162,6 +173,17 @@ class RestStepsClient:
                     usage[key] += as_int(data['usage'].get(key))
             if data.get('trace_id'):
                 trace_id = str(data['trace_id'])
+            if data.get('run_id'):
+                response_run_id = str(data['run_id'])
+            if 'checks' in data:
+                if not run_id or response_run_id != run_id:
+                    raise AgentProtocolError('check results must echo the request run_id')
+                if not isinstance(data['checks'], list):
+                    raise AgentProtocolError('checks must be a list')
+                try:
+                    check_results = [CheckResult.model_validate(item) for item in data['checks']]
+                except ValueError as exc:
+                    raise AgentProtocolError(f'invalid check result: {exc}') from exc
 
         return AgentTurn(
             reply=reply,
@@ -171,6 +193,8 @@ class RestStepsClient:
             usage=usage,
             trace_available=bool(all_steps),
             conversation=conversation,
+            run_id=response_run_id,
+            check_results=check_results,
         )
 
 
@@ -194,7 +218,7 @@ class OpenAICompatClient:
     def _post(self, url: str, payload: dict[str, Any], timeout: float) -> Any:
         return _json_request('POST', url, payload, timeout, headers={'Authorization': f'Bearer {self.api_key}'})
 
-    def chat(self, task: EvalTask, session_id: str) -> AgentTurn:
+    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
         data = self.transport(
             f'{self.base_url}/chat/completions',
             {'model': self.model, 'messages': _messages(task)},
