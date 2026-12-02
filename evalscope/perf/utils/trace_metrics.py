@@ -78,6 +78,7 @@ class _TraceTurn:
 class _TraceState:
     trace_id: str
     turns: List[_TraceTurn] = field(default_factory=list)
+    completed: bool = False
 
     # --- Derived per-trace metrics --------------------------------------
     @property
@@ -148,15 +149,18 @@ class TraceAccumulator:
     """Builds per-trace turn lists by feeding completed ``BenchmarkData`` items.
 
     Use :meth:`feed` once per item and :meth:`to_summary` at the end of the run
-    to obtain an immutable :class:`TraceLevelSummary`.  Warmup, failed, and
-    single-turn (no ``trace_id``) items are silently skipped so this can be
-    driven from the same loop as :class:`MetricsAccumulator`.
+    to obtain an immutable :class:`TraceLevelSummary` of successfully finished
+    conversations.  Warmup and single-turn items are ignored. A failed turn
+    discards its conversation's successful prefix.
     """
 
     _traces: Dict[str, _TraceState] = field(default_factory=dict)
 
     def feed(self, data: 'BenchmarkData') -> None:
-        if data.is_warmup or not data.success or data.trace_id is None:
+        if data.is_warmup or data.trace_id is None:
+            return
+        if not data.success:
+            self._traces.pop(data.trace_id, None)
             return
 
         state = self._traces.setdefault(data.trace_id, _TraceState(trace_id=data.trace_id))
@@ -177,16 +181,17 @@ class TraceAccumulator:
                 eligible_prompt_tokens=eligible,
             )
         )
+        state.completed = data.is_last_turn
 
     @property
     def n_traces(self) -> int:
-        return len(self._traces)
+        return sum(state.completed for state in self._traces.values())
 
     def to_summary(self) -> 'TraceLevelSummary':
-        if not self._traces:
+        traces = [state for state in self._traces.values() if state.completed]
+        if not traces:
             return TraceLevelSummary(n_traces=0, rows=[])
 
-        traces = list(self._traces.values())
         # Per-metric value vectors (one entry per trace).
         per_metric: List[tuple] = [
             ('Latency (s)', [t.latency for t in traces]),
