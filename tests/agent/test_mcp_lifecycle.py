@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip('mcp')
 
 from evalscope.api.agent.mcp import MCPServer, MCPServerConfigHTTP
+from evalscope.api.agent.mcp.client import MAX_LIST_TOOLS_PAGES
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
 
@@ -136,3 +137,26 @@ class TestMCPToolPagination(unittest.TestCase):
                 server._session = session
                 tools = AsyncioLoopRunner.run(server.list_tools(), timeout=10)
                 self.assertEqual([tool.name for tool in tools], expected)
+
+    def test_list_tools_page_cap(self) -> None:
+        """The 256th page is accepted; a 256th page that still has a cursor is an error."""
+
+        def make_session(last_page_cursor: Optional[str]):
+
+            class Session:
+
+                async def list_tools(self, cursor: Optional[str] = None) -> SimpleNamespace:
+                    index = 1 if cursor is None else int(cursor)
+                    next_cursor = str(index + 1) if index < MAX_LIST_TOOLS_PAGES else last_page_cursor
+                    return SimpleNamespace(tools=[SimpleNamespace(name=f't{index}')], nextCursor=next_cursor)
+
+            return Session()
+
+        server = MCPServer(MCPServerConfigHTTP(url='http://mcp.test/mcp'))
+        server._session = make_session(None)
+        tools = AsyncioLoopRunner.run(server.list_tools(), timeout=10)
+        self.assertEqual(len(tools), MAX_LIST_TOOLS_PAGES)
+
+        server._session = make_session('more')
+        with self.assertRaisesRegex(RuntimeError, str(MAX_LIST_TOOLS_PAGES)):
+            AsyncioLoopRunner.run(server.list_tools(), timeout=10)

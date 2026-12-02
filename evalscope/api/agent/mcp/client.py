@@ -20,6 +20,9 @@ from .types import MCPServerConfig, MCPServerConfigHTTP, MCPServerConfigSSE, MCP
 
 logger = get_logger()
 
+# Upper bound on ``tools/list`` pages followed, so a server that never stops returning cursors cannot hang discovery.
+MAX_LIST_TOOLS_PAGES = 256
+
 
 class MCPServer:
     """Async context manager wrapping a single MCP ``ClientSession``.
@@ -130,14 +133,21 @@ class MCPServer:
         result = await self._session.list_tools()
         tools = list(result.tools)
         seen_cursors = set()
+        pages = 1
         # A repeated cursor would never terminate, so stop there.
         while result.nextCursor is not None and result.nextCursor not in seen_cursors:
             # ``cursor=`` was added in mcp 1.9; ``params=`` is missing before 1.18.
             if 'cursor' not in inspect.signature(self._session.list_tools).parameters:
                 logger.warning(f'MCPServer[{self.name}]: upgrade to mcp>=1.9 to list tools beyond the first page')
                 break
+            if pages >= MAX_LIST_TOOLS_PAGES:
+                raise RuntimeError(
+                    f'MCPServer[{self.name}]: tools/list still returned nextCursor after '
+                    f'{MAX_LIST_TOOLS_PAGES} pages; refusing to paginate further'
+                )
             seen_cursors.add(result.nextCursor)
             result = await self._session.list_tools(cursor=result.nextCursor)
+            pages += 1
             tools.extend(result.tools)
         return tools
 
