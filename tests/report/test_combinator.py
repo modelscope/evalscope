@@ -197,3 +197,14 @@ def test_gen_table_replaces_placeholder_categories_when_mixed_with_informative_v
     assert 'math' in table
     assert 'default' not in table
     assert default_report.to_dataframe()['Cat.0'].tolist() == ['default']
+
+
+def test_percentage_weighted_average_skips_subsets_without_scored_samples() -> None:
+    from evalscope.report import Subset, percentage_weighted_average_from_subsets
+
+    subsets = {
+        'evaluated': Subset(name='evaluated', score=0.8, num=20),
+        'empty': Subset(name='empty', score=0.0, num=0),
+    }
+    result = percentage_weighted_average_from_subsets(['evaluated', 'empty'], subsets, [0.5, 0.5], 'weighted')
+    assert (result.score, result.num) == (0.8, 20)
