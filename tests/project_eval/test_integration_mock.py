@@ -15,6 +15,7 @@ def _handler(
     chat_calls: list[int],
     judge_calls: list[int] | None = None,
     state_root: Path | None = None,
+    sessions: list[str] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
@@ -22,6 +23,8 @@ def _handler(
             request = json.loads(self.rfile.read(length) or b'{}')
             if self.path.endswith('/v1/eval/chat'):
                 chat_calls[0] += 1
+                if sessions is not None:
+                    sessions.append(str(request.get('session_id')))
                 # The harness verifies the run's own end state and echoes the run id, so
                 # EvalScope never has to read live state that a later run could pollute.
                 payload = {
@@ -152,8 +155,9 @@ def _start_server(
     chat_calls: list[int],
     judge_calls: list[int] | None = None,
     state_root: Path | None = None,
+    sessions: list[str] | None = None,
 ) -> tuple[ThreadingHTTPServer, threading.Thread, int]:
-    server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(chat_calls, judge_calls, state_root))
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(chat_calls, judge_calls, state_root, sessions))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread, server.server_address[1]
@@ -434,3 +438,74 @@ def test_unavailable_required_outcome_is_excluded_from_pass_rate(tmp_path: Path)
     rows = _prediction_rows(tmp_path)
     unresolved = next(row for row in rows if row['Status'] == 'excluded')
     assert pd.isna(unresolved['NScore'])
+
+
+def test_use_cache_rejects_row_restored_onto_a_different_task(tmp_path: Path) -> None:
+    """A cache row is stored by index; after reordering it must not follow the slot.
+
+    Reviewer's case: run `[changed, nochange]`, then replace the eval set with
+    `[new, changed]` and resume with `use_cache`. The old slot 0 belongs to
+    `changed`, which still exists at slot 1, so validating the row's own metadata
+    would accept it for `new` and never execute that task.
+    """
+    passing = {'changed'}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get('content-length', '0'))
+            request = json.loads(self.rfile.read(length) or b'{}')
+            if self.path.endswith('/v1/eval/chat'):
+                session = str(request.get('session_id'))
+                sessions.append(session)
+                status = 'passed' if session in passing else 'failed'
+                payload = {
+                    'reply': 'done',
+                    'run_id': request.get('run_id'),
+                    'checks': [{'check_id': check['id'], 'status': status} for check in request.get('checks', [])],
+                }
+            else:
+                payload = {
+                    'id': 'stub', 'model': 'stub-judge',
+                    'choices': [{'message': {'content': json.dumps({'explanation': 'ok', 'criteria_met': True})}}],
+                }
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header('content-type', 'application/json')
+            self.send_header('content-length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    sessions: list[str] = []
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(
+        '\n'.join(json.dumps(_task(name, 200000)) for name in ['changed', 'nochange']),
+        encoding='utf-8',
+    )
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        run_task(_config(tmp_path, eval_set, port))
+        assert sessions == ['changed', 'nochange']
+
+        sessions.clear()
+        # `new` is inserted at slot 0; `changed` moves to slot 1.
+        eval_set.write_text(
+            '\n'.join(json.dumps(_task(name, 200000)) for name in ['new', 'changed']),
+            encoding='utf-8',
+        )
+        run_task(_config(tmp_path, eval_set, port, use_cache=True))
+    finally:
+        server.shutdown()
+
+    assert sorted(sessions) == ['changed', 'new'], 'the new task was never executed'
+    assert _metric_scores(tmp_path)['task_pass'] == (0.5, 2)
+
+    reviews = list((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
+    review_text = '\n'.join(path.read_text(encoding='utf-8') for path in reviews)
+    assert '"id": "new"' in review_text
+    assert '"id": "changed"' in review_text

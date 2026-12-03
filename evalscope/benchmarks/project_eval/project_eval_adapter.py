@@ -237,12 +237,17 @@ class ProjectEvalAdapter(AgentAdapter):
             return False
         return saved_fingerprint == snapshot_fingerprint(task)
 
-    def is_prediction_cache_valid(self, task_state: TaskState) -> bool:
-        """A cached prediction is reusable only while the eval-set snapshot is unchanged."""
-        task = self._task_for_snapshot(task_state.metadata)
-        if task is None:
+    def is_prediction_cache_valid(self, task_state: TaskState, current_sample: Sample) -> bool:
+        """A cached prediction is reusable only when it belongs to the sample at that position.
+
+        A cache row is keyed by index, so after an eval set is edited the row can describe a
+        different task than the one now sitting there. Validate against the *current* sample's
+        task and the fingerprint the row itself recorded.
+        """
+        current_task = self._task_for_snapshot(current_sample.metadata)
+        if current_task is None:
             return False
-        return self._fingerprint_matches(task, task_state.metadata)
+        return self._fingerprint_matches(current_task, task_state.metadata)
 
     def is_review_cache_valid(self, task_state: TaskState, sample_score: SampleScore) -> bool:
         """A cached review is reusable only when its own provenance matches the current task."""

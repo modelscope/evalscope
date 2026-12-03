@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from evalscope.api.agent import AgentTrace
-from evalscope.api.dataset import Dataset
+from evalscope.api.dataset import Dataset, Sample
 from evalscope.api.messages import ChatMessage, messages_pretty_str, messages_to_markdown
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
@@ -76,7 +76,7 @@ class CacheManager:
         self,
         subset: str,
         dataset: Dataset,
-        validator: Optional[Callable[[TaskState], bool]] = None,
+        validator: Optional[Callable[[TaskState, Sample], bool]] = None,
     ) -> Tuple[List[TaskState], Dataset]:
         """
         Load cached prediction results and filter them from the dataset.
@@ -88,7 +88,11 @@ class CacheManager:
         Args:
             subset: Name of the dataset subset
             dataset: The dataset to filter
-            validator: Optional predicate deciding whether a cached prediction still applies
+            validator: Optional predicate deciding whether a cached prediction still applies.
+                It receives the restored state together with the sample that currently
+                occupies the row's position, because a cache row is stored by index: after
+                an eval set is reordered or edited, the row at that index can belong to a
+                different task than the one now sitting there.
 
         Returns:
             Tuple of (cached task states, filtered dataset with remaining samples)
@@ -111,6 +115,16 @@ class CacheManager:
             except ValidationError as e:
                 logger.warning(f'Skipping invalid prediction cache row in {cache_file}: {e}')
                 continue
+            # The row is stored by position; this is the sample it would be restored onto.
+            try:
+                current_sample = dataset[cached_model_result.index]
+            except IndexError:
+                logger.warning(
+                    f'Skipping prediction cache row {cached_model_result.index} in {cache_file}: '
+                    'the current eval set has no sample at that position.'
+                )
+                invalidated_rows += 1
+                continue
             # Convert to task state for further processing
             try:
                 cached_state = cached_model_result.to_task_state(dataset=dataset)
@@ -120,7 +134,7 @@ class CacheManager:
 
             if cached_state is None:
                 continue
-            if validator is not None and not validator(cached_state):
+            if validator is not None and not validator(cached_state, current_sample):
                 invalidated_rows += 1
                 continue
             if cached_state.sample_id in cached_by_sample_id:
