@@ -482,3 +482,59 @@ class TestSingleTurnCachedTokenSync(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestCachedTokensPersistence(unittest.TestCase):
+    """cached_tokens must be persisted to and read from the database."""
+
+    def setUp(self):
+        self.db = tempfile.mktemp(suffix='.db')
+        self.con = sqlite3.connect(self.db)
+        cur = self.con.cursor()
+        create_result_table(cur)
+        self.con.commit()
+
+    def tearDown(self):
+        self.con.close()
+        os.unlink(self.db)
+
+    def _insert(self, cached_tokens=None, prompt=100, completion=50, success=True):
+        data = _make(prompt_tokens=prompt, completion_tokens=completion, success=success)
+        data.cached_tokens = cached_tokens
+        data.real_cached_tokens = cached_tokens
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
+
+    def test_cached_tokens_column_exists(self):
+        cur = self.con.cursor()
+        cur.execute('PRAGMA table_info(result)')
+        cols = [row[1] for row in cur.fetchall()]
+        self.assertIn('cached_tokens', cols)
+
+    def test_cached_tokens_persisted(self):
+        self._insert(cached_tokens=80)
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        self.assertEqual(cur.fetchone()[0], 80)
+
+    def test_cached_tokens_none_persisted(self):
+        self._insert(cached_tokens=None)
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        self.assertIsNone(cur.fetchone()[0])
+
+    def test_get_percentile_results_with_cached_tokens(self):
+        self._insert(cached_tokens=80, prompt=100)
+        self._insert(cached_tokens=50, prompt=100)
+        result = get_percentile_results(self.db, api_type='openai')
+        # Should not crash, and should return valid result
+        self.assertIsNotNone(result)
+
+    def test_failed_request_has_null_cached_tokens(self):
+        self._insert(success=False, cached_tokens=80)
+        cur = self.con.cursor()
+        # The column exists in the schema but failed requests don't insert it,
+        # so the value is NULL (SQLite default for missing columns).
+        cur.execute('SELECT cached_tokens FROM result')
+        row = cur.fetchone()
+        self.assertIsNone(row[0])
