@@ -79,6 +79,11 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.CACHED_TOKENS} INTEGER
                    )"""
     )
+    # Migrate existing tables: add cached_tokens column if missing.
+    cursor.execute(f'PRAGMA table_info({table})')
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    if DatabaseColumns.CACHED_TOKENS not in existing_cols:
+        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {DatabaseColumns.CACHED_TOKENS} INTEGER')
 
 
 def insert_benchmark_data(
@@ -196,7 +201,7 @@ def get_percentile_results(
                     {DatabaseColumns.COMPLETED_TIME}, {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY},
                     {DatabaseColumns.PROMPT_TOKENS},
                     {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN},
-                    {DatabaseColumns.IS_STREAM}, {DatabaseColumns.CACHED_TOKENS}
+                    {DatabaseColumns.IS_STREAM}
                     FROM result WHERE {DatabaseColumns.SUCCESS}=1"""  # noqa: E501
 
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
