@@ -182,15 +182,6 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         }
         if param.max_tokens is not None:
             options['max_tokens'] = _sample_int_or_range(param.max_tokens)
-        if param.min_tokens is not None:
-            # The Anthropic Messages API has no min_tokens parameter, and
-            # max_tokens is only a cap - raising it cannot enforce a floor
-            # (issue #2238). Warn and skip instead of silently claiming the
-            # configuration is in effect.
-            logger.warning(
-                'min_tokens is not supported by the Anthropic Messages API and will be ignored; '
-                'short replies cannot be prevented client-side.'
-            )
         overrides = {key: value for key, value in options.items() if value is not None}
         if preserve_existing:
             return {**(param.extra_args or {}), 'max_tokens': 4096, **overrides, **payload}

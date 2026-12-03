@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional
 
 from evalscope.constants import DEFAULT_WORK_DIR
-from evalscope.perf.utils.perf_constants import UNSUPPORTED_REQUEST_PARAMS
 from evalscope.service.api_models.common import ActiveTaskInfo, TaskConfigSummary
 from evalscope.utils.uri_utils import sanitize_endpoint
 
@@ -156,13 +155,8 @@ def build_task_info(
         )
         endpoint_url = getattr(config, 'url', None)
 
-    unsupported = UNSUPPORTED_REQUEST_PARAMS.get(getattr(config, 'api', None), frozenset())
     summary = {}
     for key in fields:
-        if key in unsupported:
-            # The protocol cannot carry this parameter; recording it would
-            # present a configuration the requests do not send (issue #2238).
-            continue
         value = getattr(config, key, None)
         if value is not None:
             summary[key] = value

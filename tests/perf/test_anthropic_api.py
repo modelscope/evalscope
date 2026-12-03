@@ -146,6 +146,25 @@ def test_min_tokens_is_forwarded_or_ignored_with_warning() -> None:
     assert body['min_tokens'] == 512
 
 
+def test_min_tokens_warns_once_at_setup(caplog) -> None:
+    """Regression (Yunnglin review on #2275): the warning is emitted once at
+    argument setup, not per request; the field is normalized to None so every
+    request body and the recorded configuration omit it."""
+    import logging
+
+    with caplog.at_level(logging.WARNING):
+        args = Arguments(model='stub', api='anthropic', min_tokens=512)
+        assert args.min_tokens is None
+
+        plugin = AnthropicMessagesPlugin(args)
+        for _ in range(3):
+            body = plugin.build_request([{'role': 'user', 'content': 'hi'}])
+            assert 'min_tokens' not in body
+
+    warnings = [r for r in caplog.records if 'min_tokens is not supported' in r.getMessage()]
+    assert len(warnings) == 1
+
+
 def test_complete_body_fields_take_precedence() -> None:
     args = Arguments(model='cli-model', api='anthropic', stream=True, extra_args={'thinking': {'type': 'enabled'}})
     plugin = AnthropicMessagesPlugin(args)
