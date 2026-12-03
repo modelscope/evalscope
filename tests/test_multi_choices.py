@@ -37,6 +37,30 @@ def test_parse_answers_plain() -> None:
     assert parse_answers(_make_state('ANSWER: B')) == {'B'}
 
 
+@pytest.mark.parametrize(
+    ('answers', 'expected'),
+    [
+        (['10'], {'10'}),
+        (['[9]'], {'9'}),
+        (['[10]'], {'10'}),
+        (['(51)'], {'51'}),
+        (['【51】'], {'51'}),
+        (['[52]'], set()),
+        (['[1,0]'], set()),
+        (['[LETTER]'], set()),
+        (['[9]', '[52]'], {'9'}),
+        (['B', '[A,C]'], set()),
+    ],
+)
+def test_banking77_numeric_single_choice_labels(answers: list[str], expected: set[str]) -> None:
+    adapter = get_benchmark('banking77', TaskConfig())
+    sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
+    state = TaskState(model='mock', sample=sample)
+    for marker, parser in [('ANSWER: ', parse_answers), ('答案：', parse_answers_zh)]:
+        completion = '\n'.join(marker + answer for answer in answers)
+        assert parser(state, completion=completion) == expected
+
+
 def test_parse_answers_trailing_period_and_lowercase_keyword() -> None:
     assert parse_answers(_make_state('Some reasoning.\nANSWER: C.')) == {'C'}
     assert parse_answers(_make_state('Some reasoning.\nanswer: D')) == {'D'}
