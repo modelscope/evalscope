@@ -129,6 +129,46 @@ def test_cli_temperature_default_depends_on_protocol(
         assert body['temperature'] == expected
 
 
+def test_min_tokens_is_only_forwarded_for_openai() -> None:
+    anthropic_args = Arguments(model='stub', api='anthropic', min_tokens=512)
+    body = AnthropicMessagesPlugin(anthropic_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert 'min_tokens' not in body
+    # max_tokens keeps its default (2048); it is not inflated to fake a floor.
+    assert body['max_tokens'] == 2048
+
+    openai_args = Arguments(model='stub', api='openai', min_tokens=512)
+    body = ApiRegistry.get_class('openai')(openai_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert body['min_tokens'] == 512
+
+
+def test_ignored_min_tokens_warns_once_in_the_subprocess_log(provider: tuple[str, dict], tmp_path: Path) -> None:
+    from evalscope.perf.main import run_perf_benchmark
+    from evalscope.service.utils.process import run_in_subprocess
+
+    url, captured = provider
+    args = Arguments(
+        model='json',
+        api='anthropic',
+        url=url,
+        dataset='openqa',
+        prompt='hello',
+        stream=False,
+        number=3,
+        parallel=1,
+        min_tokens=512,
+        outputs_dir=str(tmp_path),
+        no_timestamp=True,
+        no_test_connection=True,
+    )
+    result = run_in_subprocess(run_perf_benchmark, args)
+
+    (run,) = result.values()
+    assert run['metrics'].succeed_requests == 3
+    assert 'min_tokens' not in captured['body']
+    log = (tmp_path / 'json' / 'benchmark.log').read_text(encoding='utf-8')
+    assert log.count('Anthropic Messages API does not support min_tokens') == 1
+
+
 def test_complete_body_fields_take_precedence() -> None:
     args = Arguments(model='cli-model', api='anthropic', stream=True, extra_args={'thinking': {'type': 'enabled'}})
     plugin = AnthropicMessagesPlugin(args)
@@ -443,3 +483,18 @@ def test_incomplete_and_error_streams_fail(provider: tuple[str, dict], mode: str
         accumulator.update(output, plugin)
         result = accumulator.to_result()
         assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+@pytest.mark.parametrize(('api', 'expected'), [('anthropic', None), ('openai', 512)])
+def test_task_info_and_report_record_effective_min_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api: str, expected: int | None
+) -> None:
+    from evalscope.perf.utils.report.summary import build_run_config
+    from evalscope.service.utils.log import build_task_info
+
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    args = Arguments(model='stub', api=api, min_tokens=512)
+    info = build_task_info('task', 'perf', args, None)
+
+    assert info.config.min_tokens == expected
+    assert build_run_config(args.to_dict()).get('min_tokens') == (None if expected is None else str(expected))
