@@ -6,11 +6,10 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 
 from evalscope.constants import DEFAULT_WORK_DIR, VisualizerType
 from evalscope.perf.multi_turn_args import IntOrRange, MultiTurnArgs
-from evalscope.perf.utils.perf_constants import UNSUPPORTED_REQUEST_PARAMS
 from evalscope.utils import BaseArgument, get_secret_value, secretize_auth_headers
 from evalscope.utils.logger import get_logger
 
@@ -57,6 +56,8 @@ def _at_least_one(value: int) -> int:
 
 
 class Arguments(BaseArgument):
+    _ignored_min_tokens: bool = PrivateAttr(default=False)
+
     # Model and API
     model: Optional[str] = None
     """Model name or path."""
@@ -565,13 +566,9 @@ class Arguments(BaseArgument):
             self.temperature = 0.0
         if self.api == 'anthropic' and self.n_choices is not None and self.n_choices > 1:
             logger.warning('Anthropic Messages API does not support n_choices > 1; ignoring --n-choices.')
-        # Drop request parameters the selected protocol cannot carry (issue #2238).
-        # Warn once at setup and remove the fields so the recorded configuration
-        # matches what the requests actually send.
-        for param_name in UNSUPPORTED_REQUEST_PARAMS.get(self.api, frozenset()):
-            if getattr(self, param_name, None) is not None:
-                logger.warning(f'{param_name} is not supported by the {self.api} API and will be ignored.')
-                setattr(self, param_name, None)
+        if self.api == 'anthropic' and self.min_tokens is not None:
+            self._ignored_min_tokens = True
+            self.min_tokens = None
 
         # Set the default headers
         self.headers = self.headers or {}
@@ -835,6 +832,11 @@ class Arguments(BaseArgument):
             yield path
         finally:
             self.outputs_dir = original_path
+
+    def warn_if_min_tokens_ignored(self) -> None:
+        """Report the ignored setting after the benchmark log is configured."""
+        if self._ignored_min_tokens:
+            logger.warning('Anthropic Messages API does not support min_tokens. Ignoring it for this run.')
 
     def to_dict(self) -> dict:
         """Convert the instance to a display-safe dictionary."""

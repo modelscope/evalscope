@@ -128,13 +128,8 @@ def test_cli_temperature_default_depends_on_protocol(
     else:
         assert body['temperature'] == expected
 
-def test_min_tokens_is_forwarded_or_ignored_with_warning() -> None:
-    """Issue #2238.
 
-    OpenAI forwards min_tokens as-is. The Anthropic Messages API has no
-    min_tokens field and max_tokens is only a cap, so the adapter warns and
-    omits it instead of silently claiming the floor is in effect.
-    """
+def test_min_tokens_is_only_forwarded_for_openai() -> None:
     anthropic_args = Arguments(model='stub', api='anthropic', min_tokens=512)
     body = AnthropicMessagesPlugin(anthropic_args).build_request([{'role': 'user', 'content': 'hi'}])
     assert 'min_tokens' not in body
@@ -146,23 +141,32 @@ def test_min_tokens_is_forwarded_or_ignored_with_warning() -> None:
     assert body['min_tokens'] == 512
 
 
-def test_min_tokens_warns_once_at_setup(caplog) -> None:
-    """Regression (Yunnglin review on #2275): the warning is emitted once at
-    argument setup, not per request; the field is normalized to None so every
-    request body and the recorded configuration omit it."""
-    import logging
+def test_ignored_min_tokens_warns_once_in_the_subprocess_log(provider: tuple[str, dict], tmp_path: Path) -> None:
+    from evalscope.perf.main import run_perf_benchmark
+    from evalscope.service.utils.process import run_in_subprocess
 
-    with caplog.at_level(logging.WARNING):
-        args = Arguments(model='stub', api='anthropic', min_tokens=512)
-        assert args.min_tokens is None
+    url, captured = provider
+    args = Arguments(
+        model='json',
+        api='anthropic',
+        url=url,
+        dataset='openqa',
+        prompt='hello',
+        stream=False,
+        number=3,
+        parallel=1,
+        min_tokens=512,
+        outputs_dir=str(tmp_path),
+        no_timestamp=True,
+        no_test_connection=True,
+    )
+    result = run_in_subprocess(run_perf_benchmark, args)
 
-        plugin = AnthropicMessagesPlugin(args)
-        for _ in range(3):
-            body = plugin.build_request([{'role': 'user', 'content': 'hi'}])
-            assert 'min_tokens' not in body
-
-    warnings = [r for r in caplog.records if 'min_tokens is not supported' in r.getMessage()]
-    assert len(warnings) == 1
+    (run,) = result.values()
+    assert run['metrics'].succeed_requests == 3
+    assert 'min_tokens' not in captured['body']
+    log = (tmp_path / 'json' / 'benchmark.log').read_text(encoding='utf-8')
+    assert log.count('Anthropic Messages API does not support min_tokens') == 1
 
 
 def test_complete_body_fields_take_precedence() -> None:
@@ -480,26 +484,17 @@ def test_incomplete_and_error_streams_fail(provider: tuple[str, dict], mode: str
         result = accumulator.to_result()
         assert (result.succeed_requests, result.failed_requests) == (0, 1)
 
-class TestTaskInfoAndReportConfigFiltering:
-    def test_anthropic_task_info_and_report_omit_min_tokens(self):
-        """Regression (AI review on #2275): with warn-and-skip, the recorded
-        config must not claim a min_tokens the requests never carry."""
-        from evalscope.perf.utils.report.summary import build_run_config
-        from evalscope.service.utils.log import build_task_info
 
-        args = Arguments(model='stub', api='anthropic', min_tokens=512, max_tokens=2048, no_timestamp=True)
+@pytest.mark.parametrize(('api', 'expected'), [('anthropic', None), ('openai', 512)])
+def test_task_info_and_report_record_effective_min_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api: str, expected: int | None
+) -> None:
+    from evalscope.perf.utils.report.summary import build_run_config
+    from evalscope.service.utils.log import build_task_info
 
-        info = build_task_info('task-x', 'perf', args, None)
-        recorded = info.model_dump(by_alias=True) if hasattr(info, 'model_dump') else vars(info)
-        # TaskConfigSummary always has the key; it must be None (not the configured 512)
-        assert recorded['config']['min_tokens'] is None
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    args = Arguments(model='stub', api=api, min_tokens=512)
+    info = build_task_info('task', 'perf', args, None)
 
-        config = build_run_config(args.to_dict())
-        assert 'min_tokens' not in config
-
-        # OpenAI still records min_tokens.
-        openai_args = Arguments(model='stub', api='openai', min_tokens=512, max_tokens=2048, no_timestamp=True)
-        openai_info = build_task_info('task-y', 'perf', openai_args, None)
-        openai_recorded = openai_info.model_dump(by_alias=True) if hasattr(openai_info, 'model_dump') else vars(openai_info)
-        assert openai_recorded['config']['min_tokens'] == 512
-        assert build_run_config(openai_args.to_dict())['min_tokens'] == '512'
+    assert info.config.min_tokens == expected
+    assert build_run_config(args.to_dict()).get('min_tokens') == (None if expected is None else str(expected))

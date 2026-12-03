@@ -11,7 +11,6 @@ from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
 from evalscope.utils.io_utils import json_to_dict
-from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import is_data_uri, is_http_url
 
 
@@ -33,9 +32,6 @@ def _normalize_dataset_image_urls(message: Dict) -> Dict:
         # Resolve no local files for OpenAI-shaped image URLs.
         parts.append({'type': 'image', 'image': url})
     return {**message, 'content': parts}
-
-
-logger = get_logger()
 
 
 @register_api('anthropic')

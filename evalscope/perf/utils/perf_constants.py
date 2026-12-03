@@ -105,11 +105,3 @@ class PercentileMetrics:
     TOTAL_THROUGHPUT = 'Total (tok/s)'
     DECODE_THROUGHPUT = 'Decode (tok/s)'
     PERCENTILES = 'Percentiles'
-
-
-# Request parameters that a protocol cannot carry natively. Keys are removed
-# from task_info.json and the report run-config so the recorded configuration
-# never claims a parameter the requests do not send (issue #2238).
-UNSUPPORTED_REQUEST_PARAMS = {
-    'anthropic': frozenset({'min_tokens'}),
-}

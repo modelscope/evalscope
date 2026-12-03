@@ -169,6 +169,7 @@ def run_perf_benchmark(args):
     # Initialize output directory
     output_path = get_output_path(args)
     configure_logging(args.debug, os.path.join(output_path, 'benchmark.log'))
+    args.warn_if_min_tokens_ignored()
     args.outputs_dir = output_path
 
     if args.scenario is not None:
