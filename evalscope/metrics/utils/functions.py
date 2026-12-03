@@ -130,9 +130,7 @@ def bleu_ngram_one_sample(predict: str, reference: str):
 
 
 def exact_match(gold: str, pred: str) -> float:
-    if not pred:
-        return 0
-
+    """Return 1 if the stripped gold and prediction strings match exactly, else 0."""
     return 1 if gold.strip() == pred.strip() else 0
 
 
