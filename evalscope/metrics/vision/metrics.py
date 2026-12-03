@@ -717,7 +717,6 @@ class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
                 counts = text_fragment_counts(fragments, [raw_ocr], max_ed)
                 max_ed_used = counts.pop('max_edit_distance')
                 ed_sum, frag_count = counts['ed']
-                ed_mean = ed_sum / frag_count
                 cr = counts['cr'][0] / frag_count
                 wac = counts['wac'][0] / counts['wac'][1] if counts['wac'][1] else 0.0
                 # Components with a zero denominator (e.g. WAC over a fragment whose
