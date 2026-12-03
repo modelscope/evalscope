@@ -23,7 +23,7 @@ from evalscope.constants import (
     JudgeStrategy,
     ModelTask,
 )
-from evalscope.utils.argument_utils import BaseArgument, parse_int_or_float
+from evalscope.utils.argument_utils import BaseArgument, parse_dataset_limit
 from evalscope.utils.deprecation_utils import deprecated_warning
 from evalscope.utils.import_utils import check_import
 from evalscope.utils.io_utils import dict_to_yaml, gen_hash, json_to_dict, safe_filename, yaml_to_dict
@@ -402,12 +402,10 @@ class TaskConfig(BaseArgument):
     @classmethod
     def _validate_limit(cls, v: Any) -> Any:
         if v is not None:
-            # bool is an int subclass, and parse_int_or_float below would coerce
-            # True -> 1 / False -> 0 before validate_dataset_limit can see the
-            # original type, so reject it here, before the coercion.
+            # Reject bool before numeric coercion turns it into an integer.
             if isinstance(v, bool):
                 raise ValueError(_LIMIT_ERROR)
-            v = parse_int_or_float(v)
+            v = parse_dataset_limit(v)
             v = validate_dataset_limit(v)
         return v
 
