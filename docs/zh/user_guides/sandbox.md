@@ -179,6 +179,9 @@ dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_
 ```
 
 评测客户端可以运行在 ARM 上。Docker 在远端判分沙箱内运行，提交压缩包和官方判分报告保存在本次评测目录的 `artifacts/programbench` 下。
+测试包较大的任务需要在客户端和判分沙箱都预留磁盘空间，并根据任务耗时和服务商限制调整 `grader_timeout` 和
+`sandbox.default_config.sandbox_timeout`。
+使用同一份提交时，带单项超时限制的测试在不同服务商上也可能得到不同结果。
 
 ### 调整并发和运行时长
 

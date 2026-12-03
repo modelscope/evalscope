@@ -17,11 +17,11 @@ from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
 from evalscope.api.sandbox.e2b import require_e2b_engine
-from evalscope.constants import Tags
+from evalscope.constants import HubType, Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import, is_build_doc
 
-from .utils import DATASET_REVISION, PROGRAMBENCH_VERSION, grade_submission, load_instances, task_image
+from .utils import DATASET_REVISION, PROGRAMBENCH_VERSION, TEST_DATASET_ID, grade_submission, load_instances, task_image
 
 _PROMPT = """Reimplement the program independently using its observable behavior and bundled documentation.
 
@@ -68,8 +68,8 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
     BenchmarkMeta(
         name='programbench',
         pretty_name='ProgramBench',
-        dataset_id='programbench/ProgramBench-Tests',
-        hf_dataset_id='programbench/ProgramBench-Tests',
+        dataset_id=f'https://huggingface.co/datasets/{TEST_DATASET_ID}',
+        hf_dataset_id=TEST_DATASET_ID,
         hf_dataset_revision=DATASET_REVISION,
         paper_url='https://arxiv.org/abs/2605.03546',
         tags=[Tags.AGENT, Tags.CODING],
@@ -231,7 +231,7 @@ class ProgramBenchAdapter(AgentLoopAdapter):
                     task=self._task_config,
                     instance=load_instances()[task_state.metadata['instance_id']],
                     artifact=artifact,
-                    dataset_id=self.dataset_id,
+                    dataset_id=self._benchmark_meta.dataset_source.resolve_dataset_id(HubType.HUGGINGFACE),
                     cache_dir=self.dataset_dir,
                     grader_template=self.extra_params['grader_template'],
                     grader_python=self.extra_params['grader_python'],

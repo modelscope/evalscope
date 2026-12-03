@@ -181,6 +181,9 @@ dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_
 
 The evaluation client can run on ARM. The grader runs Docker in the remote sandbox, and EvalScope saves the submission
 archive and official grading report under `artifacts/programbench` in the run directory.
+For tasks with large test bundles, allow disk space on both the client and grader and set `grader_timeout` and
+`sandbox.default_config.sandbox_timeout` according to the task and your provider's limits.
+Tests with per-case time limits can produce different results on different providers, even for the same submission.
 
 ### Set Concurrency and Sandbox Lifetime
 

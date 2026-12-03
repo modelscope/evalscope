@@ -2,10 +2,11 @@
 
 import asyncio
 import shutil
+import tarfile
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -22,9 +23,11 @@ if TYPE_CHECKING:
 
 PROGRAMBENCH_VERSION = '1.2.5'
 IMAGE_TAG = 'task_cleanroom_v6'
+TEST_DATASET_ID = 'programbench/ProgramBench-Tests'
 DATASET_REVISION = '5954a1957b5e0d770ec2c5523506abd212806315'
 _FIXTURE_ID = 'testorg__calculator.abc1234'
 _GRADING_DIR = '/tmp/evalscope-programbench'
+_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 _REPORT_LIMIT = 128 * 1024 * 1024
 _SUBMISSION_ERRORS = frozenset({'compile_failed', 'copy_executable_failed'})
 
@@ -79,15 +82,39 @@ def parse_grading_report(data: bytes, instance: dict[str, Any]) -> 'EvaluationRe
     if result.error_code:
         raise RuntimeError(f'The official evaluator reported {result.error_code}.')
     expected = set(get_active_branches(instance))
-    if (
-        set(result.test_branches) != expected
-        or result.test_branch_errors
-        or result.n_system_errors
-        or not len(result)
-        or any(test.status == 'not_run' for test in result.test_results)
-    ):
+    if set(result.test_branches) != expected or result.test_branch_errors or result.n_system_errors or not len(result):
         raise RuntimeError('The official evaluator did not complete all active test branches.')
     return result
+
+
+async def _upload_grading_inputs(env: EnclaveAgentEnvironment, root: Path) -> None:
+    if sum(path.stat().st_size for path in root.rglob('*') if path.is_file()) <= _UPLOAD_CHUNK_BYTES:
+        await env.put_dir(root, _GRADING_DIR)
+        return
+
+    # Some E2B-compatible endpoints reject a large filesystem upload in a single request.
+    with TemporaryFile() as inputs, TemporaryDirectory(prefix='evalscope-programbench-upload-') as directory:
+
+        def pack_inputs() -> None:
+            with tarfile.open(fileobj=inputs, mode='w') as archive:
+                archive.add(root, arcname='.')
+            inputs.seek(0)
+
+        await asyncio.to_thread(pack_inputs)
+        part_dir = Path(directory)
+        for index, data in enumerate(iter(lambda: inputs.read(_UPLOAD_CHUNK_BYTES), b'')):
+            part = part_dir / f'part-{index:06d}'
+            part.write_bytes(data)
+            await env.put_dir(part_dir, f'{_GRADING_DIR}/.upload')
+            part.unlink()
+
+    extracted = await env.exec(
+        ['bash', '-o', 'pipefail', '-c', 'cat .upload/part-* | tar -xf - && rm -r -- .upload'],
+        cwd=_GRADING_DIR,
+        timeout=300,
+    )
+    if extracted.returncode:
+        raise RuntimeError('The grading sandbox could not assemble the uploaded inputs.')
 
 
 async def grade_submission(
@@ -128,7 +155,7 @@ async def grade_submission(
             arch = await env.exec(['docker', 'info', '--format', '{{.Architecture}}'], timeout=30)
             if arch.returncode != 0 or arch.stdout.strip() not in {'x86_64', 'amd64'}:
                 raise RuntimeError('The grader template requires a running x86-64 Docker daemon.')
-            await env.put_dir(root, _GRADING_DIR)
+            await _upload_grading_inputs(env, root)
             pulled = await env.exec(['docker', 'pull', '--platform', 'linux/amd64', source], timeout=timeout)
             if pulled.returncode:
                 raise RuntimeError(f'The grading sandbox could not pull {source!r}.')

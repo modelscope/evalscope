@@ -32,7 +32,7 @@ from its observable behavior and documentation.
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `programbench` |
-| **Dataset ID** | [programbench/ProgramBench-Tests](https://modelscope.cn/datasets/programbench/ProgramBench-Tests/summary) |
+| **Dataset ID** | [ProgramBench-Tests](https://huggingface.co/datasets/programbench/ProgramBench-Tests) |
 | **Paper** | [Paper](https://arxiv.org/abs/2605.03546) |
 | **Tags** | `Agent`, `Coding` |
 | **Metrics** | `test_pass_rate`, `resolved` |
@@ -56,7 +56,7 @@ from its observable behavior and documentation.
 {
   "input": [
     {
-      "id": "aec01968",
+      "id": "e3142177",
       "content": "Reimplement the program independently using its observable behavior and bundled documentation.\n\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\n\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\nfrom your submission without internet access. When your implementation is ready, end with a final response.\n"
     }
   ],
