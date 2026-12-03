@@ -1,66 +1,69 @@
 # OneIG-Bench
 
 
-## Overview
+## 概述
 
-OneIG-Bench (SJTU/StepFun, arXiv:2506.07977, NeurIPS 2025 D&B) evaluates text-to-image
-models on 1,120 English and Chinese prompts across anime/stylization, portrait, general
-object, text rendering and knowledge/reasoning scenes.
+OneIG-Bench 用于衡量生成图像中的提示词对齐度和文本渲染效果。
 
-## Task Description
+## 任务描述
 
-- **Task Type**: Text-to-image generation
-- **Input**: Prompt (English or Chinese)
-- **Output**: Image scored per dimension through the official evaluator protocols
-- **Domain**: Multi-dimensional text-to-image alignment, text rendering and reasoning
+- **任务类型**：文本到图像生成
+- **输入**：英文或中文提示词
+- **输出**：生成的图像
+- **领域**：动漫、肖像、物体和渲染文本
 
-## Key Features
+## 主要特点
 
-- **Alignment** (anime / portrait / object classes): atomic yes/no questions with
-  dependency structure answered by a vision judge; exact 'Yes' matching, dependency
-  propagation, per-prompt mean as in the official evaluator.
-- **Text** (text rendering class): the transcribed text is compared with the ground-truth
-  fragments; the official composite 1 - min(MAX_ED, ED) * (1 - CR) * (1 - WAC) / MAX_ED is
-  computed from corpus-aggregated ED / CR / WAC (MAX_ED is 100 for English and 50 for
-  Chinese).
+- 每种语言包含 695 个对齐度提示词和 200 个文本提示词。其他 OneIG 维度及多语言文化提示词不在本次集成范围内。
 
-## Evaluation Notes
+## 评估说明
 
-- The Reasoning, Style and Diversity dimensions require dedicated encoder weights
-  (LLM2CLIP, CSD, StyleEncoder, DreamSim) and are not part of this adapter.
-- A vision judge defaults to qwen3.8-flash on DashScope (set DASHSCOPE_API_KEY); the
-  official evaluator uses Qwen2.5-VL-7B locally, so numbers across judges are not directly
-  comparable. API failures are excluded rather than scored zero.
+- 使用 `--judge` 配置视觉评判模型。官方评判模型为 Qwen2.5-VL-7B；结果依赖于所选的评判模型。
+- 在计算依赖问题的得分前，先检查父问题的答案，然后对图像得分取平均值。
+- 文本评估分别针对英文和中文结合编辑距离、精确匹配以及单词或字符准确率进行计算。
 
 
-## Properties
+## 属性
 
-| Property | Value |
+| 属性 | 值 |
 |----------|-------|
-| **Benchmark Name** | `oneig_bench` |
-| **Dataset ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |
-| **Paper** | [Paper](https://arxiv.org/abs/2506.07977) |
-| **Tags** | `TextToImage` |
-| **Metrics** | `OneIGAlignmentScore`, `OneIGTextScore` |
-| **Default Shots** | 0-shot |
-| **Evaluation Split** | `test` |
+| **基准测试名称** | `oneig_bench` |
+| **数据集ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |
+| **论文** | [Paper](https://arxiv.org/abs/2506.07977) |
+| **标签** | `TextToImage` |
+| **指标** | `oneig_alignment_score`, `oneig_text_score` |
+| **默认示例数** | 0-shot |
+| **评估划分** | `test` |
 
 
-## Data Statistics
+## 数据统计
 
-*Statistics not available.*
+| 指标 | 值 |
+|--------|-------|
+| 总样本数 | 1,790 |
+| 提示词长度（平均） | 220.51 字符 |
+| 提示词长度（最小/最大） | 11 / 1475 字符 |
 
-## Sample Example
+**各子集统计：**
 
-*Sample example not available.*
+| 子集 | 样本数 | 提示词平均长度 | 提示词最小长度 | 提示词最大长度 |
+|--------|---------|-------------|------------|------------|
+| `en_alignment` | 695 | 334.86 | 33 | 1221 |
+| `en_text` | 200 | 336.18 | 69 | 1475 |
+| `zh_alignment` | 695 | 103.73 | 11 | 427 |
+| `zh_text` | 200 | 113.31 | 25 | 560 |
 
-## Prompt Template
+## 样例示例
 
-*No prompt template defined.*
+*无可用样例示例。*
 
-## Usage
+## 提示模板
 
-### Using CLI
+*未定义提示模板。*
+
+## 使用方法
+
+### 使用 CLI
 
 ```bash
 evalscope eval \
@@ -70,10 +73,11 @@ evalscope eval \
     --api-url http://127.0.0.1:18131/v1 \
     --api-key EMPTY_TOKEN \
     --datasets oneig_bench \
-    --limit 10  # Remove this line for formal evaluation
+    --judge '{"strategy":"llm","models":[{"model_id":"YOUR_JUDGE_MODEL"}]}' \
+    --limit 10  # 正式评估时请删除此行
 ```
 
-### Using Python
+### 使用 Python
 
 ```python
 from evalscope import run_task
@@ -86,7 +90,13 @@ task_cfg = TaskConfig(
     api_url='http://127.0.0.1:18131/v1',
     api_key='EMPTY_TOKEN',
     datasets=['oneig_bench'],
-    limit=10,  # Remove this line for formal evaluation
+    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},
+    dataset_args={
+        'oneig_bench': {
+            # subset_list: ['en_alignment', 'en_text', 'zh_alignment']  # 可选，用于评估特定子集
+        }
+    },
+    limit=10,  # 正式评估时请删除此行
 )
 
 run_task(task_cfg=task_cfg)

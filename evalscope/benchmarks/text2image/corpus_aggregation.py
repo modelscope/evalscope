@@ -37,24 +37,10 @@ class CorpusAggregationMixin:
             metric_metadata = metadata.get('metric_metadata', {})
             category = self._dimension_value((sample.sample_metadata or {}).get('category', ''))
             for metric_name in list(self.corpus_metrics):
-                mode = self._corpus_metric_mode(metric_name)
-                # Pair-mode metrics carry the bare metric name as their main value key;
-                # component-mode metrics only emit metric:component keys, so the value
-                # presence check applies to pair mode only.
-                if mode != 'components' and metric_name not in sample.score.value:
+                if metric_name not in sample.score.value:
                     continue
                 counts = metric_metadata.get(metric_name, {}).get('corpus_counts')
                 if counts is None:
-                    if mode == 'components':
-                        # A sample of another dimension (e.g. an alignment prompt for the
-                        # Text scorer) legitimately carries no counts for this metric;
-                        # only a sample that DID emit this metric without counts is an
-                        # integrity failure worth raising on.
-                        if any(key == metric_name or key.startswith(metric_name + ':') for key in sample.score.value):
-                            raise ValueError(
-                                f'Missing corpus counts for {metric_name}; rerun evaluation with rerun_review=True.'
-                            )
-                        continue
                     raise ValueError(
                         f'Missing corpus counts for {metric_name}; rerun evaluation with rerun_review=True.'
                     )

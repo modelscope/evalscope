@@ -3,34 +3,24 @@
 
 ## Overview
 
-OneIG-Bench (SJTU/StepFun, arXiv:2506.07977, NeurIPS 2025 D&B) evaluates text-to-image
-models on 1,120 English and Chinese prompts across anime/stylization, portrait, general
-object, text rendering and knowledge/reasoning scenes.
+OneIG-Bench measures prompt alignment and text rendering in generated images.
 
 ## Task Description
 
 - **Task Type**: Text-to-image generation
-- **Input**: Prompt (English or Chinese)
-- **Output**: Image scored per dimension through the official evaluator protocols
-- **Domain**: Multi-dimensional text-to-image alignment, text rendering and reasoning
+- **Input**: An English or Chinese prompt
+- **Output**: A generated image
+- **Domain**: Anime, portraits, objects, and rendered text
 
 ## Key Features
 
-- **Alignment** (anime / portrait / object classes): atomic yes/no questions with
-  dependency structure answered by a vision judge; exact 'Yes' matching, dependency
-  propagation, per-prompt mean as in the official evaluator.
-- **Text** (text rendering class): the transcribed text is compared with the ground-truth
-  fragments; the official composite 1 - min(MAX_ED, ED) * (1 - CR) * (1 - WAC) / MAX_ED is
-  computed from corpus-aggregated ED / CR / WAC (MAX_ED is 100 for English and 50 for
-  Chinese).
+- 695 Alignment and 200 Text prompts per language. Other OneIG dimensions and multilingual cultural prompts are outside this integration.
 
 ## Evaluation Notes
 
-- The Reasoning, Style and Diversity dimensions require dedicated encoder weights
-  (LLM2CLIP, CSD, StyleEncoder, DreamSim) and are not part of this adapter.
-- A vision judge defaults to qwen3.8-flash on DashScope (set DASHSCOPE_API_KEY); the
-  official evaluator uses Qwen2.5-VL-7B locally, so numbers across judges are not directly
-  comparable. API failures are excluded rather than scored zero.
+- Configure a vision judge with `--judge`. The official judge is Qwen2.5-VL-7B; results depend on the judge.
+- Alignment checks parent answers before crediting dependent questions, then averages the image scores.
+- Text combines edit distance, exact matches, and word or character accuracy separately for English and Chinese.
 
 
 ## Properties
@@ -41,14 +31,27 @@ object, text rendering and knowledge/reasoning scenes.
 | **Dataset ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2506.07977) |
 | **Tags** | `TextToImage` |
-| **Metrics** | `OneIGAlignmentScore`, `OneIGTextScore` |
+| **Metrics** | `oneig_alignment_score`, `oneig_text_score` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `test` |
 
 
 ## Data Statistics
 
-*Statistics not available.*
+| Metric | Value |
+|--------|-------|
+| Total Samples | 1,790 |
+| Prompt Length (Mean) | 220.51 chars |
+| Prompt Length (Min/Max) | 11 / 1475 chars |
+
+**Per-Subset Statistics:**
+
+| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |
+|--------|---------|-------------|------------|------------|
+| `en_alignment` | 695 | 334.86 | 33 | 1221 |
+| `en_text` | 200 | 336.18 | 69 | 1475 |
+| `zh_alignment` | 695 | 103.73 | 11 | 427 |
+| `zh_text` | 200 | 113.31 | 25 | 560 |
 
 ## Sample Example
 
@@ -70,6 +73,7 @@ evalscope eval \
     --api-url http://127.0.0.1:18131/v1 \
     --api-key EMPTY_TOKEN \
     --datasets oneig_bench \
+    --judge '{"strategy":"llm","models":[{"model_id":"YOUR_JUDGE_MODEL"}]}' \
     --limit 10  # Remove this line for formal evaluation
 ```
 
@@ -86,6 +90,12 @@ task_cfg = TaskConfig(
     api_url='http://127.0.0.1:18131/v1',
     api_key='EMPTY_TOKEN',
     datasets=['oneig_bench'],
+    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},
+    dataset_args={
+        'oneig_bench': {
+            # subset_list: ['en_alignment', 'en_text', 'zh_alignment']  # optional, evaluate specific subsets
+        }
+    },
     limit=10,  # Remove this line for formal evaluation
 )
 
