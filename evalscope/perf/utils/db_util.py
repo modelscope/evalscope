@@ -37,6 +37,7 @@ class DatabaseColumns:
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
     IS_STREAM = 'is_stream'
+    CACHED_TOKENS = 'cached_tokens'
 
 
 def load_prompt(prompt_path_or_text):
@@ -74,7 +75,8 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.MAX_GPU_MEMORY_COST} REAL,
                       {DatabaseColumns.TIME_PER_OUTPUT_TOKEN} REAL,
                       {DatabaseColumns.REQUEST_ID} TEXT,
-                      {DatabaseColumns.IS_STREAM} INTEGER
+                      {DatabaseColumns.IS_STREAM} INTEGER,
+                      {DatabaseColumns.CACHED_TOKENS} INTEGER
                    )"""
     )
 
@@ -108,6 +110,7 @@ def insert_benchmark_data(
             benchmark_data.completion_tokens,
             benchmark_data.max_gpu_memory_cost,
             benchmark_data.time_per_output_token,
+            benchmark_data.cached_tokens,
         )
         query = f"""INSERT INTO {table}(
                       {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
@@ -115,8 +118,8 @@ def insert_benchmark_data(
                       {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM},
                       {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS},
                       {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.MAX_GPU_MEMORY_COST},
-                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, {DatabaseColumns.CACHED_TOKENS}
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         cursor.execute(query, common_columns + additional_columns)
     else:
         query = f"""INSERT INTO {table}(
@@ -193,7 +196,7 @@ def get_percentile_results(
                     {DatabaseColumns.COMPLETED_TIME}, {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY},
                     {DatabaseColumns.PROMPT_TOKENS},
                     {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN},
-                    {DatabaseColumns.IS_STREAM}
+                    {DatabaseColumns.IS_STREAM}, {DatabaseColumns.CACHED_TOKENS}
                     FROM result WHERE {DatabaseColumns.SUCCESS}=1"""  # noqa: E501
 
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
