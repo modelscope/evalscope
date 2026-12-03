@@ -6,10 +6,13 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 import pytest
 from datasets import Dataset as HFDataset
+from datasets import Features, Image, Value
+from PIL import Image as PILImage
 
 from evalscope.api.dataset import Sample, build_dataset_from_records
 from evalscope.api.dataset.hub import DatasetHub
 from evalscope.api.dataset.loader import DictDataLoader, LocalDataLoader, RemoteDataLoader
+from evalscope.api.dataset.utils import data_to_samples
 from evalscope.constants import HubType
 
 RECORDS = [{'text': f'row-{index}'} for index in range(10)]
@@ -137,3 +140,53 @@ def test_builder_limit_counts_only_samples_that_pass_the_filter() -> None:
 
     assert [_row(sample) for sample in dataset] == [6, 7, 8]
     assert [sample.id for sample in dataset] == [0, 1, 2]
+
+
+@pytest.mark.parametrize('limit', [0, 1, 2, None])
+def test_limit_does_not_consume_the_next_record(limit: Optional[int]) -> None:
+    records = iter(RECORDS)
+    samples = data_to_samples(records, _to_sample, limit=limit)
+
+    expected = len(RECORDS) if limit is None else limit
+    assert [_row(sample) for sample in samples] == list(range(expected))
+    assert next(records, None) == (RECORDS[expected] if expected < len(RECORDS) else None)
+
+
+def test_limit_stops_after_a_kept_record_with_multiple_samples() -> None:
+    records = iter(RECORDS)
+
+    def convert(record: Dict[str, Any]) -> List[Sample]:
+        if record['text'] == 'row-0':
+            return []
+        return [_to_sample(record), _to_sample(record)]
+
+    samples = data_to_samples(records, convert, filter_func=lambda sample: _row(sample) >= 2, limit=1)
+
+    assert [_row(sample) for sample in samples] == [2, 2]
+    assert next(records) == RECORDS[3]
+
+
+@pytest.mark.parametrize('limit', [0, 1])
+def test_remote_limit_does_not_decode_an_unused_nested_image(
+    limit: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image_path = tmp_path / 'valid.png'
+    PILImage.new('RGB', (2, 2)).save(image_path)
+    missing_path = str(tmp_path / 'missing.png')
+    dataset = HFDataset.from_dict(
+        {
+            'text': ['row-0', 'row-1'],
+            'payload': [{'image': str(image_path) if index < limit else missing_path} for index in range(2)],
+        },
+        features=Features({'text': Value('string'), 'payload': {'image': Image()}}),
+    )
+    monkeypatch.setattr(DatasetHub, 'load', lambda self, **kwargs: dataset)
+    loader = RemoteDataLoader(
+        data_id_or_path='dummy/nested-image',
+        split='test',
+        data_source=HubType.LOCAL,
+        sample_fields=_to_sample,
+        limit=limit,
+    )
+
+    assert [_row(sample) for sample in loader.load()] == list(range(limit))

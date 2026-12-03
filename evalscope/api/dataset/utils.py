@@ -66,16 +66,18 @@ def data_to_samples(
             rejected by ``filter_func``, does not count, so the limit is spent on records that are evaluated.
     """
     samples: List[Sample] = []
+    if limit is not None and limit <= 0:
+        return samples
     kept = 0
     for record in tqdm(data, desc='Processing records'):
-        if limit is not None and kept >= limit:
-            break
         record_samples = as_sample_list(data_to_sample(record=record))
         if filter_func is not None:
             record_samples = [sample for sample in record_samples if filter_func(sample)]
         if record_samples:
             kept += 1
         samples.extend(record_samples)
+        if limit is not None and kept >= limit:
+            break
     return samples
 
 
