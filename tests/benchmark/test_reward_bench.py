@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from evalscope.api.metric import AggScore, MetricIdentity
+from evalscope.api.metric import AggScore, MetricIdentity, SampleScore, Score
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.report import Report
@@ -120,3 +120,25 @@ def test_repeated_runs_keep_mean_accuracy_as_the_headline(primary: str | None) -
     assert report.num == 46
     official = [m.score for m in report.metrics if m.identity.aggregation == 'official']
     assert official == [0.5] * 5
+
+
+@pytest.mark.parametrize('weighted', [False, True])
+def test_weighted_mean_uses_the_accuracy_emitted_by_aggregation(weighted: bool) -> None:
+    args = {'aggregation': 'weighted_mean'}
+    adapter = get_benchmark('reward_bench', TaskConfig(dataset_args={'reward_bench': args}))
+    samples = [
+        SampleScore(
+            sample_id=i,
+            score=Score(value={'acc': value}, metadata={'metric_weights': {'acc': weight}} if weighted else {}),
+        )
+        for i, (value, weight) in enumerate([(0, 1), (1, 3)])
+    ]
+    scores = {subset: adapter.aggregate_scores(samples) for subset in adapter.subset_list}
+    report = adapter.generate_report(scores, 'model', '')
+
+    assert report.primary_metric_identity == MetricIdentity(
+        name='accuracy', aggregation='weighted_mean' if weighted else 'mean'
+    )
+    assert (report.score, report.num) == ((0.75, 92) if weighted else (0.5, 46))
+    official = {m.identity.dimensions['scope']: m.score for m in report.metrics if m.identity.aggregation == 'official'}
+    assert official == ({} if weighted else dict.fromkeys(['Chat', 'Chat Hard', 'Safety', 'Reasoning', 'core'], 0.5))

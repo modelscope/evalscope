@@ -8,7 +8,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.metric import AggScore, MetricIdentity, MetricSelector
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
-from evalscope.report import Report, ReportKey
+from evalscope.report import Report, ReportGenerator, ReportKey
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_character
 
 # RewardBench v1 EXAMPLE_COUNTS and SUBSET_MAPPING:
@@ -116,24 +116,16 @@ class RewardBenchAdapter(MultiChoiceAdapter):
             metadata={'source_id': record.get('id'), 'category': record['subset']},
         )
 
-    @property
-    def primary_metric(self) -> MetricSelector | None:
-        selector = super().primary_metric
-        # Keep the existing accuracy headline when the report also contains official summaries.
-        implicit_accuracy = selector is None and self.benchmark_meta._metric_names() == ['accuracy']
-        if (implicit_accuracy or selector == MetricSelector(name='accuracy')) and (
-            self.aggregation == 'mean' or self.aggregation.startswith('mean_and_')
-        ):
-            return MetricSelector(name='accuracy', aggregation='mean')
-        return selector
-
     def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
-        accuracies = {
-            subset: score
-            for subset, aggregates in scores.items()
-            for score in aggregates
-            if score.identity == MEAN_ACCURACY and score.num > 0
-        }
+        accuracies = {}
+        accuracy_aggregations = set()
+        for subset, aggregates in scores.items():
+            for score in aggregates:
+                identity = score.identity
+                if identity.name == 'accuracy' and not identity.dimensions:
+                    accuracy_aggregations.add(identity.aggregation)
+                    if identity == MEAN_ACCURACY and score.num > 0:
+                        accuracies[subset] = score
         official = []
         for section, weights in SECTION_WEIGHTS.items():
             if not weights.keys() <= accuracies.keys():
@@ -160,4 +152,9 @@ class RewardBenchAdapter(MultiChoiceAdapter):
             )
         if official:
             scores = {**scores, ReportKey.overall_score: [*scores.get(ReportKey.overall_score, []), *official]}
-        return super()._on_generate_report(scores, model_name)
+        selector = self.primary_metric
+        implicit_accuracy = selector is None and self.benchmark_meta._metric_names() == ['accuracy']
+        # weighted_mean can emit a plain mean when samples carry no metric weights.
+        if accuracy_aggregations == {'mean'} and (implicit_accuracy or selector == MetricSelector(name='accuracy')):
+            selector = MetricSelector(name='accuracy', aggregation='mean')
+        return ReportGenerator.generate_report(scores, model_name, self, primary_metric=selector)
