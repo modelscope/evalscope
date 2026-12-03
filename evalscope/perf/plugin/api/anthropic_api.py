@@ -198,7 +198,11 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         counts = (input_tokens, output_tokens, 0 if cache_read is None else cache_read, cache_creation)
         if any(type(count) is not int or count < 0 for count in counts):
             raise ValueError('Missing or invalid Anthropic token usage.')
-        return input_tokens + (cache_read or 0) + cache_creation, output_tokens, cache_read
+        # prompt_tokens should not include cache_creation tokens; they are
+        # cache write operations, not new input. Including them inflates the
+        # denominator and understates the cache hit rate.
+        prompt_tokens = input_tokens + (cache_read or 0)
+        return prompt_tokens, output_tokens, cache_read
 
     @staticmethod
     def _stream_output(payload: Dict) -> Tuple[str, bool]:

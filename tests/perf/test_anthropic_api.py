@@ -238,7 +238,8 @@ def test_stream_usage_is_combined_across_events() -> None:
         },
         {'type': 'message_delta', 'usage': {'output_tokens': 3, 'cache_read_input_tokens': 2}},
     ]
-    assert plugin.parse_responses(responses) == (12, 3)
+    # prompt_tokens = input + cache_read = 7 + 2 = 9 (cache_creation excluded)
+    assert plugin.parse_responses(responses) == (9, 3)
 
 
 def test_fully_cached_prompt_still_counts_input_tokens() -> None:
@@ -498,3 +499,52 @@ def test_task_info_and_report_record_effective_min_tokens(
 
     assert info.config.min_tokens == expected
     assert build_run_config(args.to_dict()).get('min_tokens') == (None if expected is None else str(expected))
+
+
+class TestAnthropicParseUsage:
+    """Anthropic _parse_usage must not fold cache_creation into prompt_tokens."""
+
+    @staticmethod
+    def _responses(input_tokens=200, output_tokens=50, cache_read=None, cache_creation=None):
+        usage = {'input_tokens': input_tokens, 'output_tokens': output_tokens}
+        if cache_read is not None:
+            usage['cache_read_input_tokens'] = cache_read
+        if cache_creation is not None:
+            usage['cache_creation_input_tokens'] = cache_creation
+        return [{'type': 'message_start', 'message': {'usage': usage}}]
+
+    def test_cache_creation_excluded_from_prompt_tokens(self):
+        """cache_creation should not inflate prompt_tokens."""
+        responses = self._responses(input_tokens=200, cache_read=800, cache_creation=100)
+        prompt, completion, cache_read = AnthropicMessagesPlugin._parse_usage(responses)
+        assert prompt == 1000  # 200 + 800, not 1100
+        assert completion == 50
+        assert cache_read == 800
+
+    def test_no_cache_creation(self):
+        """Without cache_creation, prompt_tokens = input + cache_read."""
+        responses = self._responses(input_tokens=200, cache_read=800)
+        prompt, completion, cache_read = AnthropicMessagesPlugin._parse_usage(responses)
+        assert prompt == 1000
+        assert cache_read == 800
+
+    def test_no_cache_at_all(self):
+        """Plain request with no cache fields."""
+        responses = self._responses(input_tokens=500, output_tokens=100)
+        prompt, completion, cache_read = AnthropicMessagesPlugin._parse_usage(responses)
+        assert prompt == 500
+        assert cache_read is None
+
+    def test_only_cache_creation_no_read(self):
+        """cache_creation without cache_read should not add to prompt_tokens."""
+        responses = self._responses(input_tokens=200, cache_creation=100)
+        prompt, completion, cache_read = AnthropicMessagesPlugin._parse_usage(responses)
+        assert prompt == 200  # just input, no cache_creation
+        assert cache_read is None
+
+    def test_cache_hit_rate_not_inflated(self):
+        """The cache hit rate should use input + cache_read as denominator, not including cache_creation."""
+        responses = self._responses(input_tokens=200, cache_read=800, cache_creation=100)
+        prompt, _, cache_read = AnthropicMessagesPlugin._parse_usage(responses)
+        hit_rate = cache_read / prompt * 100
+        assert hit_rate == 80.0  # 800/1000, not 800/1100
