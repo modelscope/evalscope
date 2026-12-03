@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from evalscope.api.evaluator import TaskState
 
 NLL_EPSILON = 1e-12
+# Per-sample probability losses shared by the discrete Choice, Noul, and Score tasks.
+PROBABILITY_MEAN_METRICS = frozenset({'brier', 'nll'})
 
 
 def read_decision_answer(task_state: 'TaskState') -> DecisionAnswer:
