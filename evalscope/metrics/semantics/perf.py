@@ -248,10 +248,6 @@ PERF_SEMANTICS: Dict[str, MetricEntry] = {
         baseline='diagnostic.count.items',
         metric_name=PercentileMetrics.OUTPUT_TOKENS,
     ),
-    PercentileMetrics.REASONING_TOKENS: MetricEntry(
-        baseline='diagnostic.count.items',
-        metric_name=PercentileMetrics.REASONING_TOKENS,
-    ),
     #: The percentile label column itself, carried along so the table has no unlabelled key.
     PercentileMetrics.PERCENTILES: MetricEntry(
         baseline='diagnostic.unspecified',

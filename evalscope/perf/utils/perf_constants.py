@@ -107,5 +107,4 @@ class PercentileMetrics:
     INPUT_THROUGHPUT = 'Input (tok/s)'
     TOTAL_THROUGHPUT = 'Total (tok/s)'
     DECODE_THROUGHPUT = 'Decode (tok/s)'
-    REASONING_TOKENS = 'Reasoning tokens'
     PERCENTILES = 'Percentiles'

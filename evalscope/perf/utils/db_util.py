@@ -79,14 +79,6 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.REASONING_TOKENS} INTEGER
                    )"""
     )
-    _ensure_column(cursor, table, DatabaseColumns.REASONING_TOKENS, 'INTEGER')
-
-
-def _ensure_column(cursor: sqlite3.Cursor, table: str, column: str, decl: str) -> None:
-    """Add *column* to *table* when missing (databases created by older versions)."""
-    cursor.execute(f'PRAGMA table_info({table})')
-    if column not in {row[1] for row in cursor.fetchall()}:
-        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {decl}')
 
 
 def insert_benchmark_data(
@@ -317,14 +309,6 @@ def get_percentile_results(
                 for row in rows
             ],
         }
-        if has_reasoning:
-            # Reasoning tokens: only rows that actually reported the field enter
-            # the percentile table (missing = unknown, not zero).
-            metrics[PercentileMetrics.REASONING_TOKENS] = [
-                row[col_indices[DatabaseColumns.REASONING_TOKENS]]
-                for row in rows
-                if row[col_indices[DatabaseColumns.REASONING_TOKENS]] is not None
-            ]
         if steady_inter_token_latencies_all:
             metrics[PercentileMetrics.STEADY_ITL] = [v * 1000 for v in steady_inter_token_latencies_all]
         if pd_handoff_latencies:
@@ -497,10 +481,6 @@ def average_results(results_list: List[Dict]):
         for k in perc_col_dicts[0].keys():
             if k == PercentileMetrics.PERCENTILES:
                 avg_perc[k] = perc_col_dicts[0][k]
-                continue
-            # Reasoning tokens: a run that never reported the field omits the
-            # column; skip instead of zero-filling (missing = unknown).
-            if k == PercentileMetrics.REASONING_TOKENS and any(k not in d for d in perc_col_dicts):
                 continue
             lists = [d.get(k, []) for d in perc_col_dicts]
             avg_list = []

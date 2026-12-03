@@ -241,6 +241,16 @@ class TestResponsesCapture:
         assert output.reasoning_tokens == 0
 
 
+    def test_non_integer_reasoning_tokens_is_unreported(self):
+        """Regression (Yunnglin review on #2263): a non-integer reasoning_tokens
+        (e.g. the string '7') must be treated as unreported instead of raising
+        TypeError in the metrics consumer; explicit zero stays a measured 0."""
+        bogus = BenchmarkData(request={})
+        OpenAIResponsesPlugin._set_cached_tokens(bogus, {'output_tokens_details': {'reasoning_tokens': '7'}})
+        assert bogus.reasoning_tokens is None
+        zero = BenchmarkData(request={})
+        OpenAIResponsesPlugin._set_cached_tokens(zero, {'output_tokens_details': {'reasoning_tokens': 0}})
+        assert zero.reasoning_tokens == 0
 class TestDatabaseRoundTrip:
     def test_insert_and_percentile_query(self, tmp_path):
         db_path = str(tmp_path / 'benchmark_data.db')
@@ -260,16 +270,13 @@ class TestDatabaseRoundTrip:
             assert DatabaseColumns.REASONING_TOKENS in columns
 
         percentile = get_percentile_results(db_path, api_type='openai')
-        # Only the reporting row enters the percentile table: the silent row
-        # (reasoning_tokens NULL) must not read as a zero sample.
-        # One row of data at p50-ish: min <= value <= max; avg over 1 sample = 30.
+        # Reasoning-token percentiles are deferred out of the first PR; the
+        # persisted column must not surface a percentile row either way.
         flat = {}
         for row in percentile.rows:
             for key, value in row.to_dict().items():
                 flat.setdefault(key, []).append(value)
-        reasoning = flat.get(PercentileMetrics.REASONING_TOKENS)
-        assert reasoning is not None and len(reasoning) == 11  # min + 9 percentiles + max, single sample
-        assert all(v == 30 for v in reasoning)
+        assert 'Reasoning tokens' not in flat
 
     def test_all_null_column_omits_percentile_row(self, tmp_path):
         """Column exists but no request reported the field: no all-NaN
@@ -287,7 +294,7 @@ class TestDatabaseRoundTrip:
         for row in percentile.rows:
             for key, value in row.to_dict().items():
                 flat.setdefault(key, []).append(value)
-        assert PercentileMetrics.REASONING_TOKENS not in flat
+        assert 'Reasoning tokens' not in flat
 
     def test_old_report_without_column_still_loads(self, tmp_path):
         """A database written before reasoning_tokens existed must still load."""
@@ -315,8 +322,10 @@ class TestDatabaseRoundTrip:
         percentile = get_percentile_results(db_path, api_type='openai')
         assert percentile is not None
 
-    def test_migrated_table_gets_column(self, tmp_path):
-        """create_result_table on an old database adds the missing column."""
+    def test_migrated_table_not_altered(self, tmp_path):
+        """create_result_table on an old database leaves the schema untouched
+        (the reasoning_tokens migration is deferred out of the first PR); the
+        report loader treats the missing column as an absent metric."""
         db_path = str(tmp_path / 'migrate.db')
         with sqlite3.connect(db_path) as con:
             cursor = con.cursor()
@@ -331,4 +340,4 @@ class TestDatabaseRoundTrip:
             create_result_table(cursor)
             cursor.execute('PRAGMA table_info(result)')
             columns = {row[1] for row in cursor.fetchall()}
-            assert DatabaseColumns.REASONING_TOKENS in columns
+            assert DatabaseColumns.REASONING_TOKENS not in columns

@@ -244,7 +244,14 @@ class DefaultApiPlugin(ApiPluginBase):
                                     _r_details = usage.get('completion_tokens_details')
                                     if _r_details and isinstance(_r_details, dict):
                                         _reasoning = _r_details.get('reasoning_tokens')
-                                        if _reasoning is not None:
+                                        if isinstance(_reasoning, bool) or not isinstance(_reasoning, int):
+                                            # Invalid value (e.g. a string) is treated as unreported
+                                            # instead of aborting the metrics consumer.
+                                            if _reasoning is not None:
+                                                logger.warning(
+                                                    f'Ignoring non-integer reasoning_tokens value: {_reasoning!r}'
+                                                )
+                                        else:
                                             output.reasoning_tokens = _reasoning
 
                                 most_recent_timestamp = timestamp
@@ -302,7 +309,14 @@ class DefaultApiPlugin(ApiPluginBase):
                                 _r_details = usage.get('completion_tokens_details')
                                 if _r_details and isinstance(_r_details, dict):
                                     _reasoning = _r_details.get('reasoning_tokens')
-                                    if _reasoning is not None:
+                                    if isinstance(_reasoning, bool) or not isinstance(_reasoning, int):
+                                        # Invalid value (e.g. a string) is treated as unreported
+                                        # instead of aborting the metrics consumer.
+                                        if _reasoning is not None:
+                                            logger.warning(
+                                                f'Ignoring non-integer reasoning_tokens value: {_reasoning!r}'
+                                            )
+                                    else:
                                         output.reasoning_tokens = _reasoning
 
                             output.response_messages.append(payload)
