@@ -21,7 +21,7 @@ from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import, is_build_doc
 
-from .utils import DATASET_REVISION, IMAGE_TAG, PROGRAMBENCH_VERSION, grade_submission, load_instances, task_image
+from .utils import DATASET_REVISION, PROGRAMBENCH_VERSION, grade_submission, load_instances, task_image
 
 _PROMPT = """Reimplement the program independently using its observable behavior and bundled documentation.
 
@@ -36,58 +36,28 @@ from your submission without internet access. When your implementation is ready,
 _DESCRIPTION = f"""
 ## Overview
 
-ProgramBench evaluates whether an agent can rebuild an existing program from its executable and documentation.
-The official task catalog and grading tool are from [ProgramBench](https://github.com/facebookresearch/ProgramBench).
+[ProgramBench](https://github.com/facebookresearch/ProgramBench) evaluates whether an agent can rebuild a program
+from its observable behavior and documentation.
 
 ## Task Description
 
 - **Task Type**: Cleanroom program reconstruction
-- **Input**: A reference executable and bundled documentation in an offline sandbox
-- **Output**: Source code and a compile script that produces the reconstructed executable
-- **Domain**: Software engineering across command-line and terminal programs
+- **Input**: An execute-only reference program and its documentation
+- **Output**: Source files and a `compile.sh` script that builds the replacement executable
+- **Domain**: Command-line and terminal software
 
 ## Key Features
 
-- 200 official tasks loaded from ProgramBench {PROGRAMBENCH_VERSION}, with image tag `{IMAGE_TAG}`.
-- EvalScope's native Bash agent runs as the task image's unprivileged `agent` user and can execute the reference
-  without reading its binary. EvalScope exports the workspace to the official grader.
-- A second remote sandbox runs the official compilation and test containers. The evaluation client can run on ARM.
+- 200 official tasks from ProgramBench {PROGRAMBENCH_VERSION}.
+- The native Bash agent runs offline. The official evaluator compiles and tests its submission in a separate remote sandbox.
 
 ## Evaluation Notes
 
-- `resolved` is the primary metric. A task is resolved when all its active, non-ignored tests pass.
-  `test_pass_rate` captures partial progress. Both metrics are averaged across evaluated tasks.
-  Infrastructure failures are excluded.
-- Install `evalscope[programbench]` and enable the E2B sandbox engine with either the official endpoint or Aliyun.
-- Set `extra_params.grader_template` to a remote x86-64 sandbox template that can run Docker containers,
-  with Docker running and a Python environment containing `programbench=={PROGRAMBENCH_VERSION}`.
-  Set `extra_params.grader_python` to that environment's Python executable if it differs from `python3`.
-  Aliyun Agent Sandbox requires the second-generation runtime for Docker inside the grader sandbox.
-- The grader needs access to the task image registry and test dependencies. Aliyun uses the migrated ACR image.
-  EvalScope downloads the pinned official test archives and uploads them only to the grading sandbox.
-- Source archives and detailed evaluator reports are saved in the run's `artifacts/programbench` directory.
-
-For example, with provider credentials configured as described in the
-[sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b):
-
-```python
-import os
-
-from evalscope import TaskConfig, run_task
-
-run_task(TaskConfig(
-    model='qwen3.8-flash',
-    eval_type='openai_api',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.environ['DASHSCOPE_API_KEY'],
-    datasets=['programbench'],
-    sandbox={{'enabled': True, 'engine': 'e2b'}},
-    dataset_args={{'programbench': {{'extra_params': {{
-        'instance_id': 'ajeetdsouza__zoxide.67ca1bc',
-        'grader_template': 'YOUR_GRADER_TEMPLATE',
-    }}}}}},
-))
-```
+- `resolved` is the primary metric and measures the share of tasks that pass all scored tests.
+  `test_pass_rate` averages the share of tests passed per task.
+- Install `evalscope[programbench]` and set `TaskConfig.sandbox.engine='e2b'` for official E2B or Aliyun Agent Sandbox.
+  See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#programbench-e2b)
+  to configure the remote grading template.
 """
 
 _SUBMISSION_PATH = '/tmp/evalscope-programbench-submission.tar.gz'
