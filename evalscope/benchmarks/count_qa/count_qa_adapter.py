@@ -1,5 +1,6 @@
 # flake8: noqa: E501
 import re
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
@@ -40,10 +41,11 @@ well-separated objects.
 - Secondary metric: **relaxed_acc** — the paper's Relaxed Accuracy, counting a prediction correct
   when it is within 5% of the ground truth
 - The paper's system prompt is used as-is; it constrains the reply to a bare integer
-- Answer parsing takes the reply if it is already an integer, otherwise its first integer — the
-  rule the paper states for its rewriter LLM. A reply with no digit scores 0, so `max_tokens` must
-  leave the model room to reach its answer; a model that narrates its count ("row 1 has 3 ...") is
-  scored on the first number it mentions rather than on its stated total
+- EvalScope deterministically examines the first numeric value in the reply. It accepts nonnegative
+  whole counts, including forms such as `7.00` and `1,234`. Missing values, negative values,
+  non-integral decimals, fractions, exponent notation, and malformed comma grouping score 0 on both
+  metrics. Later numbers are ignored. The paper uses a rewriter LLM to extract the first numeric
+  value from verbose replies.
 - Scoring is deterministic arithmetic and needs no LLM judge: keep `judge.strategy` at `rule` or
   `auto`, since `llm` replaces both metrics with a generic judge score. To read a different number
   out of a model that ignores the output format, prepend a per-run filter such as
@@ -64,35 +66,36 @@ SYSTEM_PROMPT = (
 # Tolerance of the paper's Relaxed Accuracy metric.
 RELAXED_TOLERANCE = 0.05
 
-_INTEGER_PATTERN = re.compile(r'\d+')
+_NUMBER_PUNCTUATION = str.maketrans('−－＋．，／⁄', '--+.,//')
+_NUMBER_PATTERN = re.compile(
+    r'[+-]?(?:(?P<integer>\d+(?:,\d+)*)(?:\.\d*)?|\.\d+)'
+    r'(?P<unsupported_suffix>[eE][+-]?\d+|[ \t]*/[ \t]*[+-]?\d+)?'
+)
+_GROUPED_INTEGER_PATTERN = re.compile(r'\d{1,3}(?:,\d{3})+')
 
 
 def parse_count(prediction: str) -> Optional[int]:
     """Parse the predicted count from a model reply.
 
-    The system prompt asks for a bare integer, so a compliant reply is used directly after
-    stripping the punctuation and markdown emphasis models add around it. For a verbose reply the
-    first integer is taken, which is the rule the paper states for its rewriter LLM. Note the limit
-    of that rule: in a reply that counts out loud (``'Row 1 has 3, row 2 has 4. Total: 7'``) the
-    first integer is a row label, not the answer. ``None`` means the reply contains no digit at all,
-    which scores 0 rather than being replaced by a guess.
-
-    Args:
-        prediction (str): Raw model reply.
-
-    Returns:
-        Optional[int]: The predicted count, or ``None`` if the reply contains no digit.
+    Accept a first integer or fixed-point value that represents a nonnegative whole count.
+    A missing or invalid first value yields no count, even if a later integer is present.
     """
-    cleaned = prediction.strip().strip('*`_"\'.,:; \n')
-    if _INTEGER_PATTERN.fullmatch(cleaned):
-        return int(cleaned)
-    match = _INTEGER_PATTERN.search(prediction)
-    return int(match.group()) if match else None
+    match = _NUMBER_PATTERN.search(prediction.translate(_NUMBER_PUNCTUATION))
+    if match is None or match.group('unsupported_suffix'):
+        return None
+    integer = match.group('integer')
+    if integer and ',' in integer and not _GROUPED_INTEGER_PATTERN.fullmatch(integer):
+        return None
+    value = Decimal(match.group().replace(',', ''))
+    if value < 0 or value != value.to_integral_value():
+        return None
+    return int(value)
 
 
 @register_benchmark(
     BenchmarkMeta(
         name='count_qa',
+        evaluation_version='v1.1',
         pretty_name='CountQA',
         dataset_id='evalscope/CountQA',
         hf_dataset_id='Jayant-Sravan/CountQA',

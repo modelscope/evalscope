@@ -100,8 +100,6 @@ class OpenLoopStrategy(BenchmarkStrategy):
             if has_trace_offsets:
                 delay_ts = np.array([r.pop(BODY_META_ARRIVAL_OFFSET) for r in requests])
                 target_times = delay_ts + time.perf_counter()
-                # Find the index of the first non-warmup request to anchor the deadline.
-                first_bench = next((j for j, r in enumerate(requests) if BODY_META_IS_WARMUP not in r), 0)
                 actual_deadline = None
                 for i, request in enumerate(requests):
                     is_warmup_req = request.pop(BODY_META_IS_WARMUP, False)
@@ -109,14 +107,15 @@ class OpenLoopStrategy(BenchmarkStrategy):
                         # Warmup bypasses deadline.
                         sleep_s = target_times[i] - time.perf_counter()
                     else:
-                        # Deadline anchored to first non-warmup request's dispatch time.
-                        if i == first_bench:
-                            actual_deadline = self._compute_deadline(self.args.duration)
                         sleep_s = target_times[i] - time.perf_counter()
                         if actual_deadline is not None:
                             sleep_s = min(sleep_s, actual_deadline - time.perf_counter())
                     if sleep_s > 0:
                         await asyncio.sleep(sleep_s)
+                    # Start the measured window only after the first arrival wait.
+                    # Otherwise a gap after warmup can consume the entire duration.
+                    if not is_warmup_req and actual_deadline is None:
+                        actual_deadline = self._compute_deadline(self.args.duration)
                     if not is_warmup_req and actual_deadline is not None and time.perf_counter() >= actual_deadline:
                         logger.info(
                             f'Duration deadline reached after dispatching {i}/{n} requests; '
@@ -129,6 +128,8 @@ class OpenLoopStrategy(BenchmarkStrategy):
                         )
                     )
                     in_flight.add(task)
+                # Reuse the measured trace window for the phase drain log.
+                deadline = actual_deadline
             elif rate == -1 or n == 0:
                 # Unlimited rate: fire all requests as fast as the loop allows.
                 for request in requests:

@@ -1,18 +1,23 @@
 import asyncio
 import json
 import threading
+from base64 import b64decode
 from collections.abc import Iterator
+from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from PIL import Image
 
 from evalscope.perf.arguments import Arguments, parse_args
 from evalscope.perf.core.http_client import AioHttpClient
 from evalscope.perf.plugin.api.anthropic_api import AnthropicMessagesPlugin
-from evalscope.perf.plugin.registry import ApiRegistry
+from evalscope.perf.plugin.datasets.random_dataset import RandomDatasetPlugin
+from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
 from evalscope.utils import get_secret_value
 
@@ -49,6 +54,61 @@ def test_request_conversion_url_and_authentication() -> None:
     }
 
 
+def test_random_vl_images_build_anthropic_and_openai_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RandomDatasetPlugin, '__init__', lambda self, args: None)
+    monkeypatch.setattr(RandomDatasetPlugin, 'build_messages', lambda self: iter([
+        [{'role': 'user', 'content': 'Describe the images.'}],
+    ]))
+    args = Arguments(
+        model='stub', api='anthropic', dataset='random_vl', image_num=2, image_width=8, image_height=6
+    )
+    messages = next(DatasetRegistry.get_class('random_vl')(args).build_messages())
+    original = deepcopy(messages)
+
+    body = ApiRegistry.get_class('anthropic')(args).build_request(messages)
+
+    (message,) = body['messages']
+    assert message['role'] == 'user'
+    text, *images = message['content']
+    assert text == {'type': 'text', 'text': 'Describe the images.'}
+    assert len(images) == 2
+    for image, original_part in zip(images, original[0]['content'][1:], strict=True):
+        prefix, data = original_part['image_url']['url'].split(',', 1)
+        assert prefix == 'data:image/png;base64'
+        assert image == {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': data}}
+        with Image.open(BytesIO(b64decode(data, validate=True))) as png:
+            assert png.format == 'PNG'
+            assert png.size == (8, 6)
+            png.verify()
+
+    assert messages == original
+    openai_args = Arguments(model='stub', api='openai')
+    assert ApiRegistry.get_class('openai')(openai_args).build_request(messages)['messages'] == original
+
+
+def test_image_url_preserves_existing_image_blocks_and_order() -> None:
+    url = 'https://example.com/image.png'
+    plugin = AnthropicMessagesPlugin(Arguments(model='stub', api='anthropic'))
+    body = plugin.build_request([{'role': 'user', 'content': [
+        {'type': 'image', 'image': url, 'internal': {'anthropic': {'cache_control': {'type': 'ephemeral'}}}},
+        {'type': 'text', 'text': 'Compare the images.'},
+        {'type': 'image_url', 'image_url': {'url': url, 'detail': 'low'}},
+    ]}])
+
+    assert body['messages'][0]['content'] == [
+        {'type': 'image', 'source': {'type': 'url', 'url': url}, 'cache_control': {'type': 'ephemeral'}},
+        {'type': 'text', 'text': 'Compare the images.'},
+        {'type': 'image', 'source': {'type': 'url', 'url': url}},
+    ]
+
+
+@pytest.mark.parametrize('image_url', [{}, {'url': 'not-a-url'}, {'url': 'data:image/png,invalid'}])
+def test_invalid_image_url_is_rejected(image_url: dict) -> None:
+    plugin = AnthropicMessagesPlugin(Arguments(model='stub', api='anthropic'))
+    with pytest.raises(ValueError, match='HTTP\\(S\\) URL or a base64 image data URI'):
+        plugin.build_request([{'role': 'user', 'content': [{'type': 'image_url', 'image_url': image_url}]}])
+
+
 @pytest.mark.parametrize(
     ('api', 'options', 'expected'),
     [
@@ -67,6 +127,46 @@ def test_cli_temperature_default_depends_on_protocol(
         assert 'temperature' not in body
     else:
         assert body['temperature'] == expected
+
+
+def test_min_tokens_is_only_forwarded_for_openai() -> None:
+    anthropic_args = Arguments(model='stub', api='anthropic', min_tokens=512)
+    body = AnthropicMessagesPlugin(anthropic_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert 'min_tokens' not in body
+    # max_tokens keeps its default (2048); it is not inflated to fake a floor.
+    assert body['max_tokens'] == 2048
+
+    openai_args = Arguments(model='stub', api='openai', min_tokens=512)
+    body = ApiRegistry.get_class('openai')(openai_args).build_request([{'role': 'user', 'content': 'hi'}])
+    assert body['min_tokens'] == 512
+
+
+def test_ignored_min_tokens_warns_once_in_the_subprocess_log(provider: tuple[str, dict], tmp_path: Path) -> None:
+    from evalscope.perf.main import run_perf_benchmark
+    from evalscope.service.utils.process import run_in_subprocess
+
+    url, captured = provider
+    args = Arguments(
+        model='json',
+        api='anthropic',
+        url=url,
+        dataset='openqa',
+        prompt='hello',
+        stream=False,
+        number=3,
+        parallel=1,
+        min_tokens=512,
+        outputs_dir=str(tmp_path),
+        no_timestamp=True,
+        no_test_connection=True,
+    )
+    result = run_in_subprocess(run_perf_benchmark, args)
+
+    (run,) = result.values()
+    assert run['metrics'].succeed_requests == 3
+    assert 'min_tokens' not in captured['body']
+    log = (tmp_path / 'json' / 'benchmark.log').read_text(encoding='utf-8')
+    assert log.count('Anthropic Messages API does not support min_tokens') == 1
 
 
 def test_complete_body_fields_take_precedence() -> None:
@@ -383,3 +483,18 @@ def test_incomplete_and_error_streams_fail(provider: tuple[str, dict], mode: str
         accumulator.update(output, plugin)
         result = accumulator.to_result()
         assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+@pytest.mark.parametrize(('api', 'expected'), [('anthropic', None), ('openai', 512)])
+def test_task_info_and_report_record_effective_min_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api: str, expected: int | None
+) -> None:
+    from evalscope.perf.utils.report.summary import build_run_config
+    from evalscope.service.utils.log import build_task_info
+
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    args = Arguments(model='stub', api=api, min_tokens=512)
+    info = build_task_info('task', 'perf', args, None)
+
+    assert info.config.min_tokens == expected
+    assert build_run_config(args.to_dict()).get('min_tokens') == (None if expected is None else str(expected))

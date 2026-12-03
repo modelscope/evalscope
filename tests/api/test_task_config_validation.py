@@ -3,12 +3,14 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 from typing import Optional
 
 import pytest
 from pydantic import ValidationError
 
+from evalscope.api.dataset.dataset import _LIMIT_ERROR, resolve_dataset_limit
 from evalscope.arguments import add_argument
 from evalscope.config import (
     DEFAULT_API_EVAL_BATCH_SIZE,
@@ -275,7 +277,7 @@ def test_update_merges_generation_config_and_recoerces() -> None:
 
 @pytest.mark.parametrize('limit', [2.5, -1, -0.1, math.nan, math.inf, True, False])
 def test_invalid_limits_are_rejected(limit: float | int | bool) -> None:
-    with pytest.raises(ValueError, match='limit'):
+    with pytest.raises(ValueError, match=re.escape(_LIMIT_ERROR)):
         TaskConfig.from_dict({'model': 'x', 'limit': limit})
 
 
@@ -295,28 +297,37 @@ def test_invalid_repeats_are_rejected(repeats: object) -> None:
 
 
 @pytest.mark.parametrize(
-    'limit, expected',
+    'limit, expected, resolved',
     [
-        (None, None),
-        (0, 0),
-        (0.0, 0),
-        (0.5, 0.5),
-        (1.0, 1),
-        (2, 2),
+        (None, None, None),
+        (0, 0, 0),
+        (0.0, 0, 0),
+        (0.5, 0.5, 5),
+        (0.9, 0.9, 9),
+        (1.0, 1.0, 10),
+        ('1.0', 1.0, 10),
+        (1, 1, 1),
+        ('1', 1, 1),
+        (2, 2, 2),
+        (100.0, 100, 100),
     ],
 )
-def test_valid_limit_semantics_are_preserved(limit: float | int | None, expected: float | int | None) -> None:
+def test_valid_limit_semantics_are_preserved(
+    limit: str | float | int | None, expected: float | int | None, resolved: int | None
+) -> None:
     config = TaskConfig.from_dict({'model': 'x', 'limit': limit})
 
     assert config.limit == expected
+    assert type(config.limit) is type(expected)
+    assert resolve_dataset_limit(config.limit, 10) == resolved
 
 
-@pytest.mark.parametrize('limit', ['0', '0.0'])
-def test_cli_zero_limit_survives_config_round_trip(limit: str) -> None:
+@pytest.mark.parametrize('limit, resolved', [('1', 1), ('1.0', 10), ('100', 100), ('0.1', 1), ('0', 0), ('0.0', 0)])
+def test_cli_limit_survives_config_round_trip(limit: str, resolved: int) -> None:
     config = _cli_config('--model', 'offline', '--eval-type', 'mock_llm', '--limit', limit)
 
-    assert config.limit == 0
-    assert TaskConfig.from_dict(config.to_dict()).limit == 0
+    assert resolve_dataset_limit(config.limit, 10) == resolved
+    assert resolve_dataset_limit(TaskConfig.from_dict(config.to_dict()).limit, 10) == resolved
 
 
 @pytest.mark.parametrize(

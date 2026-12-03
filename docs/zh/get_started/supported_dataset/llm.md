@@ -26,6 +26,7 @@
 | `bc2gm` | [BC2GM](../../benchmarks/bc2gm.md) | `Knowledge`, `NER` |
 | `bc4chemd` | [BC4CHEMD](../../benchmarks/bc4chemd.md) | `Knowledge`, `NER` |
 | `bc5cdr` | [BC5CDR](../../benchmarks/bc5cdr.md) | `Knowledge`, `NER` |
+| `beam` | [BEAM](../../benchmarks/beam.md) | `LongContext`, `QA` |
 | `bhasha_bench_multi_ayur` | [BhashaBench-Multi (Ayurveda)](../../benchmarks/bhasha_bench_multi_ayur.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `bhasha_bench_multi_finance` | [BhashaBench-Multi (Finance)](../../benchmarks/bhasha_bench_multi_finance.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `bhasha_bench_multi_krishi` | [BhashaBench-Multi (Krishi)](../../benchmarks/bhasha_bench_multi_krishi.md) | `Knowledge`, `MCQ`, `MultiLingual` |
@@ -76,11 +77,13 @@
 | `global_mmlu` | [Global-MMLU](../../benchmarks/global_mmlu.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `global_mmlu_lite` | [Global-MMLU-Lite](../../benchmarks/global_mmlu_lite.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `gpqa_diamond` | [GPQA-Diamond](../../benchmarks/gpqa_diamond.md) | `Knowledge`, `MCQ` |
+| `graphwalks` | [GraphWalks](../../benchmarks/graphwalks.md) | `LongContext`, `Reasoning` |
 | `gsm8k` | [GSM8K](../../benchmarks/gsm8k.md) | `Math`, `Reasoning` |
 | `gsm8k_indic` | [GSM8K-Indic](../../benchmarks/gsm8k_indic.md) | `Math`, `MultiLingual`, `Reasoning` |
 | `halueval` | [HaluEval](../../benchmarks/halueval.md) | `Hallucination`, `Knowledge`, `Yes/No` |
 | `harvey_ner` | [HarveyNER](../../benchmarks/harvey_ner.md) | `Knowledge`, `NER` |
 | `health_bench` | [HealthBench](../../benchmarks/health_bench.md) | `Knowledge`, `Medical`, `QA` |
+| `health_bench_professional` | [HealthBench Professional](../../benchmarks/health_bench_professional.md) | `Knowledge`, `Medical`, `QA` |
 | `hellaswag` | [HellaSwag](../../benchmarks/hellaswag.md) | `Commonsense`, `Knowledge`, `MCQ` |
 | `hellaswag_hi` | [HellaSwag-Hindi](../../benchmarks/hellaswag_hi.md) | `MCQ`, `Reasoning` |
 | `hle` | [Humanity's-Last-Exam](../../benchmarks/hle.md) | `Knowledge`, `QA` |
@@ -169,6 +172,7 @@
 | `tablebench` | [TableBench](../../benchmarks/tablebench.md) | `QA`, `Reasoning` |
 | `tat_qa` | [TAT-QA](../../benchmarks/tat_qa.md) | `Math`, `QA`, `Reasoning` |
 | `tool_bench` | [ToolBench-Static](../../benchmarks/tool_bench.md) | `FunctionCalling`, `Reasoning` |
+| `tracecue_bench` | [TraceCue-Bench](../../benchmarks/tracecue_bench.md) | `Agent`, `Reasoning`, `Safety` |
 | `trivia_qa` | [TriviaQA](../../benchmarks/trivia_qa.md) | `QA`, `ReadingComprehension` |
 | `triviaqa_indic` | [TriviaQA-Indic-MCQ](../../benchmarks/triviaqa_indic.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `truthful_qa` | [TruthfulQA](../../benchmarks/truthful_qa.md) | `Knowledge` |
@@ -206,6 +210,7 @@
 ../../benchmarks/bc2gm.md
 ../../benchmarks/bc4chemd.md
 ../../benchmarks/bc5cdr.md
+../../benchmarks/beam.md
 ../../benchmarks/bhasha_bench_multi_ayur.md
 ../../benchmarks/bhasha_bench_multi_finance.md
 ../../benchmarks/bhasha_bench_multi_krishi.md
@@ -256,11 +261,13 @@
 ../../benchmarks/global_mmlu.md
 ../../benchmarks/global_mmlu_lite.md
 ../../benchmarks/gpqa_diamond.md
+../../benchmarks/graphwalks.md
 ../../benchmarks/gsm8k.md
 ../../benchmarks/gsm8k_indic.md
 ../../benchmarks/halueval.md
 ../../benchmarks/harvey_ner.md
 ../../benchmarks/health_bench.md
+../../benchmarks/health_bench_professional.md
 ../../benchmarks/hellaswag.md
 ../../benchmarks/hellaswag_hi.md
 ../../benchmarks/hle.md
@@ -349,6 +356,7 @@
 ../../benchmarks/tablebench.md
 ../../benchmarks/tat_qa.md
 ../../benchmarks/tool_bench.md
+../../benchmarks/tracecue_bench.md
 ../../benchmarks/trivia_qa.md
 ../../benchmarks/triviaqa_indic.md
 ../../benchmarks/truthful_qa.md

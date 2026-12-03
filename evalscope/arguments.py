@@ -6,6 +6,7 @@ from typing import Optional
 
 from evalscope.constants import EvalBackend, EvalType, ModelTask
 from evalscope.plugins import add_plugin_argument
+from evalscope.utils.argument_utils import parse_dataset_limit
 
 
 class ParseStrArgsAction(argparse.Action):
@@ -106,7 +107,7 @@ def add_argument(parser: argparse.ArgumentParser):
         default=None,
         help='The batch size for evaluation. Defaults to 1, or 8 for remote API eval types.'
     )
-    parser.add_argument('--limit', type=float, default=None, help='Max evaluation samples num for each subset.')
+    parser.add_argument('--limit', type=parse_dataset_limit, default=None, help='Max evaluation samples num for each subset.')
     parser.add_argument('--repeats', type=int, default=1, help='Number of times to repeat the dataset items for k-metrics.')  # noqa: E501
 
     # Cache and working directory arguments

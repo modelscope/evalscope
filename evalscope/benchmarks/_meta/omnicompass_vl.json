@@ -1,0 +1,129 @@
+{
+  "meta": {
+    "pretty_name": "OmniCompass-VL",
+    "dataset_id": "evalscope/OmniCompass-VL",
+    "paper_url": "https://arxiv.org/abs/2610.18829",
+    "tags": [
+      "MultiModal",
+      "Video"
+    ],
+    "metrics": [
+      "cross_specification",
+      "iou",
+      "accuracy",
+      "overall_score"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "TG",
+      "SG",
+      "QA"
+    ],
+    "description": "\n## Overview\n\n[OmniCompass-VL](https://arxiv.org/abs/2610.18829) tests whether a model can understand and locate the same target in a video from a text description alone or with a reference image.\n\n## Task Description\n\n- **Task Type**: Temporal grounding (TG), spatial grounding (SG), and multiple-choice video question answering (QA)\n- **Input**: Timestamped video frames and a question, with a reference image in the Text+Image setting\n- **Output**: A time interval, two bounding boxes, or a choice letter\n- **Domain**: Video understanding across sports, surveillance, documentaries, and other domains\n\n## Key Features\n\n- Each question tests the same target in both settings using the same video frames.\n- Covers the visual-language track of the [official release](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass). Its annotations use CC BY-NC-SA 4.0. The original media retain their licenses.\n\n## Evaluation Notes\n\n- The main score measures correctness and agreement across both settings. QA gives credit when both answers are correct. Grounding compares the predicted times or boxes with each other and with the annotations. The report also shows each setting's scores.\n- A failed or refused response is excluded from its setting and the paired score. The other setting can still contribute its own score.\n- Install PyAV with `pip install av`. Extract the official media and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. Adjust `extra_params.nframe` from its default of 32 to suit your model's image limit.\n- For a full run, use the [official frame extractor](https://github.com/PolyU-VCLab/OmniCompass/blob/d410828c8c15a4596475b1b85ef76a76ec594988/code/extract_frames.py) for videos `oc_581` and `oc_779`. Use the evaluation's `extra_params.nframe` as the extractor's `--nframe`. Set `extra_params.frame_cache` to the extractor's cache directory.\n\nFor a smoke test, set `--limit 1` and supply the media directory and frame count. In Python, pass the same options in `dataset_args['omnicompass_vl']['extra_params']`.\n\n```bash\n--dataset-args '{\"omnicompass_vl\":{\"extra_params\":{\"media_dir\":\"/path/to/media\",\"nframe\":4}}}'\n```\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "media_dir": {
+        "type": "str",
+        "description": "Directory containing extracted videos/ and references/.",
+        "value": ""
+      },
+      "nframe": {
+        "type": "int",
+        "description": "Uniformly sampled video frames per request.",
+        "value": 32
+      },
+      "frame_cache": {
+        "type": "str",
+        "description": "Official frame extractor cache for the two videos that need decoder recovery.",
+        "value": ""
+      }
+    },
+    "sandbox_config": {},
+    "category": "vlm",
+    "primary_metric": {
+      "name": "cross_specification",
+      "aggregation": null,
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 2460,
+    "subset_stats": [
+      {
+        "name": "TG",
+        "sample_count": 820,
+        "prompt_length_mean": 585.71,
+        "prompt_length_min": 513,
+        "prompt_length_max": 733,
+        "prompt_length_std": 34.15,
+        "target_length_mean": 38.12
+      },
+      {
+        "name": "SG",
+        "sample_count": 820,
+        "prompt_length_mean": 892.52,
+        "prompt_length_min": 794,
+        "prompt_length_max": 1027,
+        "prompt_length_std": 38.61,
+        "target_length_mean": 167.28
+      },
+      {
+        "name": "QA",
+        "sample_count": 820,
+        "prompt_length_mean": 758.05,
+        "prompt_length_min": 490,
+        "prompt_length_max": 1729,
+        "prompt_length_std": 187.71,
+        "target_length_mean": 15
+      }
+    ],
+    "prompt_length": {
+      "mean": 745.43,
+      "min": 490,
+      "max": 1729,
+      "std": 168.51
+    },
+    "target_length_mean": 73.47,
+    "computed_at": "2026-12-01T11:43:43.391345"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "433cd1d1",
+          "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\n\nQuestion: When in the video does the action of preparing to serve first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
+        },
+        {
+          "id": "deabdea3",
+          "content": "Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\n\nQuestion: When in the video does the action shown in the reference image first occur?\n\nReturn only a JSON object with start_time and end_time in seconds from the start of the video."
+        }
+      ],
+      "target": "{\"start_time\": 105.0, \"end_time\": 107.0}",
+      "id": 0,
+      "group_id": 0,
+      "subset_key": "TG",
+      "metadata": {
+        "task": "TG",
+        "question_id": "oc_001_vl_tg_01",
+        "video_id": "oc_001",
+        "video_path": "videos/oc_001.mp4",
+        "reference_image_path": "references/oc_001_vl_tg_01.png"
+      }
+    },
+    "subset": "TG",
+    "truncated": false
+  },
+  "readme": {
+    "en": "# OmniCompass-VL\n\n\n## Overview\n\n[OmniCompass-VL](https://arxiv.org/abs/2610.18829) tests whether a model can understand and locate the same target in a video from a text description alone or with a reference image.\n\n## Task Description\n\n- **Task Type**: Temporal grounding (TG), spatial grounding (SG), and multiple-choice video question answering (QA)\n- **Input**: Timestamped video frames and a question, with a reference image in the Text+Image setting\n- **Output**: A time interval, two bounding boxes, or a choice letter\n- **Domain**: Video understanding across sports, surveillance, documentaries, and other domains\n\n## Key Features\n\n- Each question tests the same target in both settings using the same video frames.\n- Covers the visual-language track of the [official release](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass). Its annotations use CC BY-NC-SA 4.0. The original media retain their licenses.\n\n## Evaluation Notes\n\n- The main score measures correctness and agreement across both settings. QA gives credit when both answers are correct. Grounding compares the predicted times or boxes with each other and with the annotations. The report also shows each setting's scores.\n- A failed or refused response is excluded from its setting and the paired score. The other setting can still contribute its own score.\n- Install PyAV with `pip install av`. Extract the official media and set `extra_params.media_dir` to the directory containing `videos/` and `references/`. Adjust `extra_params.nframe` from its default of 32 to suit your model's image limit.\n- For a full run, use the [official frame extractor](https://github.com/PolyU-VCLab/OmniCompass/blob/d410828c8c15a4596475b1b85ef76a76ec594988/code/extract_frames.py) for videos `oc_581` and `oc_779`. Use the evaluation's `extra_params.nframe` as the extractor's `--nframe`. Set `extra_params.frame_cache` to the extractor's cache directory.\n\nFor a smoke test, set `--limit 1` and supply the media directory and frame count. In Python, pass the same options in `dataset_args['omnicompass_vl']['extra_params']`.\n\n```bash\n--dataset-args '{\"omnicompass_vl\":{\"extra_params\":{\"media_dir\":\"/path/to/media\",\"nframe\":4}}}'\n```\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `omnicompass_vl` |\n| **Dataset ID** | [evalscope/OmniCompass-VL](https://modelscope.cn/datasets/evalscope/OmniCompass-VL/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2610.18829) |\n| **Tags** | `MultiModal`, `Video` |\n| **Metrics** | `cross_specification`, `iou`, `accuracy`, `overall_score` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 2,460 |\n| Prompt Length (Mean) | 745.43 chars |\n| Prompt Length (Min/Max) | 490 / 1729 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `TG` | 820 | 585.71 | 513 | 733 |\n| `SG` | 820 | 892.52 | 794 | 1027 |\n| `QA` | 820 | 758.05 | 490 | 1729 |\n\n## Sample Example\n\n**Subset**: `TG`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"433cd1d1\",\n      \"content\": \"Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\\n\\nQuestion: When in the video does the action of preparing to serve first occur?\\n\\nReturn only a JSON object with start_time and end_time in seconds from the start of the video.\"\n    },\n    {\n      \"id\": \"deabdea3\",\n      \"content\": \"Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\\n\\nQuestion: When in the video does the action shown in the reference image first occur?\\n\\nReturn only a JSON object with start_time and end_time in seconds from the start of the video.\"\n    }\n  ],\n  \"target\": \"{\\\"start_time\\\": 105.0, \\\"end_time\\\": 107.0}\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"TG\",\n  \"metadata\": {\n    \"task\": \"TG\",\n    \"question_id\": \"oc_001_vl_tg_01\",\n    \"video_id\": \"oc_001\",\n    \"video_path\": \"videos/oc_001.mp4\",\n    \"reference_image_path\": \"references/oc_001_vl_tg_01.png\"\n  }\n}\n```\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `media_dir` | `str` | `` | Directory containing extracted videos/ and references/. |\n| `nframe` | `int` | `32` | Uniformly sampled video frames per request. |\n| `frame_cache` | `str` | `` | Official frame extractor cache for the two videos that need decoder recovery. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets omnicompass_vl \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['omnicompass_vl'],\n    dataset_args={\n        'omnicompass_vl': {\n            # subset_list: ['TG', 'SG', 'QA']  # optional, evaluate specific subsets\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# OmniCompass-VL\n\n\n## 概述\n\n[OmniCompass-VL](https://arxiv.org/abs/2610.18829) 测试模型是否能够仅通过文本描述，或结合参考图像，在视频中理解并定位同一目标。\n\n## 任务描述\n\n- **任务类型**：时间定位 (Temporal Grounding, TG)、空间定位 (Spatial Grounding, SG) 以及视频多项选择题问答 (Video QA)\n- **输入**：带时间戳的视频帧和问题；在 Text+Image（文本+图像）设置中，还包含一张参考图像\n- **输出**：一个时间区间、两个边界框，或一个选项字母\n- **领域**：涵盖体育、监控、纪录片及其他领域的视频理解\n\n## 主要特点\n\n- 每个问题使用相同的视频帧，在两种设置下测试对同一目标的理解。\n- 覆盖 [官方发布版本](https://huggingface.co/datasets/VCLab-PolyU/OmniCompass) 中的视觉-语言赛道。其注释采用 CC BY-NC-SA 4.0 许可证。原始媒体文件保留其各自的许可证。\n\n## 评估说明\n\n- 主分数衡量正确性以及两种设置之间的一致性。对于 QA 任务，只有当两种设置下的答案都正确时才计分。对于定位任务，比较预测的时间或边界框彼此之间以及与标注之间的差异。报告还会显示每种设置的单独得分。\n- 失败或被拒绝的响应将从该设置及其配对分数中排除。另一种设置仍可提供其自身的分数。\n- 使用 `pip install av` 安装 PyAV。提取官方媒体文件，并将 `extra_params.media_dir` 设置为包含 `videos/` 和 `references/` 的目录。根据模型的图像限制调整 `extra_params.nframe`，其默认值为 32。\n- 若要运行完整评估，请使用 [官方帧提取器](https://github.com/PolyU-VCLab/OmniCompass/blob/d410828c8c15a4596475b1b85ef76a76ec594988/code/extract_frames.py) 处理视频 `oc_581` 和 `oc_779`。将评估脚本中的 `extra_params.nframe` 用作提取器的 `--nframe`。将 `extra_params.frame_cache` 设置为提取器的缓存目录。\n\n进行冒烟测试时，设置 `--limit 1` 并提供媒体目录和帧数。在 Python 中，请在 `dataset_args['omnicompass_vl']['extra_params']` 中传递相同的选项。\n\n```bash\n--dataset-args '{\"omnicompass_vl\":{\"extra_params\":{\"media_dir\":\"/path/to/media\",\"nframe\":4}}}'\n```\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `omnicompass_vl` |\n| **数据集ID** | [evalscope/OmniCompass-VL](https://modelscope.cn/datasets/evalscope/OmniCompass-VL/summary) |\n| **论文** | [Paper](https://arxiv.org/abs/2610.18829) |\n| **标签** | `MultiModal`, `Video` |\n| **指标** | `cross_specification`, `iou`, `accuracy`, `overall_score` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 2,460 |\n| 提示词长度 (平均值) | 745.43 字符 |\n| 提示词长度 (最小/最大) | 490 / 1729 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `TG` | 820 | 585.71 | 513 | 733 |\n| `SG` | 820 | 892.52 | 794 | 1027 |\n| `QA` | 820 | 758.05 | 490 | 1729 |\n\n## 样例示例\n\n**子集**: `TG`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"433cd1d1\",\n      \"content\": \"Each timestamp is followed by a frame sampled uniformly across this 224.8-second video.\\n\\nQuestion: When in the video does the action of preparing to serve first occur?\\n\\nReturn only a JSON object with start_time and end_time in seconds from the start of the video.\"\n    },\n    {\n      \"id\": \"deabdea3\",\n      \"content\": \"Each timestamp is followed by a frame sampled uniformly across this 224.8-second video. The final image is the reference for the target.\\n\\nQuestion: When in the video does the action shown in the reference image first occur?\\n\\nReturn only a JSON object with start_time and end_time in seconds from the start of the video.\"\n    }\n  ],\n  \"target\": \"{\\\"start_time\\\": 105.0, \\\"end_time\\\": 107.0}\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"subset_key\": \"TG\",\n  \"metadata\": {\n    \"task\": \"TG\",\n    \"question_id\": \"oc_001_vl_tg_01\",\n    \"video_id\": \"oc_001\",\n    \"video_path\": \"videos/oc_001.mp4\",\n    \"reference_image_path\": \"references/oc_001_vl_tg_01.png\"\n  }\n}\n```\n\n## 提示模板\n\n*未定义提示模板。*\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `media_dir` | `str` | `` | 包含已提取的 videos/ 和 references/ 目录的路径。 |\n| `nframe` | `int` | `32` | 每次请求均匀采样的视频帧数。 |\n| `frame_cache` | `str` | `` | 用于需要解码器恢复的两个视频的官方帧提取器缓存。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets omnicompass_vl \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['omnicompass_vl'],\n    dataset_args={\n        'omnicompass_vl': {\n            # subset_list: ['TG', 'SG', 'QA']  # 可选，用于评估特定子集\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "14d920ae41e295dd5ea72a585243f612",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-01T11:43:43.701544",
+  "translation_updated_at": "2026-12-01T11:43:45"
+}

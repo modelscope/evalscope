@@ -28,6 +28,7 @@ import Skeleton from '@/components/ui/Skeleton'
 import PerfChartGroup from '@/components/perf/PerfChartGroup'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import { LATENCY_CHARTS, THROUGHPUT_CHARTS, perfRunMode } from '@/domain/perf/charts'
+import { summaryMetricLabel } from '@/domain/perf/summary'
 import { formatTimestamp } from '@/utils/formatUtils'
 import { AlertTriangle, GitCompareArrows, Info } from 'lucide-react'
 
@@ -519,7 +520,7 @@ function FragmentGroup({
             data-testid={`summary-row-${group.index}-${row.metricKey}`}
           >
             <td className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--bg-card)] px-3 py-2 text-left type-body-sm font-medium">
-              {row.metricLabel}
+              {summaryMetricLabel(row.metricKey, row.metricLabel, t)}
             </td>
             {details.map((run, runIndex) => {
               const cell = row.values[run.path]

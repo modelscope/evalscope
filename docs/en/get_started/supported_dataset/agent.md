@@ -16,12 +16,14 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 | `cybench` | [Cybench (Unguided)](../../benchmarks/cybench.md) | `Agent`, `Safety` |
 | `deep_swe` | [DeepSWE](../../benchmarks/deep_swe.md) | `Agent`, `Coding`, `MultiTurn` |
 | `deepsearchqa` | [DeepSearchQA](../../benchmarks/deepsearchqa.md) | `Agent`, `Knowledge`, `QA`, `Retrieval` |
+| `draco` | [DRACO](../../benchmarks/draco.md) | `Agent`, `Knowledge`, `Retrieval` |
 | `gaia` | [GAIA](../../benchmarks/gaia.md) | `Agent`, `MultiTurn`, `Reasoning` |
 | `gdpval` | [GDPval](../../benchmarks/gdpval.md) | `Agent`, `Knowledge`, `MultiTurn` |
 | `general_fc` | [General-FunctionCalling](../../benchmarks/general_fc.md) | `Agent`, `Custom`, `FunctionCalling` |
 | `job_bench` | [JobBench](../../benchmarks/job_bench.md) | `Agent`, `Knowledge`, `MultiTurn` |
 | `k2_verifier` | [K2-Vendor-Verifier](../../benchmarks/k2_verifier.md) | `Agent`, `FunctionCalling` |
 | `kimi_verifier` | [Kimi-Vendor-Verifier](../../benchmarks/kimi_verifier.md) | `Agent`, `FunctionCalling` |
+| `loca_bench_256k` | [LOCA-Bench 256K](../../benchmarks/loca_bench_256k.md) | `Agent` |
 | `mcp_atlas` | [MCP-Atlas](../../benchmarks/mcp_atlas.md) | `Agent`, `MultiTurn` |
 | `minimax_verifier` | [MiniMax-Vendor-Verifier](../../benchmarks/minimax_verifier.md) | `Agent`, `FunctionCalling` |
 | `miniwob` | [MiniWoB](../../benchmarks/miniwob.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
@@ -59,12 +61,14 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 ../../benchmarks/cybench.md
 ../../benchmarks/deep_swe.md
 ../../benchmarks/deepsearchqa.md
+../../benchmarks/draco.md
 ../../benchmarks/gaia.md
 ../../benchmarks/gdpval.md
 ../../benchmarks/general_fc.md
 ../../benchmarks/job_bench.md
 ../../benchmarks/k2_verifier.md
 ../../benchmarks/kimi_verifier.md
+../../benchmarks/loca_bench_256k.md
 ../../benchmarks/mcp_atlas.md
 ../../benchmarks/minimax_verifier.md
 ../../benchmarks/miniwob.md

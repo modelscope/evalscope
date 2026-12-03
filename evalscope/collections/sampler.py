@@ -54,6 +54,24 @@ class Sampler(ABC):
         sampled_data = random.sample(all_data, k=total_count)
         return sampled_data
 
+    @staticmethod
+    def _split_by_shares(shares: List[float], count: int) -> List[int]:
+        """Split ``count`` in proportion to ``shares``, giving the rounding remainder to the largest fractions.
+
+        Ties keep schema order, so the last dataset does not absorb the whole remainder.
+        """
+        if count < 0:
+            raise ValueError('Sample count must be nonnegative')
+        total = sum(shares)
+        if total <= 0:
+            return [0] * len(shares)
+        exact = [share * count / total for share in shares]
+        quotas = [int(value) for value in exact]
+        by_fraction = sorted(range(len(shares)), key=lambda i: exact[i] - quotas[i], reverse=True)
+        for i in by_fraction[: count - sum(quotas)]:
+            quotas[i] += 1
+        return quotas
+
     def _update_index(self, all_data: List[DatasetEntry]) -> List[dict]:
         result = []
         for i, entry in enumerate(all_data):
@@ -69,17 +87,10 @@ class WeightedSampler(Sampler):
 
     def sample(self, count: int) -> List[dict]:
         dataset_info_list = self.schema.flatten()
+        quotas = self._split_by_shares([dataset.weight for dataset in dataset_info_list], count)
         sampled_data = []
-        remaining_count = count
-
-        for i, dataset in enumerate(tqdm(dataset_info_list, desc='Sampling data')):
-            if i == len(dataset_info_list) - 1:
-                dataset_sample_count = remaining_count
-            else:
-                dataset_sample_count = int(dataset.weight * count)
-                remaining_count -= dataset_sample_count
-
-            sampled_data.extend(self._sample_dataset(dataset, dataset_sample_count))
+        for dataset, quota in zip(tqdm(dataset_info_list, desc='Sampling data'), quotas):
+            sampled_data.extend(self._sample_dataset(dataset, quota))
 
         return self._update_index(sampled_data)
 
@@ -91,18 +102,10 @@ class UniformSampler(Sampler):
 
     def sample(self, count: int) -> List[dict]:
         dataset_info_list = self.schema.flatten()
-        num_datasets = len(dataset_info_list)
-        remaining_count = count
+        quotas = self._split_by_shares([1.0] * len(dataset_info_list), count)
         sampled_data = []
-
-        for i, dataset in enumerate(tqdm(dataset_info_list, desc='Sampling data')):
-            if i == len(dataset_info_list) - 1:
-                dataset_sample_count = remaining_count
-            else:
-                dataset_sample_count = count // num_datasets
-                remaining_count -= dataset_sample_count
-
-            sampled_data.extend(self._sample_dataset(dataset, dataset_sample_count))
+        for dataset, quota in zip(tqdm(dataset_info_list, desc='Sampling data'), quotas):
+            sampled_data.extend(self._sample_dataset(dataset, quota))
 
         return self._update_index(sampled_data)
 

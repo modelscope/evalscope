@@ -63,8 +63,9 @@ class StreamedResponseHandler:
 
     def __init__(self):
         self.buffer = ''
-        # Keep decoder state across chunks to handle split multibyte sequences
-        self.decoder = codecs.getincrementaldecoder('utf-8')()
+        # Skip invalid bytes in place so only the stream's leading BOM is stripped.
+        self.decoder = codecs.getincrementaldecoder('utf-8-sig')(errors='ignore')
+        self._last_chunk_ended_with_cr = False
 
     @staticmethod
     def _extract_sse_payload(message: str) -> str | None:
@@ -94,16 +95,16 @@ class StreamedResponseHandler:
     def add_chunk(self, chunk_bytes: bytes) -> list[str]:
         """Add a chunk of bytes to the buffer and return any complete
         messages."""
-        # Use incremental decoding so incomplete multibyte sequences don't error
-        try:
-            chunk_str = self.decoder.decode(chunk_bytes, final=False)
-        except UnicodeDecodeError:
-            # Bad bytes: drop them and reset decoder state to avoid corruption
-            self.decoder.reset()
-            chunk_str = chunk_bytes.decode('utf-8', errors='ignore')
-        # Normalize CRLF (common in SSE implementations) to LF so downstream
-        # splitting on "\n\n" works consistently.
-        self.buffer += chunk_str.replace('\r\n', '\n')
+        chunk_str = self.decoder.decode(chunk_bytes, final=False)
+        # SSE permits CR, LF and CRLF. A CR already ends a line; suppress its
+        # following LF even when the pair straddles HTTP chunks. Empty decoder
+        # output (including a partial UTF-8 sequence) must retain that state.
+        if chunk_str:
+            ends_with_cr = chunk_str.endswith('\r')
+            if self._last_chunk_ended_with_cr and chunk_str.startswith('\n'):
+                chunk_str = chunk_str[1:]
+            self._last_chunk_ended_with_cr = ends_with_cr
+            self.buffer += chunk_str.replace('\r\n', '\n').replace('\r', '\n')
 
         messages = []
 

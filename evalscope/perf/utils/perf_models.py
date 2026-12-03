@@ -15,6 +15,7 @@ Public classes
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -60,7 +61,7 @@ class BenchmarkSummary(BaseModel):
     output_token_throughput_per_device: Optional[float] = Field(None, alias=Metrics.OUTPUT_TOKEN_THROUGHPUT_PER_DEVICE)
     total_token_throughput_per_device: Optional[float] = Field(None, alias=Metrics.TOTAL_TOKEN_THROUGHPUT_PER_DEVICE)
     avg_ttft: float = Field(0.0, alias=Metrics.AVERAGE_TIME_TO_FIRST_TOKEN)
-    avg_tpot: float = Field(0.0, alias=Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN)
+    avg_tpot: Optional[float] = Field(None, alias=Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN)
     avg_itl: float = Field(0.0, alias=Metrics.AVERAGE_INTER_TOKEN_LATENCY)
     avg_steady_itl: Optional[float] = Field(None, alias=Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY)
     avg_pd_handoff_latency: Optional[float] = Field(None, alias=Metrics.AVERAGE_PD_HANDOFF_LATENCY)
@@ -81,6 +82,15 @@ class BenchmarkSummary(BaseModel):
     # --- Speculative decoding (optional) ---
     avg_decoded_tokens_per_iter: Optional[float] = Field(None, alias=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER)
     approx_spec_acceptance_rate: Optional[float] = Field(None, alias=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE)
+
+    def measured_average(self, field: str) -> Optional[float]:
+        """Read a recorded non-negative average, excluding defaults and unavailable values."""
+        if field not in self.model_fields_set:
+            return None
+        value = getattr(self, field)
+        if value is None or not math.isfinite(value) or value < 0:
+            return None
+        return value
 
     # Multi-run averaging produces fractional ints; round before validation.
     @field_validator(
@@ -150,7 +160,7 @@ class BenchmarkSummary(BaseModel):
         rows.append((Metrics.AVERAGE_LATENCY, _fmt(Metrics.AVERAGE_LATENCY, self.avg_latency)))
         if self.avg_ttft:
             rows.append((Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, _fmt(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, self.avg_ttft)))
-        if self.avg_tpot:
+        if self.avg_tpot is not None:
             rows.append(
                 (Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, _fmt(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, self.avg_tpot))
             )

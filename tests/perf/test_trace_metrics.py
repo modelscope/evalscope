@@ -17,9 +17,11 @@ def _turn(
     cached_tokens: int = 0,
     success: bool = True,
     is_warmup: bool = False,
+    is_last_turn: bool = True,
 ) -> BenchmarkData:
     d = BenchmarkData(success=success)
     d.is_warmup = is_warmup
+    d.is_last_turn = is_last_turn
     d.trace_id = trace_id
     d.start_time = start
     d.completed_time = completed
@@ -49,6 +51,13 @@ class TestTraceAccumulatorFiltering(unittest.TestCase):
         self.assertEqual(acc.n_traces, 0)
         self.assertTrue(acc.to_summary().is_empty())
 
+    def test_unfinished_successful_prefix_is_excluded(self):
+        acc = TraceAccumulator()
+        acc.feed(_turn(trace_id='unfinished', start=0, completed=1, ttft=0.1, prompt_tokens=10,
+                       completion_tokens=5, is_last_turn=False))
+        self.assertEqual(acc.n_traces, 0)
+        self.assertTrue(acc.to_summary().is_empty())
+
 
 class TestTraceDerivedMetrics(unittest.TestCase):
     """Single-trace derivations: latency, TTFAT, decode TPS, cache hit, eligible."""
@@ -57,11 +66,11 @@ class TestTraceDerivedMetrics(unittest.TestCase):
         acc = TraceAccumulator()
         # Turn 1: start=0, done=2, ttft=0.5, prompt=100, completion=51, no cache.
         acc.feed(_turn(trace_id='t', start=0.0, completed=2.0, ttft=0.5,
-                       prompt_tokens=100, completion_tokens=51, cached_tokens=0))
+                       prompt_tokens=100, completion_tokens=51, cached_tokens=0, is_last_turn=False))
         # Turn 2: start=3, done=4.5, ttft=0.3, prompt=200, completion=21,
         # cache hit = 130 (server reports turn1's prompt+completion = 151 eligible).
         acc.feed(_turn(trace_id='t', start=3.0, completed=4.5, ttft=0.3,
-                       prompt_tokens=200, completion_tokens=21, cached_tokens=130))
+                       prompt_tokens=200, completion_tokens=21, cached_tokens=130, is_last_turn=False))
         # Turn 3: start=5, done=7, ttft=0.4, prompt=400, completion=31,
         # cache hit = 200 (eligible = 200+21 = 221).
         acc.feed(_turn(trace_id='t', start=5.0, completed=7.0, ttft=0.4,

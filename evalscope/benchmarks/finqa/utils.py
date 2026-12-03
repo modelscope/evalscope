@@ -321,6 +321,8 @@ def parse_program(text: str) -> Optional[str]:
     program = re.sub(r'\s+\)', ')', program)
     program = re.sub(r'\s+,', ',', program)
     program = re.sub(r',\s+', ', ', program)
+    program = re.sub(r'\),(?=[a-z_])', '), ', program)
+    program = re.sub(r'(^|\), )([a-z_]+)\s+\(', r'\1\2(', program)
     # `op(a,b)`: a single comma without a space between two arguments is the separator
     program = re.sub(r'\(([^(),\s][^(),]*),([^(),\s][^(),]*)\)', r'(\1, \2)', program)
     return program or None
