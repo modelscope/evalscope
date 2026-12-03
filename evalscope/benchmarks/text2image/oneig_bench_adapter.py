@@ -156,29 +156,40 @@ class OneIGBenchAdapter(CorpusAggregationMixin, Text2ImageAdapter):
         from evalscope.metrics.vision.oneig_scoring import text_composite_score
 
         aggregates = super().aggregate_scores(sample_scores)
-        # Compose the official Text score from the corpus-aggregated ED / CR / WAC
-        # component rows. MAX_ED is language-dependent; every usable sample carries it.
-        component_values: Dict[str, float] = {}
+        # Compose the official Text score directly from the per-sample corpus counts:
+        # ED is an internal accumulator (its raw distance does not fit the bounded ratio
+        # semantics of a report row), CR / WAC keep their corpus-aggregated component rows.
         max_edit_distances = []
+        ed_numerator = 0.0
+        ed_denominator = 0
+        cr_numerator = 0.0
+        cr_denominator = 0
         for sample in sample_scores:
             if not sample.score.status.is_usable:
                 continue
             metric_metadata = (sample.score.metadata or {}).get('metric_metadata', {}).get('oneig_text_score', {})
+            counts = metric_metadata.get('corpus_counts', {}).get('components', {})
+            if 'ed' in counts:
+                ed_numerator += counts['ed']['numerator']
+                ed_denominator += counts['ed']['denominator']
+            if 'cr' in counts:
+                cr_numerator += counts['cr']['numerator']
+                cr_denominator += counts['cr']['denominator']
             if metric_metadata.get('max_edit_distance') is not None:
                 max_edit_distances.append(metric_metadata['max_edit_distance'])
-        for aggregate in aggregates:
-            dimensions = aggregate.dimensions or {}
-            if aggregate.metric_name == 'oneig_text_score' and 'component' in dimensions:
-                component_values[dimensions['component']] = aggregate.score
-        # WAC over an empty ground-truth token pool is 0.0, matching the official
-        # calculate_char_match_ratio's empty-counter behavior.
-        if {'ed', 'cr'} <= component_values.keys() and max_edit_distances:
-            composite = text_composite_score(
-                component_values['ed'],
-                component_values['cr'],
-                component_values.get('wac', 0.0),
-                max_edit_distances[0],
+        if ed_denominator > 0 and cr_denominator > 0 and max_edit_distances:
+            ed_mean = ed_numerator / ed_denominator
+            cr = cr_numerator / cr_denominator
+            wac = next(
+                (
+                    aggregate.score
+                    for aggregate in aggregates
+                    if aggregate.metric_name == 'oneig_text_score'
+                    and (aggregate.dimensions or {}).get('component') == 'wac'
+                ),
+                0.0,
             )
+            composite = text_composite_score(ed_mean, cr, wac, max_edit_distances[0])
             aggregates.append(
                 AggScore(
                     metric_name='oneig_text_score',

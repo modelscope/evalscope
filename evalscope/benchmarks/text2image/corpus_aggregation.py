@@ -47,7 +47,13 @@ class CorpusAggregationMixin:
                 if counts is None:
                     if mode == 'components':
                         # A sample of another dimension (e.g. an alignment prompt for the
-                        # Text scorer) legitimately carries no counts for this metric.
+                        # Text scorer) legitimately carries no counts for this metric;
+                        # only a sample that DID emit this metric without counts is an
+                        # integrity failure worth raising on.
+                        if any(key == metric_name or key.startswith(metric_name + ':') for key in sample.score.value):
+                            raise ValueError(
+                                f'Missing corpus counts for {metric_name}; rerun evaluation with rerun_review=True.'
+                            )
                         continue
                     raise ValueError(
                         f'Missing corpus counts for {metric_name}; rerun evaluation with rerun_review=True.'

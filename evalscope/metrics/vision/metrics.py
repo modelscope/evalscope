@@ -725,10 +725,13 @@ class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
                 # the corpus aggregation raises on zero denominators. The value side
                 # mirrors this so a token-less sample does not dilute the WAC mean.
                 components = {
+                    # ED stays an internal accumulator (an unbounded distance does not fit
+                    # the bounded ratio semantics of the report rows); the adapter reads
+                    # it from the corpus counts to compose the official text score.
                     'ed': {'numerator': ed_sum, 'denominator': frag_count},
                     'cr': {'numerator': counts['cr'][0], 'denominator': frag_count},
                 }
-                value = {'ed': ed_mean, 'cr': cr}
+                value = {'cr': cr}
                 if counts['wac'][1] > 0:
                     components['wac'] = {'numerator': counts['wac'][0], 'denominator': counts['wac'][1]}
                     value['wac'] = wac

@@ -763,12 +763,14 @@ class TestOneIGCorpusAggregation:
     def _sample_score(sample_id, components, max_ed=100.0):
         from evalscope.api.metric import SampleScore, Score
 
-        value = {'oneig_text_score': 0.9}
+        # ED is an internal accumulator: like OneIGTextScore.apply, the value only carries
+        # the bounded-ratio components (CR / WAC), while ED lives in the corpus counts.
+        value = {'oneig_text_score:cr': components['cr']['numerator'] / components['cr']['denominator']}
+        if 'wac' in components:
+            value['oneig_text_score:wac'] = components['wac']['numerator'] / components['wac']['denominator']
         identities = {'oneig_text_score': {'name': 'oneig_text_score', 'dimensions': {}}}
-        for component, counts in components.items():
-            key = f'oneig_text_score:{component}'
-            value[key] = counts['numerator'] / counts['denominator']
-            identities[key] = {'name': 'oneig_text_score', 'dimensions': {'component': component}}
+        for component in components:
+            identities[f'oneig_text_score:{component}'] = {'name': 'oneig_text_score', 'dimensions': {'component': component}}
         metadata = {
             'metric_identities': identities,
             'metric_metadata': {'oneig_text_score': {'corpus_counts': {'components': components}, 'max_edit_distance': max_ed}},
@@ -782,11 +784,12 @@ class TestOneIGCorpusAggregation:
             self._sample_score(1, {'ed': {'numerator': 30, 'denominator': 2}, 'cr': {'numerator': 1, 'denominator': 2}, 'wac': {'numerator': 2, 'denominator': 6}}),
         ]
         rows = {a.metric_name + json.dumps(a.dimensions, sort_keys=True): a.score for a in adapter.aggregate_scores(sample_scores)}
-        # Corpus aggregates: ED = 40/4 = 10, CR = 2/4 = 0.5, WAC = 6/12 = 0.5.
-        assert abs(rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)] - 10.0) < 1e-9
+        # ED is an internal accumulator and emits no report row; CR and WAC keep their
+        # bounded-ratio component rows with the corpus-aggregated values.
+        assert 'oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True) not in rows
         assert abs(rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)] - 0.5) < 1e-9
         assert abs(rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)] - 0.5) < 1e-9
-        # Official composite: 1 - min(100, 10) * 0.5 * 0.5 / 100 = 0.975.
+        # Official composite: ED = 40/4 = 10 → 1 - min(100, 10) * 0.5 * 0.5 / 100 = 0.975.
         assert abs(rows['oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] - 0.975) < 1e-9
 
     def test_zero_wac_denominator_does_not_abort_aggregation(self):
@@ -799,11 +802,10 @@ class TestOneIGCorpusAggregation:
             self._sample_score(1, {'ed': {'numerator': 3, 'denominator': 1}, 'cr': {'numerator': 1, 'denominator': 1}, 'wac': {'numerator': 4, 'denominator': 6}}),
         ]
         rows = {a.metric_name + json.dumps(a.dimensions, sort_keys=True): a.score for a in adapter.aggregate_scores(sample_scores)}
-        # Corpus aggregates: ED = 8/2 = 4, CR = 1/2 = 0.5, WAC = 4/6 (from the one sample with tokens).
-        assert abs(rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)] - 4.0) < 1e-9
+        # Corpus aggregates: ED = 8/2 = 4 (internal), CR = 1/2 = 0.5, WAC = 4/6 (from the one sample with tokens).
         assert abs(rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)] - 0.5) < 1e-9
         assert abs(rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)] - 4 / 6) < 1e-9
-        # Official composite: 1 - min(100, 4) * 0.5 * (1 - 4/6) / 100 = 1 - 4 * 0.5 * 1/3 / 100.
+        # Official composite: 1 - min(100, 4) * 0.5 * (1 - 4/6) / 100.
         expected = 1 - min(100.0, 4.0) * 0.5 * (1 - 4 / 6) / 100.0
         assert abs(rows['oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] - expected) < 1e-9
 
@@ -850,9 +852,22 @@ class TestOneIGFullPipeline:
         rows = _read_report_scores(tmp_path, 'oneig_bench')
         alignment_key = 'oneig_alignment_score' + json.dumps({'scope': 'overall'}, sort_keys=True)
         assert rows[alignment_key] == 1.0
+        assert 'oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True) not in rows
         # The scripted OCR covers only the first ground-truth fragment, so ED > 0 and
         # CR < 1; the composite must equal the official formula over the corpus values.
-        ed = rows['oneig_text_score' + json.dumps({'component': 'ed'}, sort_keys=True)]
+        # ED is internal: recover its corpus mean from the review-level corpus counts.
+        review_files = sorted((tmp_path).glob('*/reviews/*/oneig_bench_*.jsonl'))
+        review_file = review_files[0]  # the en subset carries the scripted OCR samples
+        ed_numerator = ed_denominator = 0
+        for line in review_file.read_text(encoding='utf-8').splitlines():
+            record = json.loads(line)
+            components = (((record.get('sample_score') or {}).get('score') or {}).get('metadata') or {}).get(
+                'metric_metadata', {}
+            ).get('oneig_text_score', {}).get('corpus_counts', {}).get('components', {})
+            if 'ed' in components:
+                ed_numerator += components['ed']['numerator']
+                ed_denominator += components['ed']['denominator']
+        ed = ed_numerator / ed_denominator
         cr = rows['oneig_text_score' + json.dumps({'component': 'cr'}, sort_keys=True)]
         wac = rows['oneig_text_score' + json.dumps({'component': 'wac'}, sort_keys=True)]
         composite_key = 'oneig_text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)
