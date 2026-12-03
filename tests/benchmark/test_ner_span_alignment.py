@@ -128,6 +128,21 @@ def test_nested_markup_keeps_existing_alignment_fallback() -> None:
             'One Ann left and our Ann walked into headquarters yesterday'.split(),
             ['O', 'O', 'O', 'O', 'O', 'B-PER', 'O', 'O', 'O', 'O'],
         ),
+        (
+            '<organization> ATP</organization> phosphatidylinositol-4,5-bisphosphate',
+            'ATP increased then ATP phosphatidylinositol-4,5-bisphosphate decreased'.split(),
+            ['O', 'O', 'O', 'B-ORG', 'O', 'O'],
+        ),
+        (
+            'phosphatidylinositol-4,5-bisphosphate <organization> ATP</organization>',
+            'ATP increased then phosphatidylinositol-4,5-bisphosphate ATP decreased'.split(),
+            ['O', 'O', 'O', 'O', 'B-ORG', 'O'],
+        ),
+        (
+            '<organization> ATP</organization> phosphatidylinositol-4,5-bisphosphate',
+            'ATP phosphatidylinositol-4,5-bisphosphate then ATP phosphatidylinositol-4,5-bisphosphate'.split(),
+            ['O', 'O', 'O', 'O', 'O'],
+        ),
         ('<person> Ali </person>', ['Alice', 'won'], ['O', 'O']),
     ],
 )

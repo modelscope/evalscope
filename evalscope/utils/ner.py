@@ -326,10 +326,17 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
             entity_text = entity_text.strip()
             # The 20-character window can cut a context token in half; keep whole tokens only.
             before_window, after_window = xml_text[context_start:start_pos], xml_text[end_pos:context_end]
+            # If that leaves no context, keep the nearest complete token even past 20 characters.
             if context_start > 0 and not xml_text[context_start - 1].isspace() and not before_window[:1].isspace():
-                before_window = re.sub(r'^\S*', '', before_window)
+                trimmed = re.sub(r'^\S*', '', before_window)
+                if not _TAG_PATTERN.sub('', trimmed).strip():
+                    trimmed = re.search(r'\S*$', xml_text[:context_start]).group() + before_window
+                before_window = trimmed
             if context_end < len(xml_text) and not xml_text[context_end].isspace() and not after_window[-1:].isspace():
-                after_window = re.sub(r'\S*$', '', after_window)
+                trimmed = re.sub(r'\S*$', '', after_window)
+                if not _TAG_PATTERN.sub('', trimmed).strip():
+                    trimmed = after_window + re.match(r'\S*', xml_text[context_end:]).group()
+                after_window = trimmed
             entity_start = _find_token_aligned(
                 original_text,
                 entity_text,
