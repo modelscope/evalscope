@@ -217,6 +217,7 @@
  "omni_doc_bench_v1_6": "evalscope.benchmarks.omnidoc_bench.v1_6.omnidoc_bench_v1_6_adapter",
  "omnicompass_vl": "evalscope.benchmarks.omnicompass_vl.omnicompass_vl_adapter",
  "one_million_bench": "evalscope.benchmarks.one_million_bench.one_million_bench_adapter",
+ "oneig_bench": "evalscope.benchmarks.text2image.oneig_bench_adapter",
  "ontonotes5": "evalscope.benchmarks.ner.ontonotes5_adapter",
  "open_decisions": "evalscope.benchmarks.open_decisions.open_decisions_adapter",
  "openai_mrcr": "evalscope.benchmarks.openai_mrcr.openai_mrcr_adapter",

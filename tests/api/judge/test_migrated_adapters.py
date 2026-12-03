@@ -120,6 +120,67 @@ def test_dpg_judge_contract(tmp_path: Path, replies: List[str], expected: float 
         assert rows['entity'].score == expected
 
 
+@pytest.mark.parametrize(
+    ('replies', 'expected'),
+    [
+        (['{"text":"Alpha Beta"}'], 1.0),
+        (['{"text":""}'], 0.9),
+        (['Alpha Beta'], None),
+        (['[ERROR] judge transport unavailable'], None),
+    ],
+)
+def test_oneig_text_judge_contract(tmp_path: Path, replies: list[str], expected: float | None) -> None:
+    image = tmp_path / 'sample.png'
+    Image.new('RGB', (8, 12)).save(image)
+    adapter = get_benchmark(
+        'oneig_bench', TaskConfig(datasets=['oneig_bench'], judge={'models': [{'model_id': 'scripted'}]})
+    )
+    judge = ScriptedJudge(replies)
+    adapter.llm_judge = judge
+    sample = adapter.record_to_sample({
+        'prompt': 'A sign', 'reference_text': "['Alpha', 'Beta']", 'language': 'en', 'image_path': str(image)
+    })
+    sample.id = 0
+    state = TaskState(model='m', sample=sample, output=ModelOutput.from_content('m', ''), completed=True)
+    scored = adapter.calculate_metrics(state)
+    assert len(judge.calls) == 1 and judge.calls[0][0].content[0].image == str(image)
+
+    if expected is None:
+        assert scored.score.status is ScoreStatus.EXCLUDED
+        assert adapter.aggregate_scores([scored]) == []
+    else:
+        assert scored.score.main_value == pytest.approx(expected)
+        row, = adapter.aggregate_scores([scored])
+        assert row.dimensions == {'language': 'en'}
+        assert row.score == pytest.approx(expected)
+
+
+def test_oneig_alignment_uses_raw_parent_answers(tmp_path: Path) -> None:
+    image = tmp_path / 'sample.png'
+    Image.new('RGB', (8, 12)).save(image)
+    adapter = get_benchmark(
+        'oneig_bench', TaskConfig(datasets=['oneig_bench'], judge={'models': [{'model_id': 'scripted'}]})
+    )
+    adapter.llm_judge = ScriptedJudge(['{"answer":"No"}', '{"answer":"Yes"}', '{"answer":"Yes"}'])
+    sample = adapter.record_to_sample({
+        'prompt': 'A red cube',
+        'image_path': str(image),
+        'questions': [
+            {'id': 1, 'text': 'Is there an object?', 'parents': []},
+            {'id': 2, 'text': 'Is the object a cube?', 'parents': [1]},
+            {'id': 3, 'text': 'Is the cube red?', 'parents': [2]},
+        ],
+    })
+    sample.id = 0
+    state = TaskState(model='m', sample=sample, output=ModelOutput.from_content('m', ''), completed=True)
+    scored = adapter.calculate_metrics(state)
+
+    assert scored.score.main_value == pytest.approx(1 / 3)
+    row, = adapter.aggregate_scores([scored])
+    assert row.dimensions == {'scope': 'overall'}
+    assert row.score == pytest.approx(1 / 3)
+
+
 def test_qwen_image_bench_uses_chinese_prompts_without_task_config() -> None:
     adapter = get_benchmark('qwen_image_bench')
     sample = adapter.record_to_sample({
