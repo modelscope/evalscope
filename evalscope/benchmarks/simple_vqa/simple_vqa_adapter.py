@@ -152,7 +152,8 @@ class SimpleVQAAdapter(VisionLanguageAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if self.aggregation == 'clipped_mean':
+        dataset_args = self._task_config.dataset_args.get(self.name, {}) if self._task_config else {}
+        if self.aggregation == 'clipped_mean' and 'primary_metric' not in dataset_args:
             self._benchmark_meta.primary_metric = MetricSelector(name='is_correct', aggregation='clipped_mean')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:

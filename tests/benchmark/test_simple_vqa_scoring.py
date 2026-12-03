@@ -117,3 +117,23 @@ def test_report_selects_clipped_mean_accuracy_when_emitted() -> None:
 
     assert report.primary_metric_identity == MetricIdentity(name='is_correct', aggregation='clipped_mean')
     assert report.score == 0.5
+
+
+def test_report_respects_explicit_official_f1_with_clipped_mean() -> None:
+    config = TaskConfig(
+        datasets=['simple_vqa'],
+        judge={'models': [{'model_id': 'scripted'}]},
+        dataset_args={
+            'simple_vqa': {
+                'aggregation': 'clipped_mean',
+                'primary_metric': {'name': 'f1', 'aggregation': 'official'},
+            }
+        },
+    )
+    adapter = get_benchmark('simple_vqa', config)
+    aggregates = adapter.aggregate_scores([_score(i, verdict) for i, verdict in enumerate('AABC')])
+
+    report = adapter._on_generate_report({'test': aggregates}, model_name='mock')
+
+    assert report.primary_metric_identity == MetricIdentity(name='f1', aggregation='official')
+    assert report.score == pytest.approx(0.5714)
