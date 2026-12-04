@@ -110,10 +110,15 @@ class MMMUPROAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'MMMU-Pro shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
+
         self.reformat_subset = True
         self.dataset_format = self.extra_params.get('dataset_format', 'standard (4 options)')
         self.default_subset = self.dataset_format
-        if self.dataset_format == 'vision' and self.shuffle_choices is not False and self.shuffle_choices is not None:
+        if self.dataset_format == 'vision' and self.shuffle_choices:
             raise ValueError(
                 'Set shuffle_choices=False for MMMU-Pro vision because the choices are printed in the image.'
             )
@@ -148,7 +153,7 @@ class MMMUPROAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
             # Parse and replace image placeholders
             content_list = self._parse_text_with_media(input_text, image_map=image_map)
-            if self.shuffle_choices is not False and self.shuffle_choices is not None:
+            if self.shuffle_choices:
                 # Keep the indices of the rendered images so repeated or option-only images can move with the text.
                 indices = [
                     int(index) for kind, index in MEDIA_PLACEHOLDER_PATTERN.findall(input_text) if kind == 'image'
