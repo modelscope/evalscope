@@ -54,7 +54,8 @@ _PERCENTILE_METRICS = {
     'p50_tpot': ('50%', PercentileMetrics.TPOT, 'tpot'),
 }
 _EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
-_MEAN_RESPONSE_TIMES = {'avg_latency', 'avg_ttft'}
+_MEAN_RESPONSE_TIMES = {'avg_latency', 'avg_ttft', 'avg_tpot'}
+_RESPONSE_TIMES = _MEAN_RESPONSE_TIMES | _PERCENTILE_METRICS.keys()
 _RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
     Metrics.TOTAL_REQUESTS,
@@ -410,24 +411,27 @@ class SLAAutoTuner:
 
         avg_result = average_results(run_results)
         averaged_metrics = avg_result.get('metrics', {})
-        # Only runs with a successful response can measure mean latency or TTFT.
+        # Only runs with a successful response can measure latency, TTFT or TPOT.
         response_runs = [values for values in run_values if values.get('success_rate') != 0]
+        response_results = [
+            result for result, values in zip(run_results, run_values) if values.get('success_rate') != 0
+        ]
+        if response_results:
+            avg_result['percentiles'] = average_results(response_results)['percentiles']
         summaries = {}
         for metric in self.metric_names | _MEAN_RESPONSE_TIMES:
-            runs = response_runs if metric in _MEAN_RESPONSE_TIMES else run_values
+            runs = response_runs if metric in _RESPONSE_TIMES else run_values
             if all(metric in values for values in runs):
                 summary = summarize_runs([values[metric] for values in runs])
                 if summary is not None:
                     summaries[metric] = summary
+        # A responding run without a decode interval cannot contribute a zero to the probe's TPOT.
         for metric in _MEAN_RESPONSE_TIMES:
             field = SLA_METRIC_FIELDS[metric]
             if metric in summaries:
                 averaged_metrics[field] = summaries[metric].mean
             else:
                 averaged_metrics.pop(field, None)
-        # A run without a decode interval cannot contribute a zero to the probe's TPOT.
-        if any('avg_tpot' not in values for values in run_values):
-            averaged_metrics.pop(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, None)
         averaged_metrics.update(count_sums)
         averaged_metrics[Metrics.TOTAL_REQUESTS] = total_requests
         averaged_metrics[Metrics.SUCCEED_REQUESTS] = succeeded_requests
