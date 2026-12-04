@@ -1,0 +1,129 @@
+{
+  "meta": {
+    "pretty_name": "NL2RepoBench",
+    "dataset_id": "evalscope/NL2RepoBench-Index",
+    "paper_url": "https://proceedings.mlr.press/v306/ding26j.html",
+    "tags": [
+      "Agent",
+      "Coding"
+    ],
+    "metrics": [
+      "test_pass_rate",
+      "resolved"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) evaluates whether coding agents can\nbuild a Python repository from a natural-language specification and an empty project directory.\n\n## Task Description\n\n- **Task Type**: Repository generation with a native Bash agent\n- **Input**: An upstream project specification in `start.md`\n- **Output**: The completed Python source tree\n- **Domain**: Python libraries\n\n## Key Features\n\n- The EvalScope pilot runs the `aiofiles` task. The ModelScope index catalogs all 104 upstream tasks.\n- The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.\n\n## Evaluation Notes\n\n- `test_pass_rate` divides the number of passed hidden tests by the expected test count. `resolved` requires all\n  expected tests to pass. The pilot runs the image's hidden pytest suite against the submitted `src/aiofiles`\n  directly, without the upstream editable install step, and scores the outer pytest run's structured results.\n- Collection errors are reported separately from individual test failures. A submission that reaches the pytest\n  time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.\n- Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template\n  with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same\n  Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.\n\n## Usage\n\nSet `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### Using Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "instance_id": {
+        "type": "str",
+        "value": "aiofiles",
+        "description": "Task supported by the EvalScope pilot."
+      },
+      "agent_template": {
+        "type": "str",
+        "value": "base",
+        "description": "Clean E2B Python agent template."
+      },
+      "grader_template": {
+        "type": "str",
+        "value": null,
+        "description": "E2B template with a running Docker daemon."
+      },
+      "grader_timeout": {
+        "type": "int",
+        "value": 600,
+        "description": "Time limit in seconds for the hidden pytest run and for pulling the image."
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "test_pass_rate",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 300
+    }
+  },
+  "statistics": {
+    "total_samples": 1,
+    "subset_stats": [
+      {
+        "name": "default",
+        "sample_count": 1,
+        "prompt_length_mean": 265,
+        "prompt_length_min": 265,
+        "prompt_length_max": 265,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 265,
+      "min": 265,
+      "max": 265,
+      "std": null
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-04T13:49:38.010713"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "f529cba2",
+          "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
+        }
+      ],
+      "target": "",
+      "id": 0,
+      "group_id": 0,
+      "tools": [
+        {
+          "name": "bash",
+          "description": "Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.",
+          "parameters": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute."
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Maximum execution time in seconds (default: 60).",
+                "default": 60
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "instance_id": "aiofiles"
+      }
+    },
+    "subset": "default",
+    "truncated": false
+  },
+  "readme": {
+    "en": "# NL2RepoBench\n\n\n## Overview\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) evaluates whether coding agents can\nbuild a Python repository from a natural-language specification and an empty project directory.\n\n## Task Description\n\n- **Task Type**: Repository generation with a native Bash agent\n- **Input**: An upstream project specification in `start.md`\n- **Output**: The completed Python source tree\n- **Domain**: Python libraries\n\n## Key Features\n\n- The EvalScope pilot runs the `aiofiles` task. The ModelScope index catalogs all 104 upstream tasks.\n- The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.\n\n## Evaluation Notes\n\n- `test_pass_rate` divides the number of passed hidden tests by the expected test count. `resolved` requires all\n  expected tests to pass. The pilot runs the image's hidden pytest suite against the submitted `src/aiofiles`\n  directly, without the upstream editable install step, and scores the outer pytest run's structured results.\n- Collection errors are reported separately from individual test failures. A submission that reaches the pytest\n  time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.\n- Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template\n  with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same\n  Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `nl2repobench` |\n| **Dataset ID** | [evalscope/NL2RepoBench-Index](https://modelscope.cn/datasets/evalscope/NL2RepoBench-Index/summary) |\n| **Paper** | [Paper](https://proceedings.mlr.press/v306/ding26j.html) |\n| **Tags** | `Agent`, `Coding` |\n| **Metrics** | `test_pass_rate`, `resolved` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 1 |\n| Prompt Length (Mean) | 265 chars |\n| Prompt Length (Min/Max) | 265 / 265 chars |\n\n## Sample Example\n\n**Subset**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"f529cba2\",\n      \"content\": \"Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready.\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"instance_id\": \"aiofiles\"\n  }\n}\n```\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `instance_id` | `str` | `aiofiles` | Task supported by the EvalScope pilot. |\n| `agent_template` | `str` | `base` | Clean E2B Python agent template. |\n| `grader_template` | `str` | `None` | E2B template with a running Docker daemon. |\n| `grader_timeout` | `int` | `600` | Time limit in seconds for the hidden pytest run and for pulling the image. |\n\n## Usage\n\nSet `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### Using Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```\n\n\n",
+    "zh": "# NL2RepoBench\n\n\n## 概述\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) 评估编码代理能否根据自然语言规范和空项目目录构建一个 Python 仓库。\n\n## 任务描述\n\n- **任务类型**：使用原生 Bash 代理进行仓库生成\n- **输入**：位于 `start.md` 中的上游项目规范\n- **输出**：完成的 Python 源代码树\n- **领域**：Python 库\n\n## 主要特点\n\n- EvalScope 试点运行 `aiofiles` 任务。ModelScope 索引收录了所有 104 个上游任务。\n- 代理从固定的上游 Git 修订版本读取规范。隐藏测试在单独的沙箱中运行。\n\n## 评估说明\n\n- `test_pass_rate` 将通过的隐藏测试数量除以预期测试总数。`resolved` 要求所有预期测试均通过。试点直接针对提交的 `src/aiofiles` 运行镜像的隐藏 pytest 套件，跳过上游的可编辑安装步骤，并对外层 pytest 运行的结构化结果进行评分。\n- 收集错误与单个测试失败分开报告。达到 pytest 时间限制的提交得分为零。无法启动评分器或获取其报告会导致分数不可用。\n- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中的 x86-64 Docker 守护进程的模板。它可以从 GHCR 拉取固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。推理环境默认使用提供方的 `base` 模板并离线运行。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `nl2repobench` |\n| **数据集ID** | [evalscope/NL2RepoBench-Index](https://modelscope.cn/datasets/evalscope/NL2RepoBench-Index/summary) |\n| **论文** | [Paper](https://proceedings.mlr.press/v306/ding26j.html) |\n| **标签** | `Agent`, `Coding` |\n| **指标** | `test_pass_rate`, `resolved` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 1 |\n| 提示词长度（平均值） | 265 字符 |\n| 提示词长度（最小/最大） | 265 / 265 字符 |\n\n## 样例示例\n\n**子集**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"f529cba2\",\n      \"content\": \"Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready.\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"instance_id\": \"aiofiles\"\n  }\n}\n```\n\n## 提示模板\n\n**提示模板:**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `instance_id` | `str` | `aiofiles` | EvalScope 试点支持的任务。 |\n| `agent_template` | `str` | `base` | 干净的 E2B Python 代理模板。 |\n| `grader_template` | `str` | `None` | 具有运行中 Docker 守护进程的 E2B 模板。 |\n| `grader_timeout` | `int` | `600` | 隐藏 pytest 运行和拉取镜像的时间限制（秒）。 |\n\n## 使用方法\n\n在环境中设置 `E2B_API_KEY` 和 `DASHSCOPE_API_KEY` 以在官方 E2B 上运行这些示例。\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### 使用 Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```",
+    "content_hash": "14df3131644ad356620605ac1d087b75",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-04T13:49:40.956062",
+  "translation_updated_at": "2026-12-04T13:49:42"
+}
