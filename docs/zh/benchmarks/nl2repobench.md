@@ -14,14 +14,15 @@
 
 ## 主要特点
 
-- EvalScope 试点运行 `aiofiles` 任务。ModelScope 索引收录了所有 104 个上游任务。
+- EvalScope 试点运行 `aiofiles` 任务。ModelScope 索引收录了全部 104 个上游任务。
 - 代理从固定的上游 Git 修订版本读取规范。隐藏测试在单独的沙箱中运行。
 
 ## 评估说明
 
 - `test_pass_rate` 将通过的隐藏测试数量除以预期测试总数。`resolved` 要求所有预期测试均通过。试点直接针对提交的 `src/aiofiles` 运行镜像的隐藏 pytest 套件，跳过上游的可编辑安装步骤，并对外层 pytest 运行的结构化结果进行评分。
-- 收集错误与单个测试失败分开报告。达到 pytest 时间限制的提交得分为零。无法启动评分器或获取其报告会导致分数不可用。
-- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中的 x86-64 Docker 守护进程的模板。它可以从 GHCR 拉取固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。推理环境默认使用提供方的 `base` 模板并离线运行。
+- 收集错误与单个测试失败分开报告。达到 pytest 时间限制的提交得分为零。若无法启动评分器或获取其报告，则分数不可用。
+- 评分镜像保护隐藏测试源文件，同时保持官方测试资源可写。Pytest 在非特权模式下运行。它在与测试相同的 Python 进程中导入提交内容。
+- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中 x86-64 Docker 守护进程的模板。它可以从 GHCR 拉取固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。推理环境默认使用提供商的 `base` 模板并离线运行。
 
 
 ## 属性
@@ -43,7 +44,7 @@
 |--------|-------|
 | 总样本数 | 1 |
 | 提示词长度（平均值） | 265 字符 |
-| 提示词长度（最小/最大） | 265 / 265 字符 |
+| 提示词长度（最小/最大值） | 265 / 265 字符 |
 
 ## 样例示例
 
@@ -53,7 +54,7 @@
 {
   "input": [
     {
-      "id": "f529cba2",
+      "id": "ce84d882",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],
@@ -90,7 +91,7 @@
 
 ## 提示模板
 
-**提示模板:**
+**提示模板：**
 ```text
 {question}
 ```

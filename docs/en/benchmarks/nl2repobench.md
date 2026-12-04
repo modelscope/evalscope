@@ -25,6 +25,8 @@ build a Python repository from a natural-language specification and an empty pro
   directly, without the upstream editable install step, and scores the outer pytest run's structured results.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
+- The grading image protects the hidden test sources and leaves the official test resources writable. Pytest runs
+  without elevated privileges. It imports the submission in the same Python process as the tests.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
@@ -59,7 +61,7 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "f529cba2",
+      "id": "ce84d882",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],

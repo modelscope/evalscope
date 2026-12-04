@@ -1,4 +1,6 @@
+import asyncio
 import io
+import random
 import subprocess
 import tarfile
 from contextlib import nullcontext
@@ -56,7 +58,10 @@ def test_load_and_score(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> None:
     submission = tmp_path / 'submission.tar.gz'
     with tarfile.open(submission, 'w:gz') as archive:
-        for name in ('./src/aiofiles/__init__.py', './tests/test_project.py', 'src/aiofiles/../../outside'):
+        for name in (
+            './src/aiofiles/__init__.py', './tests/test_project.py', 'src/aiofiles/../../outside',
+            './src/aiofiles/__pycache__/__init__.cpython-311.pyc', './src/aiofiles/module.pyc',
+        ):
             item = tarfile.TarInfo(name)
             item.size = 1
             archive.addfile(item, io.BytesIO(b'\n'))
@@ -65,6 +70,7 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
     assert grader.stage_source(submission, workspace)
     assert not (workspace / 'tests').exists()
     assert not (workspace / 'outside').exists()
+    assert list((workspace / 'src/aiofiles').iterdir()) == [workspace / 'src/aiofiles/__init__.py']
 
     report = tmp_path / 'report.xml'
     report.write_text('''<testsuites><testsuite>
@@ -82,14 +88,49 @@ def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.
     monkeypatch.setattr(grader, '_WORKSPACE', tmp_path)
     monkeypatch.setattr(grader, 'stage_source', lambda archive, workspace: True)
 
-    def run(command: list[str], *, timeout: int, **kwargs: object) -> None:
+    def run(command: list[str], *, timeout: int, user: str, pass_fds: tuple[int, ...], **kwargs: object) -> None:
         assert timeout == 5
+        assert user == 'nonroot'
+        assert command[-1] == f'--junitxml=/proc/self/fd/{pass_fds[0]}'
         raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(grader.subprocess, 'run', run)
     assert grader.grade(tmp_path / 'submission.tar.gz', 5) == {
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
     }
+
+
+@pytest.mark.parametrize('has_source', [True, False])
+def test_collect_workspace_only_archives_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, has_source: bool
+) -> None:
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    package = workspace / grader.PACKAGE_PATH
+    if has_source:
+        package.mkdir(parents=True)
+        (package / '__init__.py').write_text('# source package\n')
+        (package / 'stale.pyc').write_bytes(b'cached bytecode')
+    (workspace / 'large-cache').write_bytes(random.Random(0).randbytes(utils.SUBMISSION_LIMIT + 1))
+    monkeypatch.setenv('COPYFILE_DISABLE', '1')  # Match the Linux sandbox archive on macOS.
+    monkeypatch.setattr(nl2repobench_adapter, '_WORKSPACE', str(workspace))
+    monkeypatch.setattr(nl2repobench_adapter, '_SUBMISSION', str(tmp_path / 'submission.tar.gz'))
+
+    class LocalWorkspace:
+        async def exec(self, command: list[str], *, cwd: str, timeout: float) -> subprocess.CompletedProcess:
+            return subprocess.run(command, cwd=cwd, timeout=timeout, capture_output=True, check=True)
+
+        async def read_file(self, path: str, *, max_bytes: int) -> bytes:
+            blob = Path(path).read_bytes()
+            assert len(blob) <= max_bytes
+            return blob
+
+    adapter = get_benchmark('nl2repobench')
+    monkeypatch.setattr(adapter, '_artifact', lambda identifier: tmp_path / f'{identifier}.tar.gz')
+    identifier = asyncio.run(adapter._collect_workspace(LocalWorkspace()))
+    with tarfile.open(adapter._artifact(identifier), 'r:gz') as archive:
+        sources = [member.name for member in archive if member.isfile()]
+    assert sources == (['src/aiofiles/__init__.py'] if has_source else [])
 
 
 def test_usage_documents_required_sandbox_and_grader() -> None:

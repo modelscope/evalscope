@@ -23,6 +23,7 @@ from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import is_build_doc
 
+from .grader import PACKAGE_PATH
 from .utils import (
     DATASET,
     DATASET_REVISION,
@@ -84,6 +85,8 @@ build a Python repository from a natural-language specification and an empty pro
   directly, without the upstream editable install step, and scores the outer pytest run's structured results.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
+- The grading image protects the hidden test sources and leaves the official test resources writable. Pytest runs
+  without elevated privileges. It imports the submission in the same Python process as the tests.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
@@ -127,7 +130,7 @@ run_task(TaskConfig(
 ))
 ```
 """,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         subset_list=['default'],
         eval_split='test',
         prompt_template='{question}',
@@ -228,11 +231,19 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             await env.put_dir(root, _WORKSPACE)
 
     async def _collect_workspace(self, env: EnclaveAgentEnvironment) -> str:
+        # Preserve an empty submission for scoring when the package is missing.
+        pack = """
+if [ -d "$2" ] && [ ! -L "$2" ] && [ ! -L "$(dirname "$2")" ]; then
+    tar --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' -czf "$1" -- "$2"
+else
+    tar -czf "$1" --files-from /dev/null
+fi
+"""
         result = await env.exec(
-            ['tar', '--exclude=./start.md', '-czf', _SUBMISSION, '-C', _WORKSPACE, '.'], timeout=120
+            ['bash', '-c', pack, 'bash', _SUBMISSION, str(PACKAGE_PATH)], cwd=_WORKSPACE, timeout=120
         )
         if result.returncode:
-            raise RuntimeError('NL2RepoBench could not archive the agent workspace.')
+            raise RuntimeError('NL2RepoBench could not archive the submitted package.')
         data = await env.read_file(_SUBMISSION, max_bytes=SUBMISSION_LIMIT)
         identifier = uuid4().hex
         artifact = self._artifact(identifier)
