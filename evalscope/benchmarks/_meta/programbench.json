@@ -1,0 +1,129 @@
+{
+  "meta": {
+    "pretty_name": "ProgramBench",
+    "dataset_id": "https://huggingface.co/datasets/programbench/ProgramBench-Tests",
+    "paper_url": "https://arxiv.org/abs/2605.03546",
+    "tags": [
+      "Agent",
+      "Coding"
+    ],
+    "metrics": [
+      "test_pass_rate",
+      "resolved"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\n[ProgramBench](https://github.com/facebookresearch/ProgramBench) evaluates whether an agent can rebuild a program\nfrom its observable behavior and documentation.\n\n## Task Description\n\n- **Task Type**: Cleanroom program reconstruction\n- **Input**: An execute-only reference program and its documentation\n- **Output**: Source files and a `compile.sh` script that builds the replacement executable\n- **Domain**: Command-line and terminal software\n\n## Key Features\n\n- 200 official tasks from ProgramBench 1.2.5.\n- The native Bash agent runs offline. The official evaluator compiles and tests its submission in a separate remote sandbox.\n\n## Evaluation Notes\n\n- `resolved` is the primary metric and measures the share of tasks that pass all scored tests.\n  `test_pass_rate` averages the share of tests passed per task.\n- Install `evalscope[programbench]` and set `TaskConfig.sandbox.engine='e2b'` for official E2B or Aliyun Agent Sandbox.\n  See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#programbench-e2b)\n  to configure the remote grading template.\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "instance_id": {
+        "type": "str",
+        "value": null,
+        "description": "Optional exact official task identifier."
+      },
+      "grader_template": {
+        "type": "str",
+        "value": null,
+        "description": "Remote grading template with a running Docker daemon."
+      },
+      "grader_python": {
+        "type": "str",
+        "value": "python3",
+        "description": "Python executable with the pinned ProgramBench package."
+      },
+      "grader_timeout": {
+        "type": "int",
+        "value": 1800,
+        "description": "Maximum seconds for the grading command."
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "resolved",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 200
+    }
+  },
+  "statistics": {
+    "total_samples": 200,
+    "subset_stats": [
+      {
+        "name": "default",
+        "sample_count": 200,
+        "prompt_length_mean": 657,
+        "prompt_length_min": 657,
+        "prompt_length_max": 657,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 657,
+      "min": 657,
+      "max": 657,
+      "std": null
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-03T21:13:21.343230"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "e3142177",
+          "content": "Reimplement the program independently using its observable behavior and bundled documentation.\n\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\n\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\nfrom your submission without internet access. When your implementation is ready, end with a final response.\n"
+        }
+      ],
+      "target": "",
+      "id": 0,
+      "group_id": 0,
+      "tools": [
+        {
+          "name": "bash",
+          "description": "Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.",
+          "parameters": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute."
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Maximum execution time in seconds (default: 60).",
+                "default": 60
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "instance_id": "abishekvashok__cmatrix.5c082c6"
+      }
+    },
+    "subset": "default",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# ProgramBench\n\n\n## Overview\n\n[ProgramBench](https://github.com/facebookresearch/ProgramBench) evaluates whether an agent can rebuild a program\nfrom its observable behavior and documentation.\n\n## Task Description\n\n- **Task Type**: Cleanroom program reconstruction\n- **Input**: An execute-only reference program and its documentation\n- **Output**: Source files and a `compile.sh` script that builds the replacement executable\n- **Domain**: Command-line and terminal software\n\n## Key Features\n\n- 200 official tasks from ProgramBench 1.2.5.\n- The native Bash agent runs offline. The official evaluator compiles and tests its submission in a separate remote sandbox.\n\n## Evaluation Notes\n\n- `resolved` is the primary metric and measures the share of tasks that pass all scored tests.\n  `test_pass_rate` averages the share of tests passed per task.\n- Install `evalscope[programbench]` and set `TaskConfig.sandbox.engine='e2b'` for official E2B or Aliyun Agent Sandbox.\n  See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#programbench-e2b)\n  to configure the remote grading template.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `programbench` |\n| **Dataset ID** | [ProgramBench-Tests](https://huggingface.co/datasets/programbench/ProgramBench-Tests) |\n| **Paper** | [Paper](https://arxiv.org/abs/2605.03546) |\n| **Tags** | `Agent`, `Coding` |\n| **Metrics** | `test_pass_rate`, `resolved` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 200 |\n| Prompt Length (Mean) | 657 chars |\n| Prompt Length (Min/Max) | 657 / 657 chars |\n\n## Sample Example\n\n**Subset**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"e3142177\",\n      \"content\": \"Reimplement the program independently using its observable behavior and bundled documentation.\\n\\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\\n\\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\\nfrom your submission without internet access. When your implementation is ready, end with a final response.\\n\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"instance_id\": \"abishekvashok__cmatrix.5c082c6\"\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `instance_id` | `str` | `None` | Optional exact official task identifier. |\n| `grader_template` | `str` | `None` | Remote grading template with a running Docker daemon. |\n| `grader_python` | `str` | `python3` | Python executable with the pinned ProgramBench package. |\n| `grader_timeout` | `int` | `1800` | Maximum seconds for the grading command. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets programbench \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":200}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['programbench'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=200,\n    ),\n    dataset_args={\n        'programbench': {\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# ProgramBench\n\n\n## 概述\n\n[ProgramBench](https://github.com/facebookresearch/ProgramBench) 评估智能体能否根据程序的可观测行为和文档重建该程序。\n\n## 任务描述\n\n- **任务类型**：洁净室程序重构\n- **输入**：一个仅可执行的参考程序及其文档\n- **输出**：源文件以及用于构建替代可执行文件的 `compile.sh` 脚本\n- **领域**：命令行和终端软件\n\n## 主要特点\n\n- 包含来自 ProgramBench 1.2.5 的 200 个官方任务。\n- 原生 Bash 智能体离线运行。官方评估器会在单独的远程沙箱中编译并测试其提交内容。\n\n## 评估说明\n\n- `resolved` 是主要指标，用于衡量通过所有评分测试的任务占比。\n  `test_pass_rate` 计算每个任务通过的测试比例的平均值。\n- 安装 `evalscope[programbench]` 并为官方 E2B 或阿里云 Agent Sandbox 设置 `TaskConfig.sandbox.engine='e2b'`。\n  请参阅 [沙箱指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#programbench-e2b)\n  以配置远程评分模板。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `programbench` |\n| **数据集ID** | [ProgramBench-Tests](https://huggingface.co/datasets/programbench/ProgramBench-Tests) |\n| **论文** | [Paper](https://arxiv.org/abs/2605.03546) |\n| **标签** | `Agent`, `Coding` |\n| **指标** | `test_pass_rate`, `resolved` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 200 |\n| 提示词长度（平均值） | 657 字符 |\n| 提示词长度（最小/最大值） | 657 / 657 字符 |\n\n## 样例示例\n\n**子集**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"e3142177\",\n      \"content\": \"Reimplement the program independently using its observable behavior and bundled documentation.\\n\\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\\n\\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\\nfrom your submission without internet access. When your implementation is ready, end with a final response.\\n\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"instance_id\": \"abishekvashok__cmatrix.5c082c6\"\n  }\n}\n```\n\n*注意：为显示目的，部分内容已截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `instance_id` | `str` | `None` | 可选的精确官方任务标识符。 |\n| `grader_template` | `str` | `None` | 带有运行中的 Docker 守护进程的远程评分模板。 |\n| `grader_python` | `str` | `python3` | 带有固定版本 ProgramBench 包的 Python 可执行文件。 |\n| `grader_timeout` | `int` | `1800` | 评分命令的最大秒数。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets programbench \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":200}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['programbench'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=200,\n    ),\n    dataset_args={\n        'programbench': {\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "393d744b630d60a28733a5799a5b833e",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-03T21:13:21.345621",
+  "translation_updated_at": "2026-12-03T21:13:23"
+}

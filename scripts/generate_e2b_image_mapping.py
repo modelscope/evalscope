@@ -17,6 +17,7 @@ DEFAULT_DATASETS = (
     'DeepSWE',
     'SWE-Atlas',
     'Toolathlon',
+    'ProgramBench',
 )
 REQUIRED_COLUMNS = {'源镜像', '转换后镜像', '数据集'}
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / 'evalscope/api/sandbox/e2b_image_mapping.json.gz'

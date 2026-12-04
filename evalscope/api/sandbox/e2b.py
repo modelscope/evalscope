@@ -13,10 +13,10 @@ from pydantic import ValidationError
 from evalscope.utils.argument_utils import get_secret_value
 
 from .compat import validate_e2b_fields
-from .engine import SandboxConfigError, SandboxEngine, get_enclave_types
+from .engine import SandboxConfigError, SandboxEngine, get_enclave_types, resolve_task_engine
 
 if TYPE_CHECKING:
-    from evalscope.config import SandboxTaskConfig
+    from evalscope.config import SandboxTaskConfig, TaskConfig
 
 E2B_IMAGE_MAPPING_FILE = Path(__file__).with_name('e2b_image_mapping.json.gz')
 
@@ -33,6 +33,25 @@ def with_e2b_image_mapping(manager_config: Dict[str, Any]) -> Dict[str, Any]:
     if 'image_mapping' in manager_config:
         return dict(manager_config)
     return {**manager_config, 'image_mapping': load_e2b_image_mapping()}
+
+
+def require_e2b_engine(task_config: 'TaskConfig | None') -> None:
+    """Require a remote image sandbox for pipeline stages that depend on E2B."""
+    if resolve_task_engine(task_config) is not SandboxEngine.E2B:
+        raise SandboxConfigError("This benchmark requires sandbox.enabled=True and sandbox.engine='e2b'.")
+
+
+def resolve_e2b_docker_image(image: str, manager_config: Dict[str, Any]) -> str:
+    """Resolve the same registry image used by the remote sandbox template builder."""
+    from ms_enclave.sandbox.boxes.e2b_connection import E2BConnection
+    from ms_enclave.sandbox.boxes.e2b_template import E2BTemplateResolver
+    from ms_enclave.sandbox.model import E2BSandboxManagerConfig
+
+    config = E2BSandboxManagerConfig.model_validate(with_e2b_image_mapping(manager_config))
+    resolver = E2BTemplateResolver(
+        E2BConnection.from_config(config), config.image_mapping, config.max_concurrent_builds
+    )
+    return resolver.final_image(image)
 
 
 def check_e2b_task_config(sandbox: 'SandboxTaskConfig', *, external_agent: bool) -> None:

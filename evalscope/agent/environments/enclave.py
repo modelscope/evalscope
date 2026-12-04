@@ -325,6 +325,11 @@ class EnclaveAgentEnvironment(AgentEnvironment):
         if not ok:
             raise RuntimeError(f'EnclaveAgentEnvironment.put_dir failed to copy {source_dir} into {target_dir}')
 
+    async def read_file(self, path: str, *, max_bytes: int) -> bytes:
+        """Download a bounded binary file through the owning sandbox manager."""
+        handle = await self._ensure_sandbox()
+        return await handle.read_file(path, max_bytes=max_bytes)
+
     async def close(self) -> None:
         """Release the per-sample sandbox (idempotent)."""
         if self._handle is not None:

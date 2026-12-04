@@ -143,7 +143,7 @@ A template stores the environment a sandbox starts with. When an image is first 
 
 In a test with one SWE-bench image, preparing a new template took about 10–22 seconds, and a new sandbox using an existing template could execute a command in about 1–2 seconds (median); timings vary with the image and network.
 
-Aliyun cannot build templates directly from Docker Hub. EvalScope includes mappings for the SWE-bench and SWE-Atlas images listed below and automatically selects prepared Aliyun images, without converting or uploading images at runtime. Non-Aliyun endpoints do not use this mapping table.
+Aliyun cannot build templates directly from Docker Hub. EvalScope includes mappings for the SWE-bench, SWE-Atlas, and ProgramBench images listed below and automatically selects prepared Aliyun images, without converting or uploading images at runtime. Non-Aliyun endpoints do not use this mapping table.
 
 For custom images without a mapping, prepare a template with the benchmark's dependencies and set `sandbox.default_config.template` to its name or ID. Specifying a template skips image mapping and builds; its environment and resource specifications apply.
 
@@ -154,6 +154,7 @@ For custom images without a mapping, prepare a template with the benchmark's dep
 | SWE-bench Verified, Verified Mini, Lite, and their Agentic variants | Supported | Supported |
 | [SWE-bench Multilingual Agentic](../benchmarks/swe_bench_multilingual_agentic.md), [SWE-bench Pro](../benchmarks/swe_bench_pro.md) | Supported | Supported |
 | [SWE-Atlas QnA](../benchmarks/swe_atlas_qna.md) | Supported | Supported |
+| [ProgramBench](../benchmarks/programbench.md) | Requires a [remote grading template](#programbench-e2b) | Requires a [remote grading template](#programbench-e2b) on the second-generation runtime |
 | [WideSearch](../benchmarks/wide_search.md) | Supported | Supported; selects the `base` template automatically (Python 3.13) |
 | [HumanEval](../benchmarks/humaneval.md), [MBPP](../benchmarks/mbpp.md), [LiveCodeBench](../benchmarks/live_code_bench.md) | Supported | Supported; selects the `base` template automatically (Python 3.13) |
 | [HumanEvalPlus](../benchmarks/humaneval_plus.md), [MBPPPlus](../benchmarks/mbpp_plus.md) | Requires an image or template with NumPy | Requires a template with NumPy |
@@ -163,6 +164,26 @@ For custom images without a mapping, prepare a template with the benchmark's dep
 For custom environments, prepare dependencies, test data and working directories as described in each benchmark's documentation. WideSearch also needs network access to search services and target websites. Use [native agent mode](agent/native.md) for agent evaluations.
 
 [Terminal-Bench 2.0/2.1](../third_party/terminal_bench.md) can also use E2B through Harbor: install `harbor[e2b]` and set `environment_type='e2b'` in the benchmark's `extra_params`.
+
+(programbench-e2b)=
+### Configure the ProgramBench Grader
+
+Install `evalscope[programbench]`. Prepare an x86-64 template on the selected E2B provider with a running Docker daemon,
+`programbench==1.2.5`, and network access to the task image registry and test dependencies. On Aliyun, use the
+second-generation Agent Sandbox runtime for this template.
+
+In the `TaskConfig(...)` example above, use `datasets=['programbench']` and add the following argument. Set
+`grader_python` alongside `grader_template` if ProgramBench uses a Python executable other than `python3`.
+
+```python
+dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+```
+
+The evaluation client can run on ARM. The grader runs Docker in the remote sandbox, and EvalScope saves the submission
+archive and official grading report under `artifacts/programbench` in the run directory.
+For tasks with large test bundles, allow disk space on both the client and grader and set `grader_timeout` and
+`sandbox.default_config.sandbox_timeout` according to the task and your provider's limits.
+Tests with per-case time limits can produce different results on different providers, even for the same submission.
 
 ### Set Concurrency and Sandbox Lifetime
 

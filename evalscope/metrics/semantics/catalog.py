@@ -473,6 +473,8 @@ METRIC_DEFINITIONS['task_completion_score'] = MetricEntry(
 METRIC_DEFINITIONS['full_completion_rate'] = MetricEntry(
     baseline='quality.accuracy.ratio', metric_name='Full Completion Rate'
 )
+METRIC_DEFINITIONS['test_pass_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Test Pass Rate')
+METRIC_DEFINITIONS['resolved'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Resolved Rate')
 METRIC_DEFINITIONS['refusal_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Refusal Rate')
 METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
     baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
