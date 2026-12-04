@@ -1,12 +1,17 @@
 """Tests for native evaluation snapshots, identities, and analysis context."""
 
+import json
 from collections import OrderedDict
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter, MultiChoiceAdapter
 from evalscope.api.filter import build_filter_ensemble
+from evalscope.api.messages import ChatMessage
+from evalscope.api.model import ModelOutput
+from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig, load_task_config_snapshot, parse_task_config
 from evalscope.constants import HubType
 from evalscope.evaluation_versioning import (
@@ -19,6 +24,7 @@ from evalscope.evaluation_versioning import (
     legacy_identity_from_config,
     validate_cached_evaluation_identity,
 )
+from evalscope.models.mockllm import MockLLM
 from evalscope.report import Report, build_analysis_context
 from evalscope.run import run_task
 from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
@@ -351,6 +357,94 @@ def test_native_cache_identity_blocks_mismatched_run_before_snapshot_overwrite(t
         run_task(TaskConfig(**base, use_cache=str(tmp_path), generation_config={'temperature': 0.7}))
 
     assert snapshot_path.read_text() == snapshot
+
+
+@pytest.mark.parametrize(
+    ('source_kind', 'change'),
+    [('directory', 'question'), ('directory', 'answer'), ('file', 'answer'), ('directory', 'order')],
+)
+def test_resume_detects_in_place_local_jsonl_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str, change: str
+) -> None:
+    data = tmp_path / 'data'
+    data.mkdir()
+    path = data / 'example_val.jsonl'
+    fallback = data / 'example.jsonl'
+    rows = [
+        {'question': 'What is one plus one?', 'A': 'two', 'B': 'four', 'answer': 'A'},
+        {'question': 'What is five minus three?', 'A': 'two', 'B': 'four', 'answer': 'A'},
+    ]
+
+    def write_rows() -> None:
+        path.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+
+    calls = []
+
+    def generate(self: MockLLM, input: list[ChatMessage], **kwargs: object) -> ModelOutput:
+        calls.append(input[-1].text)
+        return ModelOutput.from_content(self.model_name, '答案：A')
+
+    monkeypatch.setattr(MockLLM, 'generate', generate)
+    output = tmp_path / 'output'
+    args = {
+        'model': 'local-jsonl-cache-fixture',
+        'eval_type': 'mock_llm',
+        'datasets': ['general_mcq'],
+        'dataset_args': {
+            'general_mcq': {'dataset_id': str(data if source_kind == 'directory' else path), 'subset_list': ['example']}
+        },
+        'no_timestamp': True,
+        'work_dir': str(output),
+        'collect_perf': False,
+    }
+    write_rows()
+    original = run_task(TaskConfig(**args))['general_mcq']
+    assert (original.score, original.num, len(calls)) == (1.0, 2, 2)
+
+    # An unused fallback and an identical rewrite must leave an ordinary resume usable.
+    fallback.write_text(json.dumps({**rows[0], 'answer': 'B'}) + '\n', encoding='utf-8')
+    write_rows()
+    resumed = run_task(TaskConfig(**args, use_cache=str(output)))['general_mcq']
+    assert (resumed.score, resumed.num, len(calls)) == (1.0, 2, 2)
+
+    snapshots = [output / 'configs' / 'task_config.yaml']
+    snapshots.extend((output / 'predictions').rglob('*.jsonl'))
+    snapshots.extend((output / 'reviews').rglob('*.jsonl'))
+    saved = {file: file.read_bytes() for file in snapshots}
+    if change == 'question':
+        rows[0]['question'] = 'How much is two plus two?'
+    elif change == 'order':
+        rows.reverse()
+    else:
+        rows[0]['answer'] = 'B'
+    write_rows()
+    with pytest.raises(ValueError, match='Cached evaluation identity does not match'):
+        run_task(TaskConfig(**args, use_cache=str(output)))
+    assert len(calls) == 2
+    assert {file: file.read_bytes() for file in saved} == saved
+
+    if change == 'answer':
+        # An explicit regrade can reuse the answers to the same questions.
+        rescored = run_task(TaskConfig(**args, use_cache=str(output), rerun_review=True))['general_mcq']
+        assert (rescored.score, rescored.num, len(calls)) == (0.5, 2, 2)
+
+
+def test_resolved_identity_tracks_local_jsonl_few_shot_source(tmp_path: Path) -> None:
+    data = {'question': 'Which answer?', 'A': 'first', 'B': 'second', 'answer': 'A'}
+    row = json.dumps(data) + '\n'
+    (tmp_path / 'default_val.jsonl').write_text(row, encoding='utf-8')
+    examples = tmp_path / 'default_dev.jsonl'
+    examples.write_text(row, encoding='utf-8')
+    config = TaskConfig(
+        datasets=['general_mcq'],
+        dataset_args={'general_mcq': {'local_path': str(tmp_path), 'few_shot_num': 1}},
+    )
+    adapter = get_benchmark('general_mcq', config)
+    before = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+    examples.write_text(json.dumps({**data, 'answer': 'B'}) + '\n', encoding='utf-8')
+    after = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+    version = adapter.benchmark_meta.evaluation_version
+    assert build_benchmark_identity(before, version, config) != build_benchmark_identity(after, version, config)
 
 
 def test_native_rerun_review_records_the_prediction_source(tmp_path) -> None:

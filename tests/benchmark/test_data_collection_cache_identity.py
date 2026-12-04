@@ -67,6 +67,8 @@ def test_child_semantics_change_rejects_old_reviews_before_writes(
 
 
 def test_unchanged_child_semantics_reuses_cache(collection_config: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = Path(collection_config['work_dir']).parent / 'source' / 'example.jsonl'
+    collection_config['dataset_args']['general_mcq'] = {'local_path': str(source)}
     run_task(TaskConfig(**collection_config))
     before = _identity(collection_config)
 
@@ -75,6 +77,8 @@ def test_unchanged_child_semantics_reuses_cache(collection_config: dict, monkeyp
 
     monkeypatch.setattr(MockLLM, 'generate', unexpected_inference)
     changed = copy.deepcopy(collection_config)
+    # The compiled collection already contains its samples.
+    source.write_text(json.dumps({'question': 'Another question', 'A': 'one', 'B': 'two', 'answer': 'B'}) + '\n')
     # Unused member configuration and transport concurrency must not invalidate this collection.
     changed['dataset_args']['general_qa'] = {'prompt_template': 'unused'}
     run_task(TaskConfig(**changed, use_cache=changed['work_dir'], eval_batch_size=8))
@@ -173,5 +177,6 @@ def test_ordinary_adapter_identity_does_not_load_data(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(adapter, 'load_dataset', unexpected_load)
     spec = ResolvedBenchmarkSpec.from_adapter(adapter, config)
-    assert spec == ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    expected = ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    assert spec == expected.model_copy(update={'answer_parser_version': adapter.answer_parser_version})
     assert not spec.dependencies

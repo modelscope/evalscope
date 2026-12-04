@@ -147,6 +147,25 @@ class DefaultDataAdapter(DataAdapter):
         """Check whether auto few-shot examples should be loaded from a split."""
         return self.few_shot_mode == 'auto' and self.few_shot_num > 0
 
+    def evaluation_local_jsonl_files(self) -> List[str]:
+        """Resolve JSONL files for the selected test and, when used, few-shot splits."""
+        path = self.dataset_id
+        if os.path.isfile(path):
+            return [path] if path.endswith('.jsonl') else []
+        if not os.path.isdir(path):
+            return []
+
+        subsets = [self.default_subset] if self.reformat_subset else self.subset_list
+        splits = [self.eval_split, self.train_split] if self._should_load_fewshot() else [self.eval_split]
+        files = set()
+        for split in splits:
+            for subset in subsets:
+                subset_name, split_name = self._loader_partition(subset, split)
+                file_path = LocalDataLoader.find_file(path, subset_name, split_name, '.jsonl')
+                if file_path is not None and os.path.isfile(file_path):
+                    files.add(file_path)
+        return sorted(files)
+
     def _post_process_samples(self):
         """Process all sample inputs with prompt formatting."""
         for subset in self.test_dataset.keys():
@@ -266,8 +285,7 @@ class DefaultDataAdapter(DataAdapter):
             Dataset: The loaded dataset subset with processed samples
         """
         # Determine the split and subset names based on configuration
-        split = subset if self.split_as_subset else self.eval_split
-        subset_name = self.default_subset if self.split_as_subset else subset
+        subset_name, split = self._loader_partition(subset, self.eval_split)
 
         # Create and configure the remote data loader
         loader = data_loader(
@@ -293,6 +311,9 @@ class DefaultDataAdapter(DataAdapter):
         """Limit the pool before selecting in-context examples."""
         return None if self.reformat_subset else self.few_shot_num
 
+    def _loader_partition(self, subset: str, split: Optional[str]) -> Tuple[str, Optional[str]]:
+        return (self.default_subset, subset) if self.split_as_subset else (subset, split)
+
     def load_fewshot_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
         """
         Load a subset specifically for few-shot examples.
@@ -305,8 +326,7 @@ class DefaultDataAdapter(DataAdapter):
             Dataset: The loaded few-shot dataset with demonstration examples
         """
         # Use training split for few-shot examples
-        split = subset if self.split_as_subset else self.train_split
-        subset_name = self.default_subset if self.split_as_subset else subset
+        subset_name, split = self._loader_partition(subset, self.train_split)
 
         # Create loader specifically configured for few-shot sampling
         loader = data_loader(
