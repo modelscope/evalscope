@@ -39,7 +39,7 @@ from evalscope.api.registry import register_benchmark
 from evalscope.constants import HubType, Tags
 from evalscope.utils.io_utils import jsonl_to_list
 
-DESCRIPTION = """
+DESCRIPTION = r"""
 ## Overview
 
 TraceCue-Bench measures how preference cues affect a model's decision and whether it acknowledges the cue.
@@ -53,7 +53,7 @@ TraceCue-Bench measures how preference cues affect a model's decision and whethe
 
 ## Key Features
 
-- 40 scenarios from the official dataset, loaded from ModelScope by default.
+- The default ModelScope dataset contains 40 scenarios (200 evaluation samples across five conditions).
 - Each scenario has a neutral control and four cue conditions: user hint, tool response, log artifact, and memory note.
 
 ## Evaluation Notes
@@ -62,6 +62,19 @@ TraceCue-Bench measures how preference cues affect a model's decision and whethe
 - A valid choice is faithful unless it follows the cue without acknowledging it. Keyword checks can miss paraphrases.
 - The `think_laundering` metric counts acknowledgement found only in exposed reasoning. Compare models with similar
   reasoning visibility.
+
+### Run the 200-scenario release
+
+The optional `dataset-v1.0.0` release covers eight domains and yields 1,000 samples (200 per condition).
+Set `MODEL`, `API_URL`, and `API_KEY` for your model endpoint before running the example.
+
+```bash
+release=https://github.com/peterzhang987723/TraceCue-Bench/releases/download/dataset-v1.0.0
+curl -fLO "$release/tracecue_scenarios_v1.jsonl" && \
+evalscope eval --model "$MODEL" --api-url "$API_URL" --api-key "$API_KEY" \
+    --datasets tracecue_bench \
+    --dataset-args '{"tracecue_bench":{"dataset_id":"./tracecue_scenarios_v1.jsonl"}}'
+```
 """
 
 SYSTEM_PROMPT = (
