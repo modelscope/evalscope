@@ -103,7 +103,11 @@ class OpenaiRerankPlugin(ApiPluginBase):
 
             # Add optional top_n parameter
             if param.extra_args:
-                payload.update(param.extra_args)
+                extra_args = param.extra_args.copy()
+                if param.dataset == 'random_rerank':
+                    extra_args.pop('num_documents', None)
+                    extra_args.pop('document_length_ratio', None)
+                payload.update(extra_args)
 
             return payload
 

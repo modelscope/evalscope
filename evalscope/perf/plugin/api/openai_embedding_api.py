@@ -94,7 +94,10 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
 
             # Add optional parameters if specified
             if param.extra_args:
-                payload.update(param.extra_args)
+                extra_args = param.extra_args.copy()
+                if param.dataset in ('embedding_batch', 'random_embedding_batch'):
+                    extra_args.pop('batch_size', None)
+                payload.update(extra_args)
 
             return payload
 
