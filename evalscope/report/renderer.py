@@ -385,11 +385,14 @@ def gen_html_report_file(
             for metric in rpt.metrics:
                 semantics = metric.semantics
                 is_diagnostic = semantics is not None and semantics.kind is MetricKind.DIAGNOSTIC
+                has_named_subsets = any(
+                    sub.name != ReportKey.overall_score for cat in metric.categories for sub in cat.subsets
+                )
                 for cat in metric.categories:
                     # Category name is stored as a tuple; join for display
                     cat_display = ' / '.join(cat.name) if cat.name else ''
                     for sub in cat.subsets:
-                        if sub.name == ReportKey.overall_score:
+                        if has_named_subsets and sub.name == ReportKey.overall_score:
                             continue
                         row = dict(
                             subset=sub.name,

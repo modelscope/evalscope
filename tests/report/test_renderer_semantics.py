@@ -23,6 +23,11 @@ def test_html_uses_semantic_labels_values_and_raw_name_tooltips(
                     'name': 'test',
                     'score': 0.8567,
                     'num': 10,
+                }, {
+                    'name': 'OVERALL',
+                    'score': 0.8567,
+                    'num': 10,
+                    'is_aggregate': True,
                 }],
             }],
         }],
@@ -38,3 +43,4 @@ def test_html_uses_semantic_labels_values_and_raw_name_tooltips(
     assert 'title="accuracy:mean">Accuracy ↑</span>' in html
     assert '<span class="score-pill" data-score="0.8567">85.7%</span>' in html
     assert '<td class="score-cell">85.7%</td>' in html
+    assert '<td>OVERALL</td>' not in html
