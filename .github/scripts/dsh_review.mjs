@@ -3,13 +3,17 @@ import { createHash } from 'node:crypto';
 import { accessSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { startReplayApi } from './dsh_review_replay.mjs';
+
 const action = resolve('.dsh-action');
 const entrypoint = join(action, 'dist/index.js');
 const upstreamDigest = '149636796b47bd9749cbb18ae0f10c3c71f25a4b9ba38d8f2d75ff9636027d81';
 const review = join(process.env.RUNNER_TEMP, 'evalscope-review');
 const workspace = join(review, 'workspace');
 const { GH_TOKEN, PR_REVIEW_API_KEY, PR_REVIEW_MODEL, PR_REVIEW_REASONING_EFFORT, ...environment } = process.env;
-if (!GH_TOKEN || !PR_REVIEW_API_KEY || !PR_REVIEW_MODEL) {
+const replay = process.argv[2] === '--replay';
+const githubToken = replay ? 'offline-replay' : GH_TOKEN;
+if (!githubToken || !PR_REVIEW_API_KEY || !PR_REVIEW_MODEL) {
   throw new Error('AI review requires the configured model and credentials.');
 }
 const eventPath = join(review, 'pull-request.json');
@@ -138,7 +142,12 @@ source = replaceOnce(
     'const selection={candidates:u.findings.length,severities:g.map(({finding})=>finding.severity)};' +
     'console.log("EvalScope finding selection",JSON.stringify({...selection,filtered,duplicatesOrLimit:eligible.size-g.length}));' +
     'await (await import("node:fs/promises")).writeFile(process.env.EVALSCOPE_DSH_FINDINGS_PATH,' +
-    'JSON.stringify({...selection,notes}));let A=0',
+    'JSON.stringify({...selection,notes}));' +
+    'if(process.env.EVALSCOPE_DSH_REPLAY_API){' +
+      'await (await import("node:fs/promises")).writeFile(process.env.EVALSCOPE_DSH_REPLAY_RESULT,' +
+      'JSON.stringify({summary:u.summary,candidates:u.findings,selected:g}));' +
+      'return{selected:g.length,inlinePublished:0,inlineUpdated:0,duplicatesSkipped:0,summaryOnly:g.length,failures:[]}}' +
+    'let A=0',
 );
 // Use the same explicit severity names in inline and summary-only headings.
 source = replaceOnce(
@@ -159,7 +168,15 @@ source = replaceOnce(
   'await(0,Wi.kv)(a,{owner:c.owner,repo:c.repo,issueNumber:c.pullNumber},c.expectedAuthorId,"summary",k.body)',
   'await (await import("node:fs/promises")).writeFile(process.env.EVALSCOPE_DSH_SUMMARY_PATH,k.body,"utf8")',
 );
+if (replay) {
+  source = replaceOnce(
+    source,
+    'userAgent:"dsh-action/0.2"',
+    'userAgent:"dsh-action/0.2",baseUrl:process.env.EVALSCOPE_DSH_REPLAY_API',
+  );
+}
 writeFileSync(entrypoint, source);
+const replayApi = replay ? await startReplayApi(join(review, 'github-fixture.json')) : undefined;
 
 const inputs = {
   'allow-write': 'false',
@@ -169,7 +186,7 @@ const inputs = {
   'deepseek-api-key': PR_REVIEW_API_KEY,
   diagnostics: 'basic',
   'exclude-comments-by-actor': 'github-actions[bot]',
-  'github-token': GH_TOKEN,
+  'github-token': githubToken,
   'max-findings': '100',
   model: PR_REVIEW_MODEL,
   'permission-profile': 'custom',
@@ -184,6 +201,9 @@ const run = spawn(process.execPath, [entrypoint], {
   env: {
     ...environment,
     ...actionInputs,
+    EVALSCOPE_DSH_REPLAY_API: replayApi?.url ?? '',
+    EVALSCOPE_DSH_REPLAY_RESULT: join(review, 'replay-result.json'),
+    ...(replayApi === undefined ? {} : { GITHUB_API_URL: replayApi.url, GITHUB_TOKEN: githubToken }),
     EVALSCOPE_DSH_SUMMARY_PATH: join(review, 'dsh-summary.md'),
     EVALSCOPE_DSH_FINDINGS_PATH: join(review, 'dsh-findings.json'),
     EVALSCOPE_DSH_WORKSPACE: workspace,
@@ -197,8 +217,14 @@ const run = spawn(process.execPath, [entrypoint], {
   },
   stdio: 'inherit',
 });
-run.on('error', (error) => { throw error; });
+run.on('error', (error) => {
+  replayApi?.close();
+  throw error;
+});
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => run.kill(signal));
 }
-run.on('exit', (code) => { process.exitCode = code ?? 1; });
+run.on('exit', (code) => {
+  replayApi?.close();
+  process.exitCode = code ?? 1;
+});

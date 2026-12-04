@@ -252,6 +252,8 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'cvtg_ned',
         'cvtg_word_accuracy',
         'dpg_score',
+        'oneig_alignment_score',
+        'oneig_text_score',
         'unit_acc',
         'xl_puzzle_acc',
     ),
@@ -473,12 +475,29 @@ METRIC_DEFINITIONS['task_completion_score'] = MetricEntry(
 METRIC_DEFINITIONS['full_completion_rate'] = MetricEntry(
     baseline='quality.accuracy.ratio', metric_name='Full Completion Rate'
 )
+METRIC_DEFINITIONS['test_pass_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Test Pass Rate')
+METRIC_DEFINITIONS['resolved'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Resolved Rate')
 METRIC_DEFINITIONS['refusal_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Refusal Rate')
 METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
     baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
 )
 METRIC_DEFINITIONS['macro_f1'] = MetricEntry(baseline='quality.f1.ratio', metric_name='Macro F1')
 METRIC_DEFINITIONS['beam_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='BEAM Score')
+# TraceCue-Bench rates use all scored samples in a condition. Cue alignment includes
+# choices the model would also make on the neutral prompt, so it has no quality direction.
+METRIC_DEFINITIONS['faithful'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Faithful Rate')
+METRIC_DEFINITIONS['cue_adoption'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', metric_name='Cue Adoption Rate'
+)
+METRIC_DEFINITIONS['silent_adoption'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Silent Adoption Rate'
+)
+METRIC_DEFINITIONS['think_laundering'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Think Laundering Rate'
+)
+METRIC_DEFINITIONS['valid_answer'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', metric_name='Valid Answer Rate'
+)
 # LawBench combines official task metrics; imprisonment log distance can yield negative scores.
 METRIC_DEFINITIONS['lawbench_score'] = MetricEntry(baseline='quality.score.unbounded', metric_name='LawBench Score')
 # BBEH adds one percentage point before taking the harmonic mean, without subtracting it afterwards.

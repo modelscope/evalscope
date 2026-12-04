@@ -15,6 +15,7 @@ import ErrorAlert from '@/components/ui/ErrorAlert'
 import PerfChartGroup from '@/components/perf/PerfChartGroup'
 import PerfRunsTab from '@/components/perf/PerfRunsTab'
 import { LATENCY_CHARTS, THROUGHPUT_CHARTS, perfRunMode } from '@/domain/perf/charts'
+import { summaryMetricLabel } from '@/domain/perf/summary'
 import { formatTimestamp } from '@/utils/formatUtils'
 import { resolveProvider } from '@/domain/perf/providerResolution'
 import { formatMetric } from '@/domain/metric'
@@ -56,7 +57,7 @@ function SummaryTable({ columns, rows, t }: { columns: SummaryColumn[]; rows: Su
                 key={c.key}
                 className="type-table-xs px-3 py-2 text-right first:text-left whitespace-nowrap border-b border-[var(--border)]"
               >
-                {c.label}
+                {summaryMetricLabel(c.key, c.label, t)}
               </th>
             ))}
           </tr>

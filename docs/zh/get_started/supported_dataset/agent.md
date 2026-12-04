@@ -28,6 +28,7 @@
 | `minimax_verifier` | [MiniMax-Vendor-Verifier](../../benchmarks/minimax_verifier.md) | `Agent`, `FunctionCalling` |
 | `miniwob` | [MiniWoB](../../benchmarks/miniwob.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `officeqa` | [OfficeQA](../../benchmarks/officeqa.md) | `Agent`, `Knowledge`, `QA` |
+| `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
 | `project_eval` | [Project Eval](../../benchmarks/project_eval.md) | `Agent` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
 | `skillsbench` | [SkillsBench](../../benchmarks/skillsbench.md) | `Agent`, `MultiTurn` |
@@ -74,6 +75,7 @@
 ../../benchmarks/minimax_verifier.md
 ../../benchmarks/miniwob.md
 ../../benchmarks/officeqa.md
+../../benchmarks/programbench.md
 ../../benchmarks/project_eval.md
 ../../benchmarks/researchrubrics.md
 ../../benchmarks/skillsbench.md

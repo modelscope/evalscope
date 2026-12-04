@@ -359,6 +359,9 @@ def _canonicalize_generation_config(config: Any) -> Any:
 def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     """Include composite semantics while preserving existing fingerprints for ordinary benchmarks."""
     payload = spec.model_dump(mode='json', exclude={'dependencies'})
+    if spec.filters and len(spec.filters) > 1:
+        # Filter pipelines run in insertion order, which canonical JSON would discard for mappings.
+        payload['filters'] = [[name, args] for name, args in payload['filters'].items()]
     if payload['answer_parser_version'] is None:
         del payload['answer_parser_version']
     if spec.dependencies:

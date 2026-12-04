@@ -108,6 +108,33 @@ class SandboxHandle:
         sandbox_id = self._sandbox_id
         return await self._service._run(self._manager.put_dir(sandbox_id, source_dir, target_dir))
 
+    async def read_file(self, path: str, *, max_bytes: int) -> bytes:
+        """Transfer a bounded binary artifact from an active E2B sandbox."""
+        sandbox_id = self._sandbox_id
+        if sandbox_id is None:
+            raise RuntimeError('SandboxHandle already closed')
+
+        from ms_enclave.sandbox.manager import E2BSandboxManager
+
+        if not isinstance(self._manager, E2BSandboxManager):
+            raise NotImplementedError('Binary artifact downloads require an E2B sandbox.')
+
+        async def read() -> bytes:
+            sandbox = await self._manager.get_sandbox(sandbox_id)
+            if sandbox is None:
+                raise RuntimeError('Sandbox no longer exists')
+            remote = await sandbox.get_execution_context()
+            user = sandbox.config.user
+            data = bytearray()
+            async with await remote.files.read(path, format='stream', user=user, request_timeout=120) as stream:
+                async for chunk in stream:
+                    if len(data) + len(chunk) > max_bytes:
+                        raise ValueError(f'Sandbox file exceeds the {max_bytes}-byte limit.')
+                    data.extend(chunk)
+            return bytes(data)
+
+        return await self._service._run(read())
+
     async def close(self) -> None:
         if self._sandbox_id is None:
             return

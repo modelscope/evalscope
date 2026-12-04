@@ -469,7 +469,7 @@ In addition to the Performance Overview and Per-Request Metrics tables, multi-tu
 
 ### Per-Trace Metrics
 
-Per-conversation (trace) metrics, aggregated as mean / p50 / p90 / p99 / max across all completed conversations:
+Per-conversation (trace) metrics are aggregated as mean / p50 / p90 / p99 / max across successfully completed conversations. Turns from failed conversations still count towards per-request metrics.
 
 | Column | Meaning | Where to look when it's off |
 |---|---|---|
@@ -480,7 +480,7 @@ Per-conversation (trace) metrics, aggregated as mean / p50 / p90 / p99 / max acr
 | **Cache Hit Rate (%)** | `sum(cached_tokens) / sum(prompt_tokens)`; includes turn 1 (contributes 0 to numerator but counts in denominator) | Low → server prefix cache isn't enabled or evicts too aggressively |
 | **Eligible Cache Hit Rate (%)** | Denominator only counts the theoretically cacheable prefix, excluding turn 1 and the current turn's new content | Both this and Cache Hit Rate low → cache off; this high but Cache Hit low → cache enabled but capacity-bound |
 
-Also outputs `trace_summary.json` to the results directory.
+The results directory contains `trace_summary.json` when at least one measured conversation completed successfully.
 
 ```{note}
 When using the `/v1/chat/completions` endpoint, the chat template adds 10-50 extra tokens per turn (role markers, special tokens, etc.), causing Cache Hit Rate to be 2-3pp lower than raw completions. This is expected behaviour.

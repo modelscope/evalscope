@@ -187,7 +187,7 @@ def test_bundled_mapping_injection() -> None:
     load_e2b_image_mapping.cache_clear()
     original = {'api_key': 'placeholder'}
     first, second = with_e2b_image_mapping(original), with_e2b_image_mapping(original)
-    assert len(first['image_mapping']) == 3518
+    assert len(first['image_mapping']) == 3718
     assert first['image_mapping'] is second['image_mapping']
     assert load_e2b_image_mapping.cache_info().misses == 1
     assert original == {'api_key': 'placeholder'}
@@ -380,7 +380,7 @@ def test_e2b_service_mapping_and_shutdown(monkeypatch: pytest.MonkeyPatch) -> No
     async def run():
         first = await service._get_or_create_manager(SandboxEngine.E2B, original)
         second = await service._get_or_create_manager(SandboxEngine.E2B, original)
-        assert first is second and len(first.config.image_mapping) == 3518
+        assert first is second and first.config.image_mapping == load_e2b_image_mapping()
         assert 'image_mapping' not in str(service._managers.keys())
     from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
     try:
