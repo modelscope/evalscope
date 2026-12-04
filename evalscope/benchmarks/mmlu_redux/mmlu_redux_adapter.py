@@ -73,8 +73,12 @@ SUBJECT_MAPPING = {
 SUBSET_LIST = list(SUBJECT_MAPPING.keys())
 
 
-def _corrected_targets(annotation: str, choices: list[str], *, multiple: bool) -> list[str]:
+def _corrected_targets(annotation: Any, choices: list[str], *, multiple: bool) -> list[str]:
     labels = 'ABCD'[: len(choices)]
+    # Arrow stores some integer corrections as floats.
+    if isinstance(annotation, float) and annotation.is_integer() and 0 <= annotation < len(labels):
+        annotation = int(annotation)
+    annotation = str(annotation).strip() if annotation is not None else ''
     parts = [annotation]
     if multiple and annotation not in choices:
         if annotation.startswith('(') and annotation.endswith(')'):
@@ -157,14 +161,14 @@ class MMLUReduxAdapter(MultiChoiceAdapter):
         original = int(record['answer'])
         target = ['ABCD'[original]]
         correct_answer = record.get('correct_answer')
-        annotation = str(correct_answer).strip() if correct_answer is not None else ''
         if error_type == 'no_correct_answer':
+            annotation = str(correct_answer).strip() if correct_answer is not None else ''
             if not annotation:
                 return []
             choices = list(choices)
             choices[original] = annotation
         elif error_type in ('wrong_groundtruth', 'multiple_correct_answers'):
-            target = _corrected_targets(annotation, choices, multiple=error_type == 'multiple_correct_answers')
+            target = _corrected_targets(correct_answer, choices, multiple=error_type == 'multiple_correct_answers')
             if not target:
                 return []
 
