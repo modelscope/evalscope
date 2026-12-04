@@ -93,6 +93,9 @@ def get_data_frame(
     flatten_categories: bool = True,
     add_overall_metric: bool = False,
 ) -> pd.DataFrame:
+    if not report_list:
+        return pd.DataFrame()
+
     tables = []
     for report in report_list:
         df = report.to_dataframe(
