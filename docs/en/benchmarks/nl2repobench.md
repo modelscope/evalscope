@@ -16,7 +16,7 @@ build a Python repository from a natural-language specification and an empty pro
 ## Key Features
 
 - The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
-  upstream tasks. Use `extra_params.instance_id` to run one of the three repositories.
+  upstream tasks. Each repository is a named subset with its own prediction cache.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
@@ -56,15 +56,23 @@ build a Python repository from a natural-language specification and an empty pro
 | Prompt Length (Mean) | 263.33 chars |
 | Prompt Length (Min/Max) | 259 / 266 chars |
 
+**Per-Subset Statistics:**
+
+| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |
+|--------|---------|-------------|------------|------------|
+| `aiofiles` | 1 | 265 | 265 | 265 |
+| `justext` | 1 | 259 | 259 | 259 |
+| `python-slugify` | 1 | 266 | 266 | 266 |
+
 ## Sample Example
 
-**Subset**: `default`
+**Subset**: `aiofiles`
 
 ```json
 {
   "input": [
     {
-      "id": "5d538a62",
+      "id": "7cb3f070",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],
@@ -93,6 +101,7 @@ build a Python repository from a natural-language specification and an empty pro
       }
     }
   ],
+  "subset_key": "aiofiles",
   "metadata": {
     "instance_id": "aiofiles"
   }
@@ -110,7 +119,7 @@ build a Python repository from a natural-language specification and an empty pro
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `instance_id` | `str` | `None` | Select one repository from the pilot. |
+| `instance_id` | `str` | `None` | Legacy alias for selecting one subset. |
 | `agent_template` | `str` | `base` | Clean E2B Python agent template. |
 | `grader_template` | `str` | `None` | E2B template with a running Docker daemon. |
 | `grader_timeout` | `int` | `600` | Time limit in seconds for the hidden pytest run and for pulling the image. |
@@ -118,6 +127,7 @@ build a Python repository from a natural-language specification and an empty pro
 ## Usage
 
 Set `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.
+Use `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.
 
 ### Using CLI
 
@@ -131,7 +141,7 @@ evalscope eval \
     --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
-    --limit 3
+    --limit 1
 ```
 
 ### Using Python
@@ -150,6 +160,6 @@ run_task(TaskConfig(
     dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
-    limit=3,
+    limit=1,
 ))
 ```

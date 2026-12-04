@@ -12,11 +12,14 @@ from urllib.error import URLError
 import pytest
 
 from evalscope.api.evaluator import TaskState
+from evalscope.api.evaluator.cache import CacheManager
 from evalscope.api.metric import MetricUnavailableError
+from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.nl2repobench import grader, nl2repobench_adapter, utils
 from evalscope.config import TaskConfig
 from evalscope.utils.doc_utils.readme_generator import generate_readme_from_dict
+from evalscope.utils.io_utils import OutputsStructure
 
 
 def test_pinned_specification_falls_back_after_download_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,7 +45,8 @@ def test_pinned_specification_falls_back_after_download_failure(monkeypatch: pyt
         utils._load_upstream_archive.cache_clear()
 
 
-def test_load_and_score(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.fixture
+def pinned_index(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [
         {
             'instance_id': name,
@@ -54,10 +58,14 @@ def test_load_and_score(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setattr(
         nl2repobench_adapter.DatasetHub, 'load', lambda *args, **kwargs: nullcontext([{'instance_id': 'other'}, *rows])
     )
+
+
+def test_load_and_score(pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     adapter = get_benchmark('nl2repobench')
     dataset, _ = adapter.load()
-    assert [sample.metadata['instance_id'] for sample in dataset['default']] == list(utils.TASKS)
-    sample = dataset['default'][-1]
+    assert list(dataset.keys()) == list(utils.TASKS)
+    assert all(subset[0].metadata['instance_id'] == name for name, subset in dataset.items())
+    sample, = dataset['python-slugify']
     expected = utils.TASKS['python-slugify'].expected_tests
     assert 'under slugify' in sample.input
     assert [tool.name for tool in sample.tools] == ['bash']
@@ -84,6 +92,34 @@ def test_load_and_score(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     grade.side_effect = RuntimeError('grading sandbox unavailable')
     with pytest.raises(MetricUnavailableError, match='grading sandbox unavailable'):
         adapter.match_score(identifier, identifier, '', task_state)
+
+
+@pytest.mark.parametrize('legacy_selector', [False, True])
+def test_review_cache_stays_with_selected_repository(
+    pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, legacy_selector: bool
+) -> None:
+    monkeypatch.setattr(nl2repobench_adapter.NL2RepoBenchAdapter, '_validate_runtime', Mock())
+    full, _ = get_benchmark('nl2repobench', TaskConfig(limit=1, repeats=2)).load()
+    cache = CacheManager(OutputsStructure(str(tmp_path)), 'mock-model', 'nl2repobench')
+    for name, subset in full.items():
+        assert [sample.id for sample in subset] == [0, 1]
+        for sample in subset:
+            output = ModelOutput.from_content(model='mock-model', content=f'{name}-{sample.id}')
+            state = TaskState('mock-model', sample, output=output)
+            cache.save_prediction_cache(name, state)
+            if name == 'aiofiles':
+                cache.save_prediction_cache('default', state)
+    cache.close()
+
+    selected_task = 'python-slugify'
+    selection = {'extra_params': {'instance_id': selected_task}} if legacy_selector else {'subset_list': [selected_task]}
+    config = TaskConfig(limit=1, repeats=2, rerun_review=True, dataset_args={'nl2repobench': selection})
+    selected, _ = get_benchmark('nl2repobench', config).load()
+    assert list(selected.keys()) == [selected_task]
+    restored, remaining = cache.filter_prediction_cache(selected_task, selected[selected_task])
+    assert len(remaining) == 0
+    assert [state.metadata['instance_id'] for state in restored] == [selected_task] * 2
+    assert [state.output.completion for state in restored] == [f'{selected_task}-0', f'{selected_task}-1']
 
 
 def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> None:

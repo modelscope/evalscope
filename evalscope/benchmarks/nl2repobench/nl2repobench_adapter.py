@@ -1,6 +1,7 @@
 """Run the NL2RepoBench Python repository generation pilot."""
 
 import re
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -11,7 +12,7 @@ from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
 from evalscope.api.agent import NativeAgentConfig, run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
-from evalscope.api.dataset import DataLoader, Dataset, DatasetHub, Sample, build_dataset_from_records
+from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
 from evalscope.api.evaluator import InferenceResult, TaskState
 from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
@@ -73,7 +74,7 @@ build a Python repository from a natural-language specification and an empty pro
 ## Key Features
 
 - The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
-  upstream tasks. Use `extra_params.instance_id` to run one of the three repositories.
+  upstream tasks. Each repository is a named subset with its own prediction cache.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
@@ -94,6 +95,7 @@ build a Python repository from a natural-language specification and an empty pro
 ## Usage
 
 Set `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.
+Use `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.
 
 ### Using CLI
 
@@ -107,7 +109,7 @@ evalscope eval \
     --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
-    --limit 3
+    --limit 1
 ```
 
 ### Using Python
@@ -126,12 +128,12 @@ run_task(TaskConfig(
     dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
-    limit=3,
+    limit=1,
 ))
 ```
 """,
-        evaluation_version='v1.2',
-        subset_list=['default'],
+        evaluation_version='v1.3',
+        subset_list=list(TASKS),
         eval_split='test',
         prompt_template='{question}',
         few_shot_num=0,
@@ -140,7 +142,7 @@ run_task(TaskConfig(
         primary_metric='test_pass_rate',
         aggregation='mean',
         extra_params={
-            'instance_id': {'type': 'str', 'value': None, 'description': 'Select one repository from the pilot.'},
+            'instance_id': {'type': 'str', 'value': None, 'description': 'Legacy alias for selecting one subset.'},
             'agent_template': {'type': 'str', 'value': 'base', 'description': 'Clean E2B Python agent template.'},
             'grader_template': {
                 'type': 'str',
@@ -160,12 +162,29 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
 
     max_steps_default = 300
 
-    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
-        """Select supported repositories before applying limit, repeats and sample conversion."""
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.reformat_subset = True
+        if self.subset_list == ['default']:
+            self.subset_list = list(TASKS)
         selection = self.extra_params['instance_id']
-        if selection is not None and selection not in TASKS:
-            raise ValueError(f'Unsupported NL2RepoBench repository {selection!r}. Choose from {", ".join(TASKS)}.')
-        requested = (selection,) if selection is not None else tuple(TASKS)
+        if selection is not None:
+            if self.subset_list not in (list(TASKS), [selection]):
+                raise ValueError('Select NL2RepoBench repositories through subset_list or the legacy instance_id.')
+            self.subset_list = [selection]
+        unsupported = set(self.subset_list) - TASKS.keys()
+        if unsupported:
+            raise ValueError(f'Unsupported NL2RepoBench subsets: {", ".join(sorted(unsupported))}.')
+
+    def load_subsets(self, load_func: Callable[[str], Dataset], is_fewshot: bool = False) -> DatasetDict:
+        """Reformat the index into repository subsets, including config-free metadata inspection."""
+        if self._task_config is None:
+            return DatasetDict.from_dataset(load_func(self.default_subset), subset_list=self.subset_list)
+        return super().load_subsets(load_func, is_fewshot=is_fewshot)
+
+    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
+        """Load the shared index before EvalScope applies per-repository limits and repeats."""
+        requested = self.subset_list
         if self._task_config is not None and not is_build_doc():
             self._validate_runtime()
         hub = DatasetHub(
@@ -191,8 +210,8 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             self.record_to_sample,
             name=subset,
             location=self.dataset_id,
-            limit=getattr(self._task_config, 'limit', None),
-            repeats=getattr(self._task_config, 'repeats', 1),
+            limit=None,
+            repeats=1,
             shuffle=self.shuffle,
             seed=getattr(self._task_config, 'seed', None),
             filter_func=self.sample_filter,
@@ -226,6 +245,7 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
         return Sample(
             input=_TASK_PROMPT.format(instance_id=instance_id, package=task.package),
             target='',
+            subset_key=instance_id,
             tools=[BASH_TOOL_INFO],
             metadata={'instance_id': instance_id},
         )
