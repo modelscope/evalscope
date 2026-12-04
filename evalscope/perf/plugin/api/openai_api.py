@@ -73,8 +73,7 @@ class OpenaiPlugin(DefaultApiPlugin):
             else:
                 query = json.loads(param.query_template)
 
-            # replace template messages with input messages.
-            query['messages'] = messages
+            query['messages'] = self._render_template_messages(query.get('messages'), messages)
         elif isinstance(messages, dict):
             # A complete request body (e.g. a line_by_line JSON object). Honor the
             # user-provided fields and only fill in generation params that are
@@ -85,6 +84,28 @@ class OpenaiPlugin(DefaultApiPlugin):
         else:
             query = {'messages': messages}
         return self.__compose_query_from_parameter(query, param)
+
+    @staticmethod
+    def _render_template_messages(
+        template_messages: Any, messages: Union[List[Dict], str, List[int], Dict]
+    ) -> Union[List[Dict], str, List[int], Dict]:
+        # A single text user message supplies the prompt without discarding conversation history.
+        if not isinstance(template_messages, list) or not isinstance(messages, list) or len(messages) != 1:
+            return messages
+        user_message = messages[0]
+        if not isinstance(user_message, dict) or user_message.get('role') != 'user':
+            return messages
+        prompt = user_message.get('content')
+        if not isinstance(prompt, str):
+            return messages
+
+        substituted = False
+        for message in template_messages:
+            content = message.get('content') if isinstance(message, dict) else None
+            if isinstance(content, str) and '%p' in content:
+                message['content'] = content.replace('%p', prompt)
+                substituted = True
+        return template_messages if substituted else messages
 
     def _messages_to_token_ids(self, messages: Union[List[Dict], str, List[int]], param: Arguments) -> List[int]:
         """Convert messages / plain text / existing token IDs to a flat token-ID list.
