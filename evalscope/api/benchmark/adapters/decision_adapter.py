@@ -7,7 +7,7 @@ from evalscope.api.dataset import DatasetDict, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser
 from evalscope.api.metric import AggScore, MetricSelector, MetricUnavailableError, SampleScore, Score
-from evalscope.api.metric.decision import PROBABILITY_MEAN_METRICS, decision_score, read_decision_answer
+from evalscope.api.metric.decision import DECISION_MEAN_LOSSES, decision_score, read_decision_answer
 from evalscope.api.model import Model
 from evalscope.api.model.decision import DECISION_EVAL_TYPES, DecisionInput
 from evalscope.api.registry import get_aggregation
@@ -112,8 +112,8 @@ class DecisionAdapter(DefaultDataAdapter):
 
     @property
     def primary_metric(self) -> MetricSelector | None:
-        """Accept selectors saved when mixed-kind subsets labelled probability means as decision."""
+        """Accept loss selectors saved when mixed-kind subsets labelled their means as decision."""
         selector = super().primary_metric
-        if selector is not None and selector.aggregation == 'decision' and selector.name in PROBABILITY_MEAN_METRICS:
+        if selector is not None and selector.aggregation == 'decision' and selector.name in DECISION_MEAN_LOSSES:
             return selector.model_copy(update={'aggregation': 'mean'})
         return selector

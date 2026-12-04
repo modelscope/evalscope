@@ -6,7 +6,7 @@ from collections import defaultdict
 import numpy as np
 
 from evalscope.api.metric import Aggregator, AggScore, SampleScore
-from evalscope.api.metric.decision import PROBABILITY_MEAN_METRICS, DecisionObservation
+from evalscope.api.metric.decision import DECISION_MEAN_LOSSES, DecisionObservation
 from evalscope.api.registry import register_aggregation
 from evalscope.metrics.utils.functions import auroc, average_ranks, ece
 
@@ -42,8 +42,8 @@ class DecisionAggregator(Aggregator):
             if len(groups) > 1:
                 for aggregate in Mean()([sample for sample, _ in entries]):
                     aggregate.dimensions = dimensions
-                    # The probability losses are sample means in homogeneous and mixed subsets alike.
-                    if aggregate.metric_name not in PROBABILITY_MEAN_METRICS:
+                    # Per-response losses keep their mean across homogeneous and mixed subsets.
+                    if aggregate.metric_name not in DECISION_MEAN_LOSSES:
                         aggregate.aggregation = 'decision'
                     result.append(aggregate)
 

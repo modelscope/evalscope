@@ -469,6 +469,48 @@ def test_ordinal_errors_do_not_mix_different_scales() -> None:
     assert all(s.num == 1 for s in mae)
 
 
+@pytest.mark.parametrize(('metric_name', 'expected'), [('mae', 1.0), ('nrps', 0.5)])
+@pytest.mark.parametrize('aggregation', [None, 'mean', 'decision'])
+def test_ordinal_errors_keep_the_same_mean_across_mixed_subsets(
+    metric_name: str, expected: float, aggregation: str | None
+) -> None:
+    ordinal = question('score', 3)
+    first, second = [
+        SampleScore(
+            sample_id=index,
+            score=decision_score(DecisionAnswer.model_validate(answer(ordinal, index)), '0', ordinal.labels),
+        )
+        for index in (0, 2)
+    ]
+    binary = question('noul')
+    noul = SampleScore(
+        sample_id=3,
+        score=decision_score(DecisionAnswer.model_validate(answer(binary)), binary.labels[0], binary.labels),
+    )
+    args = {
+        'metric_list': [metric_name],
+        'primary_metric': {
+            'name': metric_name,
+            'aggregation': aggregation,
+            'dimensions': {'kind': 'score', 'levels': 3},
+        },
+    }
+    adapter = get_benchmark(
+        'general_decision',
+        TaskConfig(eval_type='systemone_api', dataset_args={'general_decision': args}),
+    )
+    for second_subset in ([second], [second, noul]):
+        scores = {
+            'single': adapter.aggregate_subset('single', [first]),
+            'second': adapter.aggregate_subset('second', second_subset),
+        }
+        report = adapter.generate_report(scores, 'fixture', '')
+        assert (report.score, report.num) == (expected, 2)
+        for name, value in [('mae', 1.0), ('nrps', 0.5)]:
+            metrics = [m for m in report.metrics if m.identity.name == name]
+            assert [(m.identity.aggregation, m.score, m.num) for m in metrics] == [('mean', value, 2)]
+
+
 @pytest.mark.parametrize('name', ['jevbench', 'open_decisions'])
 def test_all_failed_predictions_keep_official_denominator(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
