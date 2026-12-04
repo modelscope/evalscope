@@ -174,18 +174,21 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 output.query_latency = timestamp - st
                 output.first_chunk_latency = output.query_latency
 
-                if isinstance(payload, dict):
-                    if payload.get('status') == 'failed':
-                        output.error = json.dumps(payload, ensure_ascii=False)
-                    output.generated_text = response_text_from_dict(payload)
-                    usage = response_usage_from_dict(payload)
-                    if usage is not None:
-                        output.prompt_tokens, output.completion_tokens = usage
-                        self._set_cached_tokens(output, payload.get('usage', {}))
-                    output.response_messages.append(payload)
-                else:
-                    output.generated_text = str(payload)
-                    output.response_messages.append(payload)
+                if not isinstance(payload, dict):
+                    details = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+                    output.error = f'Expected a JSON object from the Responses API, received: {details}'
+                    output.success = False
+                    output.is_stream = is_stream_body(body)
+                    return output
+
+                if payload.get('status') == 'failed':
+                    output.error = json.dumps(payload, ensure_ascii=False)
+                output.generated_text = response_text_from_dict(payload)
+                usage = response_usage_from_dict(payload)
+                if usage is not None:
+                    output.prompt_tokens, output.completion_tokens = usage
+                    self._set_cached_tokens(output, payload.get('usage', {}))
+                output.response_messages.append(payload)
                 output.success = output.error is None
                 return output
         except Exception:
