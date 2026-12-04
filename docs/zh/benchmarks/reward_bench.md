@@ -22,9 +22,9 @@
 
 - 使用 v1 的 `filtered` 划分，并以确定性方式打乱候选回答的顺序。不包含 RewardBench v2、平局（ties）和 best-of-N 任务。
 - 主指标为所有已评测回答对按样本数加权的准确率。
-- 报告还按 RewardBench v1 的子集权重计算 Chat、Chat Hard、Safety 和 Reasoning 四类分数。Reasoning 中数学和代码各占一半权重。
+- Chat、Chat Hard、Safety 和 Reasoning 的官方分数要求子集准确率采用普通均值，并按 RewardBench v1 的子集权重汇总。Reasoning 中数学和代码各占一半权重。
 - 某一类的每个子集都至少有一条已评分样本时，报告才展示该类分数。四类分数齐全时，取其算术平均作为核心总分，对应 v1 榜单中关闭 Prior Sets 的设置。
-- 要按核心总分比较模型，可将 `primary_metric` 设为 `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`。
+- 要按核心总分比较模型，可将 `dataset_args.reward_bench.primary_metric` 设为 `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`。
 - 默认采用 0-shot 设置；若存在训练划分，可配置训练示例
 - 系统提示词转换为选择题任务指令，不保留原生的聊天角色层级结构
 - 评估语义版本：v1.1

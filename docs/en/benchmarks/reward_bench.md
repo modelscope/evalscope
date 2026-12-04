@@ -22,9 +22,9 @@ Pairwise answer preference evaluation using RewardBench v1 human and reference p
 
 - Uses the filtered v1 split with deterministic candidate-position shuffling. RewardBench v2, ties and best-of-N tasks are excluded.
 - The primary score is sample-weighted accuracy across the evaluated pairs.
-- For Chat, Chat Hard, Safety and Reasoning, the report also weights subset accuracies according to RewardBench v1. In Reasoning, math and code each receive half the weight.
+- The official Chat, Chat Hard, Safety and Reasoning scores require plain mean subset accuracy and use the RewardBench v1 weights. In Reasoning, math and code each receive half the weight.
 - A section is reported when every constituent subset has at least one scored pair. The core score is the equal-weight mean of all four sections, corresponding to the v1 leaderboard with Prior Sets disabled.
-- To compare models by core score, set `primary_metric` to `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`.
+- To compare models by core score, set `dataset_args.reward_bench.primary_metric` to `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`.
 - Defaults to 0-shot; training examples can be configured where a training split is available
 - System prompts become Choice task instructions, without a native chat-role hierarchy
 - Evaluation semantics version: v1.1

@@ -1,3 +1,5 @@
+import re
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -5,11 +7,11 @@ import pytest
 from evalscope.api.metric import AggScore, MetricIdentity, SampleScore, Score
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
-from evalscope.report import Report
+from evalscope.report import Report, gen_html_report_file
 from evalscope.report.data_frames import get_acc_report_df
 
 
-def test_official_sections_and_core_survive_report_roundtrip(tmp_path: Path) -> None:
+def test_official_sections_and_core_appear_in_saved_reports(tmp_path: Path) -> None:
     adapter = get_benchmark('reward_bench', TaskConfig())
     correct = {'alpacaeval-easy', 'llmbar-adver-neighbor', 'xstest-should-respond', 'math-prm'}
     scores = {
@@ -36,6 +38,15 @@ def test_official_sections_and_core_survive_report_roundtrip(tmp_path: Path) -> 
     }
     assert all(m.num_correct is None for m in official.values())
     assert {s.name for cat in report.primary_metric.categories for s in cat.subsets} == set(scores)
+    html = Path(gen_html_report_file(str(tmp_path))).read_text(encoding='utf-8')
+    overall_rows = [row for row in re.findall(r'<tr>(.*?)</tr>', html, re.DOTALL) if '<td>OVERALL</td>' in row]
+    assert len(overall_rows) == len(expected)
+    display_scores = {'Chat': '27.9%', 'Chat Hard': '29.4%', 'Safety': '33.8%', 'Reasoning': '50%', 'core': '35.3%'}
+    for scope, metric in official.items():
+        rows = [row for row in overall_rows if f'title="{metric.name}"' in unescape(row)]
+        assert len(rows) == 1, scope
+        assert f'<td class="score-cell">{display_scores[scope]}</td>' in rows[0]
+        assert f'<td class="num-cell">{metric.num}</td>' in rows[0]
 
 
 @pytest.mark.parametrize('missing', [None, 'absent', 'zero', 'other_identity'])
@@ -142,3 +153,17 @@ def test_weighted_mean_uses_the_accuracy_emitted_by_aggregation(weighted: bool) 
     assert (report.score, report.num) == ((0.75, 92) if weighted else (0.5, 46))
     official = {m.identity.dimensions['scope']: m.score for m in report.metrics if m.identity.aggregation == 'official'}
     assert official == ({} if weighted else dict.fromkeys(['Chat', 'Chat Hard', 'Safety', 'Reasoning', 'core'], 0.5))
+
+
+def test_clipped_mean_keeps_its_headline_without_official_sections() -> None:
+    config = TaskConfig(dataset_args={'reward_bench': {'aggregation': 'clipped_mean'}})
+    adapter = get_benchmark('reward_bench', config)
+    samples = [SampleScore(sample_id=i, score=Score(value={'acc': i})) for i in (0, 1)]
+    scores = {subset: adapter.aggregate_scores(samples) for subset in adapter.subset_list}
+
+    report = adapter.generate_report(scores, 'model', '')
+
+    identity = MetricIdentity(name='accuracy', aggregation='clipped_mean')
+    assert report.primary_metric_identity == identity
+    assert (report.score, report.num) == (0.5, 46)
+    assert [metric.identity for metric in report.metrics] == [identity]
