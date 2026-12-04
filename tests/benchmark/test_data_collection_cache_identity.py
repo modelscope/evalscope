@@ -1,6 +1,7 @@
 """Collection review caches must track the scoring semantics of their member benchmarks."""
 
 import copy
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -83,6 +84,49 @@ def test_unchanged_child_semantics_reuses_cache(collection_config: dict, monkeyp
     changed['dataset_args']['general_qa'] = {'prompt_template': 'unused'}
     run_task(TaskConfig(**changed, use_cache=changed['work_dir'], eval_batch_size=8))
     assert _identity(changed) == before
+
+
+@pytest.mark.parametrize('filename', ['test.jsonl', 'test_test.jsonl'])
+def test_edited_compiled_collection_rejects_cached_reviews(
+    collection_config: dict, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    directory = Path(collection_config['dataset_args']['data_collection']['local_path'])
+    fallback = directory / 'test.jsonl'
+    selected = directory / filename
+    initial = fallback.read_bytes()
+    if selected != fallback:
+        selected.write_bytes(initial)
+    edited = json.loads(initial)
+    edited['prompt']['target'] = 'B'
+    edited_text = json.dumps(edited) + '\n'
+
+    output = Path(collection_config['work_dir'])
+    original = run_task(TaskConfig(**collection_config))['data_collection']
+    assert (original.score, original.num) == (1.0, 1)
+
+    def unexpected_inference(*args: object, **kwargs: object) -> None:
+        pytest.fail('A rejected or review-only resume should make no model calls')
+
+    monkeypatch.setattr(MockLLM, 'generate', unexpected_inference)
+    if selected != fallback:
+        fallback.write_text(edited_text, encoding='utf-8')
+    resumed = run_task(TaskConfig(**collection_config, use_cache=str(output)))['data_collection']
+    assert (resumed.score, resumed.num) == (1.0, 1)
+
+    snapshot = _snapshot(collection_config)
+    prediction = output / 'predictions' / 'collection-mock' / 'data_collection_default.jsonl'
+    review = output / 'reviews' / 'collection-mock' / 'data_collection_default.jsonl'
+    protected = {path: path.read_bytes() for path in (snapshot, prediction, review)}
+    selected.write_text(edited_text, encoding='utf-8')
+    with pytest.raises(ValueError, match='Cannot reuse cache for data_collection'):
+        run_task(TaskConfig(**collection_config, use_cache=str(output)))
+    assert {path: path.read_bytes() for path in protected} == protected
+    spec = yaml_to_dict(str(snapshot))['resolved_benchmarks']['data_collection']
+    assert spec['local_jsonl_hashes'] == {str(selected): hashlib.sha256(initial).hexdigest()}
+
+    rescored = run_task(TaskConfig(**collection_config, use_cache=str(output), rerun_review=True))['data_collection']
+    assert (rescored.score, rescored.num) == (0.0, 1)
+    assert prediction.read_bytes() == protected[prediction]
 
 
 def test_rerun_review_reuses_predictions_and_records_new_child_semantics(collection_config: dict) -> None:
