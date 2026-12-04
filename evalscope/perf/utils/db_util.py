@@ -37,6 +37,7 @@ class DatabaseColumns:
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
     IS_STREAM = 'is_stream'
+    REASONING_TOKENS = 'reasoning_tokens'
 
 
 def load_prompt(prompt_path_or_text):
@@ -74,7 +75,8 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.MAX_GPU_MEMORY_COST} REAL,
                       {DatabaseColumns.TIME_PER_OUTPUT_TOKEN} REAL,
                       {DatabaseColumns.REQUEST_ID} TEXT,
-                      {DatabaseColumns.IS_STREAM} INTEGER
+                      {DatabaseColumns.IS_STREAM} INTEGER,
+                      {DatabaseColumns.REASONING_TOKENS} INTEGER
                    )"""
     )
 
@@ -108,6 +110,7 @@ def insert_benchmark_data(
             benchmark_data.completion_tokens,
             benchmark_data.max_gpu_memory_cost,
             benchmark_data.time_per_output_token,
+            benchmark_data.reasoning_tokens,
         )
         query = f"""INSERT INTO {table}(
                       {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
@@ -115,8 +118,8 @@ def insert_benchmark_data(
                       {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM},
                       {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS},
                       {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.MAX_GPU_MEMORY_COST},
-                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, {DatabaseColumns.REASONING_TOKENS}
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         cursor.execute(query, common_columns + additional_columns)
     else:
         query = f"""INSERT INTO {table}(
@@ -189,17 +192,31 @@ def get_percentile_results(
     :param api_type: The API type (e.g., 'openai', 'openai_embedding', 'openai_rerank').
     :return: :class:`~evalscope.perf.utils.perf_models.PercentileResult` instance.
     """
-    query_sql = f"""SELECT {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES}, {DatabaseColumns.SUCCESS},
-                    {DatabaseColumns.COMPLETED_TIME}, {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY},
-                    {DatabaseColumns.PROMPT_TOKENS},
-                    {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN},
-                    {DatabaseColumns.IS_STREAM}
-                    FROM result WHERE {DatabaseColumns.SUCCESS}=1"""  # noqa: E501
-
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
     with sqlite3.connect(result_db_path) as con:
         cursor = con.cursor()
+        # Reports produced before reasoning_tokens existed lack the column; keep
+        # loading them (the metric is simply absent from those summaries).
+        cursor.execute('PRAGMA table_info(result)')
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        has_reasoning = DatabaseColumns.REASONING_TOKENS in existing_columns
+        select_columns = [
+            DatabaseColumns.START_TIME,
+            DatabaseColumns.INTER_TOKEN_LATENCIES,
+            DatabaseColumns.SUCCESS,
+            DatabaseColumns.COMPLETED_TIME,
+            DatabaseColumns.LATENCY,
+            DatabaseColumns.FIRST_CHUNK_LATENCY,
+            DatabaseColumns.PROMPT_TOKENS,
+            DatabaseColumns.COMPLETION_TOKENS,
+            DatabaseColumns.TIME_PER_OUTPUT_TOKEN,
+            DatabaseColumns.IS_STREAM,
+        ]
+        if has_reasoning:
+            select_columns.append(DatabaseColumns.REASONING_TOKENS)
+        query_sql = f"""SELECT {', '.join(select_columns)}
+                    FROM result WHERE {DatabaseColumns.SUCCESS}=1"""
         cursor.execute(query_sql)
         columns = [description[0] for description in cursor.description]
         rows = cursor.fetchall()
@@ -309,6 +326,10 @@ def get_percentile_results(
         # NaN marks a sample with no value (e.g. Decode (tok/s) for a reply with no decode phase).
         # Leave it out: sort() can't order NaN, which would scramble every percentile of the column.
         data = [v for v in data if not (isinstance(v, float) and math.isnan(v))]
+        if not data:
+            # No usable sample for this metric (e.g. no request reported reasoning
+            # tokens) — skip the column entirely instead of emitting all-NaN.
+            continue
         metric_percentiles = calculate_percentiles(data, all_percentiles)
         transposed[metric_name] = [metric_percentiles[p] for p in all_percentiles]
 
@@ -435,7 +456,19 @@ def average_results(results_list: List[Dict]):
     # --- Metrics averaging ---
     metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
     metric_keys = metric_dicts[0].keys() if metric_dicts else []
+    # Metrics where a missing value means unknown (never zero): a run whose
+    # provider never reported the field omits the keys entirely, and filling
+    # with 0 would bias the average. Other optional metrics deliberately keep
+    # the zero-fill averaging contract (cf. sla_run.py, which special-cases
+    # only Avg TPOT).
+    unknown_when_absent = {
+        Metrics.TOTAL_REASONING_TOKENS,
+        Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+        Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+    }
     for k in metric_keys:
+        if k in unknown_when_absent and any(k not in d for d in metric_dicts):
+            continue
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:

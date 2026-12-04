@@ -49,6 +49,9 @@ class Metrics:
     AVERAGE_PD_HANDOFF_LATENCY = 'Avg PD Handoff Latency (ms)'
     AVERAGE_PD_HANDOFF_OVERHEAD = 'Avg PD Handoff Overhead (ms)'
     AVERAGE_OUTPUT_TOKENS_PER_REQUEST = 'Avg Output Tokens'
+    TOTAL_REASONING_TOKENS = 'Total Reasoning Tokens'
+    AVERAGE_REASONING_TOKENS_PER_REQUEST = 'Avg Reasoning Tokens'
+    REASONING_REQUEST_COVERAGE_PERCENT = 'Reasoning Reporting Coverage - Requests (%)'
 
     # Embedding / Rerank-specific
     INPUT_TOKEN_THROUGHPUT = 'Input Throughput (tok/s)'

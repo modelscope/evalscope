@@ -215,6 +215,17 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             cached = details.get('cached_tokens')
             if cached is not None:
                 output.real_cached_tokens = cached
+        # Reasoning tokens (already included in output_tokens)
+        r_details = usage.get('output_tokens_details')
+        if r_details and isinstance(r_details, dict):
+            reasoning = r_details.get('reasoning_tokens')
+            if isinstance(reasoning, bool) or not isinstance(reasoning, int):
+                # Invalid value (e.g. a string) is treated as unreported
+                # instead of aborting the metrics consumer.
+                if reasoning is not None:
+                    logger.warning(f'Ignoring non-integer reasoning_tokens value: {reasoning!r}')
+            else:
+                output.reasoning_tokens = reasoning
 
     def _compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False) -> Dict:
         def _set(key: str, value: Any) -> None:

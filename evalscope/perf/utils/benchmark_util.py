@@ -64,6 +64,11 @@ class BenchmarkData:
     """Real cached token count from server response usage.prompt_tokens_details.cached_tokens."""
     cached_tokens: Optional[int] = None
     """Server-reported KV-cached tokens; ``None`` means unknown, never a local estimate."""
+    reasoning_tokens: Optional[int] = None
+    """Server-reported reasoning tokens (usage.completion_tokens_details.reasoning_tokens for
+    Chat Completions, usage.output_tokens_details.reasoning_tokens for Responses).
+    ``None`` means the server did not report the field (unknown), never a local estimate.
+    Already included in ``completion_tokens``/output tokens; never added to totals twice."""
 
     # --- Conversation-level progress signal (multi-turn only) ---
     is_last_turn: bool = False
@@ -220,6 +225,10 @@ class MetricsAccumulator:
     n_cache_turns: int = 0  # number of turns contributing to the cache ratio
     n_cache_eligible: int = 0  # successful requests with prompt_tokens (could have reported cache info)
 
+    # --- Reasoning tokens (server-reported only; missing = unknown, not zero) ---
+    total_reasoning_tokens: int = 0
+    n_reasoning_reported: int = 0  # successful requests that actually reported reasoning_tokens
+
     # First-turn vs subsequent-turn TTFT split (multi-turn only).
     # First-turn TTFT reflects cold prefill of the initial user prompt; subsequent
     # turns benefit from prefix-cache reuse and report markedly lower TTFT.
@@ -314,6 +323,14 @@ class MetricsAccumulator:
                     self.total_cached_tokens += data.cached_tokens
                     self.total_prompt_tokens_for_cache += data.prompt_tokens
                     self.n_cache_turns += 1
+
+            # Reasoning tokens: aggregate only requests that actually reported the
+            # field; missing means unknown and stays out of both sum and coverage.
+            # Reasoning tokens are already included in completion_tokens — never
+            # added to total token counts a second time.
+            if data.reasoning_tokens is not None:
+                self.total_reasoning_tokens += data.reasoning_tokens
+                self.n_reasoning_reported += 1
 
             # Speculative decoding specific
             # Only count samples where L > 1 (genuine speculative decoding acceleration).
@@ -412,6 +429,16 @@ class MetricsAccumulator:
                 )
             else:
                 cache_request_coverage_percent = cache_token_coverage_percent = -1
+            # Reasoning-token aggregation uses only requests that reported the
+            # field; coverage is that count over all successful requests.
+            avg_reasoning_tokens = (
+                _safe_div(self.total_reasoning_tokens, self.n_reasoning_reported)
+                if self.n_reasoning_reported > 0
+                else -1
+            )
+            reasoning_request_coverage_percent = (
+                _safe_div(self.n_reasoning_reported * 100.0, self.n_success) if self.n_reasoning_reported > 0 else -1
+            )
             avg_decoded_tokens_per_iter = (
                 _safe_div(self.total_decoded_tokens_per_iter, self.n_decoded_samples)
                 if self.n_decoded_samples > 0
@@ -441,6 +468,7 @@ class MetricsAccumulator:
             avg_turns_per_request = avg_cached_percent = avg_decoded_tokens_per_iter = -1
             cache_request_coverage_percent = cache_token_coverage_percent = -1
             avg_first_turn_ttft = avg_subsequent_turn_ttft = -1
+            avg_reasoning_tokens = reasoning_request_coverage_percent = -1
 
         return BenchmarkMetrics(
             concurrency=self.concurrency,
@@ -470,6 +498,9 @@ class MetricsAccumulator:
             cache_token_coverage_percent=cache_token_coverage_percent,
             avg_first_turn_ttft=avg_first_turn_ttft,
             avg_subsequent_turn_ttft=avg_subsequent_turn_ttft,
+            total_reasoning_tokens=self.total_reasoning_tokens if self.n_reasoning_reported > 0 else 0,
+            avg_reasoning_tokens=avg_reasoning_tokens,
+            reasoning_request_coverage_percent=reasoning_request_coverage_percent,
             avg_decoded_tokens_per_iter=avg_decoded_tokens_per_iter,
             device_count=resolved_device_count,
         )
@@ -551,6 +582,14 @@ class BenchmarkMetrics:
     avg_subsequent_turn_ttft: float = -1
     """Avg TTFT (seconds) of subsequent-turn requests (warm prefix cache).  -1 = not applicable."""
 
+    # --- Reasoning tokens (server-reported only) ---
+    total_reasoning_tokens: int = 0
+    """Sum of reasoning tokens over requests that reported the field. 0 when none reported it."""
+    avg_reasoning_tokens: float = -1
+    """Avg reasoning tokens over requests that reported the field.  -1 = not applicable."""
+    reasoning_request_coverage_percent: float = -1
+    """Share of successful requests that reported reasoning_tokens.  -1 = not applicable."""
+
     # --- Speculative decoding ---
     avg_decoded_tokens_per_iter: float = -1
     """Average decoded tokens per iteration L = (tokens-1)/(chunks-1).
@@ -601,6 +640,16 @@ class BenchmarkMetrics:
             Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: round(self.avg_prompt_tokens, r),
         }
 
+    def n_reasoning_covered(self) -> int:
+        """Number of successful requests covered by the reasoning-token averages.
+
+        Derived from the reported coverage percentage and the success count; 0
+        when the field was never reported (averages are -1).
+        """
+        if self.reasoning_request_coverage_percent is None or self.reasoning_request_coverage_percent < 0:
+            return 0
+        return round(self.reasoning_request_coverage_percent * self.succeed_requests / 100.0)
+
     def _build_llm_fields(self, r: int, enable_pd_metrics: bool = False) -> dict:
         """Additional fields for LLM text-generation APIs."""
         fields = {
@@ -610,6 +659,10 @@ class BenchmarkMetrics:
             Metrics.AVERAGE_INTER_TOKEN_LATENCY: round(self.avg_inter_token_latency * 1000, 2),
             Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: round(self.avg_completion_tokens, r),
         }
+        if self.n_reasoning_covered() > 0:
+            fields[Metrics.TOTAL_REASONING_TOKENS] = int(self.total_reasoning_tokens)
+            fields[Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST] = round(self.avg_reasoning_tokens, r)
+            fields[Metrics.REASONING_REQUEST_COVERAGE_PERCENT] = round(self.reasoning_request_coverage_percent, r)
         if self.avg_time_per_output_token >= 0:
             fields[Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN] = round(self.avg_time_per_output_token * 1000, 2)
         if self.device_count is not None and self.device_count >= 1:
