@@ -30,7 +30,11 @@ def parse_tool_call(id: str, function: str, arguments: str, tools: Optional[List
 
     # if the arguments is a dict, then handle it with a plain json.loads
     arguments = arguments.strip()
-    if arguments.startswith('{'):
+    if not arguments:
+        # A call without arguments (sent as "" or streamed with no argument deltas) takes none;
+        # the YAML fallback below would turn it into {first_parameter: None}.
+        pass
+    elif arguments.startswith('{'):
         try:
             arguments_dict = json.loads(arguments)
         except json.JSONDecodeError as ex:
