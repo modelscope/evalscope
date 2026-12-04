@@ -375,6 +375,14 @@ class LocalDataLoader(DataLoader):
     Data loader for local datasets. Reads from JSONL or CSV files.
     """
 
+    @staticmethod
+    def find_file(path: str, subset: str, split: Optional[str], extension: str) -> Optional[str]:
+        """Find the first local dataset file for an extension in loader order."""
+        if os.path.isfile(path) and path.endswith(extension):
+            return path
+        candidates = (os.path.join(path, f'{subset}_{split}{extension}'), os.path.join(path, f'{subset}{extension}'))
+        return next((candidate for candidate in candidates if os.path.exists(candidate)), None)
+
     def load(self):
         path = self.data_id_or_path
         data_to_sample = record_to_sample_fn(self.sample_fields)
@@ -394,20 +402,10 @@ class LocalDataLoader(DataLoader):
                 break
 
             # Check if the file exists with the given extension
-            if os.path.isfile(path) and path.endswith(ext):
-                file_paths = [path]
-            else:
-                file_paths = [
-                    os.path.join(path, f'{self.subset}_{self.split}{ext}'),
-                    os.path.join(path, f'{self.subset}{ext}'),
-                ]
-            # If the file exists, load it
-            for file_path in file_paths:
-                if os.path.exists(file_path):
-                    dataset = loader(file_path)
-                    if dataset:
-                        dataset_found = True
-                    break
+            file_path = self.find_file(path, self.subset, self.split, ext)
+            if file_path is not None:
+                dataset = loader(file_path)
+                dataset_found = bool(dataset)
 
         # If no specific file found, raise an error with helpful information
         if not dataset_found:

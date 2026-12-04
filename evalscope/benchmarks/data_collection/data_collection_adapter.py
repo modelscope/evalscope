@@ -4,7 +4,13 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from evalscope.api.benchmark import BenchmarkMeta, DataAdapter, DefaultDataAdapter
-from evalscope.api.dataset import DatasetDict, Sample, load_local_file_dataset, resolve_snapshot_or_local_path
+from evalscope.api.dataset import (
+    DatasetDict,
+    LocalDataLoader,
+    Sample,
+    load_local_file_dataset,
+    resolve_snapshot_or_local_path,
+)
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric.scorer import AggScore, SampleScore
 from evalscope.api.registry import get_benchmark, register_benchmark
@@ -69,6 +75,8 @@ Data-Collection is a flexible framework for mixing multiple evaluation datasets 
     )
 )
 class DataCollectionAdapter(DefaultDataAdapter):
+    _FILE_SUBSET = 'test'
+
     def __init__(self, **kwargs):
         """
         Data adapter for collection dataset.
@@ -86,12 +94,19 @@ class DataCollectionAdapter(DefaultDataAdapter):
         self.load_dataset()
         return self.dataset_adapters
 
+    def evaluation_local_jsonl_files(self) -> List[str]:
+        """Find the compiled JSONL selected for evaluation."""
+        if not os.path.isdir(self.dataset_id):
+            return super().evaluation_local_jsonl_files()
+        path = LocalDataLoader.find_file(self.dataset_id, self._FILE_SUBSET, self.eval_split, '.jsonl')
+        return [path] if path is not None and os.path.isfile(path) else []
+
     def load(self):
         dataset_path = resolve_snapshot_or_local_path(self, allow_file_pattern='*.jsonl', allow_local_file=True)
         dataset = load_local_file_dataset(
             adapter=self,
             dataset_path=dataset_path,
-            subset='test',  # NOTE: using hardcoded test subset
+            subset=self._FILE_SUBSET,
             split=self.eval_split,
             sample_fields=self.record_to_sample,
             limit=self.limit,
