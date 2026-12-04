@@ -19,6 +19,10 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 # Currency symbols other than \$ yield no number, so drop one that directly precedes a number.
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
+# Markdown bold around a plain answer ('**18**', '**Final Answer: 18**') is matched into the candidate '18**',
+# which does not parse, and first-match extraction then returns no answer. Only a delimiter pair that opens
+# and closes outside a word is unwrapped, so Python powers such as 2**3 stay intact.
+_MARKDOWN_BOLD_RE = re.compile(r'(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -66,13 +70,18 @@ def _normalize_number_formatting(text: str) -> str:
     return _CURRENCY_PREFIX_RE.sub('', _DIGIT_GROUP_SPACING_RE.sub('', text))
 
 
+def _strip_markdown_bold(text: str) -> str:
+    """Unwrap markdown bold so the emphasized answer, not '18**', is the extraction candidate."""
+    return _MARKDOWN_BOLD_RE.sub(r'\1', text)
+
+
 def _parse(text: str, mode: str) -> tuple[list[Any], str]:
     from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse
 
     text = text.strip()
     if not text:
         return [], ''
-    text = _normalize_number_formatting(text)
+    text = _normalize_number_formatting(_strip_markdown_bold(text))
     original = text
     scientific_literal = re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+', text)
     if scientific_literal:
