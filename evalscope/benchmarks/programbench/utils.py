@@ -11,10 +11,9 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
-from evalscope.api.dataset import download_dataset_file
+from evalscope.api.dataset import DatasetHub
 from evalscope.api.sandbox import task_sandbox_env_kwargs
 from evalscope.api.sandbox.e2b import resolve_e2b_docker_image
-from evalscope.constants import HubType
 
 if TYPE_CHECKING:
     from programbench.eval.eval import EvaluationResult
@@ -23,8 +22,10 @@ if TYPE_CHECKING:
 
 PROGRAMBENCH_VERSION = '1.2.5'
 IMAGE_TAG = 'task_cleanroom_v6'
-TEST_DATASET_ID = 'programbench/ProgramBench-Tests'
-DATASET_REVISION = '5954a1957b5e0d770ec2c5523506abd212806315'
+MODELSCOPE_TEST_DATASET_ID = 'evalscope/ProgramBench-Tests'
+MODELSCOPE_TEST_REVISION = 'hf-5954a195'
+HF_TEST_DATASET_ID = 'programbench/ProgramBench-Tests'
+HF_TEST_REVISION = '5954a1957b5e0d770ec2c5523506abd212806315'
 _FIXTURE_ID = 'testorg__calculator.abc1234'
 _GRADING_DIR = '/tmp/evalscope-programbench'
 _UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
@@ -52,8 +53,7 @@ def _stage_inputs(
     artifact: Path,
     instance_id: str,
     branches: list[str],
-    dataset_id: str,
-    cache_dir: str,
+    test_hub: DatasetHub,
 ) -> None:
     submission_dir = root / 'submissions' / instance_id
     submission_dir.mkdir(parents=True)
@@ -61,13 +61,7 @@ def _stage_inputs(
     tests_dir = root / 'blobs' / instance_id / 'tests'
     tests_dir.mkdir(parents=True)
     for branch in branches:
-        path = download_dataset_file(
-            dataset_id,
-            f'{instance_id}/tests/{branch}.tar.gz',
-            data_source=HubType.HUGGINGFACE,
-            revision=DATASET_REVISION,
-            cache_dir=cache_dir,
-        )
+        path = test_hub.download_file(f'{instance_id}/tests/{branch}.tar.gz')
         shutil.copyfile(path, tests_dir / f'{branch}.tar.gz')
 
 
@@ -122,8 +116,7 @@ async def grade_submission(
     task: 'TaskConfig',
     instance: dict[str, Any],
     artifact: Path,
-    dataset_id: str,
-    cache_dir: str,
+    test_hub: DatasetHub,
     grader_template: str,
     grader_python: str,
     timeout: int,
@@ -139,7 +132,7 @@ async def grade_submission(
     source = resolve_e2b_docker_image(image, options['manager_config'])
     with TemporaryDirectory(prefix='evalscope-programbench-') as directory:
         root = Path(directory)
-        await asyncio.to_thread(_stage_inputs, root, artifact, instance_id, branches, dataset_id, cache_dir)
+        await asyncio.to_thread(_stage_inputs, root, artifact, instance_id, branches, test_hub)
         env = EnclaveAgentEnvironment(
             **options,
             sandbox_config={
