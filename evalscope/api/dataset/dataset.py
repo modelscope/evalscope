@@ -365,11 +365,13 @@ class DatasetDict:
             subset_list (List[str]): List of subset keys to include.
             limit (int | float | None): Optional limit on number of samples per subset.
                 If int, limits to that many samples. If float, limits to that fraction of samples.
+            repeats (int): Positive number of independent copies to create for each selected sample.
 
         Returns:
             DatasetDict: A new DatasetDict containing the provided dataset.
         """
         limit = validate_dataset_limit(limit)
+        repeats = validate_dataset_repeats(repeats)
         data_dict = defaultdict(list)
         dataset_dict = defaultdict(list)
         # init subset keys to prevent order issues
@@ -390,8 +392,7 @@ class DatasetDict:
             if limit is not None:
                 subset_limit = resolve_dataset_limit(limit, len(samples))
                 samples = samples[:subset_limit]
-            # Repeat k times; always deepcopy to avoid mutating the original dataset
-            # (repeats=0 yields empty list; repeats=1 yields one isolated copy per sample)
+            # Copy every generation independently to avoid mutating the original dataset.
             samples = [copy.deepcopy(sample) for sample in samples for _ in range(repeats)]
             cur_dataset = MemoryDataset(samples, name=dataset.name)
             # Reindex the dataset to ensure consistent IDs and group IDs
