@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import List, Optional
 
 from evalscope.api.metric import AggScore
@@ -35,6 +36,13 @@ def _categorized_report(category_name: tuple[str, ...]) -> Report:
     report = _report('gsm8k', [AggScore(score=0.8, metric_name='accuracy', aggregation='mean', num=5)])
     report.metrics[0].categories = [Category(name=category_name, subsets=[Subset(name='main', score=0.8, num=5)])]
     return report
+
+
+def test_gen_table_returns_empty_string_for_empty_reports_directory(tmp_path: Path) -> None:
+    reports_dir = tmp_path / 'reports'
+    reports_dir.mkdir()
+
+    assert gen_table(reports_path_list=[str(reports_dir)]) == ''
 
 
 def test_get_report_list_skips_non_report_json(tmp_path):
