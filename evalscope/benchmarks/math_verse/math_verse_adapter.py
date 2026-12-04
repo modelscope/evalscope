@@ -29,7 +29,7 @@ SUBSET_LIST = ['Text Dominant', 'Text Lite', 'Vision Intensive', 'Vision Dominan
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='math_verse',
         pretty_name='MathVerse',
         dataset_id='evalscope/MathVerse',
@@ -134,8 +134,14 @@ class MathVerseAdapter(VisionLanguageAdapter):
 
         if task_state.metadata.get('question_type') == MULTI_CHOICE_TYPE:
             from evalscope.metrics.math.parser import choice_answer_clean
+            from evalscope.utils.multi_choices import _ANSWER_MARKER_RE, _PLAIN_LABEL_RE, _last_labelled_answer
 
-            return choice_answer_clean(prediction)
+            # The prompt asks for a final 'ANSWER: [LETTER]' line. Read it first: the legacy cleanup
+            # upper-cases the whole response and keeps the last standalone A-E, so a line such as
+            # 'ANSWER: C. A prime number' would score as 'A'. The options are part of the question
+            # text rather than Sample.choices, so pass the letters the legacy cleanup accepts.
+            labelled = _last_labelled_answer(prediction, _ANSWER_MARKER_RE, _PLAIN_LABEL_RE, set('ABCDE'))
+            return labelled or choice_answer_clean(prediction)
         return extract_answer(prediction)
 
     def match_score(
