@@ -1,12 +1,12 @@
 import copy
 import os
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from evalscope.api.agent import AgentTrace
-from evalscope.api.dataset import Dataset
+from evalscope.api.dataset import Dataset, Sample
 from evalscope.api.messages import ChatMessage, messages_pretty_str, messages_to_markdown
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
@@ -72,7 +72,12 @@ class CacheManager:
         except Exception:  # noqa: BLE01 - never propagate from __del__
             pass
 
-    def filter_prediction_cache(self, subset: str, dataset: Dataset) -> Tuple[List[TaskState], Dataset]:
+    def filter_prediction_cache(
+        self,
+        subset: str,
+        dataset: Dataset,
+        validator: Optional[Callable[[TaskState, Sample], bool]] = None,
+    ) -> Tuple[List[TaskState], Dataset]:
         """
         Load cached prediction results and filter them from the dataset.
 
@@ -83,6 +88,11 @@ class CacheManager:
         Args:
             subset: Name of the dataset subset
             dataset: The dataset to filter
+            validator: Optional predicate deciding whether a cached prediction still applies.
+                It receives the restored state together with the sample that currently
+                occupies the row's position, because a cache row is stored by index: after
+                an eval set is reordered or edited, the row at that index can belong to a
+                different task than the one now sitting there.
 
         Returns:
             Tuple of (cached task states, filtered dataset with remaining samples)
@@ -94,6 +104,7 @@ class CacheManager:
 
         cached_by_sample_id = {}
         duplicate_rows = 0
+        invalidated_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
 
         # Process each cached item
@@ -104,6 +115,16 @@ class CacheManager:
             except ValidationError as e:
                 logger.warning(f'Skipping invalid prediction cache row in {cache_file}: {e}')
                 continue
+            # The row is stored by position; this is the sample it would be restored onto.
+            try:
+                current_sample = dataset[cached_model_result.index]
+            except IndexError:
+                logger.warning(
+                    f'Skipping prediction cache row {cached_model_result.index} in {cache_file}: '
+                    'the current eval set has no sample at that position.'
+                )
+                invalidated_rows += 1
+                continue
             # Convert to task state for further processing
             try:
                 cached_state = cached_model_result.to_task_state(dataset=dataset)
@@ -113,12 +134,20 @@ class CacheManager:
 
             if cached_state is None:
                 continue
+            if validator is not None and not validator(cached_state, current_sample):
+                invalidated_rows += 1
+                continue
             if cached_state.sample_id in cached_by_sample_id:
                 duplicate_rows += 1
             cached_by_sample_id[cached_state.sample_id] = cached_state
 
         cached_task_states = list(cached_by_sample_id.values())
-        if duplicate_rows:
+        if invalidated_rows:
+            logger.warning(
+                f'Dropped {invalidated_rows} invalidated, {duplicate_rows} duplicate rows '
+                f'from prediction cache: {cache_file}'
+            )
+        elif duplicate_rows:
             logger.warning(f'Dropped {duplicate_rows} duplicate rows from prediction cache: {cache_file}')
 
         # Remove cached samples from the dataset to avoid reprocessing
@@ -167,7 +196,10 @@ class CacheManager:
         return model_result
 
     def filter_review_cache(
-        self, subset: str, task_states: List[TaskState]
+        self,
+        subset: str,
+        task_states: List[TaskState],
+        validator: Optional[Callable[[TaskState, SampleScore], bool]] = None,
     ) -> Tuple[List[SampleScore], List[TaskState]]:
         """
         Load cached review results and filter corresponding task states.
@@ -178,6 +210,7 @@ class CacheManager:
         Args:
             subset: Name of the dataset subset
             task_states: List of task states to potentially review
+            validator: Optional predicate deciding whether a cached review still applies
 
         Returns:
             Tuple of (cached sample scores, filtered task states for remaining reviews)
@@ -188,9 +221,11 @@ class CacheManager:
             return [], task_states
 
         cached_by_sample_id = {}
-        valid_sample_ids = {state.sample_id for state in task_states}
+        state_by_sample_id = {state.sample_id: state for state in task_states}
+        valid_sample_ids = set(state_by_sample_id)
         orphan_rows = 0
         duplicate_rows = 0
+        invalidated_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
 
         # Process each cached review result
@@ -205,12 +240,20 @@ class CacheManager:
             if sample_score.sample_id not in valid_sample_ids:
                 orphan_rows += 1
                 continue
+            if validator is not None and not validator(state_by_sample_id[sample_score.sample_id], sample_score):
+                invalidated_rows += 1
+                continue
             if sample_score.sample_id in cached_by_sample_id:
                 duplicate_rows += 1
             cached_by_sample_id[sample_score.sample_id] = sample_score
 
         cached_sample_scores: List[SampleScore] = list(cached_by_sample_id.values())
-        if orphan_rows or duplicate_rows:
+        if invalidated_rows:
+            logger.warning(
+                f'Dropped {orphan_rows} orphan, {duplicate_rows} duplicate and '
+                f'{invalidated_rows} invalidated rows from review cache: {cache_file}'
+            )
+        elif orphan_rows or duplicate_rows:
             logger.warning(
                 f'Dropped {orphan_rows} orphan and {duplicate_rows} duplicate rows from review cache: {cache_file}'
             )
@@ -401,13 +444,16 @@ class ModelResult(BaseModel):
             logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
             return None
 
-        # update metadata if exists
+        # Restore the cached metadata onto a copy: the dataset sample is shared with the
+        # remaining work items, so mutating it would leak a discarded row's fields (its task
+        # id, for one) into samples that are about to be re-run.
+        restored = sample.model_copy(deep=True)
         if self.metadata:
-            sample.metadata.update(self.metadata)
+            restored.metadata.update(self.metadata)
 
         task_state = TaskState(
             model=self.model,
-            sample=sample,
+            sample=restored,
             messages=self.messages,
             output=ModelOutput.model_validate(self.model_output),
             completed=True,  # Mark as completed since it was cached

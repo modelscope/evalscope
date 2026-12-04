@@ -21,7 +21,7 @@ from evalscope.api.metric import AggScore, SampleScore
 from evalscope.api.registry import register_evaluator
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC, ScoreStatus
 from evalscope.evaluator.batch_reviewer import BatchReviewer
-from evalscope.evaluator.execution_tracker import ExecutionTracker
+from evalscope.evaluator.execution_tracker import ExecutionTracker, is_pending_review
 from evalscope.evaluator.perf_collector import PerfCollector
 from evalscope.report import ExecutionSummary, Report, gen_perf_table, gen_table
 from evalscope.utils.function_utils import run_in_threads_with_progress
@@ -235,9 +235,14 @@ class DefaultEvaluator(Evaluator):
             report = self.get_report(agg_score_dict, execution_summary)
 
             if execution_summary.incomplete:
+                pending_review = sum(
+                    is_pending_review(item) for scores in self._sample_scores_by_subset.values() for item in scores
+                )
+                review_note = f' {pending_review} pending review.' if pending_review else ''
                 logger.warning(
                     f'{self.benchmark_name}: score computed from {execution_summary.succeeded}/'
                     f'{execution_summary.requested} successful samples; {execution_summary.errored} errored.'
+                    f'{review_note}'
                 )
 
             logger.info(f'Benchmark {self.benchmark_name} evaluation finished.')
@@ -277,7 +282,9 @@ class DefaultEvaluator(Evaluator):
 
         for subset, dataset in dataset_dict.items():
             cached_pred_states, remaining_dataset = (
-                self.cache_manager.filter_prediction_cache(subset, dataset) if self.use_cache else ([], dataset)
+                self.cache_manager.filter_prediction_cache(subset, dataset, self.benchmark.is_prediction_cache_valid)
+                if self.use_cache
+                else ([], dataset)
             )
 
             if self.benchmark.use_batch_scoring:
@@ -287,7 +294,9 @@ class DefaultEvaluator(Evaluator):
                     work_items.append(_WorkItem(subset=subset, sample=sample))
 
                 if self.use_cache and not self.task_config.rerun_review:
-                    cached_scores, need_review = self.cache_manager.filter_review_cache(subset, cached_pred_states)
+                    cached_scores, need_review = self.cache_manager.filter_review_cache(
+                        subset, cached_pred_states, self.benchmark.is_review_cache_valid
+                    )
                     cached_scores_by_subset[subset].extend(cached_scores)
                     review_pending_by_subset[subset].extend(need_review)
                 else:
@@ -297,7 +306,9 @@ class DefaultEvaluator(Evaluator):
             else:
                 # Predict + review happen atomically per sample inside the pool.
                 if self.use_cache and not self.task_config.rerun_review:
-                    cached_scores, need_review = self.cache_manager.filter_review_cache(subset, cached_pred_states)
+                    cached_scores, need_review = self.cache_manager.filter_review_cache(
+                        subset, cached_pred_states, self.benchmark.is_review_cache_valid
+                    )
                     cached_scores_by_subset[subset].extend(cached_scores)
                     for ts in need_review:  # Tier 2: review-only items
                         work_items.append(_WorkItem(subset=subset, task_state=ts))
