@@ -207,12 +207,16 @@ class Category(BaseModel):
     def _compute_aggregates(self) -> Self:
         real = [s for s in self.subsets if not s.is_aggregate]
         self.num = sum(s.num for s in real)
-        self.num_correct = _sum_correct(real)
+        # A subset with no scored samples (num=0) has no score, only a placeholder
+        # (0.0, or NaN from an all-null column). Skip it, as Metric skips empty
+        # categories, so it does not pull macro_score down or make the totals NaN.
+        scored = [s for s in real if s.num > 0]
+        self.num_correct = _sum_correct(scored)
         if 'score' in self.model_fields_set:
             self.score = normalize_score(self.score)
         else:
-            self.score = normalize_score(micro_mean(real)) if real else 0.0
-        self.macro_score = normalize_score(macro_mean(real)) if real else 0.0
+            self.score = normalize_score(micro_mean(scored)) if scored else 0.0
+        self.macro_score = normalize_score(macro_mean(scored)) if scored else 0.0
         return self
 
 
