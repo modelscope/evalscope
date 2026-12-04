@@ -4,8 +4,10 @@ import random
 import subprocess
 import tarfile
 from contextlib import nullcontext
+from hashlib import sha256
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from urllib.error import URLError
 
 import pytest
 
@@ -13,36 +15,65 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import MetricUnavailableError
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.nl2repobench import grader, nl2repobench_adapter, utils
+from evalscope.config import TaskConfig
 from evalscope.utils.doc_utils.readme_generator import generate_readme_from_dict
 
 
+def test_pinned_specification_falls_back_after_download_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    content = b'# example specification\n'
+    instance = utils.TASKS['aiofiles'].model_copy(update={'spec_digest': sha256(content).hexdigest()})
+    monkeypatch.setitem(utils.TASKS, 'aiofiles', instance)
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode='w:gz') as source:
+        member = tarfile.TarInfo(f'NL2RepoBench-{utils.UPSTREAM_REVISION}/test_files/aiofiles/start.md')
+        member.size = len(content)
+        source.addfile(member, io.BytesIO(content))
+    open_url = Mock(side_effect=[URLError('timeout'), io.BytesIO(archive.getvalue()), io.BytesIO(b'wrong specification')])
+    monkeypatch.setattr(utils, 'urlopen', open_url)
+    try:
+        assert utils.load_specification('aiofiles') == content
+        assert open_url.call_args.args[0].startswith('https://codeload.github.com/')
+        assert open_url.call_args.args[0].endswith(f'/{utils.UPSTREAM_REVISION}')
+        utils.load_specification.cache_clear()
+        with pytest.raises(ValueError, match='pinned digest'):
+            utils.load_specification('aiofiles')
+    finally:
+        utils.load_specification.cache_clear()
+        utils._load_upstream_archive.cache_clear()
+
+
 def test_load_and_score(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    row = {
-        'instance_id': utils.INSTANCE,
-        'upstream_revision': utils.UPSTREAM_REVISION,
-        'expected_test_count': utils.EXPECTED_TESTS,
-        'grading_image_digest': utils.IMAGE_DIGEST,
-    }
+    rows = [
+        {
+            'instance_id': name,
+            'upstream_revision': utils.UPSTREAM_REVISION,
+            'expected_test_count': repo.expected_tests,
+            'grading_image_digest': repo.image_digest,
+        } for name, repo in reversed(tuple(utils.TASKS.items()))
+    ]
     monkeypatch.setattr(
-        nl2repobench_adapter.DatasetHub, 'load', lambda *args, **kwargs: nullcontext([{'instance_id': 'other'}, row])
+        nl2repobench_adapter.DatasetHub, 'load', lambda *args, **kwargs: nullcontext([{'instance_id': 'other'}, *rows])
     )
     adapter = get_benchmark('nl2repobench')
     dataset, _ = adapter.load()
-    sample, = dataset['default']
-    assert sample.metadata == {'instance_id': 'aiofiles'}
+    assert [sample.metadata['instance_id'] for sample in dataset['default']] == list(utils.TASKS)
+    sample = dataset['default'][-1]
+    expected = utils.TASKS['python-slugify'].expected_tests
+    assert 'under slugify' in sample.input
     assert [tool.name for tool in sample.tools] == ['bash']
 
     artifact = tmp_path / 'submission.tar.gz'
     artifact.touch()
     monkeypatch.setattr(adapter, '_artifact', lambda _: artifact)
     grade = AsyncMock(return_value=utils.GradeReport(
-        status='graded', passed=utils.EXPECTED_TESTS - 1, failed=1, skipped=0, collection_errors=1
+        status='graded', passed=expected - 1, failed=1, skipped=0, collection_errors=1
     ))
     monkeypatch.setattr(nl2repobench_adapter, 'grade_submission', grade)
     identifier = '0' * 32
     task_state = TaskState('mock', sample)
     score = adapter.match_score(identifier, identifier, '', task_state)
-    assert score.value == {'test_pass_rate': (utils.EXPECTED_TESTS - 1) / utils.EXPECTED_TESTS, 'resolved': 0.0}
+    assert score.value == {'test_pass_rate': (expected - 1) / expected, 'resolved': 0.0}
+    assert grade.call_args.args[1] == 'python-slugify'
     assert score.metadata['failed'] == 1 and score.metadata['collection_errors'] == 1
 
     grade.return_value = utils.GradeReport(status='submission_timeout', passed=0, failed=0, skipped=0, collection_errors=0)
@@ -67,7 +98,7 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
             archive.addfile(item, io.BytesIO(b'\n'))
 
     workspace = tmp_path / 'workspace'
-    assert grader.stage_source(submission, workspace)
+    grader.stage_source(submission, workspace, utils.TASKS['aiofiles'].package)
     assert not (workspace / 'tests').exists()
     assert not (workspace / 'outside').exists()
     assert list((workspace / 'src/aiofiles').iterdir()) == [workspace / 'src/aiofiles/__init__.py']
@@ -80,24 +111,35 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
       <testcase classname="test_project" name="skip"><skipped/></testcase>
       <testcase classname="" name="tests.test_os"><error message="collection failure"/></testcase>
     </testsuite></testsuites>''')
-    assert grader.count_tests(report) == {'passed': 1, 'failed': 1, 'skipped': 1, 'collection_errors': 1}
+    assert grader.count_tests(report) == {'passed': 2, 'failed': 1, 'skipped': 1, 'collection_errors': 1}
+    result = subprocess.CompletedProcess(
+        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 2 passed, 1 skipped, 2 errors in 0.13s ===\n'
+    )
+    assert grader._verified_counts(result) == grader.count_tests(report)
+    inconsistent = subprocess.CompletedProcess(
+        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 1 passed, 1 skipped, 2 errors in 0.13s ===\n'
+    )
+    with pytest.raises(RuntimeError, match='disagree'):
+        grader._verified_counts(inconsistent)
 
 
 def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / 'tests').mkdir()
     monkeypatch.setattr(grader, '_WORKSPACE', tmp_path)
-    monkeypatch.setattr(grader, 'stage_source', lambda archive, workspace: True)
+    monkeypatch.setattr(grader, 'stage_source', lambda archive, workspace, package: None)
 
-    def run(command: list[str], *, timeout: int, user: str, pass_fds: tuple[int, ...], **kwargs: object) -> None:
-        assert timeout == 5
-        assert user == 'nonroot'
-        assert command[-1] == f'--junitxml=/proc/self/fd/{pass_fds[0]}'
-        raise subprocess.TimeoutExpired(command, timeout)
-
-    monkeypatch.setattr(grader.subprocess, 'run', run)
-    assert grader.grade(tmp_path / 'submission.tar.gz', 5) == {
+    process = Mock()
+    process.communicate.side_effect = subprocess.TimeoutExpired('pytest', 5)
+    popen = Mock(return_value=nullcontext(process))
+    monkeypatch.setattr(grader.subprocess, 'Popen', popen)
+    monkeypatch.setattr(grader.os, 'fchmod', Mock())
+    assert grader.grade(tmp_path / 'submission.tar.gz', utils.TASKS['aiofiles'].package, 'tests', 5) == {
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
     }
+    assert popen.call_args.kwargs['user'] == 1000
+    assert popen.call_args.args[0][-1] == 'tests'
+    process.communicate.assert_called_once_with(b'\n', timeout=5)
+    process.kill.assert_called_once()
 
 
 @pytest.mark.parametrize('has_source', [True, False])
@@ -106,7 +148,8 @@ def test_collect_workspace_only_archives_source(
 ) -> None:
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
-    package = workspace / grader.PACKAGE_PATH
+    repo = utils.TASKS['aiofiles']
+    package = workspace / repo.package
     if has_source:
         package.mkdir(parents=True)
         (package / '__init__.py').write_text('# source package\n')
@@ -127,10 +170,33 @@ def test_collect_workspace_only_archives_source(
 
     adapter = get_benchmark('nl2repobench')
     monkeypatch.setattr(adapter, '_artifact', lambda identifier: tmp_path / f'{identifier}.tar.gz')
-    identifier = asyncio.run(adapter._collect_workspace(LocalWorkspace()))
+    identifier = asyncio.run(adapter._collect_workspace(LocalWorkspace(), repo.package))
     with tarfile.open(adapter._artifact(identifier), 'r:gz') as archive:
         sources = [member.name for member in archive if member.isfile()]
     assert sources == (['src/aiofiles/__init__.py'] if has_source else [])
+
+
+def test_inference_applies_native_strategy_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = TaskConfig(agent_config={'mode': 'native', 'kwargs': {'max_tool_calls_per_turn': 1}})
+    adapter = get_benchmark('nl2repobench', config)
+    task = utils.TASKS['aiofiles']
+    sample = adapter.record_to_sample({
+        'instance_id': 'aiofiles',
+        'upstream_revision': utils.UPSTREAM_REVISION,
+        'expected_test_count': task.expected_tests,
+        'grading_image_digest': task.image_digest,
+    })
+    env = Mock(name='test_environment')
+    env.close = AsyncMock()
+    monkeypatch.setattr(nl2repobench_adapter, 'EnclaveAgentEnvironment', lambda **kwargs: env)
+    monkeypatch.setattr(nl2repobench_adapter, 'load_specification', lambda _: b'start.md')
+    monkeypatch.setattr(adapter, '_prepare_workspace', AsyncMock())
+    run_loop = Mock(side_effect=RuntimeError('observe the agent strategy'))
+    monkeypatch.setattr(nl2repobench_adapter, 'run_agent_loop', run_loop)
+    with pytest.raises(RuntimeError, match='observe the agent strategy'):
+        adapter._on_inference(Mock(), sample)
+    assert run_loop.call_args.kwargs['strategy']._max_tool_calls_per_turn == 1
+    env.close.assert_awaited_once()
 
 
 def test_usage_documents_required_sandbox_and_grader() -> None:

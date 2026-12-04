@@ -1,7 +1,7 @@
 """Run the NL2RepoBench Python repository generation pilot."""
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
@@ -23,14 +23,11 @@ from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import is_build_doc
 
-from .grader import PACKAGE_PATH
 from .utils import (
     DATASET,
     DATASET_REVISION,
-    EXPECTED_TESTS,
-    IMAGE_DIGEST,
-    INSTANCE,
     SUBMISSION_LIMIT,
+    TASKS,
     UPSTREAM_REVISION,
     grade_submission,
     load_specification,
@@ -40,7 +37,7 @@ _WORKSPACE = '/tmp/evalscope-nl2repobench-workspace'
 _SUBMISSION = '/tmp/evalscope-nl2repobench-submission.tar.gz'
 _TASK_PROMPT = (
     'Implement the complete Python project described in start.md in the current working directory. '
-    'Read start.md with Bash and put the aiofiles implementation under src/aiofiles. '
+    'Read start.md with Bash and put the {instance_id} implementation under {package}. '
     'The coding sandbox is offline. End with a final response once your implementation is ready.'
 )
 
@@ -75,18 +72,21 @@ build a Python repository from a natural-language specification and an empty pro
 
 ## Key Features
 
-- The EvalScope pilot runs the `aiofiles` task. The ModelScope index catalogs all 104 upstream tasks.
+- The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
+  upstream tasks. Use `extra_params.instance_id` to run one of the three repositories.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
 
-- `test_pass_rate` divides the number of passed hidden tests by the expected test count. `resolved` requires all
-  expected tests to pass. The pilot runs the image's hidden pytest suite against the submitted `src/aiofiles`
-  directly, without the upstream editable install step, and scores the outer pytest run's structured results.
+- `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.
+  `resolved` requires all expected tests to pass. The grader imports the submitted source directly and runs the
+  task's original hidden tests. Tests still run when the package entry point is missing, and the grader prevents
+  fallback to an installed version of the package. The upstream workflow also runs an editable install.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
-- The grading image protects the hidden test sources and leaves the official test resources writable. Pytest runs
-  without elevated privileges. It imports the submission in the same Python process as the tests.
+- The grading image protects hidden test sources and leaves required test resources writable. The outer process
+  records the unprivileged pytest run and checks its structured results against the terminal counts and exit status.
+  Pytest imports the submission in the same Python process as the tests, so these checks cover ordinary model submissions.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
@@ -107,7 +107,7 @@ evalscope eval \
     --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
-    --limit 1
+    --limit 3
 ```
 
 ### Using Python
@@ -126,11 +126,11 @@ run_task(TaskConfig(
     dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
-    limit=1,
+    limit=3,
 ))
 ```
 """,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         subset_list=['default'],
         eval_split='test',
         prompt_template='{question}',
@@ -140,7 +140,7 @@ run_task(TaskConfig(
         primary_metric='test_pass_rate',
         aggregation='mean',
         extra_params={
-            'instance_id': {'type': 'str', 'value': INSTANCE, 'description': 'Task supported by the EvalScope pilot.'},
+            'instance_id': {'type': 'str', 'value': None, 'description': 'Select one repository from the pilot.'},
             'agent_template': {'type': 'str', 'value': 'base', 'description': 'Clean E2B Python agent template.'},
             'grader_template': {
                 'type': 'str',
@@ -161,9 +161,11 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
     max_steps_default = 300
 
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
-        """Select the supported task before applying limit, repeats and sample conversion."""
-        if self.extra_params['instance_id'] != INSTANCE:
-            raise ValueError(f'NL2RepoBench currently supports only {INSTANCE!r}.')
+        """Select supported repositories before applying limit, repeats and sample conversion."""
+        selection = self.extra_params['instance_id']
+        if selection is not None and selection not in TASKS:
+            raise ValueError(f'Unsupported NL2RepoBench repository {selection!r}. Choose from {", ".join(TASKS)}.')
+        requested = (selection,) if selection is not None else tuple(TASKS)
         if self._task_config is not None and not is_build_doc():
             self._validate_runtime()
         hub = DatasetHub(
@@ -175,11 +177,17 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             cache_dir=getattr(self._task_config, 'dataset_dir', None),
         )
         with hub.load(split=self.eval_split, subset=subset) as index:
-            records = [record for record in index if record['instance_id'] == INSTANCE]
-        if len(records) != 1:
-            raise ValueError(f'NL2RepoBench needs exactly one {INSTANCE!r} index row.')
+            records = {}
+            for record in index:
+                instance_id = record['instance_id']
+                if instance_id in requested:
+                    if instance_id in records:
+                        raise ValueError(f'Duplicate NL2RepoBench index row for {instance_id!r}.')
+                    records[instance_id] = record
+        if set(records) != set(requested):
+            raise ValueError('The NL2RepoBench index is missing a supported repository.')
         return build_dataset_from_records(
-            records,
+            [records[instance_id] for instance_id in requested],
             self.record_to_sample,
             name=subset,
             location=self.dataset_id,
@@ -207,14 +215,20 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         """Validate the pinned index and expose the coding task to the native agent."""
+        instance_id = record['instance_id']
+        task = TASKS[instance_id]
         if (
-            record['instance_id'] != INSTANCE
-            or record['upstream_revision'] != UPSTREAM_REVISION
-            or record['grading_image_digest'] != IMAGE_DIGEST
-            or record['expected_test_count'] != EXPECTED_TESTS
+            record['upstream_revision'] != UPSTREAM_REVISION
+            or record['grading_image_digest'] != task.image_digest
+            or record['expected_test_count'] != task.expected_tests
         ):
             raise ValueError('NL2RepoBench index row differs from the expected upstream metadata.')
-        return Sample(input=_TASK_PROMPT, target='', tools=[BASH_TOOL_INFO], metadata={'instance_id': INSTANCE})
+        return Sample(
+            input=_TASK_PROMPT.format(instance_id=instance_id, package=task.package),
+            target='',
+            tools=[BASH_TOOL_INFO],
+            metadata={'instance_id': instance_id},
+        )
 
     def build_tools(self, sample: Sample) -> dict[str, Any]:
         """Run Bash in the sample workspace."""
@@ -230,7 +244,7 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             (root / 'start.md').write_bytes(spec)
             await env.put_dir(root, _WORKSPACE)
 
-    async def _collect_workspace(self, env: EnclaveAgentEnvironment) -> str:
+    async def _collect_workspace(self, env: EnclaveAgentEnvironment, package: PurePosixPath) -> str:
         # Preserve an empty submission for scoring when the package is missing.
         pack = """
 if [ -d "$2" ] && [ ! -L "$2" ] && [ ! -L "$(dirname "$2")" ]; then
@@ -239,9 +253,7 @@ else
     tar -czf "$1" --files-from /dev/null
 fi
 """
-        result = await env.exec(
-            ['bash', '-c', pack, 'bash', _SUBMISSION, str(PACKAGE_PATH)], cwd=_WORKSPACE, timeout=120
-        )
+        result = await env.exec(['bash', '-c', pack, 'bash', _SUBMISSION, str(package)], cwd=_WORKSPACE, timeout=120)
         if result.returncode:
             raise RuntimeError('NL2RepoBench could not archive the submitted package.')
         data = await env.read_file(_SUBMISSION, max_bytes=SUBMISSION_LIMIT)
@@ -252,7 +264,8 @@ fi
         return identifier
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
-        spec = load_specification()
+        instance_id = sample.metadata['instance_id']
+        spec = load_specification(instance_id)
         env = EnclaveAgentEnvironment(
             **task_sandbox_env_kwargs(self._task_config),
             sandbox_config={
@@ -264,7 +277,7 @@ fi
             },
         )
         agent = self._task_config.agent_config
-        strategy = self.build_strategy(sample)
+        strategy = self._resolve_strategy(sample, agent)
         handlers, tools = self._resolve_tools(sample, agent)
         try:
             AsyncioLoopRunner.run(self._prepare_workspace(env, spec))
@@ -282,7 +295,9 @@ fi
                 close_environment=False,
                 validate_tool_arguments=self._resolve_validate_tool_arguments(agent),
             )
-            result.final_output.completion = AsyncioLoopRunner.run(self._collect_workspace(env))
+            result.final_output.completion = AsyncioLoopRunner.run(
+                self._collect_workspace(env, TASKS[instance_id].package)
+            )
             return InferenceResult(output=result.final_output, messages=result.messages, trace=result.trace)
         finally:
             AsyncioLoopRunner.run(env.close())
@@ -296,10 +311,13 @@ fi
         artifact = self._artifact(filtered_prediction)
         if not artifact.is_file() or artifact.stat().st_size > SUBMISSION_LIMIT:
             raise MetricUnavailableError('NL2RepoBench submission artifact is missing or too large.')
+        instance_id = task_state.metadata['instance_id']
+        expected = TASKS[instance_id].expected_tests
         try:
             result = AsyncioLoopRunner.run(
                 grade_submission(
                     self._task_config,
+                    instance_id,
                     artifact,
                     self.extra_params['grader_template'],
                     self.extra_params['grader_timeout'],
@@ -311,9 +329,9 @@ fi
             prediction=original_prediction,
             extracted_prediction=filtered_prediction,
             value={
-                'test_pass_rate': result.passed / EXPECTED_TESTS,
-                'resolved': float(result.passed == EXPECTED_TESTS and not (result.failed or result.collection_errors)),
+                'test_pass_rate': result.passed / expected,
+                'resolved': float(result.passed == expected and not (result.failed or result.collection_errors)),
             },
-            metadata={'instance_id': INSTANCE, 'expected_test_count': EXPECTED_TESTS, **result.model_dump()},
+            metadata={'instance_id': instance_id, 'expected_test_count': expected, **result.model_dump()},
             main_score_name='test_pass_rate',
         )

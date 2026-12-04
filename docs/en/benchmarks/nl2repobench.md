@@ -15,18 +15,21 @@ build a Python repository from a natural-language specification and an empty pro
 
 ## Key Features
 
-- The EvalScope pilot runs the `aiofiles` task. The ModelScope index catalogs all 104 upstream tasks.
+- The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
+  upstream tasks. Use `extra_params.instance_id` to run one of the three repositories.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
 
-- `test_pass_rate` divides the number of passed hidden tests by the expected test count. `resolved` requires all
-  expected tests to pass. The pilot runs the image's hidden pytest suite against the submitted `src/aiofiles`
-  directly, without the upstream editable install step, and scores the outer pytest run's structured results.
+- `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.
+  `resolved` requires all expected tests to pass. The grader imports the submitted source directly and runs the
+  task's original hidden tests. Tests still run when the package entry point is missing, and the grader prevents
+  fallback to an installed version of the package. The upstream workflow also runs an editable install.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
-- The grading image protects the hidden test sources and leaves the official test resources writable. Pytest runs
-  without elevated privileges. It imports the submission in the same Python process as the tests.
+- The grading image protects hidden test sources and leaves required test resources writable. The outer process
+  records the unprivileged pytest run and checks its structured results against the terminal counts and exit status.
+  Pytest imports the submission in the same Python process as the tests, so these checks cover ordinary model submissions.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
@@ -49,9 +52,9 @@ build a Python repository from a natural-language specification and an empty pro
 
 | Metric | Value |
 |--------|-------|
-| Total Samples | 1 |
-| Prompt Length (Mean) | 265 chars |
-| Prompt Length (Min/Max) | 265 / 265 chars |
+| Total Samples | 3 |
+| Prompt Length (Mean) | 263.33 chars |
+| Prompt Length (Min/Max) | 259 / 266 chars |
 
 ## Sample Example
 
@@ -61,7 +64,7 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "ce84d882",
+      "id": "5d538a62",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],
@@ -107,7 +110,7 @@ build a Python repository from a natural-language specification and an empty pro
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `instance_id` | `str` | `aiofiles` | Task supported by the EvalScope pilot. |
+| `instance_id` | `str` | `None` | Select one repository from the pilot. |
 | `agent_template` | `str` | `base` | Clean E2B Python agent template. |
 | `grader_template` | `str` | `None` | E2B template with a running Docker daemon. |
 | `grader_timeout` | `int` | `600` | Time limit in seconds for the hidden pytest run and for pulling the image. |
@@ -128,7 +131,7 @@ evalscope eval \
     --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
-    --limit 1
+    --limit 3
 ```
 
 ### Using Python
@@ -147,6 +150,6 @@ run_task(TaskConfig(
     dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
-    limit=1,
+    limit=3,
 ))
 ```
