@@ -26,10 +26,10 @@ def _record(image_format: str = 'JPEG') -> dict:
 
 
 def test_dataset_binding_pins_per_question_image_semantics() -> None:
-    """v1.1 switched to evalscope/ai2d with per-question images; scores across versions differ."""
+    """Use the per-question image dataset with the current scoring version."""
     meta = _adapter()._benchmark_meta
     assert meta.dataset_id == 'evalscope/ai2d'
-    assert meta.evaluation_version == 'v1.1'
+    assert meta.evaluation_version == 'v1.2'
 
 
 def test_jpeg_bytes_get_jpeg_mime_header() -> None:
