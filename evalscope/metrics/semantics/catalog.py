@@ -362,6 +362,9 @@ METRIC_DEFINITIONS: Dict[str, MetricEntry] = {
 METRIC_DEFINITIONS.update(
     {
         'eq_bench_score': _EQ_BENCH_SCORE_ENTRY,
+        'accuracy_given_attempted': MetricEntry(
+            baseline='quality.accuracy.ratio', metric_name='Accuracy Given Attempted'
+        ),
         # Three-way answer grading exposes these distribution shares as diagnostics. They remain
         # non-primary and directionless, but deserve report labels rather than internal identities,
         # which is why they are declared here instead of in the table above.

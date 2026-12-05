@@ -36,7 +36,7 @@ SimpleVQA 是首个全面的多模态基准测试，用于评估多模态大语�
 | **数据集ID** | [m-a-p/SimpleVQA](https://modelscope.cn/datasets/m-a-p/SimpleVQA/summary) |
 | **论文** | N/A |
 | **标签** | `MultiModal`, `QA`, `Reasoning` |
-| **指标** | `accuracy` |
+| **指标** | `is_correct`, `is_incorrect`, `is_not_attempted`, `accuracy_given_attempted`, `f1` |
 | **默认提示数量** | 0-shot |
 | **评估划分** | `test` |
 
