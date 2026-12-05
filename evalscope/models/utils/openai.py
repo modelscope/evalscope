@@ -899,25 +899,54 @@ def _stream_finish_reasons(
 def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> Any:
     """Return the key of the call a streamed tool-call delta belongs to.
 
-    Chunks normally carry the ``index`` of their call. Some OpenAI-compatible endpoints (for
-    example Gemini's) omit it, which would merge every parallel call into one. Without an
-    index, a delta continues the latest call, unless it starts a new one: it carries a different
-    id, or it names a function when the latest call already has a name.
+    Chunks normally carry a distinct ``index`` per call. Some OpenAI-compatible endpoints
+    (for example Gemini's) omit ``index``, while others (such as LiteLLM proxies and older
+    Ollama releases) can emit parallel tool calls that reuse the same ``index`` (typically
+    ``0``) with distinct ``id`` values. Both cases would merge parallel calls into one if
+    keyed solely by ``index``.
+
+    When ``index`` is present:
+    - If the delta carries an ``id`` already tracked in ``calls``, return that call's key.
+    - Otherwise, look up the most recent call for ``index``. If none exists, or the delta has
+      no ``id`` (continuation chunk), or the existing call has no ``id`` yet, use that key.
+    - If the existing call already has a different ``id``, allocate a new key for ``index`` so
+      subsequent ``id``-less deltas for ``index`` continue the new call.
+
+    When ``index`` is omitted, a delta continues the latest call unless it starts a new one:
+    it carries a different ``id``, or it names a function when the latest call already has one.
     """
+    call_id = getattr(tool_call, 'id', None)
     index = getattr(tool_call, 'index', None)
     if index is not None:
-        return index
+        if call_id:
+            for existing_key, existing_call in calls.items():
+                if existing_call['id'] == call_id:
+                    return existing_key
+
+        index_keys = [k for k in calls if k == index or (isinstance(k, tuple) and k[0] == index)]
+        if not index_keys:
+            return index
+        latest_key = index_keys[-1]
+        latest_id = calls[latest_key]['id']
+        if call_id and latest_id is not None and call_id != latest_id:
+            return (index, len(index_keys))
+        return latest_key
+
     if not calls:
         return 0
     last_key = next(reversed(calls))
     last = calls[last_key]
-    call_id = getattr(tool_call, 'id', None)
     name = getattr(getattr(tool_call, 'function', None), 'name', None)
     if call_id:
         starts_new_call = last['id'] is not None and call_id != last['id']
     else:
         starts_new_call = bool(name) and bool(last['function']['name'])
-    return last_key + 1 if starts_new_call else last_key
+    if not starts_new_call:
+        return last_key
+    next_key = len(calls)
+    while next_key in calls:
+        next_key += 1
+    return next_key
 
 
 def collect_stream_response(
