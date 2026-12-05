@@ -9,6 +9,7 @@ Covers:
 """
 
 import pytest
+from pydantic import ValidationError
 
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import MultiTurnArgs
@@ -136,3 +137,38 @@ class TestMultiTurnArgsFolding:
     def test_no_multi_turn_args_leaves_dataset_args_none(self):
         args = _args(dataset='swe_smith')
         assert args.dataset_args is None
+
+
+# ---------------------------------------------------------------------------
+# Non-negative validation for scalar token-length knobs
+# ---------------------------------------------------------------------------
+
+
+class TestScalarTokenLengthValidation:
+    """Scalar ``IntOrRange`` fields must reject negatives like the range form.
+
+    A negative scalar ``first_turn_length`` / ``subsequent_turn_length`` slips
+    past the range branch of the validator and makes the live-construction
+    pre-filter (``min_tokens_estimate * chars_per_token``) non-positive, which
+    disables filtering entirely.  ``chars_per_token <= 0`` does the same.
+    """
+
+    @pytest.mark.parametrize('field', ['first_turn_length', 'subsequent_turn_length'])
+    def test_negative_scalar_rejected(self, field):
+        # Assert the specific pydantic rejection rather than a bare Exception,
+        # so an unrelated bug (TypeError, AttributeError, ...) cannot slip through.
+        with pytest.raises(ValidationError, match='must be >= 0'):
+            MultiTurnArgs(**{field: -100})
+
+    @pytest.mark.parametrize('field', ['first_turn_length', 'subsequent_turn_length'])
+    def test_non_negative_scalar_accepted(self, field):
+        assert getattr(MultiTurnArgs(**{field: 100}), field) == 100
+        assert getattr(MultiTurnArgs(**{field: 65000}), field) == 65000
+
+    @pytest.mark.parametrize('value', [0, -1, -3.5])
+    def test_non_positive_chars_per_token_rejected(self, value):
+        with pytest.raises(ValidationError, match='chars_per_token must be > 0'):
+            MultiTurnArgs(chars_per_token=value)
+
+    def test_positive_chars_per_token_accepted(self):
+        assert MultiTurnArgs(chars_per_token=2.5).chars_per_token == 2.5

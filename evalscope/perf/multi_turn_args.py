@@ -54,9 +54,9 @@ class MultiTurnArgs(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    @field_validator('first_turn_length', 'subsequent_turn_length', mode='before')
+    @field_validator('first_turn_length', 'subsequent_turn_length', mode='after')
     @classmethod
-    def _validate_int_or_range(cls, v):
+    def _validate_int_or_range(cls, v: IntOrRange) -> IntOrRange:
         if isinstance(v, list):
             if len(v) != 2:
                 raise ValueError(f'IntOrRange list must have exactly 2 elements [min, max], got {v}')
@@ -64,6 +64,22 @@ class MultiTurnArgs(BaseModel):
                 raise ValueError(f'IntOrRange list min must be <= max, got {v}')
             if v[0] < 0:
                 raise ValueError(f'IntOrRange list values must be >= 0, got {v}')
+        elif v < 0:
+            # Scalar form must satisfy the same non-negative bound as the range
+            # form.  A negative value here silently makes the live-construction
+            # pre-filter (``min_tokens_estimate * chars_per_token``) non-positive,
+            # so every trajectory passes and the filter is disabled.
+            raise ValueError(f'IntOrRange int must be >= 0, got {v}')
+        return v
+
+    @field_validator('chars_per_token', mode='after')
+    @classmethod
+    def _validate_chars_per_token(cls, v: float) -> float:
+        if v <= 0:
+            # The pre-filter multiplies token estimates by this factor; a
+            # non-positive value collapses the minimum character threshold to
+            # ``<= 0`` and disables filtering entirely.
+            raise ValueError(f'multi_turn_args.chars_per_token must be > 0, got {v}')
         return v
 
     @field_validator('num_workers', mode='after')
