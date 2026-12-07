@@ -144,7 +144,7 @@ run_task(TaskConfig(
 ))
 ```
 """,
-        evaluation_version='v1.5',
+        evaluation_version='v1.0',
         subset_list=list(TASKS),
         eval_split='test',
         prompt_template='{question}',
