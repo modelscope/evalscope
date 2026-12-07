@@ -94,8 +94,9 @@ build a Python repository from a natural-language specification and an empty pro
   the target project to be imported from the submitted workspace.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
-  Docker image ID. A template built with 25,600 MiB of free disk was verified to pull and run the
-  `pytorch-grad-cam` image. The inference environment uses the provider's `base` template by default and runs offline.
+  Docker image ID. The `pytorch-grad-cam` reference completed on an E2B template with 4 vCPUs,
+  8 GiB of memory, and 25,600 MiB of free disk. The inference environment uses the provider's `base`
+  template by default and runs offline.
 - The grader restores the `pytz` test layout and builds the missing timezone fixture from the matching
   publisher release. The `pyautogui` keyboard tests run in a focused terminal inside the virtual display.
 - Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building

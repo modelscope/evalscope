@@ -175,6 +175,25 @@ def test_grading_asset_verification_failure() -> None:
     assert 'sha256sum --check --strict' in env.exec.call_args.args[0][-1]
 
 
+@pytest.mark.parametrize('exit_status', ['0\n', '3\n'])
+def test_grader_reads_report_after_remote_exit(exit_status: str) -> None:
+    env = AsyncMock()
+    env.exec.side_effect = [
+        SimpleNamespace(returncode=0, stdout='', stderr=''),
+        SimpleNamespace(returncode=0, stdout=exit_status),
+        SimpleNamespace(stdout='missing test asset'),
+    ]
+    env.read_file.return_value = b'{"status": "graded"}'
+    if int(exit_status):
+        with pytest.raises(RuntimeError, match='exit 3.*missing test asset'):
+            asyncio.run(utils._run_grader(env, ['docker', 'run'], 10))
+        env.read_file.assert_not_awaited()
+    else:
+        assert asyncio.run(utils._run_grader(env, ['docker', 'run'], 10)) == env.read_file.return_value
+        env.read_file.assert_awaited_once()
+    assert 'mv ' in env.exec.await_args_list[0].args[0][-1]
+
+
 @pytest.mark.parametrize(
     ('instance_id', 'prefix', 'target'),
     [

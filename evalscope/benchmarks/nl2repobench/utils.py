@@ -1,5 +1,6 @@
 """Load the published task through its pinned source and drive its remote grader."""
 
+import asyncio
 import io
 import json
 import shutil
@@ -10,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from shlex import join, quote
 from tempfile import TemporaryDirectory
 from threading import Lock
+from time import monotonic
 from typing import TYPE_CHECKING, Literal
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -138,6 +140,38 @@ async def _stage_assets(env: EnclaveAgentEnvironment, instance: RepoTask, timeou
         raise RuntimeError(f'Could not fetch and verify the pinned NL2RepoBench grading assets: {detail}')
 
 
+async def _run_grader(env: EnclaveAgentEnvironment, command: list[str], timeout: int) -> bytes:
+    report_path = f'{_GRADING_DIR}/report.json'
+    stderr_path = f'{_GRADING_DIR}/stderr.log'
+    status_path = f'{_GRADING_DIR}/exit-status'
+    pending_status = f'{status_path}.tmp'
+    job = (
+        f'{join(command)} > {quote(report_path)} 2> {quote(stderr_path)}; '
+        f'printf "%s\\n" "$?" > {quote(pending_status)} && mv {quote(pending_status)} {quote(status_path)}'
+    )
+    launch = f'rm -f {quote(status_path)} && ({join(["nohup", "bash", "-c", job])} </dev/null >/dev/null 2>&1 &)'
+    started = await env.exec(['bash', '-c', launch], timeout=20)
+    if started.returncode:
+        raise RuntimeError(f'Could not start the NL2RepoBench grader: {started.stderr[-700:]}')
+
+    # The exit marker is published after the container has closed its report.
+    deadline = monotonic() + timeout + _GRADER_COMMAND_OVERHEAD
+    while (remaining := deadline - monotonic()) > 0:
+        status = await env.exec(
+            ['bash', '-c', f'if test -f {quote(status_path)}; then cat {quote(status_path)}; fi'],
+            timeout=min(15, remaining),
+        )
+        if not status.returncode and status.stdout.strip():
+            exit_code = int(status.stdout)
+            if exit_code:
+                error = await env.exec(['tail', '-c', '700', stderr_path], timeout=15)
+                raise RuntimeError(f'The NL2RepoBench grader failed (exit {exit_code}): {error.stdout}')
+            return await env.read_file(report_path, max_bytes=4096)
+        if (remaining := deadline - monotonic()) > 0:
+            await asyncio.sleep(min(5, remaining))
+    raise RuntimeError('The grading sandbox did not return the NL2RepoBench exit status in time.')
+
+
 async def grade_submission(
     task: 'TaskConfig', instance_id: str, artifact: Path, template: str, timeout: int
 ) -> GradeReport:
@@ -201,7 +235,6 @@ async def grade_submission(
             (root / 'task.json').write_text(instance.model_dump_json(), encoding='utf-8')
             await env.put_dir(root, _GRADING_DIR)
         await _stage_assets(env, instance, timeout)
-        report_path = f'{_GRADING_DIR}/report.json'
         command = [
             'docker',
             'run',
@@ -230,12 +263,7 @@ async def grade_submission(
             instance_id,
             str(timeout),
         ]
-        result = await env.exec(
-            ['bash', '-c', f'{join(command)} > {report_path}'], timeout=timeout + _GRADER_COMMAND_OVERHEAD
-        )
-        if result.returncode:
-            raise RuntimeError(f'The NL2RepoBench grader failed (exit {result.returncode}): {result.stderr[-700:]}')
-        report = GradeReport.model_validate_json(await env.read_file(report_path, max_bytes=4096))
+        report = GradeReport.model_validate_json(await _run_grader(env, command, timeout))
         if report.passed > instance.expected_tests:
             raise ValueError('The grader reported more passes than expected tests.')
         return report
