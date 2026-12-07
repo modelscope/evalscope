@@ -41,6 +41,8 @@ logger = get_logger()
 # Recognized perf run-directory markers (mirror perf_data.py).
 _PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
 _RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
+_SLA_DIR_RE = re.compile(r'^sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
+_SLA_REL_RE = re.compile(r'^sla_tuning/sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
 # Bound recursive scan depth so large output trees stay cheap to walk.
 MAX_SCAN_DEPTH = 3
 
@@ -80,12 +82,19 @@ class PerfArchiveError(Exception):
 # ------------------------------------------------------------------
 
 
+def _is_perf_run_name(name: str) -> bool:
+    """Return True for a run directory the archive can open, including SLA probes."""
+    normalized = name.replace('\\', '/')
+    return bool(_PARALLEL_RE.match(normalized) or _RATE_RE.match(normalized) or _SLA_REL_RE.match(normalized))
+
+
 def is_run_dir(entry_path: str) -> bool:
     """Return True when *entry_path* is a perf-run directory.
 
-    A perf-run directory either contains ``perf_report.html`` directly or has at
-    least one ``parallel_*_number_*`` / ``rate_*_number_*`` sub-directory that
-    holds a ``benchmark_summary.json`` file.
+    A perf-run directory contains ``perf_report.html``, at least one
+    ``parallel_*_number_*`` / ``rate_*_number_*`` sub-directory with
+    ``benchmark_summary.json``, or an ``sla_tuning/`` directory whose
+    ``sla_<variable>_<value>_run_<i>`` children hold that summary.
     """
     if os.path.isfile(os.path.join(entry_path, 'perf_report.html')):
         return True
@@ -95,6 +104,13 @@ def is_run_dir(entry_path: str) -> bool:
                 continue
             if os.path.isfile(os.path.join(entry_path, child, 'benchmark_summary.json')):
                 return True
+        tuning_dir = os.path.join(entry_path, 'sla_tuning')
+        if os.path.isdir(tuning_dir):
+            for child in os.listdir(tuning_dir):
+                if not _SLA_DIR_RE.match(child):
+                    continue
+                if os.path.isfile(os.path.join(tuning_dir, child, 'benchmark_summary.json')):
+                    return True
     except OSError:
         return False
     return False
@@ -193,7 +209,7 @@ def _load_runs(run_dir: str, *, with_requests: bool = False):
 
 def _find_run(runs, run_name: str):
     """Return the RunData whose dir_name matches *run_name* (regex-validated), or None."""
-    if not (_PARALLEL_RE.match(run_name) or _RATE_RE.match(run_name)):
+    if not _is_perf_run_name(run_name):
         return None
     for r in runs:
         if r.dir_name == run_name:
@@ -431,7 +447,7 @@ def query_request_page(
     run_dir = resolve_run_dir(root, rel_path)
     if run_dir is None:
         raise PerfArchiveError('Invalid path', 400)
-    if not (_PARALLEL_RE.match(run_name) or _RATE_RE.match(run_name)):
+    if not _is_perf_run_name(run_name):
         raise PerfArchiveError(f'Run not found: {run_name}', 404)
     sub_dir = os.path.join(run_dir, run_name)
     if not os.path.isdir(sub_dir):

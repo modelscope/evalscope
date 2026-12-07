@@ -11,10 +11,11 @@ for backward compatibility.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
 from evalscope.utils.logger import get_logger
@@ -37,6 +38,56 @@ logger = get_logger()
 # Patterns for recognized run directory names
 _PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
 _RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
+# SLA auto-tune stores each repetition under sla_tuning/ (see sla_run.py).
+_SLA_DIR_RE = re.compile(r'^sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
+_SLA_REL_RE = re.compile(r'^sla_tuning/sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
+
+
+def _is_recognized_run_name(dir_name: str) -> bool:
+    """Return True for a perf run directory name the dashboard can open."""
+    normalized = dir_name.replace('\\', '/')
+    return bool(_PARALLEL_RE.match(normalized) or _RATE_RE.match(normalized) or _SLA_REL_RE.match(normalized))
+
+
+def _request_count(args: Dict, summary: BenchmarkSummary) -> int:
+    """Prefer the configured request count, then the recorded total."""
+    raw = args.get('number', summary.total_requests)
+    if isinstance(raw, list):
+        raw = raw[0] if raw else summary.total_requests
+    if isinstance(raw, bool):
+        return summary.total_requests
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        return summary.total_requests
+    if number > 0:
+        return number
+    return summary.total_requests
+
+
+def _sla_identity(dir_name: str, args: Dict, summary: BenchmarkSummary) -> Optional[Tuple[int, int, Optional[float]]]:
+    """Map an SLA probe directory to ``(parallel, number, rate)``.
+
+    ``rate`` is ``None`` for closed-loop probes. Returns ``None`` when the
+    directory name is not an SLA probe or the pressure value is not usable.
+    """
+    leaf = dir_name.replace('\\', '/').rsplit('/', 1)[-1]
+    match = _SLA_DIR_RE.match(leaf)
+    if match is None:
+        return None
+    kind, raw_value = match.group(1), match.group(2)
+    try:
+        value = float(raw_value)
+    except ValueError:
+        return None
+    if not math.isfinite(value):
+        return None
+    number = _request_count(args, summary)
+    if kind == 'parallel':
+        if value <= 0 or not value.is_integer():
+            return None
+        return int(value), number, None
+    return 0, number, value
 
 
 class RunLoader:
@@ -46,6 +97,11 @@ class RunLoader:
 
     * ``parallel_<N>_number_<M>`` – closed-loop / fixed-concurrency mode
     * ``rate_<R>_number_<M>``     – open-loop / fixed-rate mode
+    * ``sla_tuning/sla_<parallel|rate>_<value>_run_<i>`` – SLA auto-tune probes
+
+    SLA tuning repeats each pressure. The loader keeps the lowest run index
+    that has ``benchmark_summary.json`` so sweep charts stay one point per
+    pressure. Later repetitions remain on disk for ``sla_summary.json``.
     """
 
     @staticmethod
@@ -71,18 +127,57 @@ class RunLoader:
             if run is not None:
                 runs.append(run)
 
+        runs.extend(RunLoader._load_sla_runs(output_dir, with_requests=with_requests))
         return sorted(runs, key=lambda r: (r.sort_key, r.number))
 
     @staticmethod
     def load_run(run_dir: str, dir_name: str, *, with_requests: bool = True) -> Optional[RunData]:
-        """Load a single run sub-directory (``parallel_*``/``rate_*``).
+        """Load a single run sub-directory (``parallel_*``/``rate_*`` or one SLA probe).
 
         Useful when only one run's per-request data is needed (e.g. a single
         per-request chart) so the sibling runs' DBs stay untouched.
         """
-        if not (_PARALLEL_RE.match(dir_name) or _RATE_RE.match(dir_name)):
+        if not _is_recognized_run_name(dir_name):
             return None
         return RunLoader._load_single(run_dir, dir_name, with_requests=with_requests)
+
+    @staticmethod
+    def _load_sla_runs(output_dir: str, *, with_requests: bool) -> List[RunData]:
+        """Load one SLA probe per tested pressure from ``sla_tuning/``."""
+        tuning_dir = os.path.join(output_dir, 'sla_tuning')
+        if not os.path.isdir(tuning_dir):
+            return []
+
+        # key: (kind, pressure text) -> (run index, directory name)
+        chosen: Dict[Tuple[str, str], Tuple[int, str]] = {}
+        try:
+            entries = os.listdir(tuning_dir)
+        except OSError:
+            return []
+        for entry in entries:
+            match = _SLA_DIR_RE.match(entry)
+            if match is None:
+                continue
+            if not os.path.isfile(os.path.join(tuning_dir, entry, 'benchmark_summary.json')):
+                continue
+            kind, value, index_text = match.group(1), match.group(2), match.group(3)
+            index = int(index_text)
+            key = (kind, value)
+            current = chosen.get(key)
+            if current is None or index < current[0]:
+                chosen[key] = (index, entry)
+
+        runs: List[RunData] = []
+        for _index, entry in chosen.values():
+            dir_name = f'sla_tuning/{entry}'
+            run = RunLoader._load_single(
+                os.path.join(tuning_dir, entry),
+                dir_name,
+                with_requests=with_requests,
+            )
+            if run is not None:
+                runs.append(run)
+        return runs
 
     # ── Private helpers ────────────────────────────────────────────────────
 
@@ -102,6 +197,7 @@ class RunLoader:
 
         m_parallel = _PARALLEL_RE.match(dir_name)
         m_rate = _RATE_RE.match(dir_name)
+        leaf = dir_name.replace('\\', '/').rsplit('/', 1)[-1]
         if m_parallel:
             parallel = int(m_parallel.group(1))
             number = int(m_parallel.group(2))
@@ -112,6 +208,11 @@ class RunLoader:
             parallel = 0
             number = int(m_rate.group(2))
             rate = float(m_rate.group(1))
+        elif _SLA_DIR_RE.match(leaf):
+            sla_identity = _sla_identity(dir_name, args, summary)
+            if sla_identity is None:
+                return None
+            parallel, number, rate = sla_identity
         else:
             parallel = summary.concurrency
             number = summary.total_requests
