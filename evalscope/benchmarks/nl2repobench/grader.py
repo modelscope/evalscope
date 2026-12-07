@@ -16,6 +16,7 @@ from importlib.machinery import ModuleSpec, PathFinder
 from pathlib import Path, PurePosixPath
 from shlex import split
 from tempfile import TemporaryDirectory, TemporaryFile
+from threading import enumerate as active_threads
 from time import monotonic, sleep
 from traceback import format_exc, walk_tb
 from typing import Any
@@ -222,6 +223,10 @@ def _run_pytest(
         site.addsitedir(image_site)
     if _DEPENDENCIES.is_dir():
         site.addsitedir(str(_DEPENDENCIES))
+    if terminal is not None:
+        # Enable Xlib's real locks before keyboard-test threads share a display connection.
+        from Xlib import threaded
+
     import pytest
     from _pytest.config import ConftestImportFailure
 
@@ -280,8 +285,18 @@ def _run_pytest(
                     error = error.cause
                 self.submission_error = _is_submission_failure(error, project.names)
 
+    class DesktopOutcomes(TestOutcomes):
+        @pytest.hookimpl(hookwrapper=True)
+        def pytest_runtest_protocol(self) -> Generator[None, Any, None]:
+            before = set(active_threads())
+            yield
+            # The terminal can receive input before the originating GUI thread finishes.
+            deadline = monotonic() + 2
+            for thread in set(active_threads()) - before:
+                thread.join(timeout=max(0, deadline - monotonic()))
+
     counts = dict.fromkeys(_OUTCOMES, 0)
-    observer = TestOutcomes()
+    observer = TestOutcomes() if terminal is None else DesktopOutcomes()
     with report_output:
         try:
             result = pytest.main(
