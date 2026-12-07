@@ -200,7 +200,8 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
         HOME='/tmp',
         PYTHONPATH=str(_WORKSPACE),
         PIP_DISABLE_PIP_VERSION_CHECK='1',
-        PIP_NO_BUILD_ISOLATION='1',
+        # pip assigns this value to build_isolation, a store_false option.
+        PIP_NO_BUILD_ISOLATION='0',
         PIP_NO_INDEX='1',
     )
     identity = {'user': _PYTEST_UID, 'group': _PYTEST_UID, 'extra_groups': ()}

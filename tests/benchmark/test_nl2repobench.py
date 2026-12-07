@@ -199,6 +199,7 @@ def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
     }
     assert popen.call_args.kwargs['user'] == 1000
+    assert popen.call_args.kwargs['env']['PIP_NO_BUILD_ISOLATION'] == '0'
     assert popen.call_args.args[0][-1] == 'tests'
     process.communicate.assert_called_once_with(b'\n', timeout=5)
     process.kill.assert_called_once()
