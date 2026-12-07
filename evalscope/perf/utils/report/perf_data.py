@@ -65,11 +65,29 @@ def _request_count(args: Dict, summary: BenchmarkSummary) -> int:
     return summary.total_requests
 
 
+def _recorded_parallel(raw: object) -> Optional[int]:
+    """Return a positive concurrency count, or None when *raw* is not one."""
+    if isinstance(raw, list):
+        raw = raw[0] if raw else None
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if value > 0:
+        return value
+    return None
+
+
 def _sla_identity(dir_name: str, args: Dict, summary: BenchmarkSummary) -> Optional[Tuple[int, int, Optional[float]]]:
     """Map an SLA probe directory to ``(parallel, number, rate)``.
 
-    ``rate`` is ``None`` for closed-loop probes. Returns ``None`` when the
-    directory name is not an SLA probe or the pressure value is not usable.
+    ``rate`` is ``None`` for closed-loop probes. Rate probes keep the fixed
+    concurrency recorded on the run (summary ``Concurrency``, else args
+    ``parallel``); ``0`` means that value was not a positive count. Returns
+    ``None`` when the directory name is not an SLA probe or the pressure
+    value is not usable.
     """
     leaf = dir_name.replace('\\', '/').rsplit('/', 1)[-1]
     match = _SLA_DIR_RE.match(leaf)
@@ -87,7 +105,12 @@ def _sla_identity(dir_name: str, args: Dict, summary: BenchmarkSummary) -> Optio
         if value <= 0 or not value.is_integer():
             return None
         return int(value), number, None
-    return 0, number, value
+    # The directory name only carries the swept rate. sla_run keeps
+    # fixed_parallel, and metrics_consumer records it as Concurrency.
+    parallel = _recorded_parallel(summary.concurrency)
+    if parallel is None:
+        parallel = _recorded_parallel(args.get('parallel'))
+    return 0 if parallel is None else parallel, number, value
 
 
 class RunLoader:

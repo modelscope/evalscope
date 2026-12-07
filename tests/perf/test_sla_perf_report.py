@@ -10,6 +10,8 @@ import sqlite3
 
 import pytest
 
+flask = pytest.importorskip('flask')  # noqa: F841  (service extra not installed → skip)
+
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.main import run_perf_benchmark
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
@@ -229,7 +231,8 @@ def test_sla_rate_probe_loads_as_open_loop(tmp_path) -> None:
     run = runs[0]
     assert run.is_open_loop
     assert run.rate == 2.0
-    assert run.parallel == 0
+    # The directory encodes the swept rate (2). Concurrency is the fixed parallel.
+    assert run.parallel == 7
     assert run.number == 4
     assert run.name == 'Rate 2.0 rps / Number 4'
     assert is_run_dir(str(perf_dir))
