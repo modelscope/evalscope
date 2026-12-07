@@ -20,9 +20,10 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
 # Markdown bold around a plain answer ('**18**', '**Final Answer: 18**') is matched into the candidate '18**',
-# which does not parse, and first-match extraction then returns no answer. Only a delimiter pair that opens
-# and closes outside a word is unwrapped, so Python powers such as 2**3 stay intact.
-_MARKDOWN_BOLD_RE = re.compile(r'(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])')
+# which does not parse, and first-match extraction then returns no answer. A delimiter pair touching an ASCII
+# letter, digit or '_' is left alone, so powers such as 2**3 and x**2 stay intact; one touching CJK or other
+# non-ASCII text ('答案是**18**', '**18**个') is still bold. A backslash-escaped '\*' is never a delimiter.
+_MARKDOWN_BOLD_RE = re.compile(r'(?<![A-Za-z0-9_*\\])\*\*(?=\S)(.+?)(?<![\s\\])\*\*(?![A-Za-z0-9_*])')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
