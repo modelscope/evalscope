@@ -63,11 +63,12 @@ def pinned_index(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_load_and_score(pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     adapter = get_benchmark('nl2repobench')
     dataset, _ = adapter.load()
+    assert len(dataset) == 104
     assert list(dataset.keys()) == list(utils.TASKS)
     assert all(subset[0].metadata['instance_id'] == name for name, subset in dataset.items())
     sample, = dataset['python-slugify']
     expected = utils.TASKS['python-slugify'].expected_tests
-    assert 'under slugify' in sample.input
+    assert 'for python-slugify' in sample.input
     assert [tool.name for tool in sample.tools] == ['bash']
 
     artifact = tmp_path / 'submission.tar.gz'
@@ -126,7 +127,7 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
     submission = tmp_path / 'submission.tar.gz'
     with tarfile.open(submission, 'w:gz') as archive:
         for name in (
-            './src/aiofiles/__init__.py', './tests/test_project.py', 'src/aiofiles/../../outside',
+            './src/aiofiles/__init__.py', './tests/test_project.py', './setup.py', 'src/aiofiles/../../outside',
             './src/aiofiles/__pycache__/__init__.cpython-311.pyc', './src/aiofiles/module.pyc',
         ):
             item = tarfile.TarInfo(name)
@@ -134,9 +135,10 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
             archive.addfile(item, io.BytesIO(b'\n'))
 
     workspace = tmp_path / 'workspace'
-    grader.stage_source(submission, workspace, utils.TASKS['aiofiles'].package)
+    grader.stage_source(submission, workspace, utils.TASKS['aiofiles'].test_files)
     assert not (workspace / 'tests').exists()
     assert not (workspace / 'outside').exists()
+    assert not (workspace / 'setup.py').exists()
     assert list((workspace / 'src/aiofiles').iterdir()) == [workspace / 'src/aiofiles/__init__.py']
 
     report = tmp_path / 'report.xml'
@@ -152,6 +154,12 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
         ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 2 passed, 1 skipped, 2 errors in 0.13s ===\n'
     )
     assert grader._verified_counts(result) == grader.count_tests(report)
+    expected_outcomes = subprocess.CompletedProcess(
+        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 1 passed, 1 xpassed, 1 xfailed, 2 errors in 0.13s ===\n'
+    )
+    assert grader._verified_counts(expected_outcomes) == {
+        'passed': 1, 'failed': 1, 'skipped': 2, 'collection_errors': 1,
+    }
     inconsistent = subprocess.CompletedProcess(
         ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 1 passed, 1 skipped, 2 errors in 0.13s ===\n'
     )
@@ -159,17 +167,35 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
         grader._verified_counts(inconsistent)
 
 
+@pytest.mark.parametrize(
+    ('instance_id', 'prefix', 'target'),
+    [
+        ('schedule-master', [], 'test_schedule.py'),
+        ('math-verify', [], 'tests/test_all.py'),
+        ('pyautogui', ['xvfb-run', '-a'], 'tests'),
+        ('cerberus', [], 'cerberus/benchmarks/test_overall_performance_2.py'),
+    ],
+)
+def test_pytest_invocations_use_upstream_arguments(instance_id: str, prefix: list[str], target: str) -> None:
+    command = grader._pytest_command(utils.TASKS[instance_id].commands[-1], instance_id)
+    assert command[:len(prefix)] == prefix
+    assert command[len(prefix) + 3:len(prefix) + 5] == ['--pytest', instance_id]
+    assert target in command
+
+
 def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / 'tests').mkdir()
     monkeypatch.setattr(grader, '_WORKSPACE', tmp_path)
-    monkeypatch.setattr(grader, 'stage_source', lambda archive, workspace, package: None)
+    monkeypatch.setattr(grader, 'stage_source', Mock())
+    monkeypatch.setattr(grader, 'monotonic', lambda: 0)
 
     process = Mock()
     process.communicate.side_effect = subprocess.TimeoutExpired('pytest', 5)
     popen = Mock(return_value=nullcontext(process))
     monkeypatch.setattr(grader.subprocess, 'Popen', popen)
     monkeypatch.setattr(grader.os, 'fchmod', Mock())
-    assert grader.grade(tmp_path / 'submission.tar.gz', utils.TASKS['aiofiles'].package, 'tests', 5) == {
+    task = {'test_files': ['tests'], 'commands': ['pytest tests']}
+    assert grader.grade(tmp_path / 'submission.tar.gz', task, 'aiofiles', 5) == {
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
     }
     assert popen.call_args.kwargs['user'] == 1000
@@ -178,19 +204,17 @@ def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.
     process.kill.assert_called_once()
 
 
-@pytest.mark.parametrize('has_source', [True, False])
-def test_collect_workspace_only_archives_source(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, has_source: bool
-) -> None:
+def test_collect_workspace_keeps_repository_layout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
-    repo = utils.TASKS['aiofiles']
-    package = workspace / repo.package
-    if has_source:
-        package.mkdir(parents=True)
-        (package / '__init__.py').write_text('# source package\n')
-        (package / 'stale.pyc').write_bytes(b'cached bytecode')
-    (workspace / 'large-cache').write_bytes(random.Random(0).randbytes(utils.SUBMISSION_LIMIT + 1))
+    package = workspace / 'src/aiofiles'
+    package.mkdir(parents=True)
+    (package / '__init__.py').write_text('# source package\n')
+    (package / 'stale.pyc').write_bytes(b'cached bytecode')
+    (workspace / 'module.py').write_text('# project entry point\n')
+    (workspace / 'start.md').write_text('task specification')
+    (workspace / '.venv').mkdir()
+    (workspace / '.venv/large-cache').write_bytes(random.Random(0).randbytes(1024))
     monkeypatch.setenv('COPYFILE_DISABLE', '1')  # Match the Linux sandbox archive on macOS.
     monkeypatch.setattr(nl2repobench_adapter, '_WORKSPACE', str(workspace))
     monkeypatch.setattr(nl2repobench_adapter, '_SUBMISSION', str(tmp_path / 'submission.tar.gz'))
@@ -206,10 +230,10 @@ def test_collect_workspace_only_archives_source(
 
     adapter = get_benchmark('nl2repobench')
     monkeypatch.setattr(adapter, '_artifact', lambda identifier: tmp_path / f'{identifier}.tar.gz')
-    identifier = asyncio.run(adapter._collect_workspace(LocalWorkspace(), repo.package))
+    identifier = asyncio.run(adapter._collect_workspace(LocalWorkspace()))
     with tarfile.open(adapter._artifact(identifier), 'r:gz') as archive:
         sources = [member.name for member in archive if member.isfile()]
-    assert sources == (['src/aiofiles/__init__.py'] if has_source else [])
+    assert sorted(sources) == ['./module.py', './src/aiofiles/__init__.py']
 
 
 def test_inference_applies_native_agent_config(monkeypatch: pytest.MonkeyPatch) -> None:

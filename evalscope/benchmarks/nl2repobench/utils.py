@@ -1,6 +1,7 @@
 """Load the published task through its pinned source and drive its remote grader."""
 
 import io
+import json
 import shutil
 import tarfile
 from functools import lru_cache
@@ -13,7 +14,7 @@ from typing import TYPE_CHECKING, Literal
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 from evalscope.api.sandbox import task_sandbox_env_kwargs
@@ -25,55 +26,32 @@ DATASET = 'evalscope/NL2RepoBench-Index'
 DATASET_REVISION = 'baa9dcd0c6b6bce38f8cafdd6f29879422891fdf'
 UPSTREAM_REVISION = '781a1da1ee41fb8edb0bed22f586d69111610edf'
 _GRADING_DIR = '/tmp/evalscope-nl2repobench-grader'
-_SPEC_LIMIT = 128 * 1024
+_SPEC_LIMIT = 512 * 1024
 _ARCHIVE_LIMIT = 8 * 1024 * 1024
 _ARCHIVE_LOCK = Lock()
-SUBMISSION_LIMIT = 4 * 1024 * 1024
+SUBMISSION_LIMIT = 32 * 1024 * 1024
 _GRADER_COMMAND_OVERHEAD = 60
-_BASE_GRADING_IMAGE = 'evalscope-nl2repobench-base:local'
 _GRADER_IMAGE = 'evalscope-nl2repobench-grader:local'
 
 
 class RepoTask(BaseModel):
-    """Pinned grading and source layout for a supported repository."""
+    """Pinned image and official test configuration for one repository."""
 
     model_config = ConfigDict(frozen=True)
 
-    package: PurePosixPath
-    test_target: str
-    expected_tests: int
+    expected_tests: PositiveInt
     image_digest: str
-    image_id: str
     spec_digest: str
+    test_files: list[str]
+    commands: list[str]
+    upstream_name: str | None = None
     writable_resources: str | None = None
 
 
+# Generated from test_files/ at UPSTREAM_REVISION and the pinned ModelScope image index.
 TASKS = {
-    'aiofiles': RepoTask(
-        package=PurePosixPath('src/aiofiles'),
-        test_target='tests',
-        expected_tests=211,
-        image_digest='sha256:c2c5990b82801b434d40d0be1fb21ae8b914a2336ff2486ebc7ea622924e4e7a',
-        image_id='sha256:af186ff787b294d510edf521a9463d5a9da149c418b6fd03429166b581961a02',
-        spec_digest='2b5671ee2dde81f977c03cf7894494a5f7d68241979ab8c39b0ed570938c55d0',
-        writable_resources='/workspace/tests/resources',
-    ),
-    'justext': RepoTask(
-        package=PurePosixPath('justext'),
-        test_target='tests',
-        expected_tests=61,
-        image_digest='sha256:8f5f01415624b39a05c64ea288f714f8be74ea4d58c2e0149dc02b148da67082',
-        image_id='sha256:1be7cc12eaa4866fdf22af25ed7b168a98f74d490ac1f2d67c8dc7c25442dd52',
-        spec_digest='2d0d4c0e0d212d02b41ddbf2229c2cad6caea9ffb06a17a42be97fc378b57d89',
-    ),
-    'python-slugify': RepoTask(
-        package=PurePosixPath('slugify'),
-        test_target='test.py',
-        expected_tests=82,
-        image_digest='sha256:a5124fec018d540e2201a687ee16d5748be5ac9c38981cb7a9e746b0dc76a83c',
-        image_id='sha256:71ae12f798ad74ab2ab3e53c49b8342801d1216cdad891d6b1afc1d9036cd17b',
-        spec_digest='eb9e3d6e25679c8620c56e3de8634d18bcaf8b7a3ce6e5c1ed27083aaaefaab1',
-    ),
+    name: RepoTask.model_validate(record)
+    for name, record in json.loads(Path(__file__).with_name('tasks.json').read_text()).items()
 }
 
 
@@ -85,6 +63,7 @@ class GradeReport(BaseModel):
     failed: NonNegativeInt
     skipped: NonNegativeInt
     collection_errors: NonNegativeInt
+    setup_failures: NonNegativeInt = 0
 
 
 @lru_cache(maxsize=1)
@@ -102,7 +81,7 @@ def load_specification(instance_id: str) -> bytes:
     """Fetch the unmodified task specification from the pinned upstream revision."""
     instance = TASKS[instance_id]
     repository = 'multimodal-art-projection/NL2RepoBench'
-    path = f'test_files/{instance_id}/start.md'
+    path = f'test_files/{instance.upstream_name or instance_id}/start.md'
     try:
         with urlopen(
             f'https://raw.githubusercontent.com/{repository}/{UPSTREAM_REVISION}/{path}', timeout=12
@@ -128,11 +107,16 @@ async def grade_submission(
     """Run the grading image on a separate x86-64 E2B sandbox."""
     instance = TASKS[instance_id]
     image = f'ghcr.io/multimodal-art-projection/nl2repobench/{instance_id}@{instance.image_digest}'
-    exclude = f'-path {quote(instance.writable_resources)} -prune -o ' if instance.writable_resources else ''
+    exclude = (
+        f'-path {quote(str(PurePosixPath("/workspace") / instance.writable_resources))} -prune -o '
+        if instance.writable_resources
+        else ''
+    )
     dockerfile = (
-        f'FROM {_BASE_GRADING_IMAGE}\n'
+        f'FROM {image}\n'
         'USER root\n'
-        f'RUN find /workspace {exclude}-exec chown root:root {{}} + -exec chmod go-w {{}} +\n'
+        f'RUN find /workspace {exclude}-exec chown -h root:root {{}} + -exec chmod go-w {{}} +'
+        ' && chmod 1777 /workspace\n'
     )
     env = EnclaveAgentEnvironment(
         **task_sandbox_env_kwargs(task),
@@ -150,15 +134,12 @@ async def grade_submission(
         docker = await env.exec(['docker', 'info', '--format', '{{.Architecture}}'], timeout=30)
         if docker.returncode or docker.stdout.strip() not in {'x86_64', 'amd64'}:
             raise RuntimeError('The grading template requires a running x86-64 Docker daemon.')
-        cached = await env.exec(['docker', 'image', 'inspect', '--format', '{{.Id}}', instance.image_id], timeout=20)
-        if cached.returncode or cached.stdout.strip() != instance.image_id:
+        cached = await env.exec(['docker', 'image', 'inspect', '--format', '{{.Architecture}}', image], timeout=20)
+        if cached.returncode or cached.stdout.strip() != 'amd64':
             pulled = await env.exec(['docker', 'pull', '--platform', 'linux/amd64', image], timeout=timeout)
             if pulled.returncode:
                 detail = (pulled.stderr or pulled.stdout).strip()[-500:]
                 raise RuntimeError(f'The grading template could not pull the pinned image: {detail}')
-        tagged = await env.exec(['docker', 'image', 'tag', instance.image_id, _BASE_GRADING_IMAGE], timeout=20)
-        if tagged.returncode:
-            raise RuntimeError('The pinned image ID is unavailable in the grading template.')
         built = await env.exec(
             ['docker', 'build', '--network', 'none', '--tag', _GRADER_IMAGE, '-'],
             input=dockerfile,
@@ -171,6 +152,7 @@ async def grade_submission(
             root = Path(directory)
             shutil.copyfile(artifact, root / 'submission.tar.gz')
             shutil.copyfile(Path(__file__).with_name('grader.py'), root / 'grader.py')
+            (root / 'task.json').write_text(instance.model_dump_json(), encoding='utf-8')
             await env.put_dir(root, _GRADING_DIR)
         report_path = f'{_GRADING_DIR}/report.json'
         command = [
@@ -181,6 +163,8 @@ async def grade_submission(
             'none',
             '--cap-drop',
             'ALL',
+            '--cap-add',
+            'CHOWN',
             '--cap-add',
             'SETUID',
             '--cap-add',
@@ -195,8 +179,8 @@ async def grade_submission(
             'python',
             '/inputs/grader.py',
             '/inputs/submission.tar.gz',
-            str(instance.package),
-            instance.test_target,
+            '/inputs/task.json',
+            instance_id,
             str(timeout),
         ]
         result = await env.exec(

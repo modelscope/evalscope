@@ -1,34 +1,60 @@
-"""Score a source submission inside its pinned NL2RepoBench task image."""
+"""Run the upstream task commands inside the pinned NL2RepoBench image."""
+
+from __future__ import annotations
 
 import io
 import json
 import os
 import re
 import shutil
+import site
 import subprocess
 import sys
 import tarfile
-from importlib.machinery import ModuleSpec
-from importlib.util import spec_from_file_location
+from importlib.machinery import ModuleSpec, PathFinder
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path, PurePosixPath
+from shlex import split
+from tempfile import TemporaryFile
+from time import monotonic
 from typing import BinaryIO
 from xml.etree import ElementTree
 
 _WORKSPACE = Path('/workspace')
 _PYTEST_UID = 1000
-_MAX_SOURCE_BYTES = 32 * 1024 * 1024
+_MAX_SOURCE_BYTES = 256 * 1024 * 1024
 _MAX_REPORT_BYTES = 16 * 1024 * 1024
 _OUTCOMES = ('passed', 'failed', 'skipped', 'collection_errors')
 _SUMMARY = re.compile(rb'^=+ (.*?) in \d+(?:\.\d+)?s =+\r?$', re.MULTILINE)
+# Match the upstream workspace overlay, which keeps the image's packaging configuration.
+_PACKAGING_FILES = frozenset(
+    {
+        'setup.py',
+        'pyproject.toml',
+        'setup.cfg',
+        'requirements.txt',
+        'requirements-dev.txt',
+        'requirements-test.txt',
+        'tox.ini',
+        'pytest.ini',
+        'poetry.lock',
+        'Pipfile',
+        'Pipfile.lock',
+        'environment.yml',
+        'conda-env.yaml',
+        'manifest.in',
+        'MANIFEST.in',
+    }
+)
 
 
-def stage_source(archive: Path, workspace: Path, package: PurePosixPath) -> None:
-    """Copy only submitted package files, leaving tests and package configuration intact."""
-    destination = workspace / package
-    if destination.exists() or destination.is_symlink():
-        raise RuntimeError('The grading image already contains the target package in its workspace.')
-
+def stage_source(archive: Path, workspace: Path, test_files: list[str], *, uid: int | None = None) -> None:
+    """Overlay ordinary submission files without replacing hidden tests or packaging configuration."""
+    workspace = workspace.resolve()
+    protected = {PurePosixPath(path) for path in test_files}
     copied = 0
+    staged_paths: set[Path] = set()
+    source_directories: set[Path] = set()
     with tarfile.open(archive, 'r:gz') as submission:
         for member in submission:
             path = PurePosixPath(member.name)
@@ -36,18 +62,35 @@ def stage_source(archive: Path, workspace: Path, package: PurePosixPath) -> None
                 not member.isfile()
                 or path.is_absolute()
                 or '..' in path.parts
-                or package not in path.parents
-                or '__pycache__' in path.parts
+                or path in protected
+                or protected.intersection(path.parents)
+                or path.name in _PACKAGING_FILES
+                or path.name in {'start.md', 'conftest.py', 'test.py'}
+                or path.match('test_*.py')
+                or path.match('*_test.py')
                 or path.suffix in {'.pyc', '.pyo'}
+                or set(path.parts).intersection({'.git', '.venv', '__pycache__', '.pytest_cache'})
             ):
                 continue
+            target = workspace / path
+            if target.resolve() != target or target.is_dir():
+                raise ValueError(f'Submission path conflicts with the grading image: {path}')
             copied += member.size
             if copied > _MAX_SOURCE_BYTES:
                 raise ValueError('The expanded submission exceeds the source size limit.')
-            target = workspace / path
+            new_parents = [parent for parent in target.parents if not parent.exists()]
             target.parent.mkdir(parents=True, exist_ok=True)
             with submission.extractfile(member) as source, target.open('wb') as output:
                 shutil.copyfileobj(source, output)
+            staged_paths.update([*new_parents, target])
+            source_directories.update(parent for parent in target.parents if workspace in parent.parents)
+    if uid is not None:
+        # Editable installs need to write metadata under the source directory. Sticky existing
+        # directories retain ownership of their original image files, including any hidden tests.
+        for directory in source_directories - staged_paths:
+            directory.chmod(directory.stat().st_mode | 0o1022)
+        for entry in staged_paths:
+            os.chown(entry, uid, uid)
 
 
 def count_tests(report: Path | BinaryIO) -> dict[str, int]:
@@ -76,77 +119,144 @@ def _verified_counts(result: subprocess.CompletedProcess[bytes]) -> dict[str, in
         raise RuntimeError('Pytest did not print an outcome summary.')
     terminal_counts = {
         label.rstrip(b's') if label == b'errors' else label: int(value)
-        for value, label in re.findall(rb'(\d+) (passed|failed|skipped|errors?)\b', summaries[-1])
+        for value, label in re.findall(rb'(\d+) (passed|failed|skipped|xfailed|xpassed|errors?)\b', summaries[-1])
     }
     outcomes = count_tests(io.BytesIO(result.stdout))
+    xpassed = terminal_counts.get(b'xpassed', 0)
+    xfailed = terminal_counts.get(b'xfailed', 0)
     if (
         not sum(outcomes.values())
-        or outcomes['passed'] != terminal_counts.get(b'passed', 0)
-        or outcomes['skipped'] != terminal_counts.get(b'skipped', 0)
+        or outcomes['passed'] != terminal_counts.get(b'passed', 0) + xpassed
+        or outcomes['skipped'] != terminal_counts.get(b'skipped', 0) + xfailed
         or outcomes['failed'] + outcomes['collection_errors']
         != terminal_counts.get(b'failed', 0) + terminal_counts.get(b'error', 0)
         or (result.returncode == 0) != (not (outcomes['failed'] or outcomes['collection_errors']))
     ):
         raise RuntimeError('Pytest report, terminal counts and exit status disagree.')
+    # The upstream score credits pytest's passed outcome only.
+    outcomes['passed'] -= xpassed
+    outcomes['skipped'] += xpassed
     return outcomes
 
 
-class _SubmittedPackage:
-    """Resolve the target package from the submission and prevent installed-package fallback."""
+class _SubmittedProject:
+    """Prevent imports of the target project from falling back to its installed reference."""
 
-    def __init__(self, package: PurePosixPath) -> None:
-        self.name = package.name
-        self.init = _WORKSPACE / package / '__init__.py'
+    def __init__(self, instance_id: str) -> None:
+        names = (instance_id, instance_id.removeprefix('python-').removesuffix('-master'))
+        self.names = {name.replace('-', '_') for name in names}
+        try:
+            top_level = distribution(instance_id).read_text('top_level.txt') or ''
+        except PackageNotFoundError:
+            top_level = ''
+        self.names.update(name for name in top_level.splitlines() if name.isidentifier())
 
     def find_spec(self, fullname: str, path: object = None, target: object = None) -> ModuleSpec | None:
-        if fullname != self.name:
+        if fullname not in self.names:
             return None
-        if not self.init.is_file():
-            raise ModuleNotFoundError(f'No submitted package named {fullname!r}', name=fullname)
-        return spec_from_file_location(fullname, self.init)
+        roots = [entry for entry in sys.path if Path(entry) == _WORKSPACE or _WORKSPACE in Path(entry).parents]
+        spec = PathFinder.find_spec(fullname, roots)
+        if spec is not None and spec.origin and Path(spec.origin).stat().st_uid == _PYTEST_UID:
+            return spec
+        if spec is not None and spec.origin is None and spec.submodule_search_locations:
+            return spec
+        # Some images cannot build an editable install offline. A complete src-layout package
+        # still has an unambiguous import from the submitted tree.
+        source = PathFinder.find_spec(fullname, [str(_WORKSPACE / 'src')])
+        if source is not None and source.origin and Path(source.origin).stat().st_uid == _PYTEST_UID:
+            return source
+        raise ModuleNotFoundError(f'No submitted package named {fullname!r}', name=fullname)
 
 
-def _run_pytest(package: PurePosixPath, test_target: str) -> int:
+def _run_pytest(instance_id: str, args: list[str]) -> int:
     if sys.stdin.buffer.read(1) != b'\n':
         raise RuntimeError('The grading supervisor did not start pytest.')
+    site.addsitedir(site.getusersitepackages())
     import pytest
 
-    # Stream JUnit to the parent on stdout and keep pytest's terminal output on stderr.
     sys.stdout = sys.stderr
     sys.path.insert(0, str(_WORKSPACE))
-    sys.meta_path.insert(0, _SubmittedPackage(package))
-    return pytest.main(['--continue-on-collection-errors', test_target, '--color=no', '--junitxml=/dev/stdout'])
+    sys.meta_path.insert(0, _SubmittedProject(instance_id))
+    return pytest.main([*args, '--color=no', '--junitxml=/dev/stdout'])
 
 
-def grade(archive: Path, package: PurePosixPath, test_target: str, timeout: int) -> dict[str, int | str]:
-    """Run the image's hidden tests on the submitted package and return its test counts."""
-    if not (_WORKSPACE / test_target).exists():
-        raise RuntimeError('The grading image is missing the hidden test suite.')
-    stage_source(archive, _WORKSPACE, package)
-    command = [sys.executable, '-IB', __file__, '--pytest', str(package), test_target]
+def _pytest_command(command: str, instance_id: str) -> list[str]:
+    arguments = split(command)
+    if arguments[:3] == ['python', '-m', 'pytest']:
+        prefix, args = [], arguments[3:]
+    else:
+        index = arguments.index('pytest')
+        prefix, args = arguments[:index], arguments[index + 1 :]
+    return [*prefix, sys.executable, '-IB', __file__, '--pytest', instance_id, *args]
+
+
+def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str, int | str]:
+    """Apply upstream setup commands, then count the outcomes of the hidden pytest run."""
+    stage_source(archive, _WORKSPACE, task['test_files'], uid=_PYTEST_UID)
+    commands = task['commands']
+    deadline = monotonic() + timeout
+    environment = dict(
+        os.environ,
+        HOME='/tmp',
+        PYTHONPATH=str(_WORKSPACE),
+        PIP_DISABLE_PIP_VERSION_CHECK='1',
+        PIP_NO_BUILD_ISOLATION='1',
+        PIP_NO_INDEX='1',
+    )
+    identity = {'user': _PYTEST_UID, 'group': _PYTEST_UID, 'extra_groups': ()}
+    timed_out = {'status': 'submission_timeout', **dict.fromkeys(_OUTCOMES, 0)}
+    setup_failures = 0
+    dependency_error = ''
+    for command in commands[:-1]:
+        with TemporaryFile() as setup_log:
+            try:
+                setup = subprocess.run(
+                    ['bash', '-c', command],
+                    cwd=_WORKSPACE,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=setup_log,
+                    stderr=subprocess.STDOUT,
+                    timeout=max(0, deadline - monotonic()),
+                    **identity,
+                )
+            except subprocess.TimeoutExpired:
+                return timed_out
+            if setup.returncode:
+                setup_failures += 1
+                setup_log.seek(max(0, setup_log.tell() - 4096))
+                detail = setup_log.read().decode(errors='replace')
+                dependency_error = next(
+                    (line.strip() for line in detail.splitlines() if 'No matching distribution found' in line),
+                    dependency_error,
+                )
+
+    command = _pytest_command(commands[-1], instance_id)
     with subprocess.Popen(
         command,
         cwd=_WORKSPACE,
-        env=dict(os.environ, HOME='/tmp'),
+        env=environment,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        user=_PYTEST_UID,
-        group=_PYTEST_UID,
-        extra_groups=(),
+        **identity,
     ) as process:
         # The worker can reopen its anonymous stdout pipe after dropping privileges.
         os.fchmod(process.stdout.fileno(), 0o622)
         try:
-            report, terminal = process.communicate(b'\n', timeout=timeout)
+            report, terminal = process.communicate(b'\n', timeout=max(0, deadline - monotonic()))
         except subprocess.TimeoutExpired:
             process.kill()
-            return {'status': 'submission_timeout', **dict.fromkeys(_OUTCOMES, 0)}
+            return timed_out
         result = subprocess.CompletedProcess(command, process.returncode, report, terminal)
-    return {'status': 'graded', **_verified_counts(result)}
+    outcomes = _verified_counts(result)
+    if dependency_error and outcomes['collection_errors'] and b'ModuleNotFoundError: No module named' in terminal:
+        raise RuntimeError(f'The grading image is missing an offline setup dependency: {dependency_error}')
+    return {'status': 'graded', 'setup_failures': setup_failures, **outcomes}
 
 
 if __name__ == '__main__':
     if sys.argv[1] == '--pytest':
-        raise SystemExit(_run_pytest(PurePosixPath(sys.argv[2]), sys.argv[3]))
-    print(json.dumps(grade(Path(sys.argv[1]), PurePosixPath(sys.argv[2]), sys.argv[3], int(sys.argv[4]))))
+        raise SystemExit(_run_pytest(sys.argv[2], sys.argv[3:]))
+    configuration = json.loads(Path(sys.argv[2]).read_text())
+    print(json.dumps(grade(Path(sys.argv[1]), configuration, sys.argv[3], int(sys.argv[4]))))

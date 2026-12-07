@@ -1,8 +1,8 @@
-"""Run the NL2RepoBench Python repository generation pilot."""
+"""Run the NL2RepoBench Python repository generation benchmark."""
 
 import re
 from collections.abc import Callable
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
@@ -38,7 +38,7 @@ _WORKSPACE = '/tmp/evalscope-nl2repobench-workspace'
 _SUBMISSION = '/tmp/evalscope-nl2repobench-submission.tar.gz'
 _TASK_PROMPT = (
     'Implement the complete Python project described in start.md in the current working directory. '
-    'Read start.md with Bash and put the {instance_id} implementation under {package}. '
+    'Read start.md with Bash and follow the repository layout described there for {instance_id}. '
     'The coding sandbox is offline. End with a final response once your implementation is ready.'
 )
 
@@ -73,18 +73,21 @@ build a Python repository from a natural-language specification and an empty pro
 
 ## Key Features
 
-- The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
-  upstream tasks. Each repository is a named subset with its own prediction cache.
+- The ModelScope index contains all 104 upstream tasks. Each repository is a named subset with its own prediction
+  cache and uses the same adapter with its pinned test configuration.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
 
 - `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.
-  `resolved` requires all expected tests to pass. The grader imports the submitted source directly and runs the
-  task's original hidden tests. Tests still run when the package entry point is missing, and the grader prevents
-  fallback to an installed version of the package. The upstream workflow also runs an editable install.
+  `resolved` requires all expected tests to pass. The grader stages the submitted workspace, preserves the
+  image's packaging configuration and hidden tests, and runs the task's official setup and pytest commands.
+  Model-generated test files and pytest configuration are excluded from grading.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
+  Grading containers run offline and use the dependencies available in their pinned images. Missing setup
+  dependencies that prevent test collection leave the score unavailable. Other setup failures are reported
+  separately from test outcomes.
 - The grading image protects hidden test sources and leaves required test resources writable. The outer process
   records the unprivileged pytest run and checks its structured results against the terminal counts and exit status.
   Pytest imports the submission in the same Python process as the tests, so these checks cover ordinary model submissions.
@@ -99,6 +102,7 @@ build a Python repository from a natural-language specification and an empty pro
 
 Set `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.
 Use `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.
+Select a few subsets for a smoke test, or omit the selection to evaluate all 104 repositories.
 
 ### Using CLI
 
@@ -109,7 +113,7 @@ evalscope eval \
     --api-key "$DASHSCOPE_API_KEY" \
     --datasets nl2repobench \
     --sandbox '{"enabled":true,"engine":"e2b"}' \
-    --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
+    --dataset-args '{"nl2repobench":{"subset_list":["aiofiles"],"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
     --limit 1
@@ -128,14 +132,14 @@ run_task(TaskConfig(
     api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['nl2repobench'],
     sandbox={'enabled': True, 'engine': 'e2b'},
-    dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
+    dataset_args={'nl2repobench': {'subset_list': ['aiofiles'], 'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
     limit=1,
 ))
 ```
 """,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         subset_list=list(TASKS),
         eval_split='test',
         prompt_template='{question}',
@@ -260,7 +264,7 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
         ):
             raise ValueError('NL2RepoBench index row differs from the expected upstream metadata.')
         return Sample(
-            input=_TASK_PROMPT.format(instance_id=instance_id, package=task.package),
+            input=_TASK_PROMPT.format(instance_id=instance_id),
             target='',
             subset_key=instance_id,
             tools=[BASH_TOOL_INFO],
@@ -281,18 +285,23 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             (root / 'start.md').write_bytes(spec)
             await env.put_dir(root, _WORKSPACE)
 
-    async def _collect_workspace(self, env: EnclaveAgentEnvironment, package: PurePosixPath) -> str:
-        # Preserve an empty submission for scoring when the package is missing.
-        pack = """
-if [ -d "$2" ] && [ ! -L "$2" ] && [ ! -L "$(dirname "$2")" ]; then
-    tar --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' -czf "$1" -- "$2"
-else
-    tar -czf "$1" --files-from /dev/null
-fi
-"""
-        result = await env.exec(['bash', '-c', pack, 'bash', _SUBMISSION, str(package)], cwd=_WORKSPACE, timeout=120)
+    async def _collect_workspace(self, env: EnclaveAgentEnvironment) -> str:
+        command = [
+            'tar',
+            '--exclude=./start.md',
+            '--exclude=.git',
+            '--exclude=.venv',
+            '--exclude=__pycache__',
+            '--exclude=.pytest_cache',
+            '--exclude=*.pyc',
+            '--exclude=*.pyo',
+            '-czf',
+            _SUBMISSION,
+            '.',
+        ]
+        result = await env.exec(command, cwd=_WORKSPACE, timeout=120)
         if result.returncode:
-            raise RuntimeError('NL2RepoBench could not archive the submitted package.')
+            raise RuntimeError('NL2RepoBench could not archive the submitted workspace.')
         data = await env.read_file(_SUBMISSION, max_bytes=SUBMISSION_LIMIT)
         identifier = uuid4().hex
         artifact = self._artifact(identifier)
@@ -334,9 +343,7 @@ fi
                 close_environment=False,
                 validate_tool_arguments=self._resolve_validate_tool_arguments(agent),
             )
-            result.final_output.completion = AsyncioLoopRunner.run(
-                self._collect_workspace(env, TASKS[instance_id].package)
-            )
+            result.final_output.completion = AsyncioLoopRunner.run(self._collect_workspace(env))
             return InferenceResult(output=result.final_output, messages=result.messages, trace=result.trace)
         finally:
             AsyncioLoopRunner.run(env.close())

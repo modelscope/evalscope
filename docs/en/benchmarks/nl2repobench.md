@@ -15,18 +15,21 @@ build a Python repository from a natural-language specification and an empty pro
 
 ## Key Features
 
-- The EvalScope pilot covers `aiofiles`, `justext`, and `python-slugify`. The ModelScope index catalogs all 104
-  upstream tasks. Each repository is a named subset with its own prediction cache.
+- The ModelScope index contains all 104 upstream tasks. Each repository is a named subset with its own prediction
+  cache and uses the same adapter with its pinned test configuration.
 - The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.
 
 ## Evaluation Notes
 
 - `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.
-  `resolved` requires all expected tests to pass. The grader imports the submitted source directly and runs the
-  task's original hidden tests. Tests still run when the package entry point is missing, and the grader prevents
-  fallback to an installed version of the package. The upstream workflow also runs an editable install.
+  `resolved` requires all expected tests to pass. The grader stages the submitted workspace, preserves the
+  image's packaging configuration and hidden tests, and runs the task's official setup and pytest commands.
+  Model-generated test files and pytest configuration are excluded from grading.
 - Collection errors are reported separately from individual test failures. A submission that reaches the pytest
   time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
+  Grading containers run offline and use the dependencies available in their pinned images. Missing setup
+  dependencies that prevent test collection leave the score unavailable. Other setup failures are reported
+  separately from test outcomes.
 - The grading image protects hidden test sources and leaves required test resources writable. The outer process
   records the unprivileged pytest run and checks its structured results against the terminal counts and exit status.
   Pytest imports the submission in the same Python process as the tests, so these checks cover ordinary model submissions.
@@ -55,17 +58,118 @@ build a Python repository from a natural-language specification and an empty pro
 
 | Metric | Value |
 |--------|-------|
-| Total Samples | 3 |
-| Prompt Length (Mean) | 263.33 chars |
-| Prompt Length (Min/Max) | 259 / 266 chars |
+| Total Samples | 104 |
+| Prompt Length (Mean) | 273.56 chars |
+| Prompt Length (Min/Max) | 267 / 286 chars |
 
 **Per-Subset Statistics:**
 
 | Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |
 |--------|---------|-------------|------------|------------|
-| `aiofiles` | 1 | 265 | 265 | 265 |
-| `justext` | 1 | 259 | 259 | 259 |
-| `python-slugify` | 1 | 266 | 266 | 266 |
+| `aiofiles` | 1 | 272 | 272 | 272 |
+| `arguably` | 1 | 272 | 272 | 272 |
+| `arxiv-mcp-server` | 1 | 280 | 280 | 280 |
+| `asteval` | 1 | 271 | 271 | 271 |
+| `autojump` | 1 | 272 | 272 | 272 |
+| `autopep8` | 1 | 272 | 272 | 272 |
+| `autorccar` | 1 | 273 | 273 | 273 |
+| `binaryalert` | 1 | 275 | 275 | 275 |
+| `bleach` | 1 | 270 | 270 | 270 |
+| `boltons` | 1 | 271 | 271 | 271 |
+| `boto` | 1 | 268 | 268 | 268 |
+| `box` | 1 | 267 | 267 | 267 |
+| `cachier` | 1 | 271 | 271 | 271 |
+| `cerberus` | 1 | 272 | 272 | 272 |
+| `cherry` | 1 | 270 | 270 | 270 |
+| `cookiecutter` | 1 | 276 | 276 | 276 |
+| `coverage_shield` | 1 | 279 | 279 | 279 |
+| `databases` | 1 | 273 | 273 | 273 |
+| `dbutils` | 1 | 271 | 271 | 271 |
+| `decouple` | 1 | 272 | 272 | 272 |
+| `deepdiff` | 1 | 272 | 272 | 272 |
+| `deslib` | 1 | 270 | 270 | 270 |
+| `dictdatabase` | 1 | 276 | 276 | 276 |
+| `docopt-ng` | 1 | 273 | 273 | 273 |
+| `emoji` | 1 | 269 | 269 | 269 |
+| `fastapi-users` | 1 | 277 | 277 | 277 |
+| `flask-restful` | 1 | 277 | 277 | 277 |
+| `flasky` | 1 | 270 | 270 | 270 |
+| `freezegun` | 1 | 273 | 273 | 273 |
+| `frontmatter` | 1 | 275 | 275 | 275 |
+| `ftfy` | 1 | 268 | 268 | 268 |
+| `funcy` | 1 | 269 | 269 | 269 |
+| `fuzzywuzzy` | 1 | 274 | 274 | 274 |
+| `gitingest` | 1 | 273 | 273 | 273 |
+| `google-images-download` | 1 | 286 | 286 | 286 |
+| `graphneuralnetwork` | 1 | 282 | 282 | 282 |
+| `humanize` | 1 | 272 | 272 | 272 |
+| `icecream` | 1 | 272 | 272 | 272 |
+| `ipytest` | 1 | 271 | 271 | 271 |
+| `jinja` | 1 | 269 | 269 | 269 |
+| `jsonlines` | 1 | 273 | 273 | 273 |
+| `justext` | 1 | 271 | 271 | 271 |
+| `markdownify` | 1 | 275 | 275 | 275 |
+| `markupsafe` | 1 | 274 | 274 | 274 |
+| `math-verify` | 1 | 275 | 275 | 275 |
+| `mechanicalsoup` | 1 | 278 | 278 | 278 |
+| `mootdx` | 1 | 270 | 270 | 270 |
+| `more-itertools` | 1 | 278 | 278 | 278 |
+| `paillier` | 1 | 272 | 272 | 272 |
+| `pandarallel` | 1 | 275 | 275 | 275 |
+| `parse` | 1 | 269 | 269 | 269 |
+| `pathlib2` | 1 | 272 | 272 | 272 |
+| `pdfplumber-stable` | 1 | 281 | 281 | 281 |
+| `plac` | 1 | 268 | 268 | 268 |
+| `pss` | 1 | 267 | 267 | 267 |
+| `pyautogui` | 1 | 273 | 273 | 273 |
+| `pyjwt` | 1 | 269 | 269 | 269 |
+| `pylama` | 1 | 270 | 270 | 270 |
+| `pyperclip` | 1 | 273 | 273 | 273 |
+| `pypinyin` | 1 | 272 | 272 | 272 |
+| `pyquery` | 1 | 271 | 271 | 271 |
+| `pysondb-v2` | 1 | 274 | 274 | 274 |
+| `pytest-cov` | 1 | 274 | 274 | 274 |
+| `pytestify` | 1 | 273 | 273 | 273 |
+| `python-dotenv` | 1 | 277 | 277 | 277 |
+| `python-fsutil` | 1 | 277 | 277 | 277 |
+| `python-jose` | 1 | 275 | 275 | 275 |
+| `python-pathspec` | 1 | 279 | 279 | 279 |
+| `python-patterns` | 1 | 279 | 279 | 279 |
+| `python-pytest-cases` | 1 | 283 | 283 | 283 |
+| `python-slugify` | 1 | 278 | 278 | 278 |
+| `pythonprojecttemplate` | 1 | 285 | 285 | 285 |
+| `pytorch-grad-cam` | 1 | 280 | 280 | 280 |
+| `pytz` | 1 | 268 | 268 | 268 |
+| `records` | 1 | 271 | 271 | 271 |
+| `requests-html` | 1 | 277 | 277 | 277 |
+| `retrying` | 1 | 272 | 272 | 272 |
+| `rich-click` | 1 | 274 | 274 | 274 |
+| `schedule-master` | 1 | 279 | 279 | 279 |
+| `schema` | 1 | 270 | 270 | 270 |
+| `six` | 1 | 267 | 267 | 267 |
+| `sklearn` | 1 | 271 | 271 | 271 |
+| `sortedcontainers` | 1 | 280 | 280 | 280 |
+| `sqlparse` | 1 | 272 | 272 | 272 |
+| `stable-baselines3` | 1 | 281 | 281 | 281 |
+| `stamina` | 1 | 271 | 271 | 271 |
+| `structlog` | 1 | 273 | 273 | 273 |
+| `synthetic` | 1 | 273 | 273 | 273 |
+| `tablib` | 1 | 270 | 270 | 270 |
+| `tenacity` | 1 | 272 | 272 | 272 |
+| `tinydb` | 1 | 270 | 270 | 270 |
+| `tqdm` | 1 | 268 | 268 | 268 |
+| `trimming` | 1 | 272 | 272 | 272 |
+| `tsfresh` | 1 | 271 | 271 | 271 |
+| `typing_extensions` | 1 | 281 | 281 | 281 |
+| `uiautomator` | 1 | 275 | 275 | 275 |
+| `unidecode` | 1 | 273 | 273 | 273 |
+| `unittest-parametrize` | 1 | 284 | 284 | 284 |
+| `verifiers` | 1 | 273 | 273 | 273 |
+| `voluptuous` | 1 | 274 | 274 | 274 |
+| `wifiphisher` | 1 | 275 | 275 | 275 |
+| `wsgidav` | 1 | 271 | 271 | 271 |
+| `xlrd` | 1 | 268 | 268 | 268 |
+| `ydata-profiling` | 1 | 279 | 279 | 279 |
 
 ## Sample Example
 
@@ -75,8 +179,8 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "8a63130e",
-      "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
+      "id": "997fe4f9",
+      "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],
   "target": "",
@@ -131,6 +235,7 @@ build a Python repository from a natural-language specification and an empty pro
 
 Set `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.
 Use `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.
+Select a few subsets for a smoke test, or omit the selection to evaluate all 104 repositories.
 
 ### Using CLI
 
@@ -141,7 +246,7 @@ evalscope eval \
     --api-key "$DASHSCOPE_API_KEY" \
     --datasets nl2repobench \
     --sandbox '{"enabled":true,"engine":"e2b"}' \
-    --dataset-args '{"nl2repobench":{"extra_params":{"grader_template":"e2b-with-docker"}}}' \
+    --dataset-args '{"nl2repobench":{"subset_list":["aiofiles"],"extra_params":{"grader_template":"e2b-with-docker"}}}' \
     --agent-config '{"mode":"native","max_steps":25}' \
     --generation-config '{"temperature":0.0,"max_tokens":6144,"extra_body":{"enable_thinking":false}}' \
     --limit 1
@@ -160,7 +265,7 @@ run_task(TaskConfig(
     api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['nl2repobench'],
     sandbox={'enabled': True, 'engine': 'e2b'},
-    dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'e2b-with-docker'}}},
+    dataset_args={'nl2repobench': {'subset_list': ['aiofiles'], 'extra_params': {'grader_template': 'e2b-with-docker'}}},
     agent_config={'mode': 'native', 'max_steps': 25},
     generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},
     limit=1,
