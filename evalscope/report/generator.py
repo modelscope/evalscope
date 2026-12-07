@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 import pandas as pd
 from pandas import DataFrame
@@ -59,14 +59,31 @@ class ReportGenerator:
             unavailable_reason = (
                 'The collection contains multiple scored metrics, so no single primary metric is selected.'
             )
+        primary_identity, unavailable_reason = ReportGenerator._withhold_unscored_primary(
+            selection.identity, unavailable_reason, {metric.identity.key for metric in metrics_list if metric.num > 0}
+        )
         return Report(
             name=DataCollection.NAME,
             metrics=metrics_list,
             dataset_name=all_dataset_name,
             model_name=model_name,
-            primary_metric_identity=selection.identity,
+            primary_metric_identity=primary_identity,
             primary_metric_unavailable_reason=unavailable_reason,
         )
+
+    @staticmethod
+    def _withhold_unscored_primary(
+        identity: Optional[MetricIdentity],
+        unavailable_reason: Optional[str],
+        scored_keys: Set[str],
+    ) -> Tuple[Optional[MetricIdentity], Optional[str]]:
+        """Withhold a primary metric that no sample was scored on.
+
+        Its rows stay in the report as ``num=0`` diagnostics, but their 0.0 is a placeholder, not a score.
+        """
+        if identity is not None and identity.key not in scored_keys:
+            return None, f'No sample was scored for the primary metric {identity.key}.'
+        return identity, unavailable_reason
 
     @staticmethod
     def generate_report(
@@ -190,6 +207,14 @@ class ReportGenerator:
             )
             metrics_list.append(metric)
 
+        # ``num`` is a weight for some aggregations (corpus WER counts reference words), so a row with
+        # ``num=0`` still counts as scored when it lists the samples it aggregated.
+        scored_keys = {
+            score.identity.key for scores in score_dict.values() for score in scores if score.num or score.ids
+        }
+        primary_identity, unavailable_reason = ReportGenerator._withhold_unscored_primary(
+            selection.identity, None if selection.identity else selection.unavailable_reason, scored_keys
+        )
         report = Report(
             name=report_name,
             metrics=metrics_list,
@@ -197,8 +222,8 @@ class ReportGenerator:
             model_name=model_name,
             dataset_description=data_adapter.description,
             dataset_pretty_name=data_adapter.pretty_name,
-            primary_metric_identity=selection.identity,
-            primary_metric_unavailable_reason=None if selection.identity else selection.unavailable_reason,
+            primary_metric_identity=primary_identity,
+            primary_metric_unavailable_reason=unavailable_reason,
         )
         return report
 

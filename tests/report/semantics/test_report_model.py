@@ -692,8 +692,8 @@ def test_agg_score_rejects_invalid_explicit_structure(fields) -> None:
 
 
 def test_agg_score_structures_overlap_metric_syntax_for_primary_selection() -> None:
-    bleu = AggScore(score=0.5, metric_name='bleu-4', aggregation='mean')
-    rouge = AggScore(score=0.5, metric_name='Rouge-L-R', aggregation='mean')
+    bleu = AggScore(score=0.5, metric_name='bleu-4', aggregation='mean', num=1)
+    rouge = AggScore(score=0.5, metric_name='Rouge-L-R', aggregation='mean', num=1)
 
     assert bleu.identity == MetricIdentity(name='bleu', aggregation='mean', dimensions={'ngram': 4})
     assert rouge.identity == MetricIdentity(
@@ -738,3 +738,14 @@ def test_collection_report_ignores_a_subset_whose_scores_are_all_null() -> None:
     metric = report.metrics[0]
     assert (metric.score, metric.macro_score, metric.num) == (0.6667, 0.6667, 3)
     assert report.score == 0.6667
+
+
+def test_collection_report_withholds_a_primary_metric_with_no_scored_samples() -> None:
+    rows = [
+        {'metric': 'accuracy', 'categories': 'default', 'dataset_name': 'math', 'subset_name': 'test', 'score': None}
+    ] * 2
+    report = ReportGenerator.gen_collection_report(pd.DataFrame(rows), 'data_collection', 'model')
+
+    assert report.metrics[0].num == 0
+    assert (report.primary_metric_identity, report.score) == (None, None)
+    assert report.primary_metric_unavailable_reason.startswith('No sample was scored for the primary metric')
