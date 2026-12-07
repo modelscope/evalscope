@@ -137,11 +137,12 @@ async def grade_submission(
     env = EnclaveAgentEnvironment(
         **task_sandbox_env_kwargs(task),
         sandbox_config={
+            'sandbox_timeout': timeout * 2 + _GRADER_COMMAND_OVERHEAD * 2 + 120,
+            **(task.sandbox.default_config if task.sandbox is not None else {}),
             'template': template,
             'working_dir': '/tmp',
             'user': 'root',
             'allow_internet_access': True,
-            'sandbox_timeout': timeout * 2 + _GRADER_COMMAND_OVERHEAD * 2 + 120,
         },
     )
     try:

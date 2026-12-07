@@ -33,6 +33,9 @@ build a Python repository from a natural-language specification and an empty pro
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
+- Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building
+  the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in
+  `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.
 
 
 ## Properties
@@ -72,7 +75,7 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "7cb3f070",
+      "id": "8a63130e",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and put the aiofiles implementation under src/aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],

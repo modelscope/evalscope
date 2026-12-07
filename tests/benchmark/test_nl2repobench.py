@@ -212,8 +212,17 @@ def test_collect_workspace_only_archives_source(
     assert sources == (['src/aiofiles/__init__.py'] if has_source else [])
 
 
-def test_inference_applies_native_strategy_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = TaskConfig(agent_config={'mode': 'native', 'kwargs': {'max_tool_calls_per_turn': 1}})
+def test_inference_applies_native_agent_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    defaults = {'sandbox_timeout': 1200, 'env_vars': {'NL2REPO_TEST': 'configured'}}
+    config = TaskConfig(
+        sandbox={'default_config': defaults},
+        agent_config={
+            'mode': 'native',
+            'kwargs': {'max_tool_calls_per_turn': 1},
+            'command_timeout': 45,
+            'environment_extra': {'interpreter': ['bash', '-lc'], 'expected_duration': 600},
+        },
+    )
     adapter = get_benchmark('nl2repobench', config)
     task = utils.TASKS['aiofiles']
     sample = adapter.record_to_sample({
@@ -224,7 +233,8 @@ def test_inference_applies_native_strategy_arguments(monkeypatch: pytest.MonkeyP
     })
     env = Mock(name='test_environment')
     env.close = AsyncMock()
-    monkeypatch.setattr(nl2repobench_adapter, 'EnclaveAgentEnvironment', lambda **kwargs: env)
+    create_environment = Mock(return_value=env)
+    monkeypatch.setattr(nl2repobench_adapter, 'EnclaveAgentEnvironment', create_environment)
     monkeypatch.setattr(nl2repobench_adapter, 'load_specification', lambda _: b'start.md')
     monkeypatch.setattr(adapter, '_prepare_workspace', AsyncMock())
     run_loop = Mock(side_effect=RuntimeError('observe the agent strategy'))
@@ -232,7 +242,70 @@ def test_inference_applies_native_strategy_arguments(monkeypatch: pytest.MonkeyP
     with pytest.raises(RuntimeError, match='observe the agent strategy'):
         adapter._on_inference(Mock(), sample)
     assert run_loop.call_args.kwargs['strategy']._max_tool_calls_per_turn == 1
+    assert run_loop.call_args.kwargs['all_tools'][0].parameters.properties['timeout'].default == 45
+    assert create_environment.call_args.kwargs['sandbox_config'] == {
+        **defaults,
+        'template': 'base',
+        'working_dir': '/tmp',
+        'user': 'user',
+        'allow_internet_access': False,
+    }
+    assert create_environment.call_args.kwargs['interpreter'] == ['bash', '-lc']
+    assert create_environment.call_args.kwargs['expected_duration'] == 600
     env.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize('sandbox_timeout', [None, 1200])
+def test_grader_applies_task_sandbox_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sandbox_timeout: int | None
+) -> None:
+    defaults = {'env_vars': {'NL2REPO_TEST': 'configured'}}
+    if sandbox_timeout is not None:
+        defaults['sandbox_timeout'] = sandbox_timeout
+    config = TaskConfig(sandbox={'default_config': defaults})
+    env = Mock(
+        prepare=AsyncMock(side_effect=RuntimeError('observe the grader configuration')),
+        close=AsyncMock(),
+    )
+    create_environment = Mock(return_value=env)
+    monkeypatch.setattr(utils, 'EnclaveAgentEnvironment', create_environment)
+
+    with pytest.raises(RuntimeError, match='observe the grader configuration'):
+        asyncio.run(utils.grade_submission(config, 'aiofiles', tmp_path / 'submission.tar.gz', 'docker-template', 600))
+
+    assert create_environment.call_args.kwargs['sandbox_config'] == {
+        'env_vars': defaults['env_vars'],
+        'sandbox_timeout': 1440 if sandbox_timeout is None else sandbox_timeout,
+        'template': 'docker-template',
+        'working_dir': '/tmp',
+        'user': 'root',
+        'allow_internet_access': True,
+    }
+    env.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ('defaults', 'environment_extra', 'error'),
+    [
+        ({'memory_mb': 8192, 'cpu_count': 4, 'disk_size_mb': 16384}, {}, 'cpu_count, disk_size_mb, memory_mb'),
+        ({'image': 'python:3.11', 'network_enabled': True}, {}, 'image, network_enabled'),
+        ({}, {'engine': 'docker', 'sandbox_config': {}}, 'engine, sandbox_config'),
+        ({}, {'timeout': 120}, 'agent_config.command_timeout'),
+    ],
+)
+def test_runtime_rejects_unsupported_sandbox_overrides(
+    monkeypatch: pytest.MonkeyPatch, defaults: dict, environment_extra: dict, error: str
+) -> None:
+    config = TaskConfig(
+        sandbox={'default_config': defaults},
+        agent_config={'mode': 'native', 'environment_extra': environment_extra},
+        dataset_args={'nl2repobench': {'extra_params': {'grader_template': 'docker-template'}}},
+    )
+    adapter = get_benchmark('nl2repobench', config)
+    monkeypatch.setattr(nl2repobench_adapter, 'require_e2b_engine', Mock())
+
+    with pytest.raises(ValueError, match=error):
+        adapter._validate_runtime()
 
 
 def test_usage_documents_required_sandbox_and_grader() -> None:

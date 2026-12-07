@@ -91,6 +91,9 @@ build a Python repository from a natural-language specification and an empty pro
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
+- Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building
+  the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in
+  `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.
 
 ## Usage
 
@@ -227,6 +230,20 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
             or agent.strategy != self.strategy_name
         ):
             raise ValueError('NL2RepoBench requires the native function-calling agent with only Bash.')
+        unsupported = self._task_sandbox_config().keys() - {'sandbox_timeout', 'env_vars'}
+        if unsupported:
+            raise ValueError(
+                f'NL2RepoBench does not support sandbox.default_config fields: {", ".join(sorted(unsupported))}. '
+                'Set CPU, memory and disk when building the templates and select them with '
+                'extra_params.agent_template and extra_params.grader_template.'
+            )
+        if agent is not None:
+            unsupported = agent.environment_extra.keys() - {'interpreter', 'expected_duration'}
+            if unsupported:
+                raise ValueError(
+                    f'NL2RepoBench does not support agent_config.environment_extra fields: '
+                    f'{", ".join(sorted(unsupported))}. Use agent_config.command_timeout for the Bash timeout.'
+                )
         if not self.extra_params['grader_template'] or self.extra_params['grader_timeout'] <= 0:
             raise ValueError('NL2RepoBench requires extra_params.grader_template and a positive grader_timeout.')
         if self.extra_params['agent_template'] == self.extra_params['grader_template']:
@@ -286,17 +303,19 @@ fi
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
         instance_id = sample.metadata['instance_id']
         spec = load_specification(instance_id)
+        agent = self._task_config.agent_config
         env = EnclaveAgentEnvironment(
             **task_sandbox_env_kwargs(self._task_config),
             sandbox_config={
+                'sandbox_timeout': 3600,
+                **self._task_sandbox_config(),
                 'template': self.extra_params['agent_template'],
                 'working_dir': '/tmp',
                 'user': 'user',
                 'allow_internet_access': False,
-                'sandbox_timeout': self._task_sandbox_config().get('sandbox_timeout', 3600),
             },
+            **(agent.environment_extra if agent is not None else {}),
         )
-        agent = self._task_config.agent_config
         strategy = self._resolve_strategy(sample, agent)
         handlers, tools = self._resolve_tools(sample, agent)
         try:
