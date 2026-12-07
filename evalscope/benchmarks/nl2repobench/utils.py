@@ -1,5 +1,6 @@
 """Load the published task through its pinned source and drive its remote grader."""
 
+import asyncio
 import io
 import json
 import shutil
@@ -28,6 +29,7 @@ UPSTREAM_REVISION = '781a1da1ee41fb8edb0bed22f586d69111610edf'
 _GRADING_DIR = '/tmp/evalscope-nl2repobench-grader'
 _SPEC_LIMIT = 512 * 1024
 _ARCHIVE_LIMIT = 8 * 1024 * 1024
+_WHEEL_LIMIT = 16 * 1024 * 1024
 _ARCHIVE_LOCK = Lock()
 SUBMISSION_LIMIT = 32 * 1024 * 1024
 _GRADER_COMMAND_OVERHEAD = 60
@@ -45,6 +47,9 @@ class RepoTask(BaseModel):
     test_files: list[str]
     commands: list[str]
     upstream_name: str | None = None
+    import_names: list[str] = []
+    required_image_files: list[PurePosixPath] = []
+    offline_wheels: list[str] = []
     writable_resources: tuple[PurePosixPath, ...] = ()
 
 
@@ -55,10 +60,13 @@ TASKS = {
 }
 
 
+_OFFLINE_WHEELS = json.loads(Path(__file__).with_name('offline_wheels.json').read_text())
+
+
 class GradeReport(BaseModel):
     """Result from the pytest driver in the grading container."""
 
-    status: Literal['graded', 'submission_timeout']
+    status: Literal['graded', 'empty_submission', 'submission_timeout']
     passed: NonNegativeInt
     failed: NonNegativeInt
     skipped: NonNegativeInt
@@ -101,6 +109,24 @@ def load_specification(instance_id: str) -> bytes:
     return content
 
 
+@lru_cache(maxsize=len(_OFFLINE_WHEELS))
+def _load_wheel(requirement: str) -> tuple[str, bytes]:
+    url, digest = _OFFLINE_WHEELS[requirement].split('#sha256=')
+    with urlopen(url, timeout=20) as response:
+        content = response.read(_WHEEL_LIMIT + 1)
+    if len(content) > _WHEEL_LIMIT or sha256(content).hexdigest() != digest:
+        raise ValueError(f'NL2RepoBench offline wheel {requirement} does not match its pinned digest.')
+    return url.rsplit('/', 1)[-1], content
+
+
+def _stage_wheels(requirements: list[str], destination: Path) -> None:
+    if requirements:
+        destination.mkdir()
+        for requirement in requirements:
+            name, content = _load_wheel(requirement)
+            (destination / name).write_bytes(content)
+
+
 async def grade_submission(
     task: 'TaskConfig', instance_id: str, artifact: Path, template: str, timeout: int
 ) -> GradeReport:
@@ -110,7 +136,8 @@ async def grade_submission(
     workspace = PurePosixPath('/workspace')
     protection = [
         "find /workspace -type f -name '*-pytest-*.pyc' -delete",
-        'find /workspace -exec chown -h root:root {} + -exec chmod go-w {} +',
+        r'find /workspace \( ! -uid 0 -o ! -gid 0 \) -exec chown -h root:root {} +',
+        'find /workspace ! -type l -perm /022 -exec chmod go-w {} +',
         'chmod 1777 /workspace',
     ]
     for resource in instance.writable_resources:
@@ -158,6 +185,7 @@ async def grade_submission(
             shutil.copyfile(artifact, root / 'submission.tar.gz')
             shutil.copyfile(Path(__file__).with_name('grader.py'), root / 'grader.py')
             (root / 'task.json').write_text(instance.model_dump_json(), encoding='utf-8')
+            await asyncio.to_thread(_stage_wheels, instance.offline_wheels, root / 'wheels')
             await env.put_dir(root, _GRADING_DIR)
         report_path = f'{_GRADING_DIR}/report.json'
         command = [

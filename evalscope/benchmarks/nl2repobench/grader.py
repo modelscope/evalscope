@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import io
 import json
 import os
+import pwd
 import re
 import shutil
 import site
@@ -18,16 +18,16 @@ from shlex import split
 from tempfile import TemporaryFile
 from time import monotonic
 from traceback import walk_tb
-from typing import Any, BinaryIO
-from xml.etree import ElementTree
+from typing import Any
 
 _WORKSPACE = Path('/workspace')
+_WHEELS = Path('/inputs/wheels')
+_DEPENDENCIES = Path('/opt/evalscope-nl2repo-deps')
 _PYTEST_UID = 1000
-_SUBMISSION_CONFTEST_EXIT = 40
+_SUBMISSION_IMPORT_EXIT = 40
 _MAX_SOURCE_BYTES = 256 * 1024 * 1024
-_MAX_REPORT_BYTES = 16 * 1024 * 1024
+_MAX_REPORT_BYTES = 1024
 _OUTCOMES = ('passed', 'failed', 'skipped', 'collection_errors')
-_SUMMARY = re.compile(rb'^=+ (.*?) in \d+(?:\.\d+)?s =+\r?$', re.MULTILINE)
 # Match the upstream workspace overlay, which keeps the image's packaging configuration.
 _PACKAGING_FILES = frozenset(
     {
@@ -50,8 +50,8 @@ _PACKAGING_FILES = frozenset(
 )
 
 
-def stage_source(archive: Path, workspace: Path, test_files: list[str], *, uid: int | None = None) -> None:
-    """Overlay ordinary submission files without replacing hidden tests or packaging configuration."""
+def stage_source(archive: Path, workspace: Path, test_files: list[str], *, uid: int | None = None) -> bool:
+    """Overlay submission files and report whether any were accepted."""
     workspace = workspace.resolve()
     protected = {PurePosixPath(path) for path in test_files}
     copied = 0
@@ -93,53 +93,24 @@ def stage_source(archive: Path, workspace: Path, test_files: list[str], *, uid: 
             directory.chmod(directory.stat().st_mode | 0o1022)
         for entry in staged_paths:
             os.chown(entry, uid, uid)
-
-
-def count_tests(report: Path | BinaryIO) -> dict[str, int]:
-    """Count pytest outcomes, including separately reported setup and teardown errors."""
-    outcomes = dict.fromkeys(_OUTCOMES, 0)
-    root = ElementTree.parse(report).getroot()
-    for case in root.findall('./testsuite/testcase'):
-        error = case.find('error')
-        if error is not None and error.get('message') == 'collection failure':
-            outcomes['collection_errors'] += 1
-        elif case.find('failure') is not None or error is not None:
-            outcomes['failed'] += 1
-        elif case.find('skipped') is not None:
-            outcomes['skipped'] += 1
-        else:
-            outcomes['passed'] += 1
-    return outcomes
+    return bool(staged_paths)
 
 
 def _verified_counts(result: subprocess.CompletedProcess[bytes]) -> dict[str, int]:
-    if result.returncode == _SUBMISSION_CONFTEST_EXIT:
+    if result.returncode == _SUBMISSION_IMPORT_EXIT:
         return {**dict.fromkeys(_OUTCOMES, 0), 'collection_errors': 1}
     if result.returncode not in (0, 1, 2) or not 0 < len(result.stdout) <= _MAX_REPORT_BYTES:
         detail = result.stderr[-900:].decode(errors='replace').strip()
         raise RuntimeError(f'Pytest could not return test results (exit {result.returncode}): {detail}')
-    summaries = _SUMMARY.findall(result.stderr)
-    if not summaries:
-        raise RuntimeError('Pytest did not print an outcome summary.')
-    terminal_counts = {
-        label.rstrip(b's') if label == b'errors' else label: int(value)
-        for value, label in re.findall(rb'(\d+) (passed|failed|skipped|xfailed|xpassed|errors?)\b', summaries[-1])
-    }
-    outcomes = count_tests(io.BytesIO(result.stdout))
-    xpassed = terminal_counts.get(b'xpassed', 0)
-    xfailed = terminal_counts.get(b'xfailed', 0)
+    outcomes = json.loads(result.stdout)
     if (
-        not sum(outcomes.values())
-        or outcomes['passed'] != terminal_counts.get(b'passed', 0) + xpassed
-        or outcomes['skipped'] != terminal_counts.get(b'skipped', 0) + xfailed
-        or outcomes['failed'] + outcomes['collection_errors']
-        != terminal_counts.get(b'failed', 0) + terminal_counts.get(b'error', 0)
+        not isinstance(outcomes, dict)
+        or outcomes.keys() != set(_OUTCOMES)
+        or any(type(value) is not int or value < 0 for value in outcomes.values())
+        or not sum(outcomes.values())
         or (result.returncode == 0) != (not (outcomes['failed'] or outcomes['collection_errors']))
     ):
-        raise RuntimeError('Pytest report, terminal counts and exit status disagree.')
-    # The upstream score credits pytest's passed outcome only.
-    outcomes['passed'] -= xpassed
-    outcomes['skipped'] += xpassed
+        raise RuntimeError('Pytest outcome counts disagree with the exit status.')
     return outcomes
 
 
@@ -161,11 +132,14 @@ def _installed_project_modules(instance_id: str) -> str:
 class _SubmittedProject:
     """Prevent imports of the target project from falling back to its installed reference."""
 
-    def __init__(self, instance_id: str) -> None:
-        names = (instance_id, re.sub(r'^python-|-master$', '', instance_id))
+    def __init__(self, instance_id: str, import_names: list[str]) -> None:
+        names = (instance_id, re.sub(r'^python-|-master$', '', instance_id), *import_names)
         self.names = {name.replace('-', '_') for name in names}
         top_level = _installed_project_modules(instance_id)
-        self.names.update(name for name in top_level.splitlines() if name.isidentifier())
+        # Editable installs can list the image's test suite as a top-level package.
+        self.names.update(
+            name for name in top_level.splitlines() if name.isidentifier() and name not in {'test', 'tests'}
+        )
 
     def find_spec(self, fullname: str, path: object = None, target: object = None) -> ModuleSpec | None:
         if fullname not in self.names:
@@ -184,33 +158,82 @@ class _SubmittedProject:
         raise ModuleNotFoundError(f'No submitted package named {fullname!r}', name=fullname)
 
 
-def _run_pytest(instance_id: str, args: list[str]) -> int:
+def _run_pytest(instance_id: str, args: list[str], import_names: list[str] | None = None) -> int:
     if sys.stdin.buffer.read(1) != b'\n':
         raise RuntimeError('The grading supervisor did not start pytest.')
     site.addsitedir(site.getusersitepackages())
+    image_site = os.environ.get('NL2REPO_IMAGE_USER_SITE')
+    if image_site:
+        site.addsitedir(image_site)
+    if _DEPENDENCIES.is_dir():
+        site.addsitedir(str(_DEPENDENCIES))
     import pytest
     from _pytest.config import ConftestImportFailure
 
+    report_output = os.fdopen(os.dup(sys.stdout.fileno()), 'w')
     sys.stdout = sys.stderr
+    os.dup2(sys.stderr.fileno(), 1)
     sys.path.insert(0, str(_WORKSPACE))
-    project = _SubmittedProject(instance_id)
+    project = _SubmittedProject(instance_id, import_names or [])
     sys.meta_path.insert(0, project)
 
-    class CollectionOutcome:
+    class TestOutcomes:
         submission_error = False
+        requires_terminal = False
+
+        def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+            if report.failed:
+                counts['failed'] += 1
+            elif report.skipped or hasattr(report, 'wasxfail'):
+                counts['skipped'] += 1
+            elif report.when == 'call':
+                counts['passed'] += 1
+
+        def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+            if report.failed:
+                counts['collection_errors'] += 1
+            elif report.skipped:
+                counts['skipped'] += 1
+
+        def pytest_exception_interact(self, call: pytest.CallInfo[Any]) -> None:
+            error = call.excinfo.value
+            if (
+                isinstance(error, OSError)
+                and str(error).startswith('pytest: reading from stdin while output is captured')
+                and not _is_submission_failure(error, project.names)
+            ):
+                self.requires_terminal = True
 
         @pytest.hookimpl(hookwrapper=True, tryfirst=True)
         def pytest_load_initial_conftests(self) -> Generator[None, Any, None]:
             outcome = yield
-            if outcome.excinfo and isinstance(outcome.excinfo[1], ConftestImportFailure):
-                self.submission_error = _is_submission_failure(outcome.excinfo[1].cause, project.names)
+            if outcome.excinfo:
+                error = outcome.excinfo[1]
+                if isinstance(error, ConftestImportFailure):
+                    error = error.cause
+                self.submission_error = _is_submission_failure(error, project.names)
 
-    observer = CollectionOutcome()
-    result = pytest.main([*args, '--color=no', '--junitxml=/dev/stdout'], plugins=[observer])
-    # Initial conftest failures exit before the JUnit reporter can start.
-    if result == pytest.ExitCode.USAGE_ERROR and observer.submission_error:
-        return _SUBMISSION_CONFTEST_EXIT
-    return result
+    counts = dict.fromkeys(_OUTCOMES, 0)
+    observer = TestOutcomes()
+    with report_output:
+        try:
+            result = pytest.main(
+                [*args, '--color=no', '-o', 'cache_dir=/tmp/evalscope-nl2repo-pytest-cache'],
+                plugins=[observer],
+            )
+        except ImportError as error:
+            errors = (error, error.__cause__, error.__context__)
+            if observer.submission_error or any(
+                item and _is_submission_failure(item, project.names) for item in errors
+            ):
+                return _SUBMISSION_IMPORT_EXIT
+            raise
+        if result == pytest.ExitCode.USAGE_ERROR and observer.submission_error:
+            return _SUBMISSION_IMPORT_EXIT
+        if observer.requires_terminal:
+            raise RuntimeError('An upstream test requires interactive stdin in the grading environment.')
+        print(json.dumps(counts), file=report_output)
+        return result
 
 
 def _is_submission_failure(error: BaseException, project_names: set[str]) -> bool:
@@ -222,14 +245,14 @@ def _is_submission_failure(error: BaseException, project_names: set[str]) -> boo
     return any(_WORKSPACE in path.parents and path.is_file() and path.stat().st_uid == _PYTEST_UID for path in paths)
 
 
-def _pytest_command(command: str, instance_id: str) -> list[str]:
+def _pytest_command(command: str, instance_id: str, import_names: list[str] | None = None) -> list[str]:
     arguments = split(command)
     if arguments[:3] == ['python', '-m', 'pytest']:
         prefix, args = [], arguments[3:]
     else:
         index = arguments.index('pytest')
         prefix, args = arguments[:index], arguments[index + 1 :]
-    return [*prefix, sys.executable, '-IB', __file__, '--pytest', instance_id, *args]
+    return [*prefix, sys.executable, '-IB', __file__, '--pytest', instance_id, json.dumps(import_names or []), *args]
 
 
 def _drop_privileges() -> None:
@@ -239,9 +262,50 @@ def _drop_privileges() -> None:
     os.setuid(_PYTEST_UID)
 
 
+def _image_user_site() -> Path | None:
+    try:
+        home = Path(pwd.getpwuid(_PYTEST_UID).pw_dir)
+    except KeyError:
+        return None
+    relative_site = Path(site.getusersitepackages()).relative_to(site.getuserbase())
+    return home / '.local' / relative_site
+
+
+def _install_dependencies() -> bool:
+    wheels = sorted(_WHEELS.glob('*.whl'))
+    if not wheels:
+        return False
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-Im',
+            'pip',
+            '--isolated',
+            'install',
+            '--no-index',
+            '--no-deps',
+            '--target',
+            str(_DEPENDENCIES),
+            *map(str, wheels),
+        ],
+        cwd='/tmp',
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=60,
+    )
+    if result.returncode:
+        raise RuntimeError(f'Could not install the pinned offline dependencies: {result.stdout[-500:].decode()}')
+    return True
+
+
 def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str, int | str]:
     """Apply upstream setup commands, then count the outcomes of the hidden pytest run."""
-    stage_source(archive, _WORKSPACE, task['test_files'], uid=_PYTEST_UID)
+    missing = [path for path in task.get('required_image_files', []) if not (_WORKSPACE / path).is_file()]
+    if missing:
+        raise RuntimeError(f'The pinned grading image is missing required upstream test files: {", ".join(missing)}')
+    has_dependencies = _install_dependencies() if task.get('offline_wheels') else False
+    has_submission = stage_source(archive, _WORKSPACE, task['test_files'], uid=_PYTEST_UID)
     commands = task['commands']
     deadline = monotonic() + timeout
     environment = dict(
@@ -253,6 +317,13 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
         PIP_NO_BUILD_ISOLATION='0',
         PIP_NO_INDEX='1',
     )
+    image_site = _image_user_site()
+    if image_site:
+        environment['NL2REPO_IMAGE_USER_SITE'] = str(image_site)
+        environment['PYTHONPATH'] += os.pathsep + str(image_site)
+    if has_dependencies:
+        environment['PIP_FIND_LINKS'] = str(_WHEELS)
+        environment['PYTHONPATH'] += os.pathsep + str(_DEPENDENCIES)
     identity = (
         {'user': _PYTEST_UID, 'group': _PYTEST_UID, 'extra_groups': ()}
         if sys.version_info >= (3, 9)
@@ -285,7 +356,7 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
                     dependency_error,
                 )
 
-    command = _pytest_command(commands[-1], instance_id)
+    command = _pytest_command(commands[-1], instance_id, task.get('import_names'))
     with subprocess.Popen(
         command,
         cwd=_WORKSPACE,
@@ -295,8 +366,6 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
         stderr=subprocess.PIPE,
         **identity,
     ) as process:
-        # The worker can reopen its anonymous stdout pipe after dropping privileges.
-        os.fchmod(process.stdout.fileno(), 0o622)
         try:
             report, terminal = process.communicate(b'\n', timeout=max(0, deadline - monotonic()))
         except subprocess.TimeoutExpired:
@@ -306,11 +375,13 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
     outcomes = _verified_counts(result)
     if dependency_error and outcomes['collection_errors'] and b'ModuleNotFoundError: No module named' in terminal:
         raise RuntimeError(f'The grading image is missing an offline setup dependency: {dependency_error}')
+    if not has_submission:
+        return {'status': 'empty_submission', 'setup_failures': setup_failures, **outcomes, 'passed': 0}
     return {'status': 'graded', 'setup_failures': setup_failures, **outcomes}
 
 
 if __name__ == '__main__':
     if sys.argv[1] == '--pytest':
-        raise SystemExit(_run_pytest(sys.argv[2], sys.argv[3:]))
+        raise SystemExit(_run_pytest(sys.argv[2], sys.argv[4:], json.loads(sys.argv[3])))
     configuration = json.loads(Path(sys.argv[2]).read_text())
     print(json.dumps(grade(Path(sys.argv[1]), configuration, sys.argv[3], int(sys.argv[4]))))

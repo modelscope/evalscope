@@ -25,17 +25,22 @@ build a Python repository from a natural-language specification and an empty pro
   `resolved` requires all expected tests to pass. The grader stages the submitted workspace, preserves the
   image's packaging configuration and hidden tests, and runs the task's official setup and pytest commands.
   Model-generated test files and pytest configuration are excluded from grading.
-- Collection errors are reported separately from individual test failures. A submission that reaches the pytest
-  time limit scores zero. Failures to start the grader or retrieve its report leave the score unavailable.
-  Grading containers run offline and use the dependencies available in their pinned images. Missing setup
-  dependencies that prevent test collection leave the score unavailable. Other setup failures are reported
+- Collection errors are reported separately from individual test failures. Empty submissions and submissions
+  that reach the pytest time limit score zero. Missing upstream test assets and failures to start the grader
+  or retrieve its report leave the score unavailable.
+- Grading containers run offline. The grader supplements selected pinned images with checksum-verified
+  dependency wheels. The task's setup commands run before testing, and setup failures are reported
   separately from test outcomes.
-- The grading image protects hidden test sources and leaves required test resources writable. The outer process
-  records the unprivileged pytest run and checks its structured results against the terminal counts and exit status.
-  Pytest imports the submission in the same Python process as the tests, so these checks cover ordinary model submissions.
+- The grading image protects hidden test sources and leaves required test resources writable. The grader
+  counts outcomes from the unprivileged pytest runner and checks them against its exit status. It requires
+  the target project to be imported from the submitted workspace.
 - Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
-  Docker image ID. The inference environment uses the provider's `base` template by default and runs offline.
+  Docker image ID. A template built with 25,600 MiB of free disk was verified to pull and run the
+  `pytorch-grad-cam` image. The inference environment uses the provider's `base` template by default and runs offline.
+- The pinned `pytz` image is missing `test_zdump.py`, so the grader reports an unavailable score.
+  The `pyautogui` keyboard tests require a focused terminal inside the display server. The grader reports an
+  unavailable score when the test suite tries to read from a terminal that the sandbox runner cannot provide.
 - Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building
   the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in
   `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.
@@ -179,7 +184,7 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "997fe4f9",
+      "id": "003305e6",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],

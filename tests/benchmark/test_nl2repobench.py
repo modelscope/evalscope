@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import random
 import subprocess
 import sys
@@ -143,30 +144,40 @@ def test_grader_keeps_hidden_tests_and_counts_outer_report(tmp_path: Path) -> No
     assert not (workspace / 'setup.py').exists()
     assert list((workspace / 'src/aiofiles').iterdir()) == [workspace / 'src/aiofiles/__init__.py']
 
-    report = tmp_path / 'report.xml'
-    report.write_text('''<testsuites><testsuite>
-      <testcase classname="test_project" name="ok"><system-out>7 passed</system-out></testcase>
-      <testcase classname="test_project" name="bad"/>
-      <testcase classname="test_project" name="bad"><error/></testcase>
-      <testcase classname="test_project" name="skip"><skipped/></testcase>
-      <testcase classname="" name="tests.test_os"><error message="collection failure"/></testcase>
-    </testsuite></testsuites>''')
-    assert grader.count_tests(report) == {'passed': 2, 'failed': 1, 'skipped': 1, 'collection_errors': 1}
-    result = subprocess.CompletedProcess(
-        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 2 passed, 1 skipped, 2 errors in 0.13s ===\n'
-    )
-    assert grader._verified_counts(result) == grader.count_tests(report)
-    expected_outcomes = subprocess.CompletedProcess(
-        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 1 passed, 1 xpassed, 1 xfailed, 2 errors in 0.13s ===\n'
-    )
-    assert grader._verified_counts(expected_outcomes) == {
-        'passed': 1, 'failed': 1, 'skipped': 2, 'collection_errors': 1,
-    }
-    inconsistent = subprocess.CompletedProcess(
-        ['pytest'], 1, stdout=report.read_bytes(), stderr=b'=== 1 passed, 1 skipped, 2 errors in 0.13s ===\n'
-    )
+    outcomes = {'passed': 2, 'failed': 1, 'skipped': 1, 'collection_errors': 1}
+    result = subprocess.CompletedProcess(['pytest'], 1, stdout=json.dumps(outcomes).encode(), stderr=b'')
+    assert grader._verified_counts(result) == outcomes
+    result.returncode = 0
     with pytest.raises(RuntimeError, match='disagree'):
-        grader._verified_counts(inconsistent)
+        grader._verified_counts(result)
+
+
+def test_project_import_guard_leaves_hidden_test_package_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(grader, '_installed_project_modules', lambda name: 'icecream\ntests\n')
+    project = grader._SubmittedProject('icecream', [])
+    assert project.find_spec('tests') is None
+    assert project.names == {'icecream'}
+
+
+def test_grader_refuses_missing_upstream_test(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(grader, '_WORKSPACE', tmp_path)
+    task = {'required_image_files': ['test_zdump.py']}
+    with pytest.raises(RuntimeError, match='missing required upstream test files: test_zdump.py'):
+        grader.grade(tmp_path / 'submission.tar.gz', task, 'pytz', 5)
+
+
+def test_offline_wheel_digest(monkeypatch: pytest.MonkeyPatch) -> None:
+    requirement = 'unit-test-package==1.0'
+    url = 'https://files.pythonhosted.org/unit_test_package-1.0-py3-none-any.whl'
+    monkeypatch.setitem(utils._OFFLINE_WHEELS, requirement, f'{url}#sha256={sha256(b"wheel content").hexdigest()}')
+    monkeypatch.setattr(utils, 'urlopen', lambda *args, **kwargs: io.BytesIO(b'corrupted wheel'))
+    with pytest.raises(ValueError, match='does not match its pinned digest'):
+        utils._load_wheel(requirement)
+    monkeypatch.setattr(utils, 'urlopen', lambda *args, **kwargs: io.BytesIO(b'wheel content'))
+    try:
+        assert utils._load_wheel(requirement) == ('unit_test_package-1.0-py3-none-any.whl', b'wheel content')
+    finally:
+        utils._load_wheel.cache_clear()
 
 
 @pytest.mark.parametrize(
@@ -199,7 +210,6 @@ def test_grader_scores_pytest_timeout_as_submission_failure(
     process.communicate.side_effect = subprocess.TimeoutExpired('pytest', 5)
     popen = Mock(return_value=nullcontext(process))
     monkeypatch.setattr(grader.subprocess, 'Popen', popen)
-    monkeypatch.setattr(grader.os, 'fchmod', Mock())
     task = {'test_files': ['tests'], 'commands': ['pytest tests']}
     assert grader.grade(tmp_path / 'submission.tar.gz', task, 'aiofiles', 5) == {
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
@@ -214,9 +224,7 @@ def test_grader_scores_pytest_timeout_as_submission_failure(
     process.kill.assert_called_once()
 
 
-@pytest.mark.parametrize('module', ['cerberus', 'unavailable_test_fixture'])
-def test_conftest_collection_error_attribution(tmp_path: Path, module: str) -> None:
-    (tmp_path / 'conftest.py').write_text(f'from {module} import errors\n')
+def _test_pytest_worker(workspace: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     script = """
 import os
 import sys
@@ -225,18 +233,48 @@ sys.path.insert(0, sys.argv[1])
 from evalscope.benchmarks.nl2repobench import grader
 os.environ['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
 grader._WORKSPACE = Path.cwd()
-raise SystemExit(grader._run_pytest('cerberus', []))
+raise SystemExit(grader._run_pytest('example-repository', sys.argv[2:], ['submitted_package']))
 """
     source_root = str(Path(grader.__file__).resolve().parents[3])
-    result = subprocess.run(
-        [sys.executable, '-c', script, source_root], cwd=tmp_path, input=b'\n', capture_output=True
-    )
-    if module == 'cerberus':
+    return subprocess.run([sys.executable, '-c', script, source_root, *args], cwd=workspace, input=b'\n',
+                          capture_output=True)
+
+
+@pytest.mark.parametrize('module', ['submitted_package', 'unavailable_test_fixture'])
+@pytest.mark.parametrize('load_as_plugin', [False, True])
+def test_initial_pytest_import_failure_attribution(tmp_path: Path, module: str, load_as_plugin: bool) -> None:
+    args = ['-p', module] if load_as_plugin else []
+    if not load_as_plugin:
+        (tmp_path / 'conftest.py').write_text(f'from {module} import errors\n')
+    result = _test_pytest_worker(tmp_path, *args)
+    if module == 'submitted_package':
         assert grader._verified_counts(result) == {'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 1}
     else:
-        assert result.returncode == 4
         with pytest.raises(RuntimeError, match='unavailable_test_fixture'):
             grader._verified_counts(result)
+
+
+def test_pytest_worker_counts_quiet_collection_errors_and_xpasses(tmp_path: Path) -> None:
+    (tmp_path / 'test_outcomes.py').write_text("""
+import pytest
+
+def test_pass():
+    pass
+
+@pytest.mark.xfail
+def test_xpass():
+    pass
+""")
+    (tmp_path / 'test_bad.py').write_text('raise ValueError("collection error")\n')
+    result = _test_pytest_worker(tmp_path, '-qq', '--continue-on-collection-errors')
+    assert grader._verified_counts(result) == {'passed': 1, 'failed': 0, 'skipped': 1, 'collection_errors': 1}
+
+
+def test_pytest_worker_does_not_score_a_test_harness_requiring_stdin(tmp_path: Path) -> None:
+    (tmp_path / 'test_outcomes.py').write_text('def test_requires_stdin():\n    input()\n')
+    result = _test_pytest_worker(tmp_path)
+    with pytest.raises(RuntimeError, match='An upstream test requires interactive stdin'):
+        grader._verified_counts(result)
 
 
 def test_collect_workspace_keeps_repository_layout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

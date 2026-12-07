@@ -12,6 +12,12 @@
     ],
     "writable_resources": [
       "tests/resources"
+    ],
+    "offline_wheels": [
+      "hatchling==1.27.0",
+      "pathspec==0.12.1",
+      "trove-classifiers==2025.8.26.11",
+      "editables==0.5"
     ]
   },
   "arguably": {
@@ -134,6 +140,22 @@
       "echo 'This is sample RST text.' >> README.rst",
       "pip install  -e .",
       "pytest --continue-on-collection-errors tests"
+    ],
+    "import_names": [
+      "boto3"
+    ],
+    "offline_wheels": [
+      "pytest==8.4.2",
+      "iniconfig==2.1.0",
+      "packaging==25.0",
+      "pluggy==1.6.0",
+      "pygments==2.19.2",
+      "botocore==1.40.52",
+      "jmespath==1.0.1",
+      "s3transfer==0.14.0",
+      "python-dateutil==2.9.0.post0",
+      "six==1.17.0",
+      "urllib3==2.5.0"
     ]
   },
   "box": {
@@ -283,6 +305,9 @@
     ]
   },
   "docopt-ng": {
+    "import_names": [
+      "docopt"
+    ],
     "expected_tests": 614,
     "image_digest": "sha256:d759e56c0c96c73e975f92d24a6464c3a99eb0832f94e4e5a4d092af37671c49",
     "spec_digest": "9abe880eaded8be348016fb3c6986195148aa8012eafd72783b4c8b5e1575e67",
@@ -292,6 +317,10 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "pdm-backend==2.4.5",
+      "editables==0.5"
     ]
   },
   "emoji": {
@@ -329,6 +358,10 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors"
+    ],
+    "offline_wheels": [
+      "flask==2.2.5",
+      "blinker==1.6.3"
     ]
   },
   "flasky": {
@@ -466,6 +499,10 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "executing==2.2.0",
+      "asttokens==3.0.0"
     ]
   },
   "ipytest": {
@@ -481,6 +518,9 @@
     ]
   },
   "jinja": {
+    "import_names": [
+      "jinja2"
+    ],
     "expected_tests": 911,
     "image_digest": "sha256:4143726f46dd7cd8a24f9894d665b4f4fbc7233787713fb5696810a60a8efe8c",
     "spec_digest": "54795b9e1054579eee2ba29e474bc035a4fde5f96be925b738d1c30f6e062c0e",
@@ -528,6 +568,13 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "setuptools==80.9.0",
+      "beautifulsoup4==4.13.5",
+      "soupsieve==2.7",
+      "six==1.17.0",
+      "typing-extensions==4.15.0"
     ]
   },
   "markupsafe": {
@@ -596,6 +643,9 @@
     "upstream_name": "more-Itertools"
   },
   "paillier": {
+    "import_names": [
+      "phe"
+    ],
     "expected_tests": 234,
     "image_digest": "sha256:914780b2b3429aa9bb1c441d3c223c380e389c529bcca436121674e37e0beb7a",
     "spec_digest": "a3b11205c6837ee5e4d3d970b611dec633ad1de02db168041eeb15dd62d1da1d",
@@ -932,6 +982,9 @@
     ],
     "commands": [
       "pytest --continue-on-collection-errors -v"
+    ],
+    "required_image_files": [
+      "test_zdump.py"
     ]
   },
   "records": {
@@ -1090,6 +1143,14 @@
       "pip install -e .",
       "pip install colorama",
       "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "hatchling==1.27.0",
+      "pathspec==0.12.1",
+      "trove-classifiers==2025.8.26.11",
+      "editables==0.5",
+      "hatch-fancy-pypi-readme==24.1.0",
+      "colorama==0.4.6"
     ]
   },
   "synthetic": {
