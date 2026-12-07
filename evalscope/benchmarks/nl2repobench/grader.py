@@ -13,7 +13,6 @@ import sys
 import tarfile
 from collections.abc import Generator
 from importlib.machinery import ModuleSpec, PathFinder
-from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path, PurePosixPath
 from shlex import split
 from tempfile import TemporaryFile
@@ -144,16 +143,28 @@ def _verified_counts(result: subprocess.CompletedProcess[bytes]) -> dict[str, in
     return outcomes
 
 
+def _installed_project_modules(instance_id: str) -> str:
+    """Use distribution metadata when available, including on older grading images."""
+    try:
+        from importlib import metadata
+    except ImportError:
+        try:
+            import importlib_metadata as metadata
+        except ImportError:
+            return ''
+    try:
+        return metadata.distribution(instance_id).read_text('top_level.txt') or ''
+    except metadata.PackageNotFoundError:
+        return ''
+
+
 class _SubmittedProject:
     """Prevent imports of the target project from falling back to its installed reference."""
 
     def __init__(self, instance_id: str) -> None:
-        names = (instance_id, instance_id.removeprefix('python-').removesuffix('-master'))
+        names = (instance_id, re.sub(r'^python-|-master$', '', instance_id))
         self.names = {name.replace('-', '_') for name in names}
-        try:
-            top_level = distribution(instance_id).read_text('top_level.txt') or ''
-        except PackageNotFoundError:
-            top_level = ''
+        top_level = _installed_project_modules(instance_id)
         self.names.update(name for name in top_level.splitlines() if name.isidentifier())
 
     def find_spec(self, fullname: str, path: object = None, target: object = None) -> ModuleSpec | None:
@@ -221,6 +232,13 @@ def _pytest_command(command: str, instance_id: str) -> list[str]:
     return [*prefix, sys.executable, '-IB', __file__, '--pytest', instance_id, *args]
 
 
+def _drop_privileges() -> None:
+    """Run as the grading user on Python versions without Popen's user and group options."""
+    os.setgroups([])
+    os.setgid(_PYTEST_UID)
+    os.setuid(_PYTEST_UID)
+
+
 def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str, int | str]:
     """Apply upstream setup commands, then count the outcomes of the hidden pytest run."""
     stage_source(archive, _WORKSPACE, task['test_files'], uid=_PYTEST_UID)
@@ -235,7 +253,11 @@ def grade(archive: Path, task: dict, instance_id: str, timeout: int) -> dict[str
         PIP_NO_BUILD_ISOLATION='0',
         PIP_NO_INDEX='1',
     )
-    identity = {'user': _PYTEST_UID, 'group': _PYTEST_UID, 'extra_groups': ()}
+    identity = (
+        {'user': _PYTEST_UID, 'group': _PYTEST_UID, 'extra_groups': ()}
+        if sys.version_info >= (3, 9)
+        else {'preexec_fn': _drop_privileges}
+    )
     timed_out = {'status': 'submission_timeout', **dict.fromkeys(_OUTCOMES, 0)}
     setup_failures = 0
     dependency_error = ''

@@ -7,6 +7,7 @@ import tarfile
 from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.error import URLError
 
@@ -184,11 +185,15 @@ def test_pytest_invocations_use_upstream_arguments(instance_id: str, prefix: lis
     assert target in command
 
 
-def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize('python_minor', [7, 10])
+def test_grader_scores_pytest_timeout_as_submission_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, python_minor: int
+) -> None:
     (tmp_path / 'tests').mkdir()
     monkeypatch.setattr(grader, '_WORKSPACE', tmp_path)
     monkeypatch.setattr(grader, 'stage_source', Mock())
     monkeypatch.setattr(grader, 'monotonic', lambda: 0)
+    monkeypatch.setattr(grader, 'sys', SimpleNamespace(version_info=(3, python_minor), executable=sys.executable))
 
     process = Mock()
     process.communicate.side_effect = subprocess.TimeoutExpired('pytest', 5)
@@ -199,7 +204,10 @@ def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.
     assert grader.grade(tmp_path / 'submission.tar.gz', task, 'aiofiles', 5) == {
         'status': 'submission_timeout', 'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 0,
     }
-    assert popen.call_args.kwargs['user'] == 1000
+    if python_minor < 9:
+        assert popen.call_args.kwargs['preexec_fn'] is grader._drop_privileges
+    else:
+        assert popen.call_args.kwargs['user'] == 1000
     assert popen.call_args.kwargs['env']['PIP_NO_BUILD_ISOLATION'] == '0'
     assert popen.call_args.args[0][-1] == 'tests'
     process.communicate.assert_called_once_with(b'\n', timeout=5)

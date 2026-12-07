@@ -10,7 +10,9 @@
       "pip install -e .",
       "pytest --continue-on-collection-errors tests"
     ],
-    "writable_resources": "tests/resources"
+    "writable_resources": [
+      "tests/resources"
+    ]
   },
   "arguably": {
     "expected_tests": 70,
@@ -668,6 +670,11 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors doc"
+    ],
+    "writable_resources": [
+      "doc/conf.shelve.bak",
+      "doc/conf.shelve.dat",
+      "doc/conf.shelve.dir"
     ]
   },
   "pss": {

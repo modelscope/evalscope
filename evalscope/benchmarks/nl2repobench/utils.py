@@ -45,7 +45,7 @@ class RepoTask(BaseModel):
     test_files: list[str]
     commands: list[str]
     upstream_name: str | None = None
-    writable_resources: str | None = None
+    writable_resources: tuple[PurePosixPath, ...] = ()
 
 
 # Generated from test_files/ at UPSTREAM_REVISION and the pinned ModelScope image index.
@@ -107,17 +107,22 @@ async def grade_submission(
     """Run the grading image on a separate x86-64 E2B sandbox."""
     instance = TASKS[instance_id]
     image = f'ghcr.io/multimodal-art-projection/nl2repobench/{instance_id}@{instance.image_digest}'
-    exclude = (
-        f'-path {quote(str(PurePosixPath("/workspace") / instance.writable_resources))} -prune -o '
-        if instance.writable_resources
-        else ''
-    )
-    dockerfile = (
-        f'FROM {image}\n'
-        'USER root\n'
-        f'RUN find /workspace {exclude}-exec chown -h root:root {{}} + -exec chmod go-w {{}} +'
-        ' && chmod 1777 /workspace\n'
-    )
+    workspace = PurePosixPath('/workspace')
+    protection = [
+        "find /workspace -type f -name '*-pytest-*.pyc' -delete",
+        'find /workspace -exec chown -h root:root {} + -exec chmod go-w {} +',
+        'chmod 1777 /workspace',
+    ]
+    for resource in instance.writable_resources:
+        path = workspace / resource
+        target = quote(str(path))
+        parent = quote(str(path.parent))
+        protection.append(
+            f'if [ -e {target} ] && [ ! -L {target} ]; then '
+            f'chown -R 1000:1000 {target} && chmod -R u+w {target} && '
+            f'if [ -f {target} ]; then chmod o+wt {parent}; fi; fi'
+        )
+    dockerfile = f'FROM {image}\nUSER root\nRUN {" && ".join(protection)}\n'
     env = EnclaveAgentEnvironment(
         **task_sandbox_env_kwargs(task),
         sandbox_config={
