@@ -2,6 +2,7 @@ import asyncio
 import io
 import random
 import subprocess
+import sys
 import tarfile
 from contextlib import nullcontext
 from hashlib import sha256
@@ -203,6 +204,31 @@ def test_grader_scores_pytest_timeout_as_submission_failure(monkeypatch: pytest.
     assert popen.call_args.args[0][-1] == 'tests'
     process.communicate.assert_called_once_with(b'\n', timeout=5)
     process.kill.assert_called_once()
+
+
+@pytest.mark.parametrize('module', ['cerberus', 'unavailable_test_fixture'])
+def test_conftest_collection_error_attribution(tmp_path: Path, module: str) -> None:
+    (tmp_path / 'conftest.py').write_text(f'from {module} import errors\n')
+    script = """
+import os
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from evalscope.benchmarks.nl2repobench import grader
+os.environ['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
+grader._WORKSPACE = Path.cwd()
+raise SystemExit(grader._run_pytest('cerberus', []))
+"""
+    source_root = str(Path(grader.__file__).resolve().parents[3])
+    result = subprocess.run(
+        [sys.executable, '-c', script, source_root], cwd=tmp_path, input=b'\n', capture_output=True
+    )
+    if module == 'cerberus':
+        assert grader._verified_counts(result) == {'passed': 0, 'failed': 0, 'skipped': 0, 'collection_errors': 1}
+    else:
+        assert result.returncode == 4
+        with pytest.raises(RuntimeError, match='unavailable_test_fixture'):
+            grader._verified_counts(result)
 
 
 def test_collect_workspace_keeps_repository_layout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

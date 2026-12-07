@@ -11,17 +11,20 @@ import site
 import subprocess
 import sys
 import tarfile
+from collections.abc import Generator
 from importlib.machinery import ModuleSpec, PathFinder
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path, PurePosixPath
 from shlex import split
 from tempfile import TemporaryFile
 from time import monotonic
-from typing import BinaryIO
+from traceback import walk_tb
+from typing import Any, BinaryIO
 from xml.etree import ElementTree
 
 _WORKSPACE = Path('/workspace')
 _PYTEST_UID = 1000
+_SUBMISSION_CONFTEST_EXIT = 40
 _MAX_SOURCE_BYTES = 256 * 1024 * 1024
 _MAX_REPORT_BYTES = 16 * 1024 * 1024
 _OUTCOMES = ('passed', 'failed', 'skipped', 'collection_errors')
@@ -111,6 +114,8 @@ def count_tests(report: Path | BinaryIO) -> dict[str, int]:
 
 
 def _verified_counts(result: subprocess.CompletedProcess[bytes]) -> dict[str, int]:
+    if result.returncode == _SUBMISSION_CONFTEST_EXIT:
+        return {**dict.fromkeys(_OUTCOMES, 0), 'collection_errors': 1}
     if result.returncode not in (0, 1, 2) or not 0 < len(result.stdout) <= _MAX_REPORT_BYTES:
         detail = result.stderr[-900:].decode(errors='replace').strip()
         raise RuntimeError(f'Pytest could not return test results (exit {result.returncode}): {detail}')
@@ -173,11 +178,37 @@ def _run_pytest(instance_id: str, args: list[str]) -> int:
         raise RuntimeError('The grading supervisor did not start pytest.')
     site.addsitedir(site.getusersitepackages())
     import pytest
+    from _pytest.config import ConftestImportFailure
 
     sys.stdout = sys.stderr
     sys.path.insert(0, str(_WORKSPACE))
-    sys.meta_path.insert(0, _SubmittedProject(instance_id))
-    return pytest.main([*args, '--color=no', '--junitxml=/dev/stdout'])
+    project = _SubmittedProject(instance_id)
+    sys.meta_path.insert(0, project)
+
+    class CollectionOutcome:
+        submission_error = False
+
+        @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+        def pytest_load_initial_conftests(self) -> Generator[None, Any, None]:
+            outcome = yield
+            if outcome.excinfo and isinstance(outcome.excinfo[1], ConftestImportFailure):
+                self.submission_error = _is_submission_failure(outcome.excinfo[1].cause, project.names)
+
+    observer = CollectionOutcome()
+    result = pytest.main([*args, '--color=no', '--junitxml=/dev/stdout'], plugins=[observer])
+    # Initial conftest failures exit before the JUnit reporter can start.
+    if result == pytest.ExitCode.USAGE_ERROR and observer.submission_error:
+        return _SUBMISSION_CONFTEST_EXIT
+    return result
+
+
+def _is_submission_failure(error: BaseException, project_names: set[str]) -> bool:
+    if isinstance(error, ImportError) and error.name and error.name.partition('.')[0] in project_names:
+        return True
+    paths = [Path(frame.f_code.co_filename) for frame, _ in walk_tb(error.__traceback__)]
+    if isinstance(error, SyntaxError) and error.filename:
+        paths.append(Path(error.filename))
+    return any(_WORKSPACE in path.parents and path.is_file() and path.stat().st_uid == _PYTEST_UID for path in paths)
 
 
 def _pytest_command(command: str, instance_id: str) -> list[str]:
