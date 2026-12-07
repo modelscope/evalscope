@@ -69,7 +69,9 @@ class TestAccumulatorBucketing(unittest.TestCase):
             intervals.extend(values)
             steady_intervals.extend(values[1:])
             result = acc.to_result()
-            self.assertAlmostEqual(result.avg_inter_token_latency, sum(intervals) / len(intervals) if intervals else 0.0)
+            # No inter-token interval yet: ITL is not applicable, same -1
+            # sentinel as steady ITL, not a fake 0 ms average.
+            self.assertAlmostEqual(result.avg_inter_token_latency, sum(intervals) / len(intervals) if intervals else -1)
             self.assertAlmostEqual(
                 result.avg_steady_inter_token_latency,
                 sum(steady_intervals) / len(steady_intervals) if steady_intervals else -1,
@@ -163,15 +165,17 @@ class TestAccumulatorBucketing(unittest.TestCase):
         self.assertEqual(result.avg_time_per_output_token, -1)
 
     def test_no_stream_falls_back_to_all_requests(self):
-        # Pure non-stream run: streaming metrics fall back to the all-request
-        # computation (backward compatible) rather than reporting -1.
+        # Pure non-stream run: TTFT / TPOT fall back to the all-request
+        # computation (backward compatible) rather than reporting -1. ITL has
+        # no inter-token interval to average, so it stays not-applicable (-1)
+        # instead of a fake 0 ms average.
         acc = MetricsAccumulator()
         acc.update(_make(fcl=1.5, latency=2.0, itl=[], is_stream=False), self.plugin)
         result = acc.to_result()
         self.assertEqual(result.avg_first_chunk_latency, 1.5)
         # finalize derives TPOT = (latency - fcl) / (completion_tokens - 1)
         self.assertAlmostEqual(result.avg_time_per_output_token, (2.0 - 1.5) / 49)
-        self.assertEqual(result.avg_inter_token_latency, 0.0)
+        self.assertEqual(result.avg_inter_token_latency, -1)
 
 
 class TestPdMetrics(unittest.TestCase):

@@ -83,6 +83,21 @@ def _decode_tokens_per_second(avg_tpot_ms: Optional[float]) -> Optional[float]:
     return 1000.0 / avg_tpot_ms
 
 
+def _measured_itl(summary) -> Optional[float]:
+    """Avg ITL as a recorded measurement, mapping the 0 ms sentinel to missing.
+
+    The pipeline writes ``Avg ITL (ms) = 0.0`` when a run has no inter-token
+    interval (pure non-stream, one-token replies, all-failed); a genuine
+    0.00 ms average is not physically realizable, so 0 is a sentinel rather
+    than a measurement. New runs omit the field instead; this mapping keeps
+    historical summaries from presenting the sentinel as a real 0 ms.
+    """
+    value = summary.measured_average('avg_itl')
+    if value == 0:
+        return None
+    return value
+
+
 def is_embedding(api_type: str) -> bool:
     """Return True when *api_type* indicates an embedding / rerank model."""
     return Metrics.is_embedding_or_rerank(api_type)
@@ -181,7 +196,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
                 'p99_ttft': run.get_p99('ttft'),
                 'avg_tpot': summary.avg_tpot,
                 'p99_tpot': run.get_p99('tpot'),
-                'avg_itl': summary.measured_average('avg_itl'),
+                'avg_itl': _measured_itl(summary),
                 'avg_steady_itl': summary.avg_steady_itl,
                 'p99_steady_itl': run.get_p99('steady_itl'),
                 'avg_pd_handoff_latency': summary.avg_pd_handoff_latency,
@@ -424,7 +439,7 @@ def build_summary_items(
             ('Avg TTFT (ms)', _cell(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, s.measured_average('avg_ttft'))),
             ('Avg TPOT (ms)', _cell(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, s.avg_tpot)),
             ('Decode (tok/s)', _cell(PercentileMetrics.DECODE_THROUGHPUT, _decode_tokens_per_second(s.avg_tpot))),
-            ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, s.measured_average('avg_itl'))),
+            ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, _measured_itl(s))),
             *(
                 [('Avg Steady ITL (ms)', _cell(Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY, s.avg_steady_itl))]
                 if s.avg_steady_itl is not None

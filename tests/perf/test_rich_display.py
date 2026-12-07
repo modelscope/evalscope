@@ -441,14 +441,23 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         self.assertNotIn('avg_itl', rows[0]['values'])
         self.assertNotIn('decode_throughput', rows[0]['values'])
 
-    def test_recorded_zero_itl_is_kept(self):
+    def test_zero_itl_sentinel_rendered_as_missing(self):
         from evalscope.perf.utils.report.summary import build_summary_table
 
-        runs = [_RunStub(_make_summary(concurrency=2, avg_itl=0.0))]
-        columns, rows = build_summary_table(runs, is_embedding_flag=False)
-        keys = {column['key'] for column in columns}
-        self.assertIn('avg_itl', keys)
-        self.assertEqual(rows[0]['values']['avg_itl'], 0.0)
+        # The pipeline writes 'Avg ITL (ms) = 0.0' when no inter-token interval
+        # exists (pure non-stream, one-token replies, all-failed). A genuine
+        # 0 ms average is impossible, so the sentinel must not surface as a
+        # real measurement - it renders as missing with a zero sample count.
+        sentinel_only = [_RunStub(_make_summary(concurrency=2, avg_itl=0.0))]
+        columns, rows = build_summary_table(sentinel_only, is_embedding_flag=False)
+        self.assertNotIn('avg_itl', {column['key'] for column in columns})
+
+        measured = _make_summary(concurrency=1, avg_itl=18.0)
+        sentinel = _make_summary(concurrency=2, avg_itl=0.0)
+        columns, rows = build_summary_table([_RunStub(measured), _RunStub(sentinel)], is_embedding_flag=False)
+        self.assertIn('avg_itl', {column['key'] for column in columns})
+        self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
+        self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [20, 0])
 
     def test_non_stream_run_has_no_decode_column(self):
         from evalscope.perf.utils.report.summary import build_summary_table
@@ -512,6 +521,24 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
             _make_legacy_summary(), is_embedding_flag=False
         )}
         self.assertEqual(values['Avg ITL (ms)'], '—')
+        # The 0 ms ITL sentinel is missing data, not a real 0 ms measurement.
+        values = {item['key']: item['value'] for item in build_summary_items(
+            _make_summary(concurrency=2, avg_itl=0.0), is_embedding_flag=False
+        )}
+        self.assertEqual(values['Avg ITL (ms)'], '—')
+
+    def test_pipeline_omits_itl_when_no_inter_token_interval_exists(self):
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        # An empty (all-failed or non-stream) run has no inter-token interval:
+        # the summary must omit 'Avg ITL (ms)' instead of writing the 0 ms
+        # sentinel, matching the Steady ITL / PD handoff conventions.
+        accumulator = MetricsAccumulator(concurrency=2, rate=-1, n_total=2)
+        result = accumulator.to_result()
+        self.assertEqual(result.avg_inter_token_latency, -1)
+        message = result.create_message(api_type='openai')
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, message)
 
 
 class TestCollectEntries(unittest.TestCase):

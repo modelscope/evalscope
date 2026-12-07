@@ -362,6 +362,20 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
         self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [2, 0])
 
+    def test_detail_treats_zero_itl_sentinel_as_missing(self) -> None:
+        # Historical benchmark_summary.json files persisted 'Avg ITL (ms)': 0.0
+        # for runs with no inter-token interval. The 0 ms value is a sentinel,
+        # not a measurement, and must render as missing instead of a real 0 ms.
+        path = 'zero-itl-sentinel'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(run_dir, with_html=False, summary_values={'Avg ITL (ms)': 0.0})
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        column_keys = {column['key'] for column in body['summary_columns']}
+        self.assertNotIn('avg_itl', column_keys)
+        self.assertNotIn('avg_itl', body['summary_rows'][0]['values'])
+
     def test_detail_keeps_token_averages_per_sub_run(self) -> None:
         from evalscope.perf.utils.benchmark_util import MetricsAccumulator
         from evalscope.perf.utils.perf_constants import Metrics
