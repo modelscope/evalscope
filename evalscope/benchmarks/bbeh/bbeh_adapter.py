@@ -5,14 +5,14 @@ from typing import Any, Dict
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
-from evalscope.api.metric import Score
-from evalscope.api.metric.semantics import MetricIdentity
+from evalscope.api.metric import AggScore, MetricSelector, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
-from evalscope.metrics.semantics import get_semantics_resolver
-from evalscope.report import Category, Metric, Report, Subset
+from evalscope.report import Report, ReportKey
 
 from .utils import extract_answer, match_answer
+
+BBEH_SCORE = MetricSelector(name='bbeh_score', aggregation='harmonic_mean')
 
 # The 23 BBEH tasks; the dataset's `task` column uses the same names with spaces instead of underscores.
 SUBSET_LIST = [
@@ -77,8 +77,14 @@ BIG-Bench Extra Hard (BBEH) evaluates challenging general reasoning across 23 ta
 """
 
 
+class _BBEHMeta(BenchmarkMeta):
+    def _metric_names(self) -> list[str]:
+        # The BBEH score is selectable in reports but is never computed on an individual example.
+        return [*super()._metric_names(), BBEH_SCORE.name]
+
+
 @register_benchmark(
-    BenchmarkMeta(
+    _BBEHMeta(
         name='bbeh',
         pretty_name='BBEH',
         dataset_id='evalscope/bbeh',
@@ -91,8 +97,9 @@ BIG-Bench Extra Hard (BBEH) evaluates challenging general reasoning across 23 ta
         train_split=None,
         eval_split='train',  # The dataset only provides a 'train' split
         metric_list=['acc'],
+        primary_metric=BBEH_SCORE,
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         extra_params={
             'mini': {
                 'type': 'bool',
@@ -109,6 +116,17 @@ class BBEHAdapter(DefaultDataAdapter):
         super().__init__(**kwargs)
         self.reformat_subset = True
         self.mini = bool(self.extra_params.get('mini', False))
+        self.category_map[ReportKey.overall_score] = '-'
+        overrides = self._task_config.dataset_args.get(self.name, {}) if self._task_config else {}
+        # The paper uses micro accuracy for Mini. A Bayes@N run emits only posterior estimates.
+        if overrides.get('primary_metric') is None:
+            if self.mini or self.aggregation == 'bayes_at_n':
+                aggregation = self.aggregation if self.aggregation in ('clipped_mean', 'bayes_at_n') else 'mean'
+                self.benchmark_meta.primary_metric = MetricSelector(name='accuracy', aggregation=aggregation)
+            else:
+                self.benchmark_meta.primary_metric = BBEH_SCORE
+        elif self.aggregation.startswith('mean_and_') and self.primary_metric == MetricSelector(name='accuracy'):
+            self.benchmark_meta.primary_metric = MetricSelector(name='accuracy', aggregation='mean')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         return Sample(
@@ -133,25 +151,25 @@ class BBEHAdapter(DefaultDataAdapter):
             prediction=original_prediction,
         )
 
-    def _on_generate_report_end(self, report: Report, output_dir: str, **kwargs: Any) -> None:
-        """Append the BBEH headline metric: the adjusted harmonic mean of per-task accuracies."""
-        accuracy = next((metric for metric in report.metrics if metric.identity.name == 'accuracy'), None)
-        if accuracy is None:
-            return
-        subsets = [subset for category in accuracy.categories for subset in category.subsets if not subset.is_aggregate]
-        if not subsets:
-            return
-        # Recover exact accuracies from counts; report scores are already rounded.
-        accuracies = (
-            subset.num_correct / subset.num if subset.num_correct is not None and subset.num else subset.score
-            for subset in subsets
-        )
-        score = harmonic_mean(value + 0.01 for value in accuracies)
-        identity = MetricIdentity(name='bbeh_score', aggregation='harmonic_mean')
-        report.metrics.append(
-            Metric(
-                identity=identity,
-                categories=[Category(name='-', subsets=[Subset(name='OVERALL', score=score, num=accuracy.num)])],
-                semantics=get_semantics_resolver().resolve(self.name, identity).semantics,
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        """Compute the adjusted harmonic mean before the report selects its primary metric."""
+        accuracies = [
+            score
+            for subset, aggregates in scores.items()
+            if subset != ReportKey.overall_score
+            for score in aggregates
+            if score.metric_name == 'accuracy'
+            and score.aggregation in ('mean', 'clipped_mean')
+            and not score.dimensions
+            and score.num
+        ]
+        if accuracies:
+            # Use unrounded subset aggregates. Each task has equal weight, including Disambiguation QA.
+            overall = AggScore(
+                metric_name='bbeh_score',
+                aggregation='harmonic_mean',
+                score=harmonic_mean(item.score + 0.01 for item in accuracies),
+                num=sum(item.num for item in accuracies),
             )
-        )
+            scores = {**scores, ReportKey.overall_score: [*scores.get(ReportKey.overall_score, []), overall]}
+        return super()._on_generate_report(scores, model_name)

@@ -50,7 +50,12 @@
       }
     },
     "sandbox_config": {},
-    "category": "llm"
+    "category": "llm",
+    "primary_metric": {
+      "name": "bbeh_score",
+      "aggregation": "harmonic_mean",
+      "dimensions": {}
+    }
   },
   "statistics": {
     "total_samples": 4520,
@@ -297,6 +302,6 @@
     "content_hash": "115e2a51244cb7fa46b3192fae6b7383",
     "needs_translation": false
   },
-  "updated_at": "2026-11-16T13:12:07.102438",
+  "updated_at": "2026-12-07T12:37:53.756655",
   "translation_updated_at": "2026-11-16T13:12:08"
 }
