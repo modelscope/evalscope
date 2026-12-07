@@ -166,18 +166,13 @@ def test_grader_refuses_missing_upstream_test(monkeypatch: pytest.MonkeyPatch, t
         grader.grade(tmp_path / 'submission.tar.gz', task, 'pytz', 5)
 
 
-def test_offline_wheel_digest(monkeypatch: pytest.MonkeyPatch) -> None:
-    requirement = 'unit-test-package==1.0'
-    url = 'https://files.pythonhosted.org/unit_test_package-1.0-py3-none-any.whl'
-    monkeypatch.setitem(utils._OFFLINE_WHEELS, requirement, f'{url}#sha256={sha256(b"wheel content").hexdigest()}')
-    monkeypatch.setattr(utils, 'urlopen', lambda *args, **kwargs: io.BytesIO(b'corrupted wheel'))
-    with pytest.raises(ValueError, match='does not match its pinned digest'):
-        utils._load_wheel(requirement)
-    monkeypatch.setattr(utils, 'urlopen', lambda *args, **kwargs: io.BytesIO(b'wheel content'))
-    try:
-        assert utils._load_wheel(requirement) == ('unit_test_package-1.0-py3-none-any.whl', b'wheel content')
-    finally:
-        utils._load_wheel.cache_clear()
+def test_grading_asset_verification_failure() -> None:
+    env = AsyncMock()
+    env.exec.return_value = SimpleNamespace(returncode=1, stderr='checksum did not match', stdout='')
+    task = utils.TASKS['pytz']
+    with pytest.raises(RuntimeError, match='checksum did not match'):
+        asyncio.run(utils._stage_assets(env, task, 60))
+    assert 'sha256sum --check --strict' in env.exec.call_args.args[0][-1]
 
 
 @pytest.mark.parametrize(
@@ -190,9 +185,10 @@ def test_offline_wheel_digest(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_pytest_invocations_use_upstream_arguments(instance_id: str, prefix: list[str], target: str) -> None:
-    command = grader._pytest_command(utils.TASKS[instance_id].commands[-1], instance_id)
+    task = utils.TASKS[instance_id]
+    command = grader._pytest_command(task.commands[-1], instance_id, desktop=task.desktop)
     assert command[:len(prefix)] == prefix
-    assert command[len(prefix) + 3:len(prefix) + 5] == ['--pytest', instance_id]
+    assert command[len(prefix) + 3:len(prefix) + 5] == ['--desktop' if task.desktop else '--pytest', instance_id]
     assert target in command
 
 
@@ -220,7 +216,7 @@ def test_grader_scores_pytest_timeout_as_submission_failure(
         assert popen.call_args.kwargs['user'] == 1000
     assert popen.call_args.kwargs['env']['PIP_NO_BUILD_ISOLATION'] == '0'
     assert popen.call_args.args[0][-1] == 'tests'
-    process.communicate.assert_called_once_with(b'\n', timeout=5)
+    process.communicate.assert_called_once_with(timeout=5)
     process.kill.assert_called_once()
 
 
@@ -372,7 +368,7 @@ def test_grader_applies_task_sandbox_defaults(
 
     assert create_environment.call_args.kwargs['sandbox_config'] == {
         'env_vars': defaults['env_vars'],
-        'sandbox_timeout': 1440 if sandbox_timeout is None else sandbox_timeout,
+        'sandbox_timeout': 2040 if sandbox_timeout is None else sandbox_timeout,
         'template': 'docker-template',
         'working_dir': '/tmp',
         'user': 'root',

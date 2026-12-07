@@ -749,6 +749,18 @@
     "commands": [
       "pip install .",
       "xvfb-run -a pytest --continue-on-collection-errors tests"
+    ],
+    "desktop": true,
+    "grading_assets": {
+      "libutempter0_1.2.1-4_amd64.deb": "https://deb.debian.org/debian/pool/main/libu/libutempter/libutempter0_1.2.1-4_amd64.deb#sha256=e0b2cac30eca88d6297c8fae18dcc5890ab61bf6e9a6321a975da31daf48e79e",
+      "xbitmaps_1.1.1-2.2_all.deb": "https://deb.debian.org/debian/pool/main/x/xbitmaps/xbitmaps_1.1.1-2.2_all.deb#sha256=734fe116a1f5c3fef110f3a2926619ce13ae4c9f7804fedf1d1cf9452fd35310",
+      "xterm_398-1_amd64.deb": "https://deb.debian.org/debian/pool/main/x/xterm/xterm_398-1_amd64.deb#sha256=633a43579b5d5445472fb01f897c10b33976ea27f54384848415cb706e74d381"
+    },
+    "grading_setup": [
+      "dpkg -i /inputs/assets/*.deb"
+    ],
+    "writable_directories": [
+      "tests"
     ]
   },
   "pyjwt": {
@@ -968,7 +980,18 @@
     "commands": [
       "pip install -e .",
       "pytest --continue-on-collection-errors tests"
-    ]
+    ],
+    "grading_assets": {
+      "resnet18-f37072fd.pth": "https://download.pytorch.org/models/resnet18-f37072fd.pth#sha256=f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",
+      "vgg11-8a719046.pth": "https://download.pytorch.org/models/vgg11-8a719046.pth#sha256=8a7190461cb581dbcbd2c3b58f43cf12a0bca3ccf92898f867e4a9e9b898c464"
+    },
+    "grading_setup": [
+      "mkdir -p /opt/nl2repobench-torch/hub/checkpoints",
+      "ln -s /inputs/assets/*.pth /opt/nl2repobench-torch/hub/checkpoints/"
+    ],
+    "grading_env": {
+      "TORCH_HOME": "/opt/nl2repobench-torch"
+    }
   },
   "pytz": {
     "expected_tests": 235,
@@ -978,13 +1001,30 @@
       "src/pytz/tests/test_docs.py",
       "src/pytz/tests/test_lazy.py",
       "src/pytz/tests/test_tzinfo.py",
-      "test_zdump.py"
+      "test_zdump.py",
+      "zdump.out"
     ],
     "commands": [
       "pytest --continue-on-collection-errors -v"
     ],
     "required_image_files": [
-      "test_zdump.py"
+      "src/pytz/tests/test_docs.py",
+      "src/pytz/tests/test_lazy.py",
+      "src/pytz/tests/test_tzinfo.py",
+      "test_zdump.py",
+      "zdump.out"
+    ],
+    "grading_assets": {
+      "pytz-2025.2-source.tar.gz": "https://codeload.github.com/stub42/pytz/tar.gz/82e0891730a38fdcf8c9c680af34712d45a97fde#sha256=635932adac364d96820d86b94ebeb470c7e181385a8b332aefcacc4f0431daf8"
+    },
+    "grading_setup": [
+      "tar xzf /inputs/assets/pytz-2025.2-source.tar.gz --strip-components=1",
+      "make -C tz ZFLAGS=\"-b fat\" PACKRATDATA= TOPDIR=\"$PWD/build\" USRDIR= USRSHAREDIR=etc install",
+      "python gen_tests.py",
+      "echo \"838edae6185ab51f72d0ed08be889a631485915e73c0814c4b263208196cc247  zdump.out\" | sha256sum -c -",
+      "mkdir -p /workspace/src/pytz/tests",
+      "for test in test_docs.py test_lazy.py test_tzinfo.py; do cmp \"/workspace/$test\" \"src/pytz/tests/$test\"; mv \"/workspace/$test\" \"/workspace/src/pytz/tests/$test\"; done",
+      "cp test_zdump.py zdump.out /workspace"
     ]
   },
   "records": {

@@ -29,8 +29,8 @@ build a Python repository from a natural-language specification and an empty pro
   that reach the pytest time limit score zero. Missing upstream test assets and failures to start the grader
   or retrieve its report leave the score unavailable.
 - Grading containers run offline. The grader supplements selected pinned images with checksum-verified
-  dependency wheels. The task's setup commands run before testing, and setup failures are reported
-  separately from test outcomes.
+  assets before starting the offline container. These include dependency wheels, upstream test fixtures,
+  desktop packages, and TorchVision weights. Setup failures are reported separately from test outcomes.
 - The grading image protects hidden test sources and leaves required test resources writable. The grader
   counts outcomes from the unprivileged pytest runner and checks them against its exit status. It requires
   the target project to be imported from the submitted workspace.
@@ -38,9 +38,8 @@ build a Python repository from a natural-language specification and an empty pro
   with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same
   Docker image ID. A template built with 25,600 MiB of free disk was verified to pull and run the
   `pytorch-grad-cam` image. The inference environment uses the provider's `base` template by default and runs offline.
-- The pinned `pytz` image is missing `test_zdump.py`, so the grader reports an unavailable score.
-  The `pyautogui` keyboard tests require a focused terminal inside the display server. The grader reports an
-  unavailable score when the test suite tries to read from a terminal that the sandbox runner cannot provide.
+- The grader restores the `pytz` test layout and builds the missing timezone fixture from the matching
+  publisher release. The `pyautogui` keyboard tests run in a focused terminal inside the virtual display.
 - Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building
   the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in
   `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.
@@ -184,7 +183,7 @@ build a Python repository from a natural-language specification and an empty pro
 {
   "input": [
     {
-      "id": "003305e6",
+      "id": "8ac733be",
       "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
     }
   ],

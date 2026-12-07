@@ -1,6 +1,5 @@
 """Load the published task through its pinned source and drive its remote grader."""
 
-import asyncio
 import io
 import json
 import shutil
@@ -29,7 +28,6 @@ UPSTREAM_REVISION = '781a1da1ee41fb8edb0bed22f586d69111610edf'
 _GRADING_DIR = '/tmp/evalscope-nl2repobench-grader'
 _SPEC_LIMIT = 512 * 1024
 _ARCHIVE_LIMIT = 8 * 1024 * 1024
-_WHEEL_LIMIT = 16 * 1024 * 1024
 _ARCHIVE_LOCK = Lock()
 SUBMISSION_LIMIT = 32 * 1024 * 1024
 _GRADER_COMMAND_OVERHEAD = 60
@@ -50,7 +48,12 @@ class RepoTask(BaseModel):
     import_names: list[str] = []
     required_image_files: list[PurePosixPath] = []
     offline_wheels: list[str] = []
+    grading_assets: dict[str, str] = {}
+    grading_setup: list[str] = []
+    grading_env: dict[str, str] = {}
+    desktop: bool = False
     writable_resources: tuple[PurePosixPath, ...] = ()
+    writable_directories: tuple[PurePosixPath, ...] = ()
 
 
 # Generated from test_files/ at UPSTREAM_REVISION and the pinned ModelScope image index.
@@ -109,22 +112,30 @@ def load_specification(instance_id: str) -> bytes:
     return content
 
 
-@lru_cache(maxsize=len(_OFFLINE_WHEELS))
-def _load_wheel(requirement: str) -> tuple[str, bytes]:
-    url, digest = _OFFLINE_WHEELS[requirement].split('#sha256=')
-    with urlopen(url, timeout=20) as response:
-        content = response.read(_WHEEL_LIMIT + 1)
-    if len(content) > _WHEEL_LIMIT or sha256(content).hexdigest() != digest:
-        raise ValueError(f'NL2RepoBench offline wheel {requirement} does not match its pinned digest.')
-    return url.rsplit('/', 1)[-1], content
+async def _stage_assets(env: EnclaveAgentEnvironment, instance: RepoTask, timeout: int) -> None:
+    files = dict(instance.grading_assets)
+    for requirement in instance.offline_wheels:
+        source = _OFFLINE_WHEELS[requirement]
+        files[source.split('#', 1)[0].rsplit('/', 1)[-1]] = source
+    if not files:
+        return
 
-
-def _stage_wheels(requirements: list[str], destination: Path) -> None:
-    if requirements:
-        destination.mkdir()
-        for requirement in requirements:
-            name, content = _load_wheel(requirement)
-            (destination / name).write_bytes(content)
+    destination = PurePosixPath(_GRADING_DIR) / 'assets'
+    commands = [join(['mkdir', '-p', str(destination)])]
+    for name, source in files.items():
+        url, digest = source.split('#sha256=')
+        target = str(destination / name)
+        commands.append(
+            join(
+                ['curl', '--proto', '=https', '-fsSL', '--retry', '2', '--max-filesize', '600000000', '-o', target, url]
+            )
+        )
+        checksum = join(['printf', '%s  %s\\n', digest, target])
+        commands.append(f'{checksum} | sha256sum --check --strict')
+    result = await env.exec(['bash', '-ec', '\n'.join(commands)], timeout=timeout)
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()[-500:]
+        raise RuntimeError(f'Could not fetch and verify the pinned NL2RepoBench grading assets: {detail}')
 
 
 async def grade_submission(
@@ -149,11 +160,14 @@ async def grade_submission(
             f'chown -R 1000:1000 {target} && chmod -R u+w {target} && '
             f'if [ -f {target} ]; then chmod o+wt {parent}; fi; fi'
         )
+    for directory in instance.writable_directories:
+        target = quote(str(workspace / directory))
+        protection.append(f'test -d {target} && test ! -L {target} && chmod o+wt {target}')
     dockerfile = f'FROM {image}\nUSER root\nRUN {" && ".join(protection)}\n'
     env = EnclaveAgentEnvironment(
         **task_sandbox_env_kwargs(task),
         sandbox_config={
-            'sandbox_timeout': timeout * 2 + _GRADER_COMMAND_OVERHEAD * 2 + 120,
+            'sandbox_timeout': timeout * 3 + _GRADER_COMMAND_OVERHEAD * 2 + 120,
             **(task.sandbox.default_config if task.sandbox is not None else {}),
             'template': template,
             'working_dir': '/tmp',
@@ -185,8 +199,8 @@ async def grade_submission(
             shutil.copyfile(artifact, root / 'submission.tar.gz')
             shutil.copyfile(Path(__file__).with_name('grader.py'), root / 'grader.py')
             (root / 'task.json').write_text(instance.model_dump_json(), encoding='utf-8')
-            await asyncio.to_thread(_stage_wheels, instance.offline_wheels, root / 'wheels')
             await env.put_dir(root, _GRADING_DIR)
+        await _stage_assets(env, instance, timeout)
         report_path = f'{_GRADING_DIR}/report.json'
         command = [
             'docker',
