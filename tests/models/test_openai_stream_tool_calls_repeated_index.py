@@ -136,3 +136,20 @@ def test_call_with_index_receiving_id_on_later_chunk(asynchronous: bool) -> None
     assert _calls(completion) == [
         ('call_a', 'get_weather', '{"city": "Paris"}'),
     ]
+
+
+@pytest.mark.parametrize('asynchronous', [False, True])
+def test_new_id_and_name_starts_new_call_when_previous_has_no_id(asynchronous: bool) -> None:
+    chunks = [
+        _chunk([_call(0, None, 'get_weather', '{"city": ')]),
+        _chunk([_call(0, None, None, '"Paris"}')]),
+        _chunk([_call(0, 'call_b', 'get_time', '{"tz": ')]),
+        _chunk([_call(0, None, None, '"UTC"}')]),
+        _chunk([], finish_reason='tool_calls'),
+    ]
+
+    first, second = _calls(_collect(chunks, asynchronous))
+
+    assert first[0] and first[0] != 'call_b'
+    assert first[1:] == ('get_weather', '{"city": "Paris"}')
+    assert second == ('call_b', 'get_time', '{"tz": "UTC"}')

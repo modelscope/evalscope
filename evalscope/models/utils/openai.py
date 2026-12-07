@@ -2,6 +2,7 @@ import base64
 import json
 import re
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterable, Iterable
 from copy import copy
@@ -908,15 +909,18 @@ def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> A
     When ``index`` is present:
     - If the delta carries an ``id`` already tracked in ``calls``, return that call's key.
     - Otherwise, look up the most recent call for ``index``. If none exists, or the delta has
-      no ``id`` (continuation chunk), or the existing call has no ``id`` yet, use that key.
-    - If the existing call already has a different ``id``, allocate a new key for ``index`` so
-      subsequent ``id``-less deltas for ``index`` continue the new call.
+      no ``id`` (continuation chunk), use that key.
+    - A different ``id`` allocates a new key for ``index`` so subsequent ``id``-less deltas for
+      ``index`` continue the new call. If the existing call has no ``id`` yet, the delta must
+      also name a function to start a new call (otherwise it is that call's late ``id``), and
+      the existing call gets a generated ``id`` so it is not dropped as incomplete.
 
     When ``index`` is omitted, a delta continues the latest call unless it starts a new one:
     it carries a different ``id``, or it names a function when the latest call already has one.
     """
     call_id = getattr(tool_call, 'id', None)
     index = getattr(tool_call, 'index', None)
+    name = getattr(getattr(tool_call, 'function', None), 'name', None)
     if index is not None:
         if call_id:
             for existing_key, existing_call in calls.items():
@@ -927,16 +931,19 @@ def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> A
         if not index_keys:
             return index
         latest_key = index_keys[-1]
-        latest_id = calls[latest_key]['id']
-        if call_id and latest_id is not None and call_id != latest_id:
-            return (index, len(index_keys))
-        return latest_key
+        latest = calls[latest_key]
+        if not call_id:
+            return latest_key
+        if latest['id'] is None:
+            if not (name and latest['function']['name']):
+                return latest_key
+            latest['id'] = f'call_{uuid.uuid4().hex}'
+        return (index, len(index_keys))
 
     if not calls:
         return 0
     last_key = next(reversed(calls))
     last = calls[last_key]
-    name = getattr(getattr(tool_call, 'function', None), 'name', None)
     if call_id:
         starts_new_call = last['id'] is not None and call_id != last['id']
     else:
