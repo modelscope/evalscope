@@ -2,7 +2,8 @@
 import re
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
@@ -56,10 +57,11 @@ SEED-Bench-2-Plus is a large-scale benchmark designed to evaluate Multimodal Lar
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
         eval_split='test',
+        evaluation_version='v1.1',
         prompt_template=MULT_CHOICE_PROMPT,
     )
 )
-class SeedBench2PlusAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
+class SeedBench2PlusAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.reformat_subset = True
@@ -74,6 +76,7 @@ class SeedBench2PlusAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             image_base64 = bytes_to_base64(image['bytes'], format='png', add_header=True)
             content_list.append(ContentImage(image=image_base64))
         metadata = {
+            'question': question,
             'data_id': record['data_id'],
             'question_id': record['question_id'],
             'question_image_subtype': record['question_image_subtype'],
