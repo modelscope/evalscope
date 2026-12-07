@@ -154,7 +154,6 @@ run_task(TaskConfig(
         primary_metric='test_pass_rate',
         aggregation='mean',
         extra_params={
-            'instance_id': {'type': 'str', 'value': None, 'description': 'Legacy alias for selecting one subset.'},
             'agent_template': {'type': 'str', 'value': 'base', 'description': 'Clean E2B Python agent template.'},
             'grader_template': {
                 'type': 'str',
@@ -179,11 +178,6 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
         self.reformat_subset = True
         if self.subset_list == ['default']:
             self.subset_list = list(TASKS)
-        selection = self.extra_params['instance_id']
-        if selection is not None:
-            if self.subset_list not in (list(TASKS), [selection]):
-                raise ValueError('Select NL2RepoBench repositories through subset_list or the legacy instance_id.')
-            self.subset_list = [selection]
         unsupported = set(self.subset_list) - TASKS.keys()
         if unsupported:
             raise ValueError(f'Unsupported NL2RepoBench subsets: {", ".join(sorted(unsupported))}.')

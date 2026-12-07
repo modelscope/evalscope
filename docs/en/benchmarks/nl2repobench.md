@@ -231,7 +231,6 @@ build a Python repository from a natural-language specification and an empty pro
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `instance_id` | `str` | `None` | Legacy alias for selecting one subset. |
 | `agent_template` | `str` | `base` | Clean E2B Python agent template. |
 | `grader_template` | `str` | `None` | E2B template with a running Docker daemon. |
 | `grader_timeout` | `int` | `600` | Time limit in seconds for the hidden pytest run and for pulling the image. |

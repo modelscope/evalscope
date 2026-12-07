@@ -10,7 +10,6 @@ from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from urllib.error import URLError
 
 import pytest
 
@@ -25,27 +24,28 @@ from evalscope.utils.doc_utils.readme_generator import generate_readme_from_dict
 from evalscope.utils.io_utils import OutputsStructure
 
 
-def test_pinned_specification_falls_back_after_download_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pinned_specifications_share_one_archive_download(monkeypatch: pytest.MonkeyPatch) -> None:
     content = b'# example specification\n'
     instance = utils.TASKS['aiofiles'].model_copy(update={'spec_digest': sha256(content).hexdigest()})
     monkeypatch.setitem(utils.TASKS, 'aiofiles', instance)
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode='w:gz') as source:
-        member = tarfile.TarInfo(f'NL2RepoBench-{utils.UPSTREAM_REVISION}/test_files/aiofiles/start.md')
-        member.size = len(content)
-        source.addfile(member, io.BytesIO(content))
-    open_url = Mock(side_effect=[URLError('timeout'), io.BytesIO(archive.getvalue()), io.BytesIO(b'wrong specification')])
+        for name in ('aiofiles', 'python-slugify'):
+            member = tarfile.TarInfo(f'NL2RepoBench-{utils.UPSTREAM_REVISION}/test_files/{name}/start.md')
+            member.size = len(content)
+            source.addfile(member, io.BytesIO(content))
+    open_url = Mock(return_value=io.BytesIO(archive.getvalue()))
     monkeypatch.setattr(utils, 'urlopen', open_url)
     try:
         assert utils.load_specification('aiofiles') == content
-        assert open_url.call_args.args[0].startswith('https://codeload.github.com/')
-        assert open_url.call_args.args[0].endswith(f'/{utils.UPSTREAM_REVISION}')
-        utils.load_specification.cache_clear()
         with pytest.raises(ValueError, match='pinned digest'):
-            utils.load_specification('aiofiles')
+            utils.load_specification('python-slugify')
+        open_url.assert_called_once_with(
+            f'https://codeload.github.com/multimodal-art-projection/NL2RepoBench/tar.gz/{utils.UPSTREAM_REVISION}',
+            timeout=25,
+        )
     finally:
-        utils.load_specification.cache_clear()
-        utils._load_upstream_archive.cache_clear()
+        utils._load_upstream_specs.cache_clear()
 
 
 @pytest.fixture
@@ -98,9 +98,8 @@ def test_load_and_score(pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp
         adapter.match_score(identifier, identifier, '', task_state)
 
 
-@pytest.mark.parametrize('legacy_selector', [False, True])
 def test_review_cache_stays_with_selected_repository(
-    pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, legacy_selector: bool
+    pinned_index: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(nl2repobench_adapter.NL2RepoBenchAdapter, '_validate_runtime', Mock())
     full, _ = get_benchmark('nl2repobench', TaskConfig(limit=1, repeats=2)).load()
@@ -116,7 +115,7 @@ def test_review_cache_stays_with_selected_repository(
     cache.close()
 
     selected_task = 'python-slugify'
-    selection = {'extra_params': {'instance_id': selected_task}} if legacy_selector else {'subset_list': [selected_task]}
+    selection = {'subset_list': [selected_task]}
     config = TaskConfig(limit=1, repeats=2, rerun_review=True, dataset_args={'nl2repobench': selection})
     selected, _ = get_benchmark('nl2repobench', config).load()
     assert list(selected.keys()) == [selected_task]

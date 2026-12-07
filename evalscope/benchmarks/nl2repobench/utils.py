@@ -13,7 +13,6 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Literal
-from urllib.error import URLError
 from urllib.request import urlopen
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt
@@ -80,36 +79,33 @@ class GradeReport(BaseModel):
 
 
 @lru_cache(maxsize=1)
-def _load_upstream_archive() -> bytes:
+def _load_upstream_specs() -> dict[str, bytes]:
     url = f'https://codeload.github.com/multimodal-art-projection/NL2RepoBench/tar.gz/{UPSTREAM_REVISION}'
     with urlopen(url, timeout=25) as response:
         archive = response.read(_ARCHIVE_LIMIT + 1)
     if len(archive) > _ARCHIVE_LIMIT:
         raise ValueError('The pinned NL2RepoBench source archive exceeds the size limit.')
-    return archive
 
-
-@lru_cache(maxsize=len(TASKS))
-def load_specification(instance_id: str) -> bytes:
-    """Fetch the unmodified task specification from the pinned upstream revision."""
-    instance = TASKS[instance_id]
-    repository = 'multimodal-art-projection/NL2RepoBench'
-    path = f'test_files/{instance.upstream_name or instance_id}/start.md'
-    try:
-        with urlopen(
-            f'https://raw.githubusercontent.com/{repository}/{UPSTREAM_REVISION}/{path}', timeout=12
-        ) as source:
-            content = source.read(_SPEC_LIMIT + 1)
-    except (URLError, TimeoutError):
-        with _ARCHIVE_LOCK:
-            archive = _load_upstream_archive()
-        with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
-            member = source.getmember(f'NL2RepoBench-{UPSTREAM_REVISION}/{path}')
+    prefix = f'NL2RepoBench-{UPSTREAM_REVISION}/test_files'
+    paths = {f'{prefix}/{task.upstream_name or name}/start.md': name for name, task in TASKS.items()}
+    specs = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
+        for member in source:
+            name = paths.get(member.name)
+            if name is None:
+                continue
             if not member.isfile() or member.size > _SPEC_LIMIT:
                 raise ValueError('The pinned archive contains an invalid task specification.')
             with source.extractfile(member) as spec:
-                content = spec.read(_SPEC_LIMIT + 1)
-    if len(content) > _SPEC_LIMIT or sha256(content).hexdigest() != instance.spec_digest:
+                specs[name] = spec.read()
+    return specs
+
+
+def load_specification(instance_id: str) -> bytes:
+    """Fetch the unmodified task specification from the pinned upstream revision."""
+    with _ARCHIVE_LOCK:
+        content = _load_upstream_specs()[instance_id]
+    if sha256(content).hexdigest() != TASKS[instance_id].spec_digest:
         raise ValueError('NL2RepoBench task specification does not match its pinned digest.')
     return content
 

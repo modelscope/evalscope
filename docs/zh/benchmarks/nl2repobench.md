@@ -2,11 +2,11 @@
 
 ## 概述
 
-[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) 评估编码代理能否根据自然语言规范和一个空项目目录构建一个 Python 仓库。
+[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) 评估编码代理是否能够根据自然语言规范和一个空的项目目录构建一个 Python 仓库。
 
 ## 任务描述
 
-- **任务类型**：使用原生 Bash 代理进行代码仓库生成
+- **任务类型**：使用原生 Bash 代理进行仓库生成
 - **输入**：位于 `start.md` 中的上游项目规范
 - **输出**：完成的 Python 源代码树
 - **领域**：Python 库
@@ -14,19 +14,19 @@
 ## 主要特点
 
 - ModelScope 索引包含全部 104 个上游任务。每个仓库都是一个命名的子集，拥有独立的预测缓存，并使用带有固定测试配置的相同适配器。
-- Agent 从固定的上游 Git 版本读取规范。隐藏测试在单独的沙箱中运行。
+- 智能体从固定的上游 Git 修订版本中读取规范。隐藏测试在单独的沙箱中运行。
 
 ## 评估说明
 
-- `test_pass_rate` 将通过的隐藏测试数量除以该仓库的预期测试总数。
-  `resolved` 要求所有预期测试均通过。评分器会暂存提交的工作区，保留镜像的打包配置和隐藏测试，并运行任务的官方 setup 和 pytest 命令。
+- `test_pass_rate` 通过将通过的隐藏测试数量除以该仓库的预期测试总数来计算得分。
+  `resolved` 要求所有预期测试必须全部通过。评分器会暂存提交的工作区，保留镜像的打包配置和隐藏测试，并运行任务的官方 setup 和 pytest 命令。
   模型生成的测试文件和 pytest 配置不参与评分。
-- 收集错误与单个测试失败分开报告。空提交以及达到 pytest 时间限制的提交得分为零。缺失上游测试资源、评分器启动失败或无法获取其报告时，得分不可用。
-- 评分容器离线运行。评分器在启动离线容器之前，会使用经过校验和验证的资源补充选定的固定镜像。这些资源包括依赖 wheel 包、上游测试夹具、桌面软件包和 TorchVision 权重。安装失败与测试结果分开报告。
+- 收集错误（Collection errors）与单个测试失败分开报告。空提交以及达到 pytest 时间限制的提交得分为零。如果缺少上游测试资源或无法启动评分器/获取其报告，则分数不可用。
+- 评分容器在离线模式下运行。评分器会在启动离线容器之前，使用经过校验和验证的资源补充选定的固定镜像。这些资源包括依赖 wheel 包、上游测试夹具（fixtures）、桌面软件包以及 TorchVision 权重。安装失败与测试结果分开报告。
 - 评分镜像保护隐藏测试源代码，同时保持必需的测试资源可写。评分器统计非特权 pytest 运行器的结果，并将其与退出状态进行核对。它要求目标项目必须从提交的工作区中导入。
-- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中的 x86-64 Docker 守护进程的模板。它可以拉取来自 GHCR 的固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。`pytorch-grad-cam` 引用在具有 4 vCPU、8 GiB 内存和 25,600 MiB 可用磁盘空间的 E2B 模板上完成。推理环境默认使用提供方的 `base` 模板并离线运行。
+- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中的 x86-64 Docker 守护进程的模板。它可以拉取来自 GHCR 的固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。`pytorch-grad-cam` 引用在具有 4 vCPUs、8 GiB 内存和 25,600 MiB 可用磁盘空间的 E2B 模板上完成。推理环境默认使用提供商的 `base` 模板并在离线模式下运行。
 - 评分器恢复 `pytz` 测试布局，并从匹配的发布者版本构建缺失的时区夹具。`pyautogui` 键盘测试在虚拟显示器内的聚焦终端中运行。
-- 在 `sandbox.default_config` 中设置共享的 `sandbox_timeout` 和 `env_vars`。在构建 E2B 模板时设置 CPU、内存和磁盘。编码环境接受 `agent_config.environment_extra` 中的 `interpreter` 和 `expected_duration`；使用 `agent_config.command_timeout` 作为 Bash 工具的默认超时时间。
+- 在 `sandbox.default_config` 中设置共享的 `sandbox_timeout` 和 `env_vars`。在构建 E2B 模板时设置 CPU、内存和磁盘。编码环境接受在 `agent_config.environment_extra` 中设置 `interpreter` 和 `expected_duration`；使用 `agent_config.command_timeout` 作为 Bash 工具的默认超时时间。
 
 ## 属性
 
@@ -42,11 +42,11 @@
 
 ## 数据统计
 
-| 指标 | 数值 |
+| 指标 | 值 |
 |--------|-------|
 | 总样本数 | 104 |
 | 提示词长度（平均值） | 273.56 字符 |
-| 提示词长度（最小/最大值） | 267 / 286 字符 |
+| 提示词长度（最小/最大） | 267 / 286 字符 |
 
 **各子集统计：**
 
@@ -212,7 +212,6 @@
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `instance_id` | `str` | `None` | 用于选择单个子集的旧版别名。 |
 | `agent_template` | `str` | `base` | 纯净的 E2B Python agent 模板。 |
 | `grader_template` | `str` | `None` | 包含运行中 Docker daemon 的 E2B 模板。 |
 | `grader_timeout` | `int` | `600` | 隐藏 pytest 运行及拉取镜像的时间限制（秒）。 |
@@ -220,8 +219,8 @@
 ## 使用方法
 
 在环境中设置 `E2B_API_KEY` 和 `DASHSCOPE_API_KEY`，以便在官方 E2B 上运行这些示例。
-使用 `dataset_args.nl2repobench.subset_list` 按名称选择代码仓库。该限制适用于每个子集。
-选择几个子集进行冒烟测试，或省略选择以评估全部 104 个代码仓库。
+使用 `dataset_args.nl2repobench.subset_list` 按名称选择仓库。该限制适用于每个子集。
+选择几个子集进行冒烟测试，或省略选择以评估全部 104 个仓库。
 
 ### 使用 CLI
 
