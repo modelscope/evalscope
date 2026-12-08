@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 import pandas as pd
 from pandas import DataFrame
@@ -7,7 +7,12 @@ from evalscope.api.metric.semantics import MetricDirection, MetricIdentity, Metr
 from evalscope.constants import DataCollection
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.naming import canonicalize_producer_identity
-from evalscope.metrics.semantics.primary import PrimarySelection, PrimarySelectionStatus, select_primary
+from evalscope.metrics.semantics.primary import (
+    PrimarySelection,
+    PrimarySelectionStatus,
+    select_primary,
+    withhold_unscored_primary,
+)
 from evalscope.metrics.semantics.resolver import AUDIT_MESSAGE_PREFIX
 from evalscope.report.report import Category, Metric, Report, Subset
 from evalscope.utils import get_logger
@@ -59,7 +64,7 @@ class ReportGenerator:
             unavailable_reason = (
                 'The collection contains multiple scored metrics, so no single primary metric is selected.'
             )
-        primary_identity, unavailable_reason = ReportGenerator._withhold_unscored_primary(
+        primary_identity, unavailable_reason = withhold_unscored_primary(
             selection.identity, unavailable_reason, {metric.identity.key for metric in metrics_list if metric.num > 0}
         )
         return Report(
@@ -70,20 +75,6 @@ class ReportGenerator:
             primary_metric_identity=primary_identity,
             primary_metric_unavailable_reason=unavailable_reason,
         )
-
-    @staticmethod
-    def _withhold_unscored_primary(
-        identity: Optional[MetricIdentity],
-        unavailable_reason: Optional[str],
-        scored_keys: Set[str],
-    ) -> Tuple[Optional[MetricIdentity], Optional[str]]:
-        """Withhold a primary metric that no sample was scored on.
-
-        Its rows stay in the report as ``num=0`` diagnostics, but their 0.0 is a placeholder, not a score.
-        """
-        if identity is not None and identity.key not in scored_keys:
-            return None, f'No sample was scored for the primary metric {identity.key}.'
-        return identity, unavailable_reason
 
     @staticmethod
     def generate_report(
@@ -212,7 +203,7 @@ class ReportGenerator:
         scored_keys = {
             score.identity.key for scores in score_dict.values() for score in scores if score.num or score.ids
         }
-        primary_identity, unavailable_reason = ReportGenerator._withhold_unscored_primary(
+        primary_identity, unavailable_reason = withhold_unscored_primary(
             selection.identity, None if selection.identity else selection.unavailable_reason, scored_keys
         )
         report = Report(

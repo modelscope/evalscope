@@ -351,17 +351,25 @@ class Report(BaseModel):
         """Count explicitly partitioned metric cohorts without recounting shared metrics.
 
         Metrics carrying a ``subset`` dimension declare separate question cohorts. Otherwise
-        retain the primary/first metric's count, since other metrics may report derived subsets.
+        retain the primary metric's count, since other metrics may report derived subsets. Without a
+        primary, take the largest single-metric count, so the result does not depend on metric order
+        and a withheld primary with no scored samples does not report zero.
         """
-        metric = self._find_primary_metric() or (self.metrics[0] if self.metrics else None)
-        if metric is None:
+        if not self.metrics:
             return 0
-        if not all('subset' in item.identity.dimensions for item in self.metrics):
+
+        def sample_count(metric: Metric) -> int:
             return sum(s.num for c in metric.categories for s in c.subsets if not s.is_aggregate)
+
+        if not all('subset' in item.identity.dimensions for item in self.metrics):
+            primary = self._find_primary_metric()
+            if primary is not None:
+                return sample_count(primary)
+            return max(sample_count(item) for item in self.metrics)
         counts: Dict[str, int] = {}
         metrics = sorted(self.metrics, key=lambda metric: metric.identity != self.primary_metric_identity)
         for metric in metrics:
-            count = sum(s.num for c in metric.categories for s in c.subsets if not s.is_aggregate)
+            count = sample_count(metric)
             subset_key = json.dumps(metric.identity.dimensions['subset'], ensure_ascii=False)
             counts.setdefault(subset_key, count)
         return sum(counts.values())

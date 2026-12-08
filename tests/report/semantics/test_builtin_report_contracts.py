@@ -187,6 +187,10 @@ def test_drivel_writing_withholds_the_primary_when_no_judge_verdict_was_usable()
         f'No sample was scored for the primary metric {judge.identity.key}.'
     )
     assert Report.model_validate(report.model_dump(mode='json')).score is None
+    # Without a primary, the sample count must not depend on which metric is listed first.
+    assert report.num == 1
+    report.metrics.reverse()
+    assert report.num == 1
 
 
 def test_drivel_writing_keeps_a_genuine_zero_judge_score_as_the_primary() -> None:

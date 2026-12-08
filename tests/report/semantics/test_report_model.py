@@ -410,6 +410,38 @@ def test_v1_report_migrates_without_changing_values() -> None:
     assert 'name' not in report.to_dict()['metrics'][0]
 
 
+@pytest.mark.parametrize(('num', 'primary'), [(0, None), (4, 'accuracy')])
+def test_v1_report_withholds_a_primary_metric_with_no_scored_samples(num: int, primary: Optional[str]) -> None:
+    """A stored v1 report keeps its num=0 rows, but their 0.0 placeholder is not read back as a score."""
+    report = Report.from_dict({
+        'dataset_name': 'legacy_status_probe',
+        'metrics': [{
+            'name': 'mean_acc',
+            'num': num,
+            'score': 0.0,
+            'categories': [{
+                'name': ['default'],
+                'num': num,
+                'score': 0.0,
+                'subsets': [{'name': 'test', 'num': num, 'score': 0.0}],
+            }],
+        }],
+    })
+
+    assert report.metrics[0].num == num
+    if primary is None:
+        assert report.primary_metric_identity is None
+        assert report.score is None
+        assert report.primary_metric_unavailable_reason == (
+            f'No sample was scored for the primary metric {report.metrics[0].identity.key}.'
+        )
+    else:
+        assert report.primary_metric_identity.name == primary
+        assert report.score == 0.0
+        assert report.primary_metric_unavailable_reason is None
+    assert Report.from_dict(report.to_dict()) == report
+
+
 @pytest.mark.parametrize(('legacy_name', 'entry'), sorted(LEGACY_METRIC_MIGRATIONS.items()))
 def test_every_legacy_manifest_entry_keeps_its_declared_semantics(legacy_name: str, entry: MetricEntry) -> None:
     report = Report.from_dict({
