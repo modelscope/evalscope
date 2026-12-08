@@ -25,7 +25,7 @@ challenging medical examination questions and reviewed by licensed physicians.
 
 - Primary metric: **Accuracy** by exact match of the predicted option letter
 - The default prompt uses EvalScope's zero-shot chain-of-thought template, preserving the official step-by-step instruction and exact answer-letter scoring
-- Set `max_tokens` high enough for the model to emit the required final `ANSWER: [LETTER]` line; truncated reasoning may otherwise fall back to the shared parser's last valid uppercase letter
+- Set `max_tokens` high enough for the model to emit the required final `ANSWER: [LETTER]` line; truncated reasoning may otherwise leave no `ANSWER:` line, and the shared parser then only accepts a reply that is exactly a single option letter (case-insensitive)
 - Results are reported separately for the Text and MM subsets and combined with sample-weighted aggregation
 - MM images are stored in `images.zip` (about 517 MB) and read directly from the archive without extracting a second copy
 - The published dataset has 4,460 records including ten development examples; this integration evaluates the 4,450 held-out test questions

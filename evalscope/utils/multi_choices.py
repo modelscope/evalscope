@@ -214,11 +214,21 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
     stripped = completion.strip()
     if stripped in allowed_options:
         return {stripped}
+    # A bare lower-case letter ('b') names the same choice as 'B'; the label
+    # patterns above already accept a-z, so the fallback must match their case
+    # handling or the two paths disagree.
+    upper = stripped.upper()
+    if upper in allowed_options:
+        return {upper}
     return None
 
 
 def _is_label_word(word: str, allowed_options: set[str]) -> bool:
-    return word in allowed_options or set(word).issubset(allowed_options)
+    # The label patterns accept a-z, so a lower-case token ('b', 'bd') names the
+    # same choice as its upper-case form. Compare in upper case (a no-op for the
+    # digit labels used past 26 choices).
+    upper = word.upper()
+    return upper in allowed_options or set(upper).issubset(allowed_options)
 
 
 def _label_prefix(capture: str, allowed_options: set[str]) -> str:
@@ -311,6 +321,10 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
     # Strip trailing period / full stop
     matched = matched.strip()
     matched = matched.rstrip('.')
+    # Labels are the upper-case option letters (A-Z) or digits; the label
+    # patterns accept a-z, so normalize case before comparing to the choices.
+    # Without this an unambiguous 'ANSWER: b' was scored as no answer.
+    matched = matched.upper()
 
     if multiple_correct:
         # Match must contain only the allowed choices
@@ -375,6 +389,9 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         return _fallback_parse_answer(text, allowed_options) or set()
 
     matched = matched.strip().rstrip('。.')
+    # Same case normalization as the English path: 'b' names the same choice
+    # as 'B'. Lower-case '答案：b' was scored as no answer.
+    matched = matched.upper()
 
     if multiple_correct:
         # Handle comma-separated or continuous letters. Mirror the English path: an ideographic

@@ -557,3 +557,43 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'The key distinction is that C applies only in edge cases.'
     )
     assert parse_answers(_make_state(reasoning)) == set()
+
+
+def test_parse_answers_lowercase_label_names_the_same_choice() -> None:
+    """An unambiguous lower-case label ('ANSWER: b') names the same choice as 'B'."""
+    assert parse_answers(_make_state('ANSWER: b')) == {'B'}
+    assert parse_answers(_make_state('answer: d.')) == {'D'}
+    assert parse_answers(_make_state('ANSWER: b, because the passage supports it.')) == {'B'}
+
+
+def test_parse_answers_lowercase_label_multi_select() -> None:
+    assert parse_answers(_make_state('ANSWER: b, d'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers(_make_state('ANSWER: bd'), multiple_correct=True) == {'B', 'D'}
+
+
+def test_parse_answers_zh_lowercase_label_names_the_same_choice() -> None:
+    assert parse_answers_zh(_make_state('答案：b')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：d。')) == {'D'}
+
+
+def test_fallback_accepts_a_lowercase_bare_letter() -> None:
+    """A bare lower-case letter is the same unambiguous answer as the upper-case one."""
+    assert parse_answers(_make_state('b')) == {'B'}
+
+
+def test_parse_answers_lowercase_label_wrapped_forms() -> None:
+    """LaTeX, bracket and paren wrapping of a lower-case label resolve too."""
+    assert parse_answers(_make_state('ANSWER: $\\boxed{b}$')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: [b]')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: (b)')) == {'B'}
+
+
+def test_lowercase_label_at_full_alphabet_width() -> None:
+    """At 26 choices (A-Z) a lower-case label still resolves to its upper-case option."""
+    sample = Sample(input='q', choices=[chr(ord('a') + i) for i in range(26)], target='B')
+    state = TaskState(
+        model='mock',
+        sample=sample,
+        output=ModelOutput.from_content(model='mock', content='ANSWER: b'),
+    )
+    assert parse_answers(state) == {'B'}
