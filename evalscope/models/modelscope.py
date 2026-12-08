@@ -166,6 +166,8 @@ class ModelScopeAPI(ModelAPI):
             kwargs['top_p'] = config.top_p
         if config.top_k is not None:
             kwargs['top_k'] = config.top_k
+        if config.repetition_penalty is not None:
+            kwargs['repetition_penalty'] = config.repetition_penalty
         if config.logprobs is not None:
             kwargs['output_logits'] = config.logprobs
         if 'return_dict_in_generate' in kwargs:
