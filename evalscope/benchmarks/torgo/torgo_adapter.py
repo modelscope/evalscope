@@ -56,7 +56,7 @@ TORGO is a specialized database of dysarthric speech designed for evaluating ASR
         metric_list=['cer', 'wer', 'sem_score'],
         primary_metric='wer',
         aggregation='weighted_mean',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template='Please recognize the speech and only output the recognized content:',
     )
 )

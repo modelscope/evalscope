@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from evalscope.api.dataset import DatasetHub
 from evalscope.api.evaluator import TaskState
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.programbench import programbench_adapter, utils
@@ -20,8 +21,8 @@ def test_catalog_and_sample() -> None:
     adapter = get_benchmark('programbench')
     dataset, _ = adapter.load()
     assert len(dataset['default']) == 200
-    assert adapter.dataset_id == f'https://huggingface.co/datasets/{utils.TEST_DATASET_ID}'
-    assert adapter._benchmark_meta.dataset_source.resolve_dataset_id(HubType.HUGGINGFACE) == utils.TEST_DATASET_ID
+    assert adapter.dataset_id == utils.MODELSCOPE_TEST_DATASET_ID
+    assert adapter.dataset_revision == utils.MODELSCOPE_TEST_REVISION
     record = utils.load_instances()['ajeetdsouza__zoxide.67ca1bc']
     sample = adapter.record_to_sample(record)
     assert sample.metadata['instance_id'] == record['instance_id']
@@ -62,10 +63,19 @@ def test_official_result_counts_unrun_tests_and_excludes_ignored_tests(
         assert utils.parse_grading_report(data, instance).score == expected
 
 
-def test_complete_official_report_scores_as_resolved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ('hub', 'dataset_id', 'revision'),
+    [
+        (HubType.MODELSCOPE, utils.MODELSCOPE_TEST_DATASET_ID, utils.MODELSCOPE_TEST_REVISION),
+        (HubType.HUGGINGFACE, utils.HF_TEST_DATASET_ID, utils.HF_TEST_REVISION),
+    ],
+)
+def test_complete_official_report_scores_as_resolved(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hub: str, dataset_id: str, revision: str
+) -> None:
     from programbench.eval.eval import EvaluationResult, TestResult
 
-    task = TaskConfig(model='mock', eval_type='mock_llm')
+    task = TaskConfig(model='mock', eval_type='mock_llm', dataset_hub=hub)
     adapter = get_benchmark('programbench', task)
     sample = adapter.record_to_sample(utils.load_instances()['ajeetdsouza__zoxide.67ca1bc'])
     archive = tmp_path / 'submission.tar.gz'
@@ -76,7 +86,9 @@ def test_complete_official_report_scores_as_resolved(monkeypatch: pytest.MonkeyP
     artifact_id = '0' * 32
     score = adapter.match_score(artifact_id, artifact_id, '', TaskState('mock', sample))
     assert score.value == {'resolved': 1.0, 'test_pass_rate': 1.0}
-    assert grade.await_args.kwargs['dataset_id'] == utils.TEST_DATASET_ID
+    assert grade.await_args.kwargs['test_hub'] == DatasetHub(
+        dataset_id, data_source=hub, revision=revision, cache_dir=task.dataset_dir
+    )
 
 
 @pytest.mark.asyncio
@@ -120,7 +132,7 @@ async def test_grader_uploads_official_tests_and_releases_sandbox(
     artifact.write_bytes(b'submission')
     blob = tmp_path / 'branch.tar.gz'
     blob.write_bytes(b'tests')
-    monkeypatch.setattr(utils, 'download_dataset_file', lambda *args, **kwargs: str(blob))
+    monkeypatch.setattr(DatasetHub, 'download_file', lambda self, path: str(blob))
     monkeypatch.setattr(utils, 'resolve_e2b_docker_image', lambda *args: 'example.org/acr:converted')
 
     async def upload(directory: Path, target: str) -> None:
@@ -135,8 +147,9 @@ async def test_grader_uploads_official_tests_and_releases_sandbox(
     )
     monkeypatch.setattr(utils, 'EnclaveAgentEnvironment', lambda **config: sandbox)
     result = await utils.grade_submission(
-        task=task, instance=instance, artifact=artifact, dataset_id='programbench/ProgramBench-Tests',
-        cache_dir=str(tmp_path), grader_template='ready-grader', grader_python='python3', timeout=60,
+        task=task, instance=instance, artifact=artifact,
+        test_hub=DatasetHub(utils.MODELSCOPE_TEST_DATASET_ID, revision=utils.MODELSCOPE_TEST_REVISION),
+        grader_template='ready-grader', grader_python='python3', timeout=60,
         sandbox_timeout=None,
     )
     assert result.score == 1

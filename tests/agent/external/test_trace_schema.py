@@ -316,3 +316,69 @@ def test_assistant_message_normalizes_bare_string_tool_function():
     event = [ev for ev in rec.snapshot().events if ev.type == EventType.TOOL_CALL][0]
     assert event.payload['name'] == 'lookup'
     assert event.payload['arguments'] == {}
+
+
+def test_anthropic_first_turn_ingests_string_system_prompt():
+    """Anthropic Messages sends top-level ``system`` as a string; record it before user."""
+    rec = BridgeTraceRecorder(trial_id='t12', framework='claude-code')
+    rec.record_anthropic_turn(
+        request_body={
+            'system': 'You are a careful coding assistant.',
+            'messages': [{'role': 'user', 'content': 'fix the bug'}],
+        },
+        output=_output('done'),
+    )
+
+    msgs = rec.messages()
+    assert [m.role for m in msgs] == ['system', 'user', 'assistant']
+    assert isinstance(msgs[0], ChatMessageSystem)
+    assert msgs[0].text == 'You are a careful coding assistant.'
+    assert msgs[1].text == 'fix the bug'
+
+
+def test_anthropic_first_turn_ingests_block_list_system_prompt():
+    """Claude Code sends top-level ``system`` as a list of text blocks with cache_control."""
+    rec = BridgeTraceRecorder(trial_id='t13', framework='claude-code')
+    rec.record_anthropic_turn(
+        request_body={
+            'system': [
+                {'type': 'text', 'text': 'Core system prompt.', 'cache_control': {'type': 'ephemeral'}},
+                {'type': 'text', 'text': 'Repository rules.'},
+            ],
+            'messages': [{'role': 'user', 'content': 'run tests'}],
+        },
+        output=_output('all green'),
+    )
+
+    msgs = rec.messages()
+    assert [m.role for m in msgs] == ['system', 'user', 'assistant']
+    assert isinstance(msgs[0], ChatMessageSystem)
+    assert msgs[0].text == 'Core system prompt.\nRepository rules.'
+
+
+def test_anthropic_subsequent_turns_do_not_re_ingest_system_prompt():
+    """Anthropic clients re-send ``system`` on every turn; ingest it only once."""
+    rec = BridgeTraceRecorder(trial_id='t14', framework='claude-code')
+    call = ToolCall(id='call-1', function=ToolFunction(name='bash', arguments={'cmd': 'ls'}), type='function')
+    rec.record_anthropic_turn(
+        request_body={
+            'system': 'System instructions.',
+            'messages': [{'role': 'user', 'content': 'list files'}],
+        },
+        output=_output('', tool_calls=[call]),
+    )
+    rec.record_anthropic_turn(
+        request_body={
+            'system': 'System instructions.',
+            'messages': [
+                {'role': 'user', 'content': 'list files'},
+                {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'call-1', 'name': 'bash', 'input': {}}]},
+                {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'call-1', 'content': 'README.md'}]},
+            ],
+        },
+        output=_output('Found README.md'),
+    )
+
+    msgs = rec.messages()
+    assert [m.role for m in msgs] == ['system', 'user', 'assistant', 'tool', 'assistant']
+    assert msgs[0].text == 'System instructions.'

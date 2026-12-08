@@ -206,7 +206,7 @@ The following metrics are only shown in speculative decoding scenarios.
 | Output tokens | The number of tokens generated in the response. |
 | Output (tok/s) | The number of tokens output per second: Output tokens / Latency. |
 | Total (tok/s) | The number of tokens processed per second: (Input tokens + Output tokens) / Latency. |
-| Decode (tok/s) | The number of decoded output tokens per second. |
+| Decode (tok/s) | The number of decoded output tokens per second, computed per request as 1 / TPOT. The summary and compare tables report this rate at the run's average TPOT. |
 
 #### Per-Trace and Workload Throughput Metrics
 

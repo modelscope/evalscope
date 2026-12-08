@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import json
 import time
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ from evalscope.api.model import (
     TopLogprob,
 )
 from evalscope.api.tool import ToolChoice, ToolInfo
+from evalscope.models.utils.openai import openai_chat_tools
 from evalscope.models.utils.tool_call_text import parse_tool_calls_from_text
 from evalscope.utils.model_utils import get_device
 
@@ -166,6 +166,8 @@ class ModelScopeAPI(ModelAPI):
             kwargs['top_p'] = config.top_p
         if config.top_k is not None:
             kwargs['top_k'] = config.top_k
+        if config.repetition_penalty is not None:
+            kwargs['repetition_penalty'] = config.repetition_penalty
         if config.logprobs is not None:
             kwargs['output_logits'] = config.logprobs
         if 'return_dict_in_generate' in kwargs:
@@ -298,7 +300,9 @@ class ModelScopeAPI(ModelAPI):
         tools_list = []
         ms_messages = copy.deepcopy(messages)
         if len(tools) > 0:
-            tools_list = [json.loads(tool.model_dump_json(exclude_none=True, indent=2)) for tool in tools]
+            # Chat templates expect tools in the OpenAI format that serving engines pass them,
+            # {'type': 'function', 'function': {...}}. Some read `tool.function` and fail without it.
+            tools_list = openai_chat_tools(tools)
 
         ms_messages = message_content_to_string(ms_messages)
         # apply chat template

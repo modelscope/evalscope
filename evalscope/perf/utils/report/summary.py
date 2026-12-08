@@ -30,6 +30,8 @@ _COMMON_METRIC_COLUMNS = [
 _INPUT_TOKEN_AVERAGE = ('avg_input_tokens', 'Avg Input Tokens / Request', Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST)
 _OUTPUT_TOKEN_AVERAGE = ('avg_output_tokens', 'Avg Output Tokens / Request', Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST)
 _TOKEN_AVERAGE_KEYS = (_INPUT_TOKEN_AVERAGE[0], _OUTPUT_TOKEN_AVERAGE[0])
+_ITL_AVERAGE = ('avg_itl', 'Avg ITL(ms)', Metrics.AVERAGE_INTER_TOKEN_LATENCY)
+_DECODE_THROUGHPUT = ('decode_throughput', 'Decode (tok/s) @ Avg TPOT', PercentileMetrics.DECODE_THROUGHPUT)
 _EMBEDDING_METRIC_COLUMNS = [
     ('input_token_throughput', 'Avg Inp.TPS', Metrics.INPUT_TOKEN_THROUGHPUT),
     _INPUT_TOKEN_AVERAGE,
@@ -39,6 +41,7 @@ _GENERATION_METRIC_COLUMNS = [
     ('p99_ttft', 'P99 TTFT(ms)', PercentileMetrics.TTFT),
     ('avg_tpot', 'Avg TPOT(ms)', Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN),
     ('p99_tpot', 'P99 TPOT(ms)', PercentileMetrics.TPOT),
+    _ITL_AVERAGE,
     ('avg_steady_itl', 'Avg Steady ITL(ms)', Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY),
     ('p99_steady_itl', 'P99 Steady ITL(ms)', PercentileMetrics.STEADY_ITL),
     ('avg_pd_handoff_latency', 'Avg PD Handoff(ms)', Metrics.AVERAGE_PD_HANDOFF_LATENCY),
@@ -46,14 +49,17 @@ _GENERATION_METRIC_COLUMNS = [
     ('avg_pd_handoff_overhead', 'Avg PD Overhead(ms)', Metrics.AVERAGE_PD_HANDOFF_OVERHEAD),
     ('p99_pd_handoff_overhead', 'P99 PD Overhead(ms)', PercentileMetrics.PD_HANDOFF_OVERHEAD),
     ('output_token_throughput', 'Gen. tok/s', Metrics.OUTPUT_TOKEN_THROUGHPUT),
+    _DECODE_THROUGHPUT,
     _INPUT_TOKEN_AVERAGE,
     _OUTPUT_TOKEN_AVERAGE,
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
+# Columns kept when at least one run recorded a value; runs without it render '—'.
+_PRESENCE_GATED_KEYS = (*_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
 # Optional generation metrics a run reports only when measured: summary attribute
-# -> the (avg, p99) column keys it owns.
+# -> the column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
-    'avg_tpot': ('avg_tpot', 'p99_tpot'),
+    'avg_tpot': ('avg_tpot', 'p99_tpot', 'decode_throughput'),
     'avg_pd_handoff_latency': ('avg_pd_handoff_latency', 'p99_pd_handoff_latency'),
     'avg_pd_handoff_overhead': ('avg_pd_handoff_overhead', 'p99_pd_handoff_overhead'),
     'avg_steady_itl': ('avg_steady_itl', 'p99_steady_itl'),
@@ -63,6 +69,33 @@ _OPTIONAL_SUMMARY_COLUMNS = {
 def _cell(field_key: str, value: Optional[float], include_unit: bool = False) -> str:
     """Format one perf table cell through the semantics registry."""
     return format_perf_value(value, field_key, include_unit=include_unit)
+
+
+def _decode_tokens_per_second(avg_tpot_ms: Optional[float]) -> Optional[float]:
+    """Per-request decode speed implied by the recorded average TPOT (1 / avg TPOT).
+
+    The Runs/Percentiles view scores each streamed request as ``1 / TPOT``; the
+    summary cell reports the same quantity at the run's average TPOT. ``None``
+    when TPOT was not recorded or has no decode phase (non-stream runs, TPOT 0).
+    """
+    if avg_tpot_ms is None or avg_tpot_ms <= 0:
+        return None
+    return 1000.0 / avg_tpot_ms
+
+
+def _measured_itl(summary) -> Optional[float]:
+    """Avg ITL as a recorded measurement, mapping the 0 ms sentinel to missing.
+
+    The pipeline writes ``Avg ITL (ms) = 0.0`` when a run has no inter-token
+    interval (pure non-stream, one-token replies, all-failed); a genuine
+    0.00 ms average is not physically realizable, so 0 is a sentinel rather
+    than a measurement. New runs omit the field instead; this mapping keeps
+    historical summaries from presenting the sentinel as a real 0 ms.
+    """
+    value = summary.measured_average('avg_itl')
+    if value == 0:
+        return None
+    return value
 
 
 def is_embedding(api_type: str) -> bool:
@@ -163,6 +196,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
                 'p99_ttft': run.get_p99('ttft'),
                 'avg_tpot': summary.avg_tpot,
                 'p99_tpot': run.get_p99('tpot'),
+                'avg_itl': _measured_itl(summary),
                 'avg_steady_itl': summary.avg_steady_itl,
                 'p99_steady_itl': run.get_p99('steady_itl'),
                 'avg_pd_handoff_latency': summary.avg_pd_handoff_latency,
@@ -170,6 +204,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
                 'avg_pd_handoff_overhead': summary.avg_pd_handoff_overhead,
                 'p99_pd_handoff_overhead': run.get_p99('pd_handoff_overhead'),
                 'output_token_throughput': summary.output_token_throughput,
+                'decode_throughput': _decode_tokens_per_second(summary.avg_tpot),
                 'avg_input_tokens': summary.measured_average('avg_input_tokens'),
                 'avg_output_tokens': summary.measured_average('avg_output_tokens'),
             }
@@ -199,6 +234,8 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
         'p99_ttft': generation_successful,
         'avg_tpot': generation_successful,
         'p99_tpot': generation_successful,
+        'avg_itl': generation_successful,
+        'decode_throughput': generation_successful,
         'avg_steady_itl': generation_successful,
         'p99_steady_itl': generation_successful,
         'avg_pd_handoff_latency': generation_successful,
@@ -222,7 +259,7 @@ def build_summary_table(
     specs = [
         spec
         for spec in specs
-        if spec[0] not in _TOKEN_AVERAGE_KEYS or any(values[spec[0]] is not None for values in values_by_run)
+        if spec[0] not in _PRESENCE_GATED_KEYS or any(values[spec[0]] is not None for values in values_by_run)
     ]
     if not is_embedding_flag:
         for attr, keys in _OPTIONAL_SUMMARY_COLUMNS.items():
@@ -401,7 +438,11 @@ def build_summary_items(
             ),
             ('Avg TTFT (ms)', _cell(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, s.measured_average('avg_ttft'))),
             ('Avg TPOT (ms)', _cell(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, s.avg_tpot)),
-            ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, s.avg_itl)),
+            (
+                'Decode (tok/s) @ Avg TPOT',
+                _cell(PercentileMetrics.DECODE_THROUGHPUT, _decode_tokens_per_second(s.avg_tpot)),
+            ),
+            ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, _measured_itl(s))),
             *(
                 [('Avg Steady ITL (ms)', _cell(Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY, s.avg_steady_itl))]
                 if s.avg_steady_itl is not None

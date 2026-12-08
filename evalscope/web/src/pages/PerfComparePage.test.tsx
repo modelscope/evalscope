@@ -218,6 +218,42 @@ describe('PerfComparePage', () => {
     expect(within(table).getAllByTestId('workload-group-0')).toHaveLength(1)
   })
 
+  it('shows the full run configuration with diff highlight and missing/empty markers', async () => {
+    mockDetails({
+      'run-a': makePerfDetail({
+        path: 'run-a',
+        configuration: { dataset: 'openqa', parallel: '1', number: '200', rate: '' },
+      }),
+      'run-b': makePerfDetail({
+        path: 'run-b',
+        model: 'model-b',
+        generated_at: '2026-06-02T00:00:00Z',
+        configuration: { dataset: 'openqa', parallel: '2', number: '200' },
+      }),
+    })
+
+    await renderLoaded([compareUrl(['run-a', 'run-b'])])
+
+    const table = screen.getByTestId('run-config-table')
+
+    const datasetRow = within(table).getByText('Test Dataset').closest('tr')!
+    const datasetCells = within(datasetRow).getAllByRole('cell')
+    expect(datasetCells.map((cell) => cell.textContent)).toEqual(['Test Dataset', 'openqa', 'openqa'])
+    expect(within(datasetRow).queryAllByTestId('config-value-diff')).toHaveLength(0)
+
+    const parallelRow = within(table).getByText('Concurrency').closest('tr')!
+    expect(within(parallelRow).getAllByTestId('config-value-diff')).toHaveLength(1)
+    expect(within(parallelRow).getByTestId('config-value-diff')).toHaveTextContent('2')
+
+    const rateRow = within(table).getByText('Request rate').closest('tr')!
+    const rateCells = within(rateRow).getAllByRole('cell')
+    expect(rateCells[1]).toHaveTextContent('(empty)')
+    expect(rateCells[1]).toHaveAttribute('title', '(empty)')
+    expect(rateCells[2]).toHaveTextContent('—')
+    expect(rateCells[2]).toHaveAttribute('title', 'Missing')
+    expect(within(rateRow).getAllByTestId('config-value-diff')).toHaveLength(1)
+  })
+
   it('compares every run against an arbitrary baseline and persists the selection', async () => {
     mockDetails({
       'run-a': makePerfDetail({ path: 'run-a' }),

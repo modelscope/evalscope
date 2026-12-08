@@ -10,18 +10,27 @@ from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
 from evalscope.api.agent import NativeAgentConfig, prepare_environment, run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
-from evalscope.api.dataset import Dataset, DatasetDict, Sample, build_dataset_from_records
+from evalscope.api.dataset import Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
 from evalscope.api.evaluator import InferenceResult, TaskState
 from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
 from evalscope.api.sandbox.e2b import require_e2b_engine
-from evalscope.constants import HubType, Tags
+from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import, is_build_doc
 
-from .utils import DATASET_REVISION, PROGRAMBENCH_VERSION, TEST_DATASET_ID, grade_submission, load_instances, task_image
+from .utils import (
+    HF_TEST_DATASET_ID,
+    HF_TEST_REVISION,
+    MODELSCOPE_TEST_DATASET_ID,
+    MODELSCOPE_TEST_REVISION,
+    PROGRAMBENCH_VERSION,
+    grade_submission,
+    load_instances,
+    task_image,
+)
 
 _PROMPT = """Reimplement the program independently using its observable behavior and bundled documentation.
 
@@ -55,6 +64,7 @@ from its observable behavior and documentation.
 
 - `resolved` is the primary metric and measures the share of tasks that pass all scored tests.
   `test_pass_rate` averages the share of tests passed per task.
+- Test archives load from ModelScope by default. Set `dataset_hub='huggingface'` to use the upstream repository.
 - Install `evalscope[programbench]` and set `TaskConfig.sandbox.engine='e2b'` for official E2B or Aliyun Agent Sandbox.
   See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#programbench-e2b)
   to configure the remote grading template.
@@ -68,9 +78,10 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
     BenchmarkMeta(
         name='programbench',
         pretty_name='ProgramBench',
-        dataset_id=f'https://huggingface.co/datasets/{TEST_DATASET_ID}',
-        hf_dataset_id=TEST_DATASET_ID,
-        hf_dataset_revision=DATASET_REVISION,
+        dataset_id=MODELSCOPE_TEST_DATASET_ID,
+        dataset_revision=MODELSCOPE_TEST_REVISION,
+        hf_dataset_id=HF_TEST_DATASET_ID,
+        hf_dataset_revision=HF_TEST_REVISION,
         paper_url='https://arxiv.org/abs/2605.03546',
         tags=[Tags.AGENT, Tags.CODING],
         description=_DESCRIPTION,
@@ -231,8 +242,12 @@ class ProgramBenchAdapter(AgentLoopAdapter):
                     task=self._task_config,
                     instance=load_instances()[task_state.metadata['instance_id']],
                     artifact=artifact,
-                    dataset_id=self._benchmark_meta.dataset_source.resolve_dataset_id(HubType.HUGGINGFACE),
-                    cache_dir=self.dataset_dir,
+                    test_hub=DatasetHub(
+                        self.dataset_id,
+                        data_source=self.dataset_hub,
+                        revision=self.dataset_revision,
+                        cache_dir=self.dataset_dir,
+                    ),
                     grader_template=self.extra_params['grader_template'],
                     grader_python=self.extra_params['grader_python'],
                     timeout=self.extra_params['grader_timeout'],

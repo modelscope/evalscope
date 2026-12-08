@@ -51,3 +51,14 @@ def test_positive_temperature_is_passed_through(monkeypatch: Any, do_sample: Any
     kwargs = _generate_kwargs(monkeypatch, GenerateConfig(temperature=0.6, do_sample=do_sample))
     assert kwargs['temperature'] == 0.6
     assert kwargs.get('do_sample') is do_sample
+
+
+@pytest.mark.parametrize('repetition_penalty', [1.0, 1.05])
+def test_repetition_penalty_is_passed_through(monkeypatch: Any, repetition_penalty: float) -> None:
+    # 1.0 must reach generate() too: it turns off a penalty set in the model's own generation config.
+    kwargs = _generate_kwargs(monkeypatch, GenerateConfig(repetition_penalty=repetition_penalty))
+    assert kwargs['repetition_penalty'] == repetition_penalty
+
+
+def test_unset_repetition_penalty_keeps_the_model_default(monkeypatch: Any) -> None:
+    assert 'repetition_penalty' not in _generate_kwargs(monkeypatch, GenerateConfig())

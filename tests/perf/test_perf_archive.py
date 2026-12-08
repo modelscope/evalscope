@@ -315,6 +315,67 @@ class TestPerfArchive(unittest.TestCase):
         rows = [row['values'] for row in body['summary_rows']]
         self.assertEqual(sorted((row['avg_tpot'], row['p99_tpot']) for row in rows), [(0.0, 0.0), (10.0, 15.0)])
 
+    def test_detail_includes_itl_and_decode_columns(self) -> None:
+        path = 'generation-itl-decode'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(
+            run_dir,
+            with_html=False,
+            sub_name='parallel_1_number_2',
+            summary_values={'Avg TPOT (ms)': 20.0, 'Avg ITL (ms)': 18.0},
+        )
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        columns = {column['key']: column for column in body['summary_columns']}
+        self.assertIn('avg_itl', columns)
+        self.assertIn('decode_throughput', columns)
+        self.assertEqual(columns['decode_throughput']['label'], 'Decode (tok/s) @ Avg TPOT')
+        self.assertEqual(columns['decode_throughput']['semantics']['semantic_id'], 'perf.throughput.tokens_per_second')
+        self.assertEqual(columns['avg_itl']['semantics']['semantic_id'], 'perf.latency.milliseconds')
+        values = body['summary_rows'][0]['values']
+        self.assertEqual(values['avg_itl'], 18.0)
+        self.assertEqual(values['decode_throughput'], 50.0)
+        self.assertEqual(body['summary_rows'][0]['sample_counts']['decode_throughput'], 2)
+        self.assertEqual(body['summary_rows'][0]['sample_counts']['avg_itl'], 2)
+
+    def test_detail_prunes_decode_with_tpot_and_keeps_itl_partially_measured(self) -> None:
+        path = 'partial-itl-decode'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(
+            run_dir,
+            with_html=False,
+            sub_name='parallel_1_number_2',
+            summary_values={'Avg TPOT (ms)': 20.0, 'Avg ITL (ms)': 18.0},
+        )
+        _make_run(run_dir, with_html=False, sub_name='parallel_2_number_2')
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        column_keys = {column['key'] for column in body['summary_columns']}
+        # TPOT was not recorded by every run, so the TPOT group (decode included) is pruned.
+        for key in ('avg_tpot', 'p99_tpot', 'decode_throughput'):
+            self.assertNotIn(key, column_keys)
+        # ITL was recorded by one run, so its column survives with a missing cell.
+        self.assertIn('avg_itl', column_keys)
+        rows = body['summary_rows']
+        self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
+        self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [2, 0])
+
+    def test_detail_treats_zero_itl_sentinel_as_missing(self) -> None:
+        # Historical benchmark_summary.json files persisted 'Avg ITL (ms)': 0.0
+        # for runs with no inter-token interval. The 0 ms value is a sentinel,
+        # not a measurement, and must render as missing instead of a real 0 ms.
+        path = 'zero-itl-sentinel'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(run_dir, with_html=False, summary_values={'Avg ITL (ms)': 0.0})
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        column_keys = {column['key'] for column in body['summary_columns']}
+        self.assertNotIn('avg_itl', column_keys)
+        self.assertNotIn('avg_itl', body['summary_rows'][0]['values'])
+
     def test_detail_keeps_token_averages_per_sub_run(self) -> None:
         from evalscope.perf.utils.benchmark_util import MetricsAccumulator
         from evalscope.perf.utils.perf_constants import Metrics

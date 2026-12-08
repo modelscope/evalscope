@@ -73,6 +73,8 @@ class ReportGenerator:
         score_dict: Dict[str, List['AggScore']],
         model_name: str,
         data_adapter: 'DataAdapter',
+        *,
+        primary_metric: Optional[MetricSelector] = None,
     ) -> Report:
         """
         Generate a report for a specific dataset based on provided subset scores.
@@ -90,6 +92,7 @@ class ReportGenerator:
             ```
             model_name: Name written into the report.
             data_adapter: Adapter providing benchmark metadata and primary metric selection.
+            primary_metric: Selector for this report. Defaults to the adapter's primary metric.
         Returns:
             Report: A structured report object containing metrics, categories, and subsets.
 
@@ -154,7 +157,7 @@ class ReportGenerator:
         semantics_by_identity, selection = ReportGenerator._resolve_semantics(
             benchmark_name=dataset_name,
             identities=identities,
-            selector=data_adapter.primary_metric,
+            selector=primary_metric if primary_metric is not None else data_adapter.primary_metric,
         )
 
         metrics_list = []

@@ -207,6 +207,7 @@
  "mvbench": "evalscope.benchmarks.mvbench.mvbench_adapter",
  "ncbi": "evalscope.benchmarks.ner.ncbi_adapter",
  "needle_haystack": "evalscope.benchmarks.needle_haystack.needle_haystack_adapter",
+ "nl2repobench": "evalscope.benchmarks.nl2repobench.nl2repobench_adapter",
  "ocr_bench": "evalscope.benchmarks.ocr_bench.ocr_bench.ocr_bench_adapter",
  "ocr_bench_v2": "evalscope.benchmarks.ocr_bench.ocr_bench_v2.ocr_bench_v2_adapter",
  "officeqa": "evalscope.benchmarks.officeqa.officeqa_adapter",
