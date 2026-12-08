@@ -280,3 +280,49 @@ def test_parse_responses_partial_usage_falls_back_to_tokenizer_for_missing_compl
         {'object': 'chat.completion.chunk', 'choices': [], 'usage': {'prompt_tokens': 7180}},
     ]
     assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (7180, 8)
+
+
+def test_parse_responses_reasoning_tokens_does_not_shadow_visible_content(plugin_with_tokenizer):
+    """When visible content is present and ``total_tokens`` is absent, count full content instead of reasoning subset."""
+    responses = [
+        {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'reasoning_content': 'think'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'answer'}}]},
+        {
+            'object': 'chat.completion.chunk',
+            'choices': [],
+            'usage': {
+                'prompt_tokens': 7180,
+                'completion_tokens_details': {'reasoning_tokens': 13},
+            },
+        },
+    ]
+    # 'think' (5) + 'answer' (6) = 11 tokens from content, not 13 from reasoning_tokens alone.
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (7180, 11)
+
+
+def test_parse_responses_partial_usage_preserves_completion_when_tokenizer_input_fails():
+    """A failing tokenizer chat-template fallback must not discard already-parsed ``completion_tokens``."""
+
+    class _NoChatTemplateTokenizer:
+        chat_template = None
+
+        def apply_chat_template(self, *args, **kwargs):
+            raise ValueError('Cannot use chat template functions because tokenizer.chat_template is not set.')
+
+        def encode(self, text, add_special_tokens=False):
+            return list(text)
+
+    args = Arguments(model='test-model', api='openai', number=1, parallel=1)
+    plug = OpenaiPlugin(args)
+    plug.tokenizer = _NoChatTemplateTokenizer()
+    request = '{"messages": [{"role": "user", "content": "hi"}]}'
+    responses = [{'usage': {'completion_tokens': 25}}]
+    assert plug.parse_responses(responses, request=request) == (0, 25)
+
+
+def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin, caplog):
+    """Defaulting an unrecoverable missing count to 0 emits a warning."""
+    responses = [{'usage': {'prompt_tokens': 7180}}]
+    with caplog.at_level('WARNING'):
+        assert plugin.parse_responses(responses) == (7180, 0)
+    assert any('completion_tokens' in rec.message for rec in caplog.records)

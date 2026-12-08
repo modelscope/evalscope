@@ -207,7 +207,7 @@ class OpenaiPlugin(DefaultApiPlugin):
                         and (total_tokens >= input_tokens)
                     ):
                         output_tokens = total_tokens - input_tokens
-                    else:
+                    elif not self._has_visible_text(responses):
                         details = usage.get('completion_tokens_details')
                         reasoning_tokens = details.get('reasoning_tokens') if isinstance(details, dict) else None
                         if _is_non_negative_int(reasoning_tokens):
@@ -221,15 +221,33 @@ class OpenaiPlugin(DefaultApiPlugin):
                     ):
                         input_tokens = total_tokens - output_tokens
 
-                if (input_tokens is None or output_tokens is None) and self.tokenizer is not None:
-                    if input_tokens is None and request is not None:
+                if input_tokens is None and self.tokenizer is not None and request is not None:
+                    try:
                         input_tokens = self._count_input_tokens(request)
-                    if output_tokens is None:
+                    except Exception as e:
+                        logger.warning(f'Failed to count input tokens from request for partial usage: {e}')
+
+                if output_tokens is None and self.tokenizer is not None:
+                    try:
                         delta_contents = self._collect_delta_contents(responses)
                         output_tokens = sum(
                             self._count_output_tokens(''.join(choice_contents))
                             for choice_contents in delta_contents.values()
                         )
+                    except Exception as e:
+                        logger.warning(f'Failed to count output tokens from content for partial usage: {e}')
+
+                if input_tokens is None or output_tokens is None:
+                    missing = [
+                        name
+                        for name, value in (('prompt_tokens', input_tokens), ('completion_tokens', output_tokens))
+                        if value is None
+                    ]
+                    logger.warning(
+                        f'Partial usage block is missing {", ".join(missing)} and could not be derived '
+                        f'or counted; defaulting missing count(s) to 0 (TPOT/output throughput metrics '
+                        f'may be omitted or understated). Configure --tokenizer-path to count tokens from content.'
+                    )
 
                 return input_tokens or 0, output_tokens or 0
         except Exception as e:
@@ -240,6 +258,26 @@ class OpenaiPlugin(DefaultApiPlugin):
         delta_contents = self._collect_delta_contents(responses)
         input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
         return input_tokens, output_tokens
+
+    @staticmethod
+    def _has_visible_text(responses: List[Dict]) -> bool:
+        """Return True if any response choice carries visible non-reasoning text."""
+        for response in responses:
+            if not isinstance(response, dict):
+                continue
+            choices = response.get('choices')
+            if not isinstance(choices, list):
+                continue
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    continue
+                if isinstance(choice.get('text'), str) and choice['text']:
+                    return True
+                for key in ('delta', 'message'):
+                    payload = choice.get(key)
+                    if isinstance(payload, dict) and isinstance(payload.get('content'), str) and payload['content']:
+                        return True
+        return False
 
     def _collect_delta_contents(self, responses: List[Dict]) -> Dict[int, List[str]]:
         delta_contents = defaultdict(list)
