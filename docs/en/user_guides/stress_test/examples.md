@@ -204,6 +204,8 @@ evalscope perf \
 
 Use `--query-template` to define the complete request-body JSON, where `%m` and `%p` are replaced by the model name and the prompt:
 
+With `--api openai`, the last template message containing `%p` wraps every user message of the dataset (including later turns with `--multi-turn`), and the other template messages are sent once. If no template message contains `%p`, the dataset messages replace the template's `messages`.
+
 ```bash
 evalscope perf \
   --url 'http://127.0.0.1:8000/v1/chat/completions' \

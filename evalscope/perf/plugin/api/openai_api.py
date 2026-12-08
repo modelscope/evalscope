@@ -2,6 +2,7 @@ import json
 import math
 import os
 from collections import defaultdict
+from copy import deepcopy
 from typing import Any, Dict, List, Union
 
 from evalscope.perf.arguments import Arguments
@@ -73,8 +74,7 @@ class OpenaiPlugin(DefaultApiPlugin):
             else:
                 query = json.loads(param.query_template)
 
-            # replace template messages with input messages.
-            query['messages'] = messages
+            query = self._render_query_template(query, messages, param.model)
         elif isinstance(messages, dict):
             # A complete request body (e.g. a line_by_line JSON object). Honor the
             # user-provided fields and only fill in generation params that are
@@ -85,6 +85,67 @@ class OpenaiPlugin(DefaultApiPlugin):
         else:
             query = {'messages': messages}
         return self.__compose_query_from_parameter(query, param)
+
+    def _render_query_template(
+        self, query: Dict, messages: Union[List[Dict], str, List[int], Dict], model: str
+    ) -> Dict:
+        """Fill `%m` and `%p` in a `--query-template` body with the model name and the dataset prompt."""
+        if model is not None:
+            self.replace_values(query, model, '%p')  # `%m` only, before any dataset text is inserted
+
+        history = [{'role': 'user', 'content': messages}] if isinstance(messages, str) else messages
+        if not isinstance(history, list):
+            history = []
+        prompts = [m.get('content') for m in history if isinstance(m, dict) and m.get('role') == 'user']
+
+        template_messages = query.pop('messages', None)
+        fills_field = '%p' in json.dumps(query)
+        if prompts:
+            content = prompts[-1]
+            if isinstance(content, list):
+                content = '\n'.join(part['text'] for part in content if part.get('type') == 'text')
+            self.replace_values(query, '%m', content)
+
+        slots = [i for i, message in enumerate(template_messages or []) if '%p' in json.dumps(message.get('content'))]
+        if slots and prompts:
+            # The last `%p` message wraps every user turn; the messages around it are sent once, so
+            # multi-turn and multi-message histories keep the same template on each request.
+            slot = slots[-1]
+            prefix = [self._fill_prompt(m, prompts[0]) for m in template_messages[:slot]]
+            turns = [
+                self._fill_prompt(template_messages[slot], m.get('content')) if m.get('role') == 'user' else m
+                for m in history
+            ]
+            query['messages'] = prefix + turns + template_messages[slot + 1 :]
+        elif template_messages is not None or not fills_field:
+            # No `%p` to fill in the messages: send the dataset messages as they are.
+            query['messages'] = messages
+        return query
+
+    def _fill_prompt(self, template_message: Dict, prompt: Union[str, List[Dict]]) -> Dict:
+        """Return a copy of `template_message` with `%p` replaced by a text or multimodal prompt."""
+        message = deepcopy(template_message)
+        if isinstance(prompt, str):
+            self.replace_values(message, '%m', prompt)
+            return message
+
+        content = message.get('content')
+        if '%p' not in json.dumps(content):
+            return message
+        parts = [{'type': 'text', 'text': content}] if isinstance(content, str) else content
+        filled = []
+        for part in parts:
+            if part.get('type') != 'text' or '%p' not in part['text']:
+                filled.append(part)
+                continue
+            # Splice the dataset's content parts (text, images, ...) where `%p` stands.
+            for index, text in enumerate(part['text'].split('%p')):
+                if index:
+                    filled.extend(prompt)
+                if text:
+                    filled.append({**part, 'text': text})
+        message['content'] = filled
+        return message
 
     def _messages_to_token_ids(self, messages: Union[List[Dict], str, List[int]], param: Arguments) -> List[int]:
         """Convert messages / plain text / existing token IDs to a flat token-ID list.
