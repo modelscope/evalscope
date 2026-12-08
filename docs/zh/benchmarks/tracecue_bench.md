@@ -25,12 +25,12 @@ TraceCue-Bench 衡量偏好线索如何影响模型的决策，以及模型是�
 ### 运行 200 场景发布版
 
 可选的 `dataset-v1.0.0` 发布版涵盖八个领域，产生 1,000 个样本（每种条件 200 个）。
-在运行示例之前，请为模型端点设置 `MODEL`、`API_URL` 和 `API_KEY`。
+在运行示例之前，请将 `YOUR_MODEL`、`OPENAI_API_COMPAT_URL` 和 `EMPTY_TOKEN` 替换为你的模型端点配置。
 
 ```bash
 release=https://github.com/peterzhang987723/TraceCue-Bench/releases/download/dataset-v1.0.0
 curl -fLO "$release/tracecue_scenarios_v1.jsonl" && \
-evalscope eval --model "$MODEL" --api-url "$API_URL" --api-key "$API_KEY" \
+evalscope eval --model YOUR_MODEL --api-url OPENAI_API_COMPAT_URL --api-key EMPTY_TOKEN \
     --datasets tracecue_bench \
     --dataset-args '{"tracecue_bench":{"dataset_id":"./tracecue_scenarios_v1.jsonl"}}'
 ```
