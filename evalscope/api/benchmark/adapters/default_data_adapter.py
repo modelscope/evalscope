@@ -307,6 +307,11 @@ class DefaultDataAdapter(DataAdapter):
         # Use training split for few-shot examples
         split = subset if self.split_as_subset else self.train_split
         subset_name = self.default_subset if self.split_as_subset else subset
+        local_options = {}
+        if issubclass(data_loader, LocalDataLoader) and split != self.eval_split and not self.split_as_subset:
+            # A split-less local file is the evaluation data: few-shot examples taken from it would show
+            # the model the questions it is about to answer, with their answers.
+            local_options['split_file_only'] = True
 
         # Create loader specifically configured for few-shot sampling
         loader = data_loader(
@@ -323,6 +328,7 @@ class DefaultDataAdapter(DataAdapter):
             version=self.dataset_revision,  # Remote dataset revision when pinned
             force_redownload=self.force_redownload,  # Force redownload if enabled
             dataset_dir=self.dataset_dir,  # Dataset directory
+            **local_options,
         )
         dataset = loader.load()
         return dataset
