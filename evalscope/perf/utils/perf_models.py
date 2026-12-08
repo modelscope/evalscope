@@ -62,7 +62,7 @@ class BenchmarkSummary(BaseModel):
     total_token_throughput_per_device: Optional[float] = Field(None, alias=Metrics.TOTAL_TOKEN_THROUGHPUT_PER_DEVICE)
     avg_ttft: float = Field(0.0, alias=Metrics.AVERAGE_TIME_TO_FIRST_TOKEN)
     avg_tpot: Optional[float] = Field(None, alias=Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN)
-    avg_itl: float = Field(0.0, alias=Metrics.AVERAGE_INTER_TOKEN_LATENCY)
+    avg_itl: Optional[float] = Field(None, alias=Metrics.AVERAGE_INTER_TOKEN_LATENCY)
     avg_steady_itl: Optional[float] = Field(None, alias=Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY)
     avg_pd_handoff_latency: Optional[float] = Field(None, alias=Metrics.AVERAGE_PD_HANDOFF_LATENCY)
     avg_pd_handoff_overhead: Optional[float] = Field(None, alias=Metrics.AVERAGE_PD_HANDOFF_OVERHEAD)

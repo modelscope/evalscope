@@ -31,7 +31,7 @@ _INPUT_TOKEN_AVERAGE = ('avg_input_tokens', 'Avg Input Tokens / Request', Metric
 _OUTPUT_TOKEN_AVERAGE = ('avg_output_tokens', 'Avg Output Tokens / Request', Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST)
 _TOKEN_AVERAGE_KEYS = (_INPUT_TOKEN_AVERAGE[0], _OUTPUT_TOKEN_AVERAGE[0])
 _ITL_AVERAGE = ('avg_itl', 'Avg ITL(ms)', Metrics.AVERAGE_INTER_TOKEN_LATENCY)
-_DECODE_THROUGHPUT = ('decode_throughput', 'Decode (tok/s)', PercentileMetrics.DECODE_THROUGHPUT)
+_DECODE_THROUGHPUT = ('decode_throughput', 'Decode (tok/s) @ Avg TPOT', PercentileMetrics.DECODE_THROUGHPUT)
 _EMBEDDING_METRIC_COLUMNS = [
     ('input_token_throughput', 'Avg Inp.TPS', Metrics.INPUT_TOKEN_THROUGHPUT),
     _INPUT_TOKEN_AVERAGE,
@@ -438,7 +438,10 @@ def build_summary_items(
             ),
             ('Avg TTFT (ms)', _cell(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, s.measured_average('avg_ttft'))),
             ('Avg TPOT (ms)', _cell(Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN, s.avg_tpot)),
-            ('Decode (tok/s)', _cell(PercentileMetrics.DECODE_THROUGHPUT, _decode_tokens_per_second(s.avg_tpot))),
+            (
+                'Decode (tok/s) @ Avg TPOT',
+                _cell(PercentileMetrics.DECODE_THROUGHPUT, _decode_tokens_per_second(s.avg_tpot)),
+            ),
             ('Avg ITL (ms)', _cell(Metrics.AVERAGE_INTER_TOKEN_LATENCY, _measured_itl(s))),
             *(
                 [('Avg Steady ITL (ms)', _cell(Metrics.AVERAGE_STEADY_INTER_TOKEN_LATENCY, s.avg_steady_itl))]

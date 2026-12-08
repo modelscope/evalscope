@@ -330,7 +330,7 @@ class TestPerfArchive(unittest.TestCase):
         columns = {column['key']: column for column in body['summary_columns']}
         self.assertIn('avg_itl', columns)
         self.assertIn('decode_throughput', columns)
-        self.assertEqual(columns['decode_throughput']['label'], 'Decode (tok/s)')
+        self.assertEqual(columns['decode_throughput']['label'], 'Decode (tok/s) @ Avg TPOT')
         self.assertEqual(columns['decode_throughput']['semantics']['semantic_id'], 'perf.throughput.tokens_per_second')
         self.assertEqual(columns['avg_itl']['semantics']['semantic_id'], 'perf.latency.milliseconds')
         values = body['summary_rows'][0]['values']

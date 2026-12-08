@@ -509,13 +509,13 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
 
         items = build_summary_items(_make_summary(concurrency=2, avg_tpot=20.0), is_embedding_flag=False)
         values = {item['key']: item['value'] for item in items}
-        self.assertEqual(values['Decode (tok/s)'], '50')
+        self.assertEqual(values['Decode (tok/s) @ Avg TPOT'], '50')
         # Missing TPOT (non-stream or legacy runs) renders as missing, not zero.
         values = {
             item['key']: item['value']
             for item in build_summary_items(_make_summary(concurrency=2, avg_tpot=None), is_embedding_flag=False)
         }
-        self.assertEqual(values['Decode (tok/s)'], '—')
+        self.assertEqual(values['Decode (tok/s) @ Avg TPOT'], '—')
         # A legacy summary without the ITL key must not render the 0.0 default.
         values = {item['key']: item['value'] for item in build_summary_items(
             _make_legacy_summary(), is_embedding_flag=False
