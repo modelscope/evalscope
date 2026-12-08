@@ -223,16 +223,27 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
     return None
 
 
-def _is_label_word(word: str, allowed_options: set[str]) -> bool:
+def _is_exact_label(word: str, allowed_options: set[str]) -> bool:
+    """Token that is exactly one option label, or a run-together multi-label ('BD').
+
+    Case-sensitive: a whole multi-character label (a digit label past 26 choices,
+    e.g. '10') matches exactly; an upper-case run-together multi-label matches as a
+    subset ('BD'). Keeping the original case stops a lower-case justification word
+    ('if', 'be') from being read as several labels over a wide alphabet.
+    """
     if len(word) == 1:
-        # A single label names the same choice in either case ('b' == 'B'); digit
-        # labels past 26 choices are unaffected by upper().
-        return word.upper() in allowed_options
-    # A run-together multi-label ('BD') keeps the original case: making it
-    # case-insensitive would read a lower-case justification word ('if', 'be')
-    # as several labels whenever its letters are also option letters (choices
-    # A-J), discarding the valid answer before the prose.
-    return set(word).issubset(allowed_options)
+        return word in allowed_options
+    return word in allowed_options or set(word).issubset(allowed_options)
+
+
+def _is_lowercase_single_label(word: str, allowed_options: set[str]) -> bool:
+    """A single lower-case letter that names an upper-case option ('b' -> 'B')."""
+    return len(word) == 1 and word not in allowed_options and word.upper() in allowed_options
+
+
+def _is_any_label(word: str, allowed_options: set[str]) -> bool:
+    """An exact label or a lower-case single label; the two are mutually exclusive."""
+    return _is_exact_label(word, allowed_options) or _is_lowercase_single_label(word, allowed_options)
 
 
 def _label_prefix(capture: str, allowed_options: set[str]) -> str:
@@ -248,13 +259,29 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     end = 0
     for i, token in enumerate(tokens):
         word = token.group(0)
-        if _is_label_word(word, allowed_options):
+        if _is_lowercase_single_label(word, allowed_options):
+            # A lower-case single letter is an article or determiner as often as it
+            # is a label, so it only counts where prose would not fit: at the start
+            # of the run, at its end, or ahead of another label or a connector
+            # ('b and d'). 'ANSWER: B, a reasonable choice' therefore stops at 'B'
+            # instead of swallowing 'a'.
+            next_word = tokens[i + 1].group(0) if i + 1 < len(tokens) else None
+            if (
+                i == 0
+                or next_word is None
+                or _is_any_label(next_word, allowed_options)
+                or (next_word.lower() in _LABEL_CONNECTORS)
+            ):
+                end = token.end()
+                continue
+            break
+        if _is_exact_label(word, allowed_options):
             end = token.end()
             continue
         # Skip a connector only when another label follows it, so prose such as
         # 'B, not C' or 'B and that is why' cannot swallow later labels.
         follows_label = end > 0
-        precedes_label = i + 1 < len(tokens) and _is_label_word(tokens[i + 1].group(0), allowed_options)
+        precedes_label = i + 1 < len(tokens) and _is_any_label(tokens[i + 1].group(0), allowed_options)
         if follows_label and precedes_label and word.lower() in _LABEL_CONNECTORS:
             continue
         break

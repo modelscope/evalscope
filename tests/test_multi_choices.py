@@ -612,3 +612,47 @@ def test_lowercase_label_at_full_alphabet_width() -> None:
         output=ModelOutput.from_content(model='mock', content='ANSWER: b'),
     )
     assert parse_answers(state) == {'B'}
+
+
+def test_multi_character_digit_label_over_many_choices() -> None:
+    """With >35 choices the labels are multi-character digits ('10'); they match exactly.
+
+    Comma-separated multi-digits ('10, 11') also resolve; a space-separated pair
+    ('10 11') does not, because the labels run together into '1011' whose digit set
+    includes '0', which is never an option. That is a pre-existing shape, not
+    specific to case.
+    """
+    choices = [f'c{i}' for i in range(77)]  # answer_character: A..Z, then 1, 2, ..., 51
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='A'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: 10'),
+    )
+    assert parse_answers(state) == {'10'}
+
+
+def test_lowercase_single_article_is_prose_not_a_label() -> None:
+    """A lower-case 'a' / 'i' inside prose must not extend the label run.
+
+    The rule is positional: a lower-case single letter counts only as the first
+    token, as the last token, or ahead of another label / connector (so
+    ``ANSWER: b``, ``ANSWER: b and d`` resolve). This keeps ``ANSWER: i think …``
+    where 'i' is the very first token reading 'i' as a label — inherent to the
+    rule and the same trade-off the parser already makes for ``ANSWER: b, because``.
+    """
+    # choices A-D: 'a' would be a valid option letter.
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, a reasonable choice.'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
+    # choices A-J: 'i' would be a valid option letter.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, i think so'),
+    )
+    assert parse_answers(state) == {'B'}
