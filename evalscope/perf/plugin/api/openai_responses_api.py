@@ -181,7 +181,11 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                     output.is_stream = is_stream_body(body)
                     return output
 
-                if payload.get('status') == 'failed':
+                if (
+                    payload.get('status') == 'failed'
+                    or payload.get('error') is not None
+                    or payload.get('object') == 'error'
+                ):
                     output.error = json.dumps(payload, ensure_ascii=False)
                 output.generated_text = response_text_from_dict(payload)
                 usage = response_usage_from_dict(payload)

@@ -45,7 +45,13 @@ def provider() -> Iterator[str]:
                 body = b'<html>Upstream unavailable</html>'
                 content_type = 'text/html'
             elif mode == 'json':
-                body = json.dumps(response).encode()
+                if status == 'error_field':
+                    payload = {'error': {'code': 'server_error', 'message': 'upstream failed'}}
+                elif status == 'error_object':
+                    payload = {'object': 'error', 'message': 'upstream failed', 'code': 500}
+                else:
+                    payload = response
+                body = json.dumps(payload).encode()
                 content_type = 'application/json'
             else:
                 terminal = (
@@ -111,6 +117,24 @@ def test_html_response_is_counted_as_failure(provider: str) -> None:
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
     assert '<html>Upstream unavailable</html>' in output.error
+
+
+@pytest.mark.parametrize('model', ['json:error_field', 'json:error_object'])
+def test_json_error_envelope_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert output.is_stream is False
+    assert 'upstream failed' in output.error
+    assert output.response_messages
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert accumulator.total_completion_tokens == 0
 
 
 @pytest.mark.parametrize('model', ['json:failed', 'sse:error', 'sse:failed'])
