@@ -30,19 +30,17 @@ def parse_tool_call(id: str, function: str, arguments: str, tools: Optional[List
 
     # if the arguments is a dict, then handle it with a plain json.loads
     arguments = arguments.strip()
-    if not arguments:
-        # A call without arguments (sent as "" or streamed with no argument deltas) takes none;
-        # the YAML fallback below would turn it into {first_parameter: None}.
-        pass
-    elif arguments.startswith('{'):
+    if arguments.startswith('{'):
         try:
             arguments_dict = json.loads(arguments)
         except json.JSONDecodeError as ex:
             report_parse_error(ex)
 
     # otherwise parse it as yaml (which will pickup unquoted strings, numbers, and true/false)
-    # and then create a dict that maps it to the first function argument
-    elif function and tools:
+    # and then create a dict that maps it to the first function argument.
+    # An empty string means the call takes no arguments (sent as "" or streamed with no argument
+    # deltas); the yaml fallback would turn it into {first_parameter: None}.
+    elif arguments and function and tools:
         tool_info = next(
             (tool for tool in tools if tool.name == function and len(tool.parameters.properties) > 0),
             None,
