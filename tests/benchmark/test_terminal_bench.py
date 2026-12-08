@@ -35,28 +35,64 @@ def harbor_dataset(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
             calls.append(kwargs)
 
         async def get_task_configs(self) -> list[TaskConfigDouble]:
-            revision = self.options.get('ref') or 'latest'
-            tasks = [
-                TaskConfigDouble(
-                    name=f'terminal-bench/{name}',
-                    ref=f'sha256:{revision}-{name}',
-                    source=self.options['name'],
-                ) for name in ('cpu-task', 'sidecar-task')
-            ]
+            path = self.options.get('path')
+            if path is not None:
+                source = 'local'
+                tasks = [
+                    TaskConfigDouble(
+                        name=child.name,
+                        ref=f'sha256:local-{child.name}',
+                        source=source,
+                    ) for child in sorted(Path(path).iterdir()) if child.is_dir()
+                ]
+            else:
+                source = self.options['name']
+                revision = self.options.get('ref') or 'latest'
+                tasks = [
+                    TaskConfigDouble(
+                        name=f'terminal-bench/{name}',
+                        ref=f'sha256:{revision}-{name}',
+                        source=source,
+                    ) for name in ('cpu-task', 'sidecar-task')
+                ]
             patterns = self.options.get('task_names')
             if patterns:
                 tasks = [task for task in tasks if any(fnmatch(task.name, pattern) for pattern in patterns)]
                 if not tasks:
                     raise ValueError('No tasks matched the filter(s)')
+            excluded = self.options.get('exclude_task_names')
+            if excluded:
+                tasks = [task for task in tasks if not any(fnmatch(task.name, pattern) for pattern in excluded)]
             return tasks
 
     module = ModuleType('harbor.models.job.config')
     module.DatasetConfig = DatasetConfigDouble
     monkeypatch.setitem(sys.modules, module.__name__, module)
     monkeypatch.setattr(terminal_bench_adapter, 'check_import', lambda *args, **kwargs: True)
-    monkeypatch.setattr(terminal_bench_adapter, 'version', lambda package: '0.14.0')
+    monkeypatch.setattr(terminal_bench_adapter, 'version', lambda package: '0.28.0')
     monkeypatch.setattr(terminal_bench_adapter, '_validate_environment_requirements', lambda environment: None)
     return calls
+
+
+@pytest.fixture
+def modelscope_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, list[dict[str, Any]]]:
+    root = tmp_path / 'snapshot'
+    for name in ('cpu-task', 'sidecar-task', 'gpu-task'):
+        task_dir = root / 'tasks' / name
+        task_dir.mkdir(parents=True)
+        (task_dir / 'task.toml').write_text(f'[task]\nname = "terminal-bench/{name}"\n')
+    hub_calls: list[dict[str, Any]] = []
+
+    class DatasetHubDouble:
+
+        def __init__(self, **kwargs: Any) -> None:
+            hub_calls.append(kwargs)
+
+        def download_snapshot(self) -> str:
+            return str(root)
+
+    monkeypatch.setattr(terminal_bench_adapter, 'DatasetHub', DatasetHubDouble)
+    return root, hub_calls
 
 
 @pytest.mark.parametrize(
@@ -143,6 +179,162 @@ def test_terminal_bench_v4_accepts_supported_harbor(
 
     assert adapter.name == 'terminal_bench_v4'
     assert harbor_dataset == []
+
+
+def test_terminal_bench_v4_1_loads_modelscope_snapshot_into_local_dataset(
+    harbor_dataset: list[dict[str, Any]], modelscope_snapshot: tuple[Path, list[dict[str, Any]]]
+) -> None:
+    root, hub_calls = modelscope_snapshot
+    adapter = get_benchmark(
+        'terminal_bench_v4_1',
+        config=TaskConfig(datasets=['terminal_bench_v4_1'], model='mock', eval_type='mock_llm'),
+    )
+
+    dataset = adapter.load_dataset()['test']
+
+    assert hub_calls[0]['data_id_or_path'] == 'evalscope/terminal-bench'
+    assert hub_calls[0]['revision'] == 'v4.1.0'
+    assert harbor_dataset[0]['path'] == root / 'tasks'
+    assert len(dataset) == 3
+    assert {sample.metadata['name'] for sample in dataset} == {'cpu-task', 'sidecar-task', 'gpu-task'}
+
+
+def test_terminal_bench_v4_1_excludes_task_names(
+    harbor_dataset: list[dict[str, Any]], modelscope_snapshot: tuple[Path, list[dict[str, Any]]]
+) -> None:
+    config = TaskConfig(
+        datasets=['terminal_bench_v4_1'],
+        model='mock',
+        eval_type='mock_llm',
+        dataset_args={'terminal_bench_v4_1': {'extra_params': {'exclude_task_names': ['gpu-*']}}},
+    )
+    adapter = get_benchmark('terminal_bench_v4_1', config=config)
+
+    dataset = adapter.load_dataset()['test']
+
+    assert harbor_dataset[0]['exclude_task_names'] == ['gpu-*']
+    assert {sample.metadata['name'] for sample in dataset} == {'cpu-task', 'sidecar-task'}
+
+
+def test_terminal_bench_v4_1_requires_tasks_directory(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    empty_root = tmp_path / 'empty'
+    empty_root.mkdir()
+
+    class DatasetHubDouble:
+
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def download_snapshot(self) -> str:
+            return str(empty_root)
+
+    monkeypatch.setattr(terminal_bench_adapter, 'DatasetHub', DatasetHubDouble)
+    adapter = get_benchmark(
+        'terminal_bench_v4_1',
+        config=TaskConfig(datasets=['terminal_bench_v4_1'], model='mock', eval_type='mock_llm'),
+    )
+
+    with pytest.raises(FileNotFoundError, match='tasks directory'):
+        adapter.load_dataset()
+
+
+@pytest.mark.parametrize('harbor_version', ['0.27.1', '1.0.0'])
+def test_terminal_bench_v4_1_rejects_unsupported_harbor_before_dataset_io(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, harbor_version: str
+) -> None:
+    monkeypatch.setattr(terminal_bench_adapter, 'version', lambda package: harbor_version)
+
+    with pytest.raises(ImportError, match=r'Harbor>=0\.28\.0,<1\.0\.0') as error:
+        get_benchmark('terminal_bench_v4_1')
+
+    assert f'found {harbor_version}' in str(error.value)
+    assert harbor_dataset == []
+
+
+def test_terminal_bench_environment_kwargs_reach_harbor_environment_config(
+    harbor_dataset: list[dict[str, Any]], modelscope_snapshot: tuple[Path, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, Any]] = []
+
+    class ConfigDouble(BaseModel):
+        pass
+
+    class EnvironmentConfigDouble(BaseModel):
+        type: str
+        kwargs: dict = {}
+
+    class TaskConfigDouble(BaseModel):
+        name: str
+        ref: str
+
+    class TrialConfigDouble(BaseModel):
+        task: BaseModel
+        trials_dir: Path
+        agent: BaseModel
+        verifier: BaseModel
+        environment: BaseModel
+
+    class TrialDouble:
+
+        @classmethod
+        async def create(cls, config: TrialConfigDouble) -> 'TrialDouble':
+            captured.append(config.environment.model_dump())
+            trial = cls()
+            trial.agent = SimpleNamespace(_llm=None)
+            return trial
+
+        async def run(self) -> Any:
+            return SimpleNamespace(
+                model_dump=lambda **kwargs: {
+                    'trial_uri': TRIAL_URI,
+                    'verifier_result': {
+                        'rewards': {
+                            'reward': 1
+                        }
+                    },
+                }
+            )
+
+    config_module = ModuleType('harbor.models.trial.config')
+    config_module.AgentConfig = ConfigDouble
+    config_module.EnvironmentConfig = EnvironmentConfigDouble
+    config_module.VerifierConfig = ConfigDouble
+    config_module.TaskConfig = TaskConfigDouble
+    config_module.TrialConfig = TrialConfigDouble
+    trial_module = ModuleType('harbor.trial.trial')
+    trial_module.Trial = TrialDouble
+    utils_module = ModuleType('evalscope.benchmarks.terminal_bench.utils')
+    utils_module.HarborLLM = ConfigDouble
+    for module in (config_module, trial_module, utils_module):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    config = TaskConfig(
+        datasets=['terminal_bench_v4_1'],
+        model='mock',
+        eval_type='mock_llm',
+        dataset_args={
+            'terminal_bench_v4_1': {
+                'extra_params': {
+                    'agent_name': 'oracle',
+                    'environment_kwargs': {
+                        'kwargs': {
+                            'docker_host': True
+                        }
+                    },
+                }
+            }
+        },
+    )
+    adapter = get_benchmark('terminal_bench_v4_1', config=config)
+    sample = adapter.load_dataset()['test'][0]
+
+    adapter._on_inference(SimpleNamespace(name='mock'), sample)
+
+    assert captured[0]['type'] == 'docker'
+    assert captured[0]['kwargs'] == {'docker_host': True}
 
 
 @pytest.mark.parametrize('failed_trial', [False, True])
