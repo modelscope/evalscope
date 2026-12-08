@@ -94,9 +94,7 @@ def _task(task_id: str, question: str, expect_count: int) -> dict[str, Any]:
             'expect': expect_count,
         }],
         'exec': {
-            'type': 'agent_api', 'protocol': 'rest_steps',
             'agent_url_env': 'EVAL_AGENT_URL', 'trace': {'mode': 'auto'},
-            'session': {'id_from': 'sample_id'},
         },
         'pass_threshold': 0.6,
         'source_refs': [], 'origin': 'fact', 'materials': [], 'metadata': {},

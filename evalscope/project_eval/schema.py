@@ -72,28 +72,6 @@ class CheckSpec(BaseModel):
         return self
 
 
-class HttpRequestSpec(BaseModel):
-    """Request envelope for `exec.type='http'` tasks."""
-
-    model_config = ConfigDict(extra='forbid', populate_by_name=True)
-
-    method: str = 'POST'
-    path: str = ''
-    json_body: dict[str, Any] = Field(default_factory=dict, alias='json')
-
-
-class SessionConfig(BaseModel):
-    """Business session key contract.
-
-    `sample_id` is the JSONL task `id`, which is also the key the business agent
-    uses for its audit/state.
-    """
-
-    model_config = ConfigDict(extra='forbid')
-
-    id_from: Literal['sample_id'] = 'sample_id'
-
-
 class MessageSpec(BaseModel):
     """One user turn of an optional multi-turn script."""
 
@@ -120,20 +98,9 @@ class ExecSpec(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    type: Literal['agent_api', 'http'] = 'agent_api'
-    protocol: Literal['rest_steps', 'openai_compat'] = 'rest_steps'
     agent_url_env: str = 'EVAL_AGENT_URL'
-    base_url_env: str = 'EVAL_AGENT_URL'
     reset_url: str = ''
-    request: HttpRequestSpec = Field(default_factory=HttpRequestSpec)
     trace: TraceConfig = Field(default_factory=TraceConfig)
-    session: SessionConfig = Field(default_factory=SessionConfig)
-
-    @model_validator(mode='after')
-    def _validate_request(self) -> 'ExecSpec':
-        if self.type == 'http' and not self.request.path:
-            raise ValueError('http exec requires request.path')
-        return self
 
 
 class ProjectEvalRunConfig(BaseModel):
@@ -155,7 +122,6 @@ class Material(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     path: str = Field(min_length=1)
-    sha256: str = Field(default='', pattern=r'^(?:[0-9a-f]{64})?$')
 
 
 class EvalTask(BaseModel):
@@ -196,28 +162,6 @@ class EvalTask(BaseModel):
         return self
 
 
-def load_eval_set(path: str | Path) -> list[EvalTask]:
-    """Load and validate a JSONL eval set, rejecting duplicate ids."""
-    source = Path(path)
-    tasks: list[EvalTask] = []
-    seen: set[str] = set()
-    for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            data = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f'{source}:{line_number}: invalid JSON: {exc}') from exc
-        task = EvalTask.model_validate(data)
-        if task.id in seen:
-            raise ValueError(f'duplicate task id: {task.id}')
-        seen.add(task.id)
-        tasks.append(task)
-    if not tasks:
-        raise ValueError(f'eval set is empty: {source}')
-    return tasks
-
-
 __all__ = [
     'AGENT_CAPABILITY_KEY',
     'AGENT_STATE_KEY',
@@ -225,14 +169,11 @@ __all__ = [
     'CheckSpec',
     'EvalTask',
     'ExecSpec',
-    'HttpRequestSpec',
     'Material',
     'MessageSpec',
     'ProjectEvalRunConfig',
     'RUNTIME_CHECKS_KEY',
     'RUN_ID_KEY',
     'RubricCriterion',
-    'SessionConfig',
     'TraceConfig',
-    'load_eval_set',
 ]

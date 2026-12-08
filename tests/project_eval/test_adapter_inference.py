@@ -7,7 +7,7 @@ import pytest
 
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.evaluator import InferenceResult
-from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentStep, AgentTurn, HttpTaskClient
+from evalscope.benchmarks.project_eval.agent_clients import AgentProtocolError, AgentStep, AgentTurn
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter
 from evalscope.config import TaskConfig
 from evalscope.project_eval.checks import CheckResult
@@ -25,7 +25,7 @@ CHECKED_ROW: dict[str, Any] = {
         'evidence_requirement': 'outcome',
     }],
     'checks': [{'id': 'j-1', 'type': 'file_exists', 'path': 'state.json'}],
-    'exec': {'type': 'agent_api', 'protocol': 'rest_steps', 'trace': {'mode': 'auto'}},
+    'exec': {'trace': {'mode': 'auto'}},
 }
 
 ROW: dict[str, Any] = {
@@ -42,11 +42,8 @@ ROW: dict[str, Any] = {
     }],
     'checks': [],
     'exec': {
-        'type': 'agent_api',
-        'protocol': 'rest_steps',
         'agent_url_env': 'EVAL_AGENT_URL',
         'trace': {'mode': 'auto'},
-        'session': {'id_from': 'sample_id'},
     },
     'source_refs': [],
     'origin': 'fact',
@@ -134,29 +131,6 @@ def test_messages_override_question() -> None:
     assert [message.content for message in sample.input] == ['第一轮', '确认']
 
 
-def test_http_exec_uses_task_client() -> None:
-    row = {
-        **ROW,
-        'exec': {
-            'type': 'http',
-            'base_url_env': 'EVAL_AGENT_URL',
-            'request': {'method': 'POST', 'path': '/release', 'json': {'id': 'doc-1'}},
-            'trace': {'mode': 'none'},
-            'session': {'id_from': 'sample_id'},
-        },
-    }
-    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
-    adapter._client_for = lambda sample: HttpTaskClient(
-        'http://agent',
-        transport=lambda method, url, body, timeout: {'reply': 'published', 'status': 'published'},
-    )
-    sample = adapter.record_to_sample(row)
-    result = adapter._on_inference(None, sample)
-    assert result.output.completion == 'published'
-    assert sample.metadata['agent_state'] == {'reply': 'published', 'status': 'published'}
-    assert 'run_id' not in sample.metadata
-    assert result.trace.events[0].payload['trace_available'] is False
-
 
 def test_reset_url_is_called_before_inference(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, int]] = []
@@ -203,28 +177,6 @@ def test_harness_without_check_results_does_not_read_live_state() -> None:
     assert [result['status'] for result in saved] == ['unavailable']
     assert 'harness returned no check results' in saved[0]['error']
 
-
-def test_direct_http_task_also_reports_missing_evidence() -> None:
-    """Direct HTTP has no harness, so its declared checks stay uncollected rather than live-read."""
-    adapter = ProjectEvalAdapter(benchmark_meta=META, task_config=None)
-    adapter._client_for = lambda sample: HttpTaskClient(
-        'http://agent',
-        transport=lambda method, url, body, timeout: {'reply': 'done', 'status': 'done'},
-    )
-    sample = adapter.record_to_sample({
-        **ROW,
-        'checks': [{'id': 'f-1', 'type': 'file_exists', 'path': 'state.json'}],
-        'exec': {
-            'type': 'http',
-            'base_url_env': 'EVAL_AGENT_URL',
-            'request': {'method': 'POST', 'path': '/release', 'json': {'id': 'doc-1'}},
-            'trace': {'mode': 'none'},
-            'session': {'id_from': 'sample_id'},
-        },
-    })
-    adapter._on_inference(None, sample)
-    saved = sample.metadata['runtime_checks']
-    assert [result['status'] for result in saved] == ['unavailable']
 
 
 def test_http_only_checks_need_no_local_state_root() -> None:

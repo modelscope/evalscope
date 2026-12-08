@@ -9,7 +9,7 @@ import requests
 from pydantic import BaseModel, ConfigDict, Field
 
 from evalscope.project_eval.checks import CheckResult
-from evalscope.project_eval.schema import EvalTask, ExecSpec, HttpRequestSpec
+from evalscope.project_eval.schema import EvalTask, ExecSpec
 
 
 class AgentProtocolError(RuntimeError):
@@ -198,80 +198,6 @@ class RestStepsClient:
         )
 
 
-class OpenAICompatClient:
-    """OpenAI-compatible endpoint: final answer only, no tool-level trace."""
-
-    def __init__(
-        self,
-        base_url: str,
-        model: str,
-        api_key: str = 'EMPTY',
-        timeout: float = 60.0,
-        transport: Transport | None = None,
-    ) -> None:
-        self.base_url = base_url.rstrip('/')
-        self.model = model
-        self.api_key = api_key
-        self.timeout = timeout
-        self.transport = transport or self._post
-
-    def _post(self, url: str, payload: dict[str, Any], timeout: float) -> Any:
-        return _json_request('POST', url, payload, timeout, headers={'Authorization': f'Bearer {self.api_key}'})
-
-    def chat(self, task: EvalTask, session_id: str, run_id: str | None = None) -> AgentTurn:
-        data = self.transport(
-            f'{self.base_url}/chat/completions',
-            {'model': self.model, 'messages': _messages(task)},
-            self.timeout,
-        )
-        try:
-            reply = data['choices'][0]['message']['content']
-        except (KeyError, IndexError, TypeError) as exc:
-            raise AgentProtocolError('missing reply: expected choices[0].message.content') from exc
-        usage = data.get('usage') if isinstance(data.get('usage'), dict) else {}
-        return AgentTurn(
-            reply=str(reply or ''),
-            steps=[],
-            trace_id=None,
-            state={},
-            usage={
-                'input_tokens': as_int(usage.get('prompt_tokens')),
-                'output_tokens': as_int(usage.get('completion_tokens')),
-                'total_tokens': as_int(usage.get('total_tokens')),
-            },
-            trace_available=False,
-        )
-
-
-class HttpTaskClient:
-    """Direct HTTP task: call the business endpoint and treat its body as state."""
-
-    def __init__(self, base_url: str, timeout: float = 60.0, transport: Transport | None = None) -> None:
-        self.base_url = base_url.rstrip('/')
-        self.timeout = timeout
-        self.transport = transport or self._request
-
-    def _request(self, method: str, url: str, json_body: dict[str, Any], timeout: float) -> Any:
-        return _json_request(method, url, json_body, timeout)
-
-    def call(self, request: HttpRequestSpec) -> AgentTurn:
-        method = request.method.upper()
-        path = request.path
-        body = request.json_body
-        data = self.transport(method, f'{self.base_url}{path}', body, self.timeout)
-        if not isinstance(data, dict):
-            raise AgentProtocolError('HTTP task reply must be a JSON object')
-        reply = data.get('reply') or data.get('message') or ''
-        return AgentTurn(
-            reply=str(reply),
-            steps=[],
-            trace_id=None,
-            state=data,
-            usage={},
-            trace_available=False,
-        )
-
-
 def detect_capability(turn: AgentTurn) -> Literal['L2', 'L1', 'L0']:
     """Classify the delivered trace as inline (L2), id-only (L1) or answer-only (L0)."""
     if turn.steps:
@@ -281,20 +207,9 @@ def detect_capability(turn: AgentTurn) -> Literal['L2', 'L1', 'L0']:
     return 'L0'
 
 
-def build_client(
-    exec_spec: ExecSpec,
-    *,
-    base_url: str,
-    model: str = '',
-    api_key: str = 'EMPTY',
-    transport: Transport | None = None,
-) -> AgentClient | HttpTaskClient:
+def build_client(exec_spec: ExecSpec, *, base_url: str, transport: Transport | None = None) -> AgentClient:
     """Build the client for one task's exec envelope."""
-    if exec_spec.type == 'http':
-        return HttpTaskClient(base_url, transport=transport)
-    if exec_spec.protocol == 'rest_steps':
-        return RestStepsClient(base_url, transport=transport)
-    return OpenAICompatClient(base_url, model, api_key, transport=transport)
+    return RestStepsClient(base_url, transport=transport)
 
 
 __all__ = [
@@ -302,8 +217,6 @@ __all__ = [
     'AgentProtocolError',
     'AgentStep',
     'AgentTurn',
-    'HttpTaskClient',
-    'OpenAICompatClient',
     'RestStepsClient',
     'as_int',
     'build_client',

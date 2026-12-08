@@ -105,11 +105,8 @@ def _task(
             'expect': balance_expect,
         }],
         'exec': {
-            'type': 'agent_api',
-            'protocol': 'rest_steps',
             'agent_url_env': 'EVAL_AGENT_URL',
             'trace': {'mode': trace_mode},
-            'session': {'id_from': 'sample_id'},
         },
         'source_refs': [],
         'origin': 'fact',
@@ -374,8 +371,6 @@ def test_missing_required_process_evidence_leaves_sample_out_of_pass_rate(tmp_pa
     # Only the fully evidenced sample may enter the pass rate, and it passed.
     assert scores['task_pass'] == (1.0, 1)
     assert scores['rubric_score'] == (1.0, 1)
-    # Coverage still reports the unresolved sample: (1.0 + 0.5) / 2.
-    assert scores['evidence_coverage'] == (0.75, 2)
 
     reviews = list((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
     review_text = '\n'.join(path.read_text(encoding='utf-8') for path in reviews)
@@ -425,7 +420,6 @@ def test_unavailable_required_outcome_is_excluded_from_pass_rate(tmp_path: Path)
     scores = _metric_scores(tmp_path)
     assert scores['task_pass'] == (1.0, 1)
     assert scores['rubric_score'] == (1.0, 1)
-    assert scores['evidence_coverage'] == (0.5, 2)
 
     reviews = list((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
     review_text = '\n'.join(path.read_text(encoding='utf-8') for path in reviews)

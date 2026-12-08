@@ -37,11 +37,8 @@ ROW: dict[str, Any] = {
         'expect': 200000,
     }],
     'exec': {
-        'type': 'agent_api',
-        'protocol': 'rest_steps',
         'agent_url_env': 'EVAL_AGENT_URL',
         'trace': {'mode': 'auto'},
-        'session': {'id_from': 'sample_id'},
     },
     'metadata': {},
 }
@@ -92,7 +89,6 @@ def test_failed_must_pass_check_short_circuits(tmp_path: Path) -> None:
     definition = adapter.judge_definition(ctx)
     assert definition.immediate_score is not None
     assert definition.immediate_score.value['task_pass'] == 0.0
-    assert definition.immediate_score.value['evidence_coverage'] == 1.0
     assert 'must_pass' in definition.skip_reason
 
 
@@ -208,7 +204,6 @@ def test_process_criterion_is_not_evaluable_without_trace(tmp_path: Path) -> Non
     reduced = definition.reduce([
         CaseVerdict(case_id='c1', value=RubricVerdict(criteria_met=True)),
     ], ctx)
-    assert reduced.value['evidence_coverage'] == 0.5
     assert reduced.metadata['not_evaluable'] == ['c2']
     assert any(
         verdict['criterion_id'] == 'c2' and verdict.get('not_evaluable') is True
@@ -229,7 +224,6 @@ def test_must_pass_process_without_trace_is_excluded_from_pass_rate(tmp_path: Pa
     assert score.status is ScoreStatus.EXCLUDED
     assert 'task_pass' not in score.value
     assert 'rubric_score' not in score.value
-    assert score.value['evidence_coverage'] == 0.5
     assert score.metadata['needs_review'] is True
     assert score.metadata['not_evaluable'] == ['c2']
 
@@ -429,7 +423,7 @@ def test_unavailable_required_outcome_check_is_excluded(tmp_path: Path) -> None:
     assert definition.immediate_score is not None
     assert definition.immediate_score.status == ScoreStatus.EXCLUDED
     assert definition.immediate_score.metadata['needs_review'] is True
-    assert definition.immediate_score.value == {'evidence_coverage': 0.0}
+    assert definition.immediate_score.value == {}
     assert definition.immediate_score.metadata['not_evaluable'] == ['c1']
     assert 'task_pass' not in definition.immediate_score.value
 
@@ -446,7 +440,7 @@ def test_required_outcome_without_checks_is_excluded(tmp_path: Path) -> None:
     assert definition.immediate_score is not None
     assert definition.immediate_score.status == ScoreStatus.EXCLUDED
     assert definition.immediate_score.metadata['needs_review'] is True
-    assert definition.immediate_score.value == {'evidence_coverage': 0.0}
+    assert definition.immediate_score.value == {}
     assert 'task_pass' not in definition.immediate_score.value
 
 
@@ -494,3 +488,29 @@ def test_review_cache_rejects_legacy_review_after_checks_are_removed(tmp_path: P
         'sample_metadata': {'runtime_checks': [{'check_id': 'j-1', 'status': 'passed'}]},
     })
     assert adapter.is_review_cache_valid(ctx.task_state, legacy) is False
+
+
+def test_optional_outcome_without_evidence_is_still_excluded(tmp_path: Path) -> None:
+    """Evidence is a property of the evidence, not of the generator's must_pass flag.
+
+    A rubric whose criteria are all optional (``must_pass=False``, the default) must not
+    score a pass when every declared check reports ``unavailable``.
+    """
+    adapter, ctx = context(tmp_path, 200000)
+    saved = list(ctx.task_state.metadata['runtime_checks'])
+    saved[0] = {**saved[0], 'status': 'unavailable', 'error': 'state locked'}
+    ctx.task_state.metadata['runtime_checks'] = saved
+    # Drop must_pass from the only criterion, leaving the default False.
+    task = adapter._fresh_task(ctx.task_state.metadata)
+    optional = task.model_copy(
+        update={'rubric': [criterion.model_copy(update={'must_pass': False}) for criterion in task.rubric]}
+    )
+    adapter._remember_task(optional)
+    ctx.task_state.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(optional)
+
+    definition = adapter.judge_definition(ctx)
+    assert definition.immediate_score is not None
+    assert definition.immediate_score.status is ScoreStatus.EXCLUDED
+    assert 'task_pass' not in definition.immediate_score.value
+    assert 'rubric_score' not in definition.immediate_score.value
+    assert definition.immediate_score.metadata['not_evaluable'] == ['c1']

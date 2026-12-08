@@ -19,9 +19,9 @@
 
 ## 评测说明
 
-- 指标：task_pass、rubric_score、evidence_coverage；task_pass 为主指标。
+- 指标：task_pass、rubric_score；task_pass 为主指标。
 - 检查只读；带 must-pass outcome criterion 的任务，任意检查失败即失败。
-- 有本地检查（file、JSON、SQLite）时必须配置 `project_root`；只有远程 HTTP 检查时不需要。远程状态 API 需要显式 `check_url_prefixes`。
+- 检查由 harness 执行；EvalScope 不读取本地业务状态。
 - `trace.mode=inline` 要求内联 steps；全 process rubric 且无 trace 的样本不计入指标并标记 `needs_review`。
 
 ## 属性
@@ -32,7 +32,7 @@
 | **数据集 ID** | `project_eval` |
 | **论文** | N/A |
 | **标签** | `Agent` |
-| **指标** | `task_pass`、`rubric_score`、`evidence_coverage` |
+| **指标** | `task_pass`、`rubric_score` |
 | **默认 Shots** | 0-shot |
 | **评测 Split** | `N/A` |
 

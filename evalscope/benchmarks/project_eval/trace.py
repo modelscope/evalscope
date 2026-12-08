@@ -35,7 +35,7 @@ def build_agent_trace(turn: AgentTurn, task: EvalTask) -> AgentTrace:
         step=step,
         type=EventType.RUN_START,
         payload={
-            'protocol': task.exec.protocol,
+            'protocol': 'rest_steps',
             'trace_available': turn.trace_available,
         },
     )

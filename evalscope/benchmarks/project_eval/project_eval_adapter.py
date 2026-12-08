@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import requests
@@ -34,7 +34,6 @@ from evalscope.api.registry import register_benchmark
 from evalscope.benchmarks.project_eval.agent_clients import (
     AgentClient,
     AgentProtocolError,
-    HttpTaskClient,
     build_client,
     detect_capability,
 )
@@ -146,7 +145,7 @@ def _render_judge_prompt(
             '  harness executes them and reports structured results.\n'
             '- Supports L0 and L2 inline trace; process criteria are not evaluable without trace.\n\n'
             '## Evaluation Notes\n'
-            '- Metrics: task_pass, rubric_score and evidence_coverage; task_pass is primary.\n'
+            '- Metrics: task_pass and rubric_score; task_pass is primary.\n'
             '- Checks are read-only and owned by the harness: a failed check fails a task that '
             'carries a must-pass outcome criterion, and missing evidence keeps it out of the pass rate.\n'
             '- `trace.mode=inline` requires inline steps; all-process rubrics without trace are excluded '
@@ -155,7 +154,7 @@ def _render_judge_prompt(
         dataset_id='project_eval',
         subset_list=['default'],
         tags=[Tags.AGENT],
-        metric_list=['task_pass', 'rubric_score', 'evidence_coverage'],
+        metric_list=['task_pass', 'rubric_score'],
         primary_metric=MetricSelector(name='task_pass', aggregation='mean'),
         evaluation_version='v1.0',
     )
@@ -281,17 +280,15 @@ class ProjectEvalAdapter(AgentAdapter):
         raw = self._task_config.dataset_args.get('project_eval') or {}
         return ProjectEvalRunConfig.model_validate(raw)
 
-    def _client_for(self, sample: Sample) -> AgentClient | HttpTaskClient:
+    def _client_for(self, sample: Sample) -> AgentClient:
         task = self._task_from_metadata(sample.metadata)
         spec = task.exec
-        env_name = spec.base_url_env if spec.type == 'http' else spec.agent_url_env
+        env_name = spec.agent_url_env
         base_url = self._run_config().agent_url
         base_url = (base_url or os.environ.get(env_name, '')).strip()
         if not base_url:
             raise AgentProtocolError(f'missing agent URL: set {env_name} or dataset_args.agent_url')
-        model = os.environ.get('EVAL_AGENT_MODEL', 'business-agent')
-        api_key = os.environ.get('EVAL_AGENT_API_KEY', 'EMPTY')
-        return build_client(spec, base_url=base_url, model=model, api_key=api_key)
+        return build_client(spec, base_url=base_url)
 
     @staticmethod
     def _reset_if_configured(task: EvalTask) -> None:
@@ -314,12 +311,7 @@ class ProjectEvalAdapter(AgentAdapter):
         self._reset_if_configured(task)
         client = self._client_for(sample)
         run_id = uuid.uuid4().hex
-        if task.exec.type == 'http':
-            if not isinstance(client, HttpTaskClient):
-                raise AgentProtocolError('http task requires HttpTaskClient')
-            turn = client.call(task.exec.request)
-        else:
-            turn = cast(AgentClient, client).chat(task, session_id=str(sample.metadata['id']), run_id=run_id)
+        turn = client.chat(task, session_id=str(sample.metadata['id']), run_id=run_id)
         if task.exec.trace.mode == 'none':
             turn.steps = []
             turn.trace_id = None
@@ -329,8 +321,7 @@ class ProjectEvalAdapter(AgentAdapter):
         sample.metadata[AGENT_CAPABILITY_KEY] = detect_capability(turn)
         if turn.state:
             sample.metadata[AGENT_STATE_KEY] = turn.state
-        if task.exec.type != 'http':
-            sample.metadata[RUN_ID_KEY] = run_id
+        sample.metadata[RUN_ID_KEY] = run_id
         sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task)
         if turn.check_results is not None:
             if turn.run_id != run_id:
@@ -413,9 +404,10 @@ class ProjectEvalAdapter(AgentAdapter):
         )
         failed_checks = [result for result in checks if result.status == 'failed']
         unavailable_checks = [result for result in checks if result.status == 'unavailable']
-        required_outcome_missing = (
-            has_must_pass_outcome and not failed_checks and (not checks or bool(unavailable_checks))
-        )
+        # Whether the evidence exists is a property of the evidence itself. `must_pass` only
+        # decides severity further down: a required criterion that cannot be evidenced
+        # excludes the sample, an optional one is simply dropped.
+        outcome_evidence_missing = not failed_checks and (not checks or bool(unavailable_checks))
 
         trace_available = self._trace_available(context.task_state.agent_trace)
         evaluable = []
@@ -423,11 +415,10 @@ class ProjectEvalAdapter(AgentAdapter):
         for criterion in task.rubric:
             if criterion.evidence_requirement == 'process' and not trace_available:
                 not_evaluable.append(criterion.id)
-            elif required_outcome_missing and criterion.must_pass and criterion.evidence_requirement == 'outcome':
+            elif criterion.evidence_requirement == 'outcome' and outcome_evidence_missing:
                 not_evaluable.append(criterion.id)
             else:
                 evaluable.append(criterion)
-        coverage = len(evaluable) / len(task.rubric)
         needs_review = any(criterion.must_pass and criterion.id in not_evaluable for criterion in task.rubric)
         base_metadata = {
             'run_id': metadata.get(RUN_ID_KEY),
@@ -438,44 +429,38 @@ class ProjectEvalAdapter(AgentAdapter):
         }
         if failed_checks and has_must_pass_outcome:
             score = Score(
-                value={'task_pass': 0.0, 'rubric_score': 0.0, 'evidence_coverage': coverage},
+                value={'task_pass': 0.0, 'rubric_score': 0.0},
                 explanation=f'must_pass check failed: {failed_checks[0].check_id}',
                 metadata={**base_metadata, 'needs_review': needs_review},
             )
             return JudgeDefinition.skip(score, reason='must_pass check failed')
 
-        if required_outcome_missing:
-            missing = 'no end-state checks' if not checks else f'unavailable check: {unavailable_checks[0].check_id}'
+        if needs_review:
+            # A required criterion without its evidence leaves the sample unresolved. No
+            # task_pass or rubric_score may describe it, so it stays out of the pass rate and
+            # the rubric score until the evidence exists.
+            if not checks:
+                missing = 'no end-state checks'
+            elif unavailable_checks:
+                missing = f'unavailable check: {unavailable_checks[0].check_id}'
+            else:
+                missing = 'required criterion has no evidence'
             score = Score(
-                value={'evidence_coverage': coverage},
+                value={},
                 status=ScoreStatus.EXCLUDED,
-                explanation=f'required outcome evidence is missing ({missing}); sample needs review',
+                explanation=f'required evidence is missing ({missing}); sample needs review',
                 metadata={**base_metadata, 'needs_review': True},
             )
-            return JudgeDefinition.skip(score, reason='required outcome evidence missing')
+            return JudgeDefinition.skip(score, reason='required evidence missing')
 
         if not evaluable:
             score = Score(
                 value={},
                 status=ScoreStatus.EXCLUDED,
-                explanation='no evaluable rubric criteria without trace; sample needs review',
+                explanation='no evaluable rubric criteria; sample needs review',
                 metadata={**base_metadata, 'needs_review': True},
             )
             return JudgeDefinition.skip(score, reason='no evaluable criteria')
-
-        if needs_review:
-            # A required criterion without its evidence leaves the sample unresolved. No
-            # task_pass or rubric_score may describe it, so it stays out of the pass rate and
-            # the rubric score. ``evidence_coverage`` is unaffected by the missing evidence and
-            # is still reported, so the aggregate shows how much of the rubric could be checked;
-            # a non-usable score never yields a per-sample NScore.
-            score = Score(
-                value={'evidence_coverage': coverage},
-                status=ScoreStatus.EXCLUDED,
-                explanation='required evidence is missing; sample needs review and is out of the pass rate',
-                metadata={**base_metadata, 'needs_review': True},
-            )
-            return JudgeDefinition.skip(score, reason='required evidence missing')
 
         cases = [
             JudgeCase(
@@ -561,7 +546,6 @@ class ProjectEvalAdapter(AgentAdapter):
                 value={
                     'task_pass': float(task_pass),
                     'rubric_score': rubric_score,
-                    'evidence_coverage': coverage,
                 },
                 metadata={
                     'rubric_verdicts': verdicts,

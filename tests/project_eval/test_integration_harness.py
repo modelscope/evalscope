@@ -115,11 +115,8 @@ def _task(task_id: str) -> dict[str, Any]:
             'expect': 1,
         }],
         'exec': {
-            'type': 'agent_api',
-            'protocol': 'rest_steps',
             'agent_url_env': 'EVAL_AGENT_URL',
             'trace': {'mode': 'none'},
-            'session': {'id_from': 'sample_id'},
         },
         'metadata': {},
     }

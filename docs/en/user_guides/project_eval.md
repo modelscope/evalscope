@@ -47,7 +47,7 @@ configure: the harness owns the state and the checks that read it.
 
 ### 2. Agent call
 
-For `exec.type: agent_api`, EvalScope calls:
+EvalScope calls the business Agent's REST endpoint:
 
 ```http
 POST {agent_url}/v1/eval/chat
@@ -59,11 +59,7 @@ Content-Type: application/json
 The response needs a string `reply`; `steps` / `tool_calls` optionally carry
 inline tool calls. A non-empty `system` is sent on every REST request. For a
 single-turn task the `message` is the question; when `messages` is present,
-each user turn is sent as the `message` instead. For `exec.type: http`, the
-configured request is sent directly, its JSON body is saved as `agent_state`,
-and that state is shown to the Judge. A loopback `reset_url` is called before
-each task to restore the seed state.
-
+each user turn is sent as the `message` instead.
 ### 3. Run-scoped end-state evidence
 
 The harness owns state setup and the action under test. EvalScope sends a fresh
@@ -116,7 +112,6 @@ call, but it cannot inspect the harness's state store.
 When the Agent response has no `checks`, EvalScope never reads live state for a
 task that declares them: the results are recorded as `unavailable`, so a later
 run cannot credit an earlier run's state to itself. There is no fallback path —
-`exec.type=http` tasks that declare checks also need a harness that returns them.
 
 `judge_definition()` reads `metadata.runtime_checks`; it does not re-read live
 business state. A cached prediction or review, including a plain `use_cache`
@@ -126,14 +121,12 @@ definition — question, version, rubric and checks — so editing any of them
 invalidates the cached row and the task is executed again. Missing, empty,
 corrupt or mismatched check evidence still fails review loudly. A `must_pass`
 outcome with `failed` evidence scores `0`; with `unavailable` or missing
-evidence, the sample is excluded from `task_pass` and `rubric_score`; its
-required outcome criteria also drop out of `evidence_coverage`, and it is marked
-`needs_review`.
+evidence, the sample is excluded from `task_pass` and `rubric_score` and is
+marked `needs_review`.
 
 ### 4. Report
 
-The aggregate report contains `task_pass`, `rubric_score` and
-`evidence_coverage`. Per-sample rubric verdicts and check evidence are written
+The aggregate report contains `task_pass` and `rubric_score`. Per-sample rubric verdicts and check evidence are written
 to `reviews/*.jsonl` and are part of the report artifacts; the management UI
 that renders them is a follow-up. The summary is not a substitute for the
 per-sample evidence.
@@ -174,8 +167,7 @@ identical to the passing case; only the evidence separates them.
 {"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"unavailable","error":"state database locked"}]}
 ```
 
-The sample is excluded from `task_pass` and `rubric_score`, its required outcome
-criterion drops out of `evidence_coverage`, and it is marked `needs_review`. It
+The sample is excluded from `task_pass` and `rubric_score`, and it is marked `needs_review`. It
 is not counted as a failure and not counted as a pass.
 
 Re-running the saved review reproduces the recorded result even after `state.db`
@@ -198,8 +190,7 @@ fresh execution instead of a re-review.
   `unavailable`, which is not the same as `failed`.
 - A task with a `must_pass` outcome criterion fails when any of its checks
   returns `failed`. `unavailable` or missing required evidence excludes the
-  sample from `task_pass` and `rubric_score`, reduces `evidence_coverage` for
-  the affected required outcome criteria, and marks it `needs_review`. Include
+  sample from `task_pass` and `rubric_score` and marks it `needs_review`. Include
   only checks that must pass for the outcome.
 - L0 and L2 inline trace are supported. `trace.mode` accepts `auto`, `inline`
   and `none`; `inline` requires inline steps, `auto` accepts L0, and `none`
@@ -208,8 +199,7 @@ fresh execution instead of a re-review.
 - Process criteria are `not_evaluable` when the Agent returns no trace; a
   `must_pass` process criterion leaves the sample unresolved. Such a sample is
   excluded from `task_pass` and `rubric_score` (it is neither a pass nor a
-  zero), still contributes its `evidence_coverage`, and is marked
-  `needs_review` in the review evidence. It is not counted as an execution
+  zero) and is marked `needs_review` in the review evidence. It is not counted as an execution
   error. When every criterion is a process criterion and no trace exists, the
   sample is excluded from all three metrics and marked `needs_review`.
 - Generation, task/Rubric editing and versioning stay outside EvalScope. The

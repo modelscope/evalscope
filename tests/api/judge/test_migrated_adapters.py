@@ -1081,7 +1081,7 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
             'json_path': 'ok',
             'expect': True,
         }],
-        'exec': {'type': 'agent_api', 'protocol': 'rest_steps', 'trace': {'mode': 'auto'}},
+        'exec': {'trace': {'mode': 'auto'}},
         'metadata': {},
     })
     task = adapter._task_from_metadata(sample.metadata)
