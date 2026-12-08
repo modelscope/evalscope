@@ -66,6 +66,8 @@ DEFAULT_TAG_FIX_PATTERNS = [
 # An entity tag is `<name>` or `</name>`, the form `extract_entities_from_text` reads. A bare `<` in the source
 # text (for example `p < 0.05`) must not pair with a later `>` and be dropped together with the text between them.
 _TAG_PATTERN = re.compile(r'</?\w+>')
+# Whitespace just inside a tag, as in `<person> Alice </person>`, is not part of the entity.
+_TAG_PADDING_PATTERN = re.compile(r'(<\w+>)\s+|\s+(</\w+>)')
 
 
 def create_target_text(tokens: List[str], ner_tags: List[str], entity_type_map: Dict[str, str]) -> str:
@@ -213,6 +215,44 @@ def extract_entities_from_text(text: str, reverse_entity_map: Dict[str, str]) ->
     return entities
 
 
+def _find_token_aligned(
+    original_text: str,
+    entity_text: str,
+    context_before: str,
+    context_after: str,
+    token_starts: List[int],
+    token_ends: List[int],
+) -> int:
+    """
+    Find the only occurrence of an entity that starts and ends on token boundaries.
+
+    Several such occurrences are narrowed down by the text surrounding the annotation.
+
+    Returns:
+        The start offset in the original text, or -1 if there is no single candidate
+    """
+    starts, ends = set(token_starts), set(token_ends)
+    candidates = [
+        match.start()
+        for match in re.finditer(f'(?={re.escape(entity_text)})', original_text)
+        if match.start() in starts and match.start() + len(entity_text) in ends
+    ]
+    before, after = context_before.strip(), context_after.strip()
+    if len(candidates) > 1 and (before or after):
+        matches = []
+        for start in candidates:
+            preceding_text = original_text[:start].rstrip()
+            if before and (len(preceding_text) - len(before) not in starts or not preceding_text.endswith(before)):
+                continue
+            following_text = original_text[start + len(entity_text) :].lstrip()
+            context_end = len(original_text) - len(following_text) + len(after)
+            if after and (context_end not in ends or not following_text.startswith(after)):
+                continue
+            matches.append(start)
+        candidates = matches
+    return candidates[0] if len(candidates) == 1 else -1
+
+
 def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_map: Dict[str, str]) -> List[str]:
     """
     Convert XML-annotated text back to BIO tags aligned with the original tokens.
@@ -225,14 +265,20 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
     Returns:
         List of BIO tags corresponding to the original tokens
     """
+    # Reconstruct the original text to find character positions for each token
+    original_text = ' '.join(original_tokens)
+    # Drop the padding models put inside tags when that makes the annotation reproduce the source text.
+    if _TAG_PATTERN.sub('', xml_text) != original_text:
+        unpadded_text = _TAG_PADDING_PATTERN.sub(r'\1\2', xml_text)
+        if _TAG_PATTERN.sub('', unpadded_text) == original_text:
+            xml_text = unpadded_text
+
     # Extract entities with their character positions
     entities = extract_entities_from_text(xml_text, reverse_entity_map)
 
     # Initialize all tags as 'O'
     bio_tags = ['O'] * len(original_tokens)
 
-    # Reconstruct the original text to find character positions for each token
-    original_text = ' '.join(original_tokens)
     preserves_text = _TAG_PATTERN.sub('', xml_text) == original_text
 
     # Track token start positions in the original text
@@ -254,6 +300,10 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
     for entity_type, entity_text, start_pos, end_pos in entities:
         if not entity_text.strip():
             continue
+        # Whitespace inside the tag is padding. Exact text is tried first.
+        padded = entity_text != entity_text.strip()
+        if entity_text not in original_text:
+            entity_text = entity_text.strip()
         # Text-preserving annotations give an exact offset, even for repeated names.
         if preserves_text and not _TAG_PATTERN.search(entity_text):
             entity_start = len(_TAG_PATTERN.sub('', xml_text[:start_pos]))
@@ -268,6 +318,35 @@ def xml_to_bio_tags(xml_text: str, original_tokens: List[str], reverse_entity_ma
         # Extract context without XML tags
         context_before = _TAG_PATTERN.sub('', xml_text[context_start:start_pos])
         context_after = _TAG_PATTERN.sub('', xml_text[end_pos:context_end])
+
+        # After exact-offset alignment fails, a padded entity uses the token-aligned
+        # fallback even when the padded string also occurs in the source. Ambiguous
+        # matches stay untagged.
+        if padded and entity_start == -1:
+            entity_text = entity_text.strip()
+            # The 20-character window can cut a context token in half; keep whole tokens only.
+            before_window, after_window = xml_text[context_start:start_pos], xml_text[end_pos:context_end]
+            # If that leaves no context, keep the nearest complete token even past 20 characters.
+            if context_start > 0 and not xml_text[context_start - 1].isspace() and not before_window[:1].isspace():
+                trimmed = re.sub(r'^\S*', '', before_window)
+                if not _TAG_PATTERN.sub('', trimmed).strip():
+                    trimmed = re.search(r'\S*$', xml_text[:context_start]).group() + before_window
+                before_window = trimmed
+            if context_end < len(xml_text) and not xml_text[context_end].isspace() and not after_window[-1:].isspace():
+                trimmed = re.sub(r'\S*$', '', after_window)
+                if not _TAG_PATTERN.sub('', trimmed).strip():
+                    trimmed = after_window + re.match(r'\S*', xml_text[context_end:]).group()
+                after_window = trimmed
+            entity_start = _find_token_aligned(
+                original_text,
+                entity_text,
+                _TAG_PATTERN.sub('', before_window),
+                _TAG_PATTERN.sub('', after_window),
+                token_positions,
+                token_ends,
+            )
+            if entity_start == -1:
+                continue
 
         # Use context to find the correct entity position in original text
         search_pos = 0
