@@ -42,7 +42,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -279,8 +279,11 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         if not prediction:
             return ''
         # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
+        # like ``ANSWER:``. The letter must be its own token (followed by a word
+        # boundary) so that the first letter of the word after "answer" — e.g.
+        # "answer: Based...", "answer depends", "answer: clearly A" — is not
+        # mistaken for the choice. See issue #2330.
+        match = re.search(r'(?i)answer\s*[:\-]?\s+([ABCD])\b', prediction)
         if match:
             return match.group(1).upper()
         match = re.search(r'\b([ABCD])\b', prediction)
