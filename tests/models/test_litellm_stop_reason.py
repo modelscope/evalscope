@@ -7,6 +7,7 @@ litellm = pytest.importorskip('litellm')
 
 from evalscope.api.messages import ChatMessageUser
 from evalscope.api.model import GenerateConfig
+from evalscope.models import litellm_compatible
 from evalscope.models.litellm_compatible import LiteLLMAPI
 
 
@@ -28,6 +29,8 @@ async def test_litellm_sample_stop_reasons(monkeypatch: pytest.MonkeyPatch, asyn
     bad_request = litellm.BadRequestError('Invalid parameter', model=model, llm_provider='openai')
     results = [*errors, success, bad_request]
     api = LiteLLMAPI(model_name=model)
+    warning_mock = Mock()
+    monkeypatch.setattr(litellm_compatible.logger, 'warning', warning_mock)
     if async_generation:
         completion = AsyncMock(side_effect=results)
         monkeypatch.setattr(litellm, 'acompletion', completion)
@@ -42,9 +45,18 @@ async def test_litellm_sample_stop_reasons(monkeypatch: pytest.MonkeyPatch, asyn
         'config': GenerateConfig(retries=2, retry_interval=0),
     }
 
-    for stop_reason in ('model_length', 'content_filter', 'stop'):
+    expected = [
+        ('model_length', errors[0].message),
+        ('content_filter', errors[1].message),
+        ('stop', 'answer'),
+    ]
+    for stop_reason, content in expected:
         output = await api.generate_async(**request) if async_generation else api.generate(**request)
         assert output.stop_reason == stop_reason
+        assert output.error is None
+        assert output.message.content == content
+
+    assert warning_mock.call_count == 2
 
     with pytest.raises(litellm.BadRequestError) as excinfo:
         if async_generation:

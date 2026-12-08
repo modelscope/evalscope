@@ -42,6 +42,7 @@ from .utils.openai import (
     openai_chat_tool_choice,
     openai_chat_tools,
     openai_completion_params,
+    openai_handle_bad_request,
     raise_if_error_payload,
 )
 
@@ -201,6 +202,7 @@ class LiteLLMAPI(ModelAPI):
             return output
 
         except (ContextWindowExceededError, ContentPolicyViolationError) as ex:
+            logger.warning(f'LiteLLM [{self.model_name}] sample error: {ex}')
             return self._sample_error_output(ex)
         except Exception as ex:
             logger.error(f'LiteLLM [{self.model_name}] error: {ex}')
@@ -282,6 +284,7 @@ class LiteLLMAPI(ModelAPI):
             return output
 
         except (ContextWindowExceededError, ContentPolicyViolationError) as ex:
+            logger.warning(f'LiteLLM [{self.model_name}] async sample error: {ex}')
             return self._sample_error_output(ex)
         except Exception as ex:
             logger.error(f'LiteLLM [{self.model_name}] async error: {ex}')
