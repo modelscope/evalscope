@@ -447,6 +447,20 @@ def test_resolved_identity_tracks_local_jsonl_few_shot_source(tmp_path: Path) ->
     assert build_benchmark_identity(before, version, config) != build_benchmark_identity(after, version, config)
 
 
+def test_resolved_identity_tracks_local_csv_edits(tmp_path: Path) -> None:
+    row = 'question,A,B,answer\nWhich answer?,first,second,A\n'
+    source = tmp_path / 'default_val.csv'
+    source.write_text(row, encoding='utf-8')
+    config = TaskConfig(datasets=['general_mcq'], dataset_args={'general_mcq': {'local_path': str(tmp_path)}})
+    adapter = get_benchmark('general_mcq', config)
+    before = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+    assert list(before.local_file_hashes) == [str(source)]
+    source.write_text(row.replace('second', 'third'), encoding='utf-8')
+    after = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+    version = adapter.benchmark_meta.evaluation_version
+    assert build_benchmark_identity(before, version, config) != build_benchmark_identity(after, version, config)
+
+
 def test_native_rerun_review_records_the_prediction_source(tmp_path) -> None:
     base = {
         'model': 'mock-model',

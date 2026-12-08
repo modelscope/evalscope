@@ -94,10 +94,14 @@ class DataCollectionAdapter(DefaultDataAdapter):
         self.load_dataset()
         return self.dataset_adapters
 
-    def evaluation_local_jsonl_files(self) -> List[str]:
-        """Find the compiled JSONL selected for evaluation."""
+    def evaluation_local_files(self) -> List[str]:
+        """Find the compiled JSONL selected for evaluation.
+
+        ``load()`` resolves this collection with ``allow_file_pattern='*.jsonl'``,
+        so no other local format is read and none needs to identify the run.
+        """
         if not os.path.isdir(self.dataset_id):
-            return super().evaluation_local_jsonl_files()
+            return super().evaluation_local_files()
         path = LocalDataLoader.find_file(self.dataset_id, self._FILE_SUBSET, self.eval_split, '.jsonl')
         return [path] if path is not None and os.path.isfile(path) else []
 

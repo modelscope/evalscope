@@ -375,6 +375,13 @@ class LocalDataLoader(DataLoader):
     Data loader for local datasets. Reads from JSONL or CSV files.
     """
 
+    SUPPORTED_FORMATS = (
+        ('.jsonl', jsonl_to_list),
+        ('.csv', csv_to_list),
+        ('.tsv', tsv_to_list),
+        ('.parquet', parquet_to_list),
+    )
+
     @staticmethod
     def find_file(path: str, subset: str, split: Optional[str], extension: str) -> Optional[str]:
         """Find the first local dataset file for an extension in loader order."""
@@ -387,12 +394,7 @@ class LocalDataLoader(DataLoader):
         path = self.data_id_or_path
         data_to_sample = record_to_sample_fn(self.sample_fields)
         dataset = []
-        supported_format = [
-            ('.jsonl', jsonl_to_list),
-            ('.csv', csv_to_list),
-            ('.tsv', tsv_to_list),
-            ('.parquet', parquet_to_list),
-        ]
+        supported_format = self.SUPPORTED_FORMATS
 
         dataset_found = False
 

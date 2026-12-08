@@ -107,8 +107,8 @@ class DataAdapter(LLMJudgeMixin, ABC):
         """
         return {}
 
-    def evaluation_local_jsonl_files(self) -> List[str]:
-        """Return the local JSONL inputs whose content identifies this run."""
+    def evaluation_local_files(self) -> List[str]:
+        """Return the local dataset inputs whose content identifies this run."""
         return []
 
     @abstractmethod

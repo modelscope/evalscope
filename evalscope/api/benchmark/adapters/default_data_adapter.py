@@ -147,11 +147,16 @@ class DefaultDataAdapter(DataAdapter):
         """Check whether auto few-shot examples should be loaded from a split."""
         return self.few_shot_mode == 'auto' and self.few_shot_num > 0
 
-    def evaluation_local_jsonl_files(self) -> List[str]:
-        """Resolve JSONL files for the selected test and, when used, few-shot splits."""
+    def evaluation_local_files(self) -> List[str]:
+        """Resolve local dataset files for the selected test and, when used, few-shot splits.
+
+        Every candidate the loader supports is resolved, so editing a CSV, TSV or
+        Parquet dataset invalidates a cached run exactly like editing a JSONL one.
+        """
         path = self.dataset_id
+        extensions = [extension for extension, _ in LocalDataLoader.SUPPORTED_FORMATS]
         if os.path.isfile(path):
-            return [path] if path.endswith('.jsonl') else []
+            return [path] if os.path.splitext(path)[1] in extensions else []
         if not os.path.isdir(path):
             return []
 
@@ -161,9 +166,10 @@ class DefaultDataAdapter(DataAdapter):
         for split in splits:
             for subset in subsets:
                 subset_name, split_name = self._loader_partition(subset, split)
-                file_path = LocalDataLoader.find_file(path, subset_name, split_name, '.jsonl')
-                if file_path is not None and os.path.isfile(file_path):
-                    files.add(file_path)
+                for extension in extensions:
+                    file_path = LocalDataLoader.find_file(path, subset_name, split_name, extension)
+                    if file_path is not None and os.path.isfile(file_path):
+                        files.add(file_path)
         return sorted(files)
 
     def _post_process_samples(self):

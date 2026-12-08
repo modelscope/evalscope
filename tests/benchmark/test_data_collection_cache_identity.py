@@ -122,7 +122,7 @@ def test_edited_compiled_collection_rejects_cached_reviews(
         run_task(TaskConfig(**collection_config, use_cache=str(output)))
     assert {path: path.read_bytes() for path in protected} == protected
     spec = yaml_to_dict(str(snapshot))['resolved_benchmarks']['data_collection']
-    assert spec['local_jsonl_hashes'] == {str(selected): hashlib.sha256(initial).hexdigest()}
+    assert spec['local_file_hashes'] == {str(selected): hashlib.sha256(initial).hexdigest()}
 
     rescored = run_task(TaskConfig(**collection_config, use_cache=str(output), rerun_review=True))['data_collection']
     assert (rescored.score, rescored.num) == (0.0, 1)

@@ -44,7 +44,7 @@ class ResolvedBenchmarkSpec(BaseModel):
     dataset_id: str
     dataset_hub: Optional[str] = None
     dataset_revision: Optional[str] = None
-    local_jsonl_hashes: Dict[str, str] = Field(default_factory=dict)
+    local_file_hashes: Dict[str, str] = Field(default_factory=dict)
     eval_split: Optional[str] = None
     train_split: Optional[str] = None
     subset_list: list[str] = Field(default_factory=list)
@@ -69,19 +69,19 @@ class ResolvedBenchmarkSpec(BaseModel):
 
     @classmethod
     def from_adapter(
-        cls, adapter: 'DataAdapter', task_config: 'TaskConfig', *, include_local_jsonl: bool = True
+        cls, adapter: 'DataAdapter', task_config: 'TaskConfig', *, include_local_files: bool = True
     ) -> 'ResolvedBenchmarkSpec':
         """Resolve an adapter and its actual member benchmarks before validating cached reviews."""
         members = adapter.evaluation_dependencies()
         spec = cls.from_meta(adapter.benchmark_meta, task_config)
-        if include_local_jsonl:
-            spec.local_jsonl_hashes = {path: file_sha256(path) for path in adapter.evaluation_local_jsonl_files()}
+        if include_local_files:
+            spec.local_file_hashes = {path: file_sha256(path) for path in adapter.evaluation_local_files()}
         spec.answer_parser_version = adapter.answer_parser_version
         spec.dependencies = {
             name: ResolvedBenchmarkDependency(
                 evaluation_version=member.benchmark_meta.evaluation_version,
                 # A compiled collection uses its own records and the member's scoring settings.
-                benchmark=cls.from_adapter(member, task_config, include_local_jsonl=False),
+                benchmark=cls.from_adapter(member, task_config, include_local_files=False),
             )
             for name, member in sorted(members.items())
         }
@@ -181,8 +181,9 @@ def cache_source_for_identity(
         raise ValueError(
             'Cached evaluation identity does not match the current run '
             f'(previous={previous_label}, current={current.fingerprint}). '
-            'Start a fresh run for changed inputs, or use rerun_review=True to explicitly reuse predictions '
-            'and recompute reviews.'
+            'Start a fresh run when a question or its order changed: rerun_review=True reuses the stored '
+            'predictions and scores them against the current dataset, so it is only safe when the predictions '
+            'still answer the current questions, for example after correcting reference answers.'
         )
     if previous is None:
         return CacheSource(
@@ -367,8 +368,8 @@ def _canonicalize_generation_config(config: Any) -> Any:
 def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     """Include composite semantics while preserving existing fingerprints for ordinary benchmarks."""
     payload = spec.model_dump(mode='json', exclude={'dependencies'})
-    if not spec.local_jsonl_hashes:
-        del payload['local_jsonl_hashes']
+    if not spec.local_file_hashes:
+        del payload['local_file_hashes']
     if spec.filters and len(spec.filters) > 1:
         # Filter pipelines run in insertion order, which canonical JSON would discard for mappings.
         payload['filters'] = [[name, args] for name, args in payload['filters'].items()]
