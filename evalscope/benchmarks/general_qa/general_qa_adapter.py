@@ -85,8 +85,8 @@ class GeneralQAAdapter(DefaultDataAdapter):
         """
         query = record.get('question') or record.get('query')
         answer = record.get('answer')
-        if answer is None or (isinstance(answer, (str, list)) and not answer):
-            # Fall back on an absent or empty `answer` only: a numeric answer such as 0 is kept.
+        if answer is None or (isinstance(answer, (str, list, bool)) and not answer):
+            # Fall back on an absent, empty or `false` answer only: a numeric answer such as 0 is kept.
             answer = record.get('response')
         system_prompt = record.get('system')
         messages = record.get('messages')

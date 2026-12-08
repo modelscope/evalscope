@@ -149,6 +149,9 @@ class TestGeneralQAAdapterRecordToSample:
             ({'question': 'Q?', 'answer': 2.5}, '2.5'),
             ({'question': 'Q?', 'answer': [1, 'one']}, ['1', 'one']),
             ({'question': 'Q?', 'answer': '', 'response': 'A.'}, 'A.'),
+            ({'question': 'Q?', 'answer': False, 'response': 'No'}, 'No'),
+            ({'question': 'Q?', 'answer': False}, ''),
+            ({'question': 'Q?', 'answer': True}, 'True'),
             ({'question': 'Q?'}, ''),
         ],
     )
