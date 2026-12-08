@@ -35,9 +35,8 @@ def test_parse_responses_full_usage(plugin):
 def test_parse_responses_missing_completion_tokens(plugin):
     """Vertex Gemini 2.5 reasoning-mode shape: completion_tokens omitted.
 
-    Before this fix, ``KeyError`` on the missing key was caught by the
-    broad ``except`` and the parser returned ``(0, 0)``, silently
-    discarding the valid ``prompt_tokens``.
+    Derives completion_tokens from ``total_tokens - prompt_tokens`` instead of
+    collapsing it to 0 or raising ``KeyError``.
     """
     responses = [{
         'choices': [{
@@ -52,7 +51,30 @@ def test_parse_responses_missing_completion_tokens(plugin):
             },
         },
     }]
-    assert plugin.parse_responses(responses) == (7180, 0)
+    assert plugin.parse_responses(responses) == (7180, 13)
+
+
+def test_parse_responses_missing_completion_tokens_uses_reasoning_tokens(plugin):
+    """When both ``completion_tokens`` and ``total_tokens`` are absent, use ``reasoning_tokens``."""
+    responses = [{
+        'choices': [{
+            'finish_reason': 'length',
+            'index': 0
+        }],
+        'usage': {
+            'prompt_tokens': 7180,
+            'completion_tokens_details': {
+                'reasoning_tokens': 13
+            },
+        },
+    }]
+    assert plugin.parse_responses(responses) == (7180, 13)
+
+
+def test_parse_responses_missing_prompt_tokens_derives_from_total_tokens(plugin):
+    """When ``prompt_tokens`` is omitted, derive it from ``total_tokens - completion_tokens``."""
+    responses = [{'usage': {'completion_tokens': 25, 'total_tokens': 100}}]
+    assert plugin.parse_responses(responses) == (75, 25)
 
 
 def test_parse_responses_missing_prompt_tokens(plugin):
@@ -248,3 +270,13 @@ def test_parse_responses_non_stream_counts_reasoning_tokens(plugin_with_tokenize
         }],
     }]
     assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (0, 10)
+
+
+def test_parse_responses_partial_usage_falls_back_to_tokenizer_for_missing_completion(plugin_with_tokenizer):
+    """Partial usage with only ``prompt_tokens`` keeps prompt count and counts streamed content via tokenizer."""
+    responses = [
+        {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'reasoning_content': 'thinking'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'length'}]},
+        {'object': 'chat.completion.chunk', 'choices': [], 'usage': {'prompt_tokens': 7180}},
+    ]
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (7180, 8)

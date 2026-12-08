@@ -393,7 +393,49 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output.prompt_tokens, 7180)
         self.assertIsNone(output.completion_tokens)
         output.finalize(plugin)
-        self.assertEqual((output.prompt_tokens, output.completion_tokens), (7180, 0))
+        self.assertEqual((output.prompt_tokens, output.completion_tokens), (7180, 13))
+        self.assertAlmostEqual(output.time_per_output_token, (0.5 - 0.2) / (13 - 1))
+        self.assertGreater(output.decoded_tokens_per_iter, 0)
+
+    async def test_usage_only_final_chunk_partial_usage_falls_back_to_tokenizer(self) -> None:
+        events = [
+            {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'reasoning_content': 'thinking'}}]},
+            {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'length'}]},
+            {
+                'object': 'chat.completion.chunk',
+                'choices': [],
+                'usage': {'prompt_tokens': 7180},
+            },
+        ]
+        stream = ''.join(f'data: {json.dumps(event)}\n\n' for event in events) + 'data: [DONE]\n\n'
+
+        async def iter_chunks() -> AsyncIterator[bytes]:
+            yield stream.encode()
+
+        response = MagicMock()
+        response.status = 200
+        response.headers = {'Content-Type': 'text/event-stream'}
+        response.content.iter_any.return_value = iter_chunks()
+        response.__aenter__.return_value = response
+        client_session = MagicMock()
+        client_session.post.return_value = response
+
+        class _CharTokenizer:
+            def encode(self, text: str, add_special_tokens: bool = False):
+                return list(text)
+
+        plugin = OpenaiPlugin(Arguments(model='gemini-2.5-pro', api='openai'))
+        plugin.tokenizer = _CharTokenizer()
+        timestamps = [0.0, 0.2, 0.4, 0.5]
+        with patch('evalscope.perf.plugin.api.default_api.time.perf_counter', side_effect=timestamps):
+            output = await plugin.process_request(client_session, 'http://localhost/v1/chat/completions', {}, {})
+
+        self.assertTrue(output.success)
+        self.assertEqual(output.response_messages, events)
+        output.finalize(plugin)
+        self.assertEqual((output.prompt_tokens, output.completion_tokens), (7180, 8))
+        self.assertAlmostEqual(output.time_per_output_token, (0.5 - 0.2) / (8 - 1))
+        self.assertGreater(output.decoded_tokens_per_iter, 0)
 
 
 class TestOpenAIResponsesPluginStreaming(unittest.IsolatedAsyncioTestCase):
