@@ -182,6 +182,10 @@ _LABEL_TOKEN_RE = re.compile(r'[A-Za-z\d]+')
 _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 
+# A separator between two labels: a half/full-width comma, a slash or an ideographic
+# comma. Only whitespace between two tokens means the sentence simply continues.
+_LABEL_SEPARATOR_RE = re.compile(r'[,，/、]')
+
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
 # sits outside the answer, so it goes with the markers; unbolded values keep theirs ('ANSWER: 3.5.').
@@ -259,22 +263,29 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     end = 0
     for i, token in enumerate(tokens):
         word = token.group(0)
+        next_word = tokens[i + 1].group(0) if i + 1 < len(tokens) else None
         if _is_lowercase_single_label(word, allowed_options):
-            # A lower-case single letter is an article or determiner as often as it
-            # is a label, so it only counts where prose would not fit: at the start
-            # of the run, at its end, or ahead of another label or a connector
-            # ('b and d'). 'ANSWER: B, a reasonable choice' therefore stops at 'B'
-            # instead of swallowing 'a'.
-            next_word = tokens[i + 1].group(0) if i + 1 < len(tokens) else None
-            if (
-                i == 0
-                or next_word is None
-                or _is_any_label(next_word, allowed_options)
-                or (next_word.lower() in _LABEL_CONNECTORS)
-            ):
-                end = token.end()
-                continue
-            break
+            # A lower-case single letter is an article or determiner ('a dog', 'i
+            # think') as often as it is a label, so it only counts where a label
+            # would fit: the capture ends there, a separator follows ('b, because
+            # ...'), or another label / connector follows ('b d', 'b and d').
+            # 'ANSWER: a dog barking' therefore stops before 'a' instead of
+            # reading it as the choice.
+            followed_by_prose = (
+                next_word is not None
+                and not _LABEL_SEPARATOR_RE.search(capture[token.end() : tokens[i + 1].start()])
+                and not _is_any_label(next_word, allowed_options)
+                and next_word.lower() not in _LABEL_CONNECTORS
+            )
+            if followed_by_prose:
+                break
+            # A lower-case letter must not extend a run that already carries an
+            # exact upper-case label ('B, i.e. ...' stops at 'B'); inside an
+            # all-lowercase run ('b, d', 'b and d') it is a label.
+            if any(_is_exact_label(t.group(0), allowed_options) for t in tokens[:i]):
+                break
+            end = token.end()
+            continue
         if _is_exact_label(word, allowed_options):
             end = token.end()
             continue

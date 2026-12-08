@@ -634,11 +634,11 @@ def test_multi_character_digit_label_over_many_choices() -> None:
 def test_lowercase_single_article_is_prose_not_a_label() -> None:
     """A lower-case 'a' / 'i' inside prose must not extend the label run.
 
-    The rule is positional: a lower-case single letter counts only as the first
-    token, as the last token, or ahead of another label / connector (so
-    ``ANSWER: b``, ``ANSWER: b and d`` resolve). This keeps ``ANSWER: i think …``
-    where 'i' is the very first token reading 'i' as a label — inherent to the
-    rule and the same trade-off the parser already makes for ``ANSWER: b, because``.
+    The rule is positional: a lower-case single letter counts only where a label
+    would fit — the capture ends there, a separator follows ('b, because ...'), or
+    another label / connector follows ('b d', 'b and d'). Prose after it ('a dog',
+    'i think') ends the run, and a lower-case letter never extends a run that
+    already carries an exact upper-case label ('B, i.e. ...' stops at 'B').
     """
     # choices A-D: 'a' would be a valid option letter.
     state = TaskState(
@@ -654,5 +654,46 @@ def test_lowercase_single_article_is_prose_not_a_label() -> None:
         model='mock',
         sample=Sample(input='q', choices=choices, target='B'),
         output=ModelOutput.from_content(model='mock', content='ANSWER: B, i think so'),
+    )
+    assert parse_answers(state) == {'B'}
+
+
+def test_lowercase_leading_article_of_an_option_string_is_prose() -> None:
+    """A reply that restates an option string gains no label from its first letter."""
+    # choices A-D: 'a dog barking' used to read 'a' as choice A.
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: a dog barking'),
+    )
+    assert parse_answers(state) == set()
+    assert parse_answers(state, multiple_correct=True) == set()
+    # choices A-J: 'i think ...' used to read 'i' as choice I.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: i think it is B'),
+    )
+    assert parse_answers(state) == set()
+
+
+def test_lowercase_abbreviation_does_not_discard_an_exact_label() -> None:
+    """'B, i.e. ...' / 'B, e.g. ...' must keep the parsed upper-case label."""
+    # choices A-J: 'i' of 'i.e.' would extend the run to 'B, I' and lose the answer.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, i.e. the second option'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
+    # choices A-E: 'e' of 'e.g.' would do the same.
+    choices = [chr(ord('a') + i) for i in range(5)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, e.g. it is B'),
     )
     assert parse_answers(state) == {'B'}
