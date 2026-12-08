@@ -206,7 +206,7 @@ Percentile results:
 | 输出token数 | Output tokens | 响应中生成的token数量 |
 | 输出吞吐量 | Output (tok/s) | 每秒输出的token数量：输出tokens / 端到端延时 |
 | 总吞吐量 | Total (tok/s) | 每秒处理的token数量：(输入tokens + 输出tokens) / 端到端延时 |
-| 解码吞吐量 | Decode (tok/s) | 每秒解码输出的token数量 |
+| 解码吞吐量 | Decode (tok/s) | 每秒解码输出的token数量，按单个请求取 1 / TPOT 计算；汇总表与对比表中展示的是基于平均 TPOT 的解码速度。 |
 
 #### Per-Trace 与 Workload Throughput 指标
 
