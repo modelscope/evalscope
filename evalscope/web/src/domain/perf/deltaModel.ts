@@ -34,10 +34,16 @@ export interface WorkloadGroup {
   rows: PerfMetricRow[]
 }
 
-export interface ConfigDiffEntry {
+export interface RunConfigValue {
+  value: string | null
+  missing: boolean
+}
+
+export interface RunConfigEntry {
   key: string
   label: string
-  values: Record<string, string | null>
+  values: Record<string, RunConfigValue>
+  differs: boolean
 }
 
 export interface PerfCompareModel {
@@ -45,7 +51,7 @@ export interface PerfCompareModel {
   groups: WorkloadGroup[]
   workloadMismatch: boolean
   duplicateWorkloads: boolean
-  configDiff: ConfigDiffEntry[]
+  runConfig: RunConfigEntry[]
 }
 
 export interface MetricComparison {
@@ -156,22 +162,34 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function buildConfigDiff(runs: PerfDetailResponse[]): ConfigDiffEntry[] {
+function buildRunConfig(runs: PerfDetailResponse[]): RunConfigEntry[] {
   const configs: Record<string, string>[] = runs.map((run) => ({
     ...run.configuration,
     number: run.configuration?.number ?? String(run.total_requests),
   }))
   const keys = [...new Set(configs.flatMap((config) => Object.keys(config)))]
-  return keys.flatMap((key) => {
-    const values = configs.map((config) => Object.prototype.hasOwnProperty.call(config, key) ? config[key] : null)
-    const comparable = values.map((value) => value === null ? '<missing>' : value)
-    if (new Set(comparable).size <= 1) return []
-    return [{
+  return keys.map((key) => {
+    const values: Record<string, RunConfigValue> = {}
+    const signatures = new Set<string>()
+    runs.forEach((run, index) => {
+      const missing = !Object.prototype.hasOwnProperty.call(configs[index], key)
+      const value = missing ? null : configs[index][key]
+      values[run.path] = { value, missing }
+      signatures.add(configSignature(values[run.path]))
+    })
+    return {
       key,
       label: CONFIG_LABELS[key] ?? key,
-      values: Object.fromEntries(runs.map((run, index) => [run.path, values[index]])),
-    }]
+      values,
+      differs: signatures.size > 1,
+    }
   })
+}
+
+export function configSignature(value: RunConfigValue): string {
+  if (value.missing) return '\u0000missing'
+  const text = value.value?.trim() ?? ''
+  return text === '' ? '\u0000empty' : text
 }
 
 function hasWorkloadMismatch(runs: PerfDetailResponse[]): boolean {
@@ -212,7 +230,7 @@ export function buildMetricComparison(
 
 export function buildCompareModel(runs: PerfDetailResponse[], baselineId: string): PerfCompareModel {
   if (runs.length === 0) {
-    return { baselineId: '', groups: [], workloadMismatch: false, duplicateWorkloads: false, configDiff: [] }
+    return { baselineId: '', groups: [], workloadMismatch: false, duplicateWorkloads: false, runConfig: [] }
   }
 
   const groups: PendingWorkloadGroup[] = []
@@ -284,7 +302,7 @@ export function buildCompareModel(runs: PerfDetailResponse[], baselineId: string
     groups: builtGroups,
     workloadMismatch: hasWorkloadMismatch(runs),
     duplicateWorkloads,
-    configDiff: buildConfigDiff(runs),
+    runConfig: buildRunConfig(runs),
   }
 }
 
