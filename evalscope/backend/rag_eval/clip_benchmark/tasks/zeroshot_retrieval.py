@@ -1,8 +1,7 @@
-import logging
-from contextlib import suppress
+from collections.abc import Iterable, Iterator, Sequence
+from typing import Any
 
 import torch
-import torch.nn.functional as F
 from tqdm import tqdm
 
 from evalscope.utils.logger import get_logger
@@ -10,7 +9,14 @@ from evalscope.utils.logger import get_logger
 logger = get_logger()
 
 
-def evaluate(model, dataloader, device, amp=True, recall_k_list=[5], limit=None):
+def evaluate(
+    model: Any,
+    dataloader: Iterable,
+    device: str | torch.device,
+    amp: bool = True,
+    recall_k_list: Sequence[int] = (5,),
+    limit: int | None = None,
+) -> dict[str, float]:
     """
     Evaluate the model on the given dataset
 
@@ -31,12 +37,12 @@ def evaluate(model, dataloader, device, amp=True, recall_k_list=[5], limit=None)
         recall@k k's to use
 
     limit: int
-        maximum number of samples to evaluate
+        maximum number of images to evaluate, including all captions for each selected image
 
     Returns
     -------
 
-    dict of retrieval metrics
+    dict of retrieval metrics, or an empty dict if no images are selected
     """
     # list of batch of images embedding
     batch_images_emb_list = []
@@ -44,9 +50,7 @@ def evaluate(model, dataloader, device, amp=True, recall_k_list=[5], limit=None)
     batch_texts_emb_list = []
     # for each text, we collect the corresponding image index, as each image can have multiple corresponding texts
     texts_image_index = []
-    sample_count = 0
-    dataloader = dataloader_with_indices(dataloader)
-    for batch_images, batch_texts, inds in tqdm(dataloader):
+    for batch_images, batch_texts, inds in tqdm(dataloader_with_indices(dataloader, limit)):
 
         # store the index of image for each text
         batch_texts_image_index = [ind for ind, texts in zip(inds, batch_texts) for text in texts]
@@ -59,12 +63,8 @@ def evaluate(model, dataloader, device, amp=True, recall_k_list=[5], limit=None)
         batch_texts_emb_list.append(batch_texts_emb.cpu())
         texts_image_index.extend(batch_texts_image_index)
 
-        if limit is not None:
-            # Update sample counter
-            sample_count += len(batch_images)
-
-            if sample_count >= limit:
-                break
+    if not batch_images_emb_list:
+        return {}
 
     batch_size = len(batch_images_emb_list[0])
 
@@ -103,32 +103,37 @@ def evaluate(model, dataloader, device, amp=True, recall_k_list=[5], limit=None)
     return metrics
 
 
-def dataloader_with_indices(dataloader):
+def dataloader_with_indices(dataloader: Iterable, limit: int | None = None) -> Iterator[tuple]:
+    """Yield at most `limit` images with their caption groups and global image indices."""
+    if limit is not None and limit <= 0:
+        return
     start = 0
-    for x, y in dataloader:
-        end = start + len(x)
-        inds = torch.arange(start, end)
-        yield x, y, inds
+    for images, captions in dataloader:
+        end = start + len(images)
+        if limit is not None and end > limit:
+            remaining = limit - start
+            images = images[:remaining]
+            captions = captions[:remaining]
+            end = limit
+        yield images, captions, torch.arange(start, end)
+        if end == limit:
+            return
         start = end
 
 
-def recall_at_k(scores, positive_pairs, k):
+def recall_at_k(scores: torch.Tensor, positive_pairs: torch.Tensor, k: int) -> torch.Tensor:
     """
     Compute the recall at k for each sample
-    :param scores: compability score between  text and image embeddings (nb texts, nb images)
-    :param k: number of images to consider per text, for retrieval
-    :param positive_pairs: boolean matrix of positive pairs (nb texts, nb images)
-    :return: recall at k averaged over all texts
+    :param scores: similarity scores between query and candidate embeddings
+    :param k: maximum number of candidates to retrieve per query
+    :param positive_pairs: boolean matrix of relevant candidates for each query
+    :return: fraction of each query's relevant candidates found in its top k
     """
-    nb_texts, nb_images = scores.shape
-    # for each text, sort according to image scores in decreasing order
-    topk_indices = torch.topk(scores, k, dim=1)[1]
-    # compute number of positives for each text
+    num_queries, num_candidates = scores.shape
+    topk_indices = torch.topk(scores, min(k, num_candidates), dim=1)[1]
     nb_positive = positive_pairs.sum(dim=1)
-    # nb_texts, k, nb_images
-    topk_indices_onehot = torch.nn.functional.one_hot(topk_indices, num_classes=nb_images)
-    # compute number of true positives
-    positive_pairs_reshaped = positive_pairs.view(nb_texts, 1, nb_images)
+    topk_indices_onehot = torch.nn.functional.one_hot(topk_indices, num_classes=num_candidates)
+    positive_pairs_reshaped = positive_pairs.view(num_queries, 1, num_candidates)
     # a true positive means a positive among the topk
     nb_true_positive = (topk_indices_onehot * positive_pairs_reshaped).sum(dim=(1, 2))
     # compute recall at k

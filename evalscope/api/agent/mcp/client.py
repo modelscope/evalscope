@@ -8,6 +8,7 @@ stdio / Streamable HTTP / SSE transport plumbing and exposes
 from __future__ import annotations
 
 import datetime
+import inspect
 from contextlib import AsyncExitStack
 from types import TracebackType
 from typing import Any, Dict, List, Optional, Type
@@ -18,6 +19,9 @@ from evalscope.utils.logger import get_logger
 from .types import MCPServerConfig, MCPServerConfigHTTP, MCPServerConfigSSE, MCPServerConfigStdio
 
 logger = get_logger()
+
+# Upper bound on ``tools/list`` pages followed, so a server that never stops returning cursors cannot hang discovery.
+MAX_LIST_TOOLS_PAGES = 256
 
 
 class MCPServer:
@@ -123,11 +127,34 @@ class MCPServer:
         return False
 
     async def list_tools(self) -> List[Any]:
-        """Return the raw ``mcp.types.Tool`` list from the server."""
+        """Return the raw ``mcp.types.Tool`` list from the server, following ``nextCursor`` pages."""
         if self._session is None:
             raise RuntimeError('MCPServer not entered; use `async with MCPServer(cfg) as server:`')
         result = await self._session.list_tools()
-        return list(result.tools)
+        tools = list(result.tools)
+        seen_cursors = set()
+        pages = 1
+        # ``cursor=`` was added in mcp 1.9; the session signature does not change across pages.
+        supports_cursor = 'cursor' in inspect.signature(self._session.list_tools).parameters
+        while result.nextCursor is not None:
+            if result.nextCursor in seen_cursors:
+                raise RuntimeError(
+                    f'MCPServer[{self.name}]: tools/list repeated cursor {result.nextCursor!r}; '
+                    'the server pagination is broken'
+                )
+            if not supports_cursor:
+                logger.warning(f'MCPServer[{self.name}]: upgrade to mcp>=1.9 to list tools beyond the first page')
+                break
+            if pages >= MAX_LIST_TOOLS_PAGES:
+                raise RuntimeError(
+                    f'MCPServer[{self.name}]: tools/list still returned nextCursor after '
+                    f'{MAX_LIST_TOOLS_PAGES} pages; refusing to paginate further'
+                )
+            seen_cursors.add(result.nextCursor)
+            result = await self._session.list_tools(cursor=result.nextCursor)
+            pages += 1
+            tools.extend(result.tools)
+        return tools
 
     async def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> str:
         """Invoke a tool and return a flat text observation.

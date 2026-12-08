@@ -143,7 +143,7 @@ manager_config = {
 
 SWE-bench 单镜像实测：新建模板约需 10–22 秒，复用后约 1–2 秒即可执行命令（中位数），具体耗时因镜像和网络而异。
 
-阿里云不能直接从 Docker Hub 构建模板。EvalScope 为下表中的 SWE-bench 和 SWE-Atlas 镜像提供了内置映射，会自动选择预先准备的阿里云镜像，不会现场转换或上传。其他非阿里云地址不使用这张映射表。
+阿里云不能直接从 Docker Hub 构建模板。EvalScope 为下表中的 SWE-bench、SWE-Atlas 和 ProgramBench 镜像提供了内置映射，会自动选择预先准备的阿里云镜像，不会现场转换或上传。其他非阿里云地址不使用这张映射表。
 
 自定义镜像没有映射时，请先准备包含基准依赖的模板，再将模板名或 ID 填入 `sandbox.default_config.template`。指定模板后会跳过镜像映射和构建，环境及资源规格以该模板为准。
 
@@ -154,6 +154,7 @@ SWE-bench 单镜像实测：新建模板约需 10–22 秒，复用后约 1–2 
 | SWE-bench Verified、Verified Mini、Lite，以及对应的 Agentic 版本 | 支持 | 支持 |
 | [SWE-bench Multilingual Agentic](../benchmarks/swe_bench_multilingual_agentic.md)、[SWE-bench Pro](../benchmarks/swe_bench_pro.md) | 支持 | 支持 |
 | [SWE-Atlas QnA](../benchmarks/swe_atlas_qna.md) | 支持 | 支持 |
+| [ProgramBench](../benchmarks/programbench.md) | 需准备[远端判分模板](#programbench-e2b) | 需在第二代运行时准备[远端判分模板](#programbench-e2b) |
 | [WideSearch](../benchmarks/wide_search.md) | 支持 | 支持，自动选择 `base` 模板（Python 3.13） |
 | [HumanEval](../benchmarks/humaneval.md)、[MBPP](../benchmarks/mbpp.md)、[LiveCodeBench](../benchmarks/live_code_bench.md) | 支持 | 支持，自动选择 `base` 模板（Python 3.13） |
 | [HumanEvalPlus](../benchmarks/humaneval_plus.md)、[MBPPPlus](../benchmarks/mbpp_plus.md) | 需准备包含 NumPy 的镜像或模板 | 需准备包含 NumPy 的模板 |
@@ -163,6 +164,24 @@ SWE-bench 单镜像实测：新建模板约需 10–22 秒，复用后约 1–2 
 使用自备环境时，请按各基准文档准备依赖、测试数据和工作目录。WideSearch 还需要沙箱能够访问搜索服务和目标网站。Agent 评测请使用[原生 Agent 模式](agent/native.md)。
 
 [Terminal-Bench 2.0／2.1](../third_party/terminal_bench.md) 也可通过 Harbor 使用 E2B：安装 `harbor[e2b]`，在基准的 `extra_params` 中设置 `environment_type='e2b'`。
+
+(programbench-e2b)=
+### 配置 ProgramBench 判分沙箱
+
+安装 `evalscope[programbench]`。在所选 E2B 服务商准备一个 x86-64 模板，确保 Docker 守护进程已启动、
+已安装 `programbench==1.2.5`，并能访问任务镜像仓库和测试依赖。阿里云的判分模板需要使用第二代 Agent Sandbox 运行时。
+
+将上方 `TaskConfig(...)` 示例中的数据集改为 `datasets=['programbench']`，并加入以下参数。
+如果 ProgramBench 使用的 Python 命令不是 `python3`，在 `grader_template` 同级设置 `grader_python`。
+
+```python
+dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+```
+
+评测客户端可以运行在 ARM 上。Docker 在远端判分沙箱内运行，提交压缩包和官方判分报告保存在本次评测目录的 `artifacts/programbench` 下。
+测试包较大的任务需要在客户端和判分沙箱都预留磁盘空间，并根据任务耗时和服务商限制调整 `grader_timeout` 和
+`sandbox.default_config.sandbox_timeout`。
+使用同一份提交时，带单项超时限制的测试在不同服务商上也可能得到不同结果。
 
 ### 调整并发和运行时长
 

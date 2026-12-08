@@ -1,5 +1,4 @@
 import json
-import re
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
@@ -10,6 +9,7 @@ from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
+from evalscope.utils.multi_choices import extract_answer_line
 
 from .answer_normalization import normalize_annotated_answer, normalize_exact_answer
 
@@ -18,8 +18,6 @@ logger = get_logger()
 PROMPT_TEMPLATE = """Answer the question according to the image using a short phrase.
 {question}
 The last line of your response should be of the form "ANSWER: [ANSWER]" (without quotes)."""
-
-_ANSWER_PATTERN = re.compile(r'ANSWER:\s*(.*)', flags=re.IGNORECASE)
 
 
 def _vqa_soft_accuracy(prediction: str, answers: List[str]) -> float:
@@ -98,7 +96,7 @@ multimodal models can answer open-ended natural-language questions grounded in i
         primary_metric='vqa_score',
         eval_split='validation',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
 class VQAv2Adapter(VisionLanguageAdapter):
@@ -138,9 +136,9 @@ class VQAv2Adapter(VisionLanguageAdapter):
         )
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
-        matches = _ANSWER_PATTERN.findall(prediction or '')
-        if matches:
-            return matches[-1].strip().strip('"\'')
+        answer = extract_answer_line(prediction)
+        if answer is not None:
+            return answer.strip('"\'')
         return (prediction or '').strip().strip('"\'')
 
     def match_score(

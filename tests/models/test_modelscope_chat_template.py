@@ -6,7 +6,7 @@ from jinja2 import Environment
 
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageSystem, ChatMessageTool, ChatMessageUser
 from evalscope.api.model import GenerateConfig
-from evalscope.api.tool import ToolCall, ToolFunction
+from evalscope.api.tool import ToolCall, ToolFunction, ToolInfo, ToolParams
 from evalscope.models import modelscope as modelscope_module
 from evalscope.models.modelscope import ModelScopeAPI
 
@@ -69,6 +69,46 @@ def test_ms_chat_preserves_none_for_legacy_templates(message: Any, field: str) -
             return Environment().from_string(self.chat_template).render(messages=conversation)
 
     assert _make_api(LegacyTokenizer()).ms_chat([message], tools=[]) == 'True'
+
+
+def test_ms_chat_passes_openai_style_tools_to_chat_template() -> None:
+    class ToolTemplateTokenizer:
+        # Like the gpt-oss and Mistral templates, which read every tool through its `function` field.
+        chat_template = '{% for tool in tools %}{{ tool.type }}:{{ tool.function.name }}{% endfor %}'
+
+        def __init__(self) -> None:
+            self.tools: List[dict] = []
+
+        def apply_chat_template(self, conversation: List[Any], tools: Any = None, **kwargs: Any) -> str:
+            self.tools = tools
+            return Environment().from_string(self.chat_template).render(messages=conversation, tools=tools)
+
+    tokenizer = ToolTemplateTokenizer()
+    tool = ToolInfo(
+        name='get_weather',
+        description='Get the weather in a city',
+        parameters=ToolParams(properties={'city': {'type': 'string'}}, required=['city']),
+    )
+
+    chat = _make_api(tokenizer).ms_chat([ChatMessageUser(content='Weather in Paris?')], tools=[tool])
+
+    assert chat == 'function:get_weather'
+    # The same tool list a served model receives through the OpenAI-compatible API.
+    assert tokenizer.tools == [
+        {
+            'type': 'function',
+            'function': {
+                'name': 'get_weather',
+                'description': 'Get the weather in a city',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {'city': {'type': 'string'}},
+                    'required': ['city'],
+                    'additionalProperties': False,
+                },
+            },
+        }
+    ]
 
 
 class _SpecialTokenTokenizer:

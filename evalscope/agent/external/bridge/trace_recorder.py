@@ -330,10 +330,15 @@ class BridgeTraceRecorder:
         if self._step >= 0:
             return  # past the first turn; later requests just re-send history.
 
-        # Top-level system instruction — OpenAI/Anthropic use ``instructions``,
-        # Gemini uses ``systemInstruction.parts[].text``.
+        # Top-level system instruction — OpenAI Responses uses ``instructions``,
+        # Anthropic Messages uses ``system`` (string or content-block list),
+        # and Gemini uses ``systemInstruction.parts[].text``.
         if instr := request_body.get('instructions'):
             self._messages.append(ChatMessageSystem(content=str(instr)))
+        elif (sys_prompt := request_body.get('system')) is not None:
+            text = _user_text_from_content(sys_prompt)
+            if text:
+                self._messages.append(ChatMessageSystem(content=text))
         elif sys_instr := request_body.get('systemInstruction') or request_body.get('system_instruction'):
             text = _text_from_gemini_parts(sys_instr.get('parts') if isinstance(sys_instr, dict) else [])
             if text:

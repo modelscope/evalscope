@@ -389,6 +389,158 @@ class TestGenerationCompareColumns(unittest.TestCase):
         self.assertEqual(rows[0]['values']['avg_input_tokens'], 0.0)
 
 
+def _make_legacy_summary(**overrides) -> BenchmarkSummary:
+    """A summary shaped like historical benchmark_summary.json files."""
+    defaults = dict(
+        time_taken=10.0,
+        concurrency=2,
+        request_rate=-1,
+        total_requests=20,
+        succeed_requests=20,
+        request_throughput=2.0,
+        avg_latency=1.5,
+    )
+    defaults.update(overrides)
+    return BenchmarkSummary(**defaults)
+
+
+class TestItlAndDecodeCompareColumns(unittest.TestCase):
+    """The compare table must surface ITL and per-request decode speed (#2242)."""
+
+    def test_streaming_run_surfaces_itl_and_decode(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        runs = [
+            _RunStub(_make_summary(concurrency=2, avg_tpot=20.0, avg_itl=18.0, avg_steady_itl=15.0))
+        ]
+        columns, rows = build_summary_table(runs, is_embedding_flag=False)
+        keys = [column['key'] for column in columns]
+        self.assertIn('avg_itl', keys)
+        self.assertIn('decode_throughput', keys)
+        # ITL sits with the decode-phase latencies, decode speed with the throughput columns.
+        self.assertLess(keys.index('avg_tpot'), keys.index('avg_itl'))
+        self.assertLess(keys.index('avg_itl'), keys.index('avg_steady_itl'))
+        self.assertLess(keys.index('output_token_throughput'), keys.index('decode_throughput'))
+        values = rows[0]['values']
+        self.assertEqual(values['avg_itl'], 18.0)
+        # Decode speed is the per-request 1 / TPOT definition evaluated at the average TPOT.
+        self.assertEqual(values['decode_throughput'], 50.0)
+
+    def test_legacy_summary_drops_itl_and_decode_columns(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # Historical summaries predate 'Avg ITL (ms)' and 'Avg TPOT (ms)': the
+        # pydantic defaults must not render as real measurements.
+        legacy = _make_legacy_summary()
+        self.assertNotIn('avg_itl', legacy.model_fields_set)
+        self.assertIsNone(legacy.avg_tpot)
+        columns, rows = build_summary_table([_RunStub(legacy)], is_embedding_flag=False)
+        keys = {column['key'] for column in columns}
+        self.assertNotIn('avg_itl', keys)
+        self.assertNotIn('decode_throughput', keys)
+        self.assertNotIn('avg_itl', rows[0]['values'])
+        self.assertNotIn('decode_throughput', rows[0]['values'])
+
+    def test_zero_itl_sentinel_rendered_as_missing(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # The pipeline writes 'Avg ITL (ms) = 0.0' when no inter-token interval
+        # exists (pure non-stream, one-token replies, all-failed). A genuine
+        # 0 ms average is impossible, so the sentinel must not surface as a
+        # real measurement - it renders as missing with a zero sample count.
+        sentinel_only = [_RunStub(_make_summary(concurrency=2, avg_itl=0.0))]
+        columns, rows = build_summary_table(sentinel_only, is_embedding_flag=False)
+        self.assertNotIn('avg_itl', {column['key'] for column in columns})
+
+        measured = _make_summary(concurrency=1, avg_itl=18.0)
+        sentinel = _make_summary(concurrency=2, avg_itl=0.0)
+        columns, rows = build_summary_table([_RunStub(measured), _RunStub(sentinel)], is_embedding_flag=False)
+        self.assertIn('avg_itl', {column['key'] for column in columns})
+        self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
+        self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [20, 0])
+
+    def test_non_stream_run_has_no_decode_column(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # A recorded zero TPOT means no decode phase, so no decode speed exists.
+        runs = [_RunStub(_make_summary(concurrency=2, avg_tpot=0.0))]
+        columns, rows = build_summary_table(runs, is_embedding_flag=False)
+        keys = {column['key'] for column in columns}
+        self.assertIn('avg_tpot', keys)
+        self.assertEqual(rows[0]['values']['avg_tpot'], 0.0)
+        self.assertNotIn('decode_throughput', keys)
+
+    def test_mixed_sweep_keeps_itl_and_marks_unmeasured_runs(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        measured = _make_summary(concurrency=1, avg_itl=18.0, avg_tpot=20.0)
+        unmeasured = _make_legacy_summary(avg_tpot=25.0)
+        columns, rows = build_summary_table([_RunStub(measured), _RunStub(unmeasured)], is_embedding_flag=False)
+        keys = {column['key'] for column in columns}
+        self.assertIn('avg_itl', keys)
+        self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
+        # The observation count drops to zero where the value is missing.
+        self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [20, 0])
+        self.assertEqual([row['values']['decode_throughput'] for row in rows], [50.0, 40.0])
+
+    def test_partially_measured_tpot_drops_decode_column(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        # One run without TPOT removes the whole TPOT column group, decode included.
+        measured = _make_summary(concurrency=1, avg_itl=18.0, avg_tpot=20.0)
+        unmeasured = _make_legacy_summary(avg_itl=15.0)
+        columns, _ = build_summary_table([_RunStub(measured), _RunStub(unmeasured)], is_embedding_flag=False)
+        keys = {column['key'] for column in columns}
+        for key in ('avg_tpot', 'p99_tpot', 'decode_throughput'):
+            self.assertNotIn(key, keys)
+        self.assertIn('avg_itl', keys)
+
+    def test_embedding_table_has_no_generation_columns(self):
+        from evalscope.perf.utils.report.summary import build_summary_table
+
+        runs = [_RunStub(_make_summary(concurrency=2))]
+        columns, _ = build_summary_table(runs, is_embedding_flag=True)
+        keys = {column['key'] for column in columns}
+        self.assertNotIn('avg_itl', keys)
+        self.assertNotIn('decode_throughput', keys)
+
+    def test_summary_items_report_decode_speed(self):
+        from evalscope.perf.utils.report.summary import build_summary_items
+
+        items = build_summary_items(_make_summary(concurrency=2, avg_tpot=20.0), is_embedding_flag=False)
+        values = {item['key']: item['value'] for item in items}
+        self.assertEqual(values['Decode (tok/s) @ Avg TPOT'], '50')
+        # Missing TPOT (non-stream or legacy runs) renders as missing, not zero.
+        values = {
+            item['key']: item['value']
+            for item in build_summary_items(_make_summary(concurrency=2, avg_tpot=None), is_embedding_flag=False)
+        }
+        self.assertEqual(values['Decode (tok/s) @ Avg TPOT'], '—')
+        # A legacy summary without the ITL key must not render the 0.0 default.
+        values = {item['key']: item['value'] for item in build_summary_items(
+            _make_legacy_summary(), is_embedding_flag=False
+        )}
+        self.assertEqual(values['Avg ITL (ms)'], '—')
+        # The 0 ms ITL sentinel is missing data, not a real 0 ms measurement.
+        values = {item['key']: item['value'] for item in build_summary_items(
+            _make_summary(concurrency=2, avg_itl=0.0), is_embedding_flag=False
+        )}
+        self.assertEqual(values['Avg ITL (ms)'], '—')
+
+    def test_pipeline_omits_itl_when_no_inter_token_interval_exists(self):
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        # An empty (all-failed or non-stream) run has no inter-token interval:
+        # the summary must omit 'Avg ITL (ms)' instead of writing the 0 ms
+        # sentinel, matching the Steady ITL / PD handoff conventions.
+        accumulator = MetricsAccumulator(concurrency=2, rate=-1, n_total=2)
+        result = accumulator.to_result()
+        self.assertEqual(result.avg_inter_token_latency, -1)
+        message = result.create_message(api_type='openai')
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, message)
+
+
 class TestCollectEntries(unittest.TestCase):
 
     def test_sorted_by_concurrency(self):
