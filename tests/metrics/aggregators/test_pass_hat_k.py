@@ -64,6 +64,23 @@ def test_estimates_use_all_available_attempts_even_after_a_gap() -> None:
     assert _dump(result) == _dump(reference_pass_hat(samples))
 
 
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize(
+    ('cls', 'aggregation', 'second_estimate'),
+    [(MeanPassAtK, 'pass_at_k', 1.0), (MeanPassHatK, 'pass_hat_k', 0.0)],
+)
+def test_resumed_run_keeps_legacy_and_indexed_attempts(
+    reverse: bool, cls: type, aggregation: str, second_estimate: float
+) -> None:
+    samples = [_sample(1, None, sample_id=1), _sample(0, 0, sample_id=0)]
+    if reverse:
+        samples.reverse()
+
+    estimates = [item for item in cls()(samples) if item.aggregation == aggregation]
+
+    assert [(item.dimensions['k'], item.score) for item in estimates] == [(1, 0.5), (2, second_estimate)]
+
+
 @pytest.mark.parametrize('seed', range(40))
 def test_randomized_outputs_match_reference(seed: int) -> None:
     rng = random.Random(seed)
