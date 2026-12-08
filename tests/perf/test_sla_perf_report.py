@@ -136,8 +136,8 @@ def test_sla_summary_without_probe_artifacts_is_not_listed(tmp_path) -> None:
 def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
     """A finished SLA directory is listed and its report can be opened.
 
-    Repeated probes of one pressure stay under sla_tuning; the dashboard sees
-    one run per tested pressure (the first repetition that has a summary).
+    Repeats of one pressure stay one chart point, with metrics folded together
+    rather than taken from the first probe alone.
     """
     perf_dir = tmp_path / 'sla-task' / 'perf'
     _write_probe(
@@ -149,7 +149,7 @@ def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
         latency=0.4,
         with_db=True,
     )
-    # A later repetition must not replace run_0 or add a second chart point.
+    # A later repetition must not add a second chart point. It is included in the average.
     _write_probe(
         str(perf_dir / 'sla_tuning'),
         'sla_parallel_1_run_1',
@@ -176,7 +176,10 @@ def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
     assert summary['model'] == 'sla-model'
     assert summary['dataset'] == 'openqa'
     assert summary['num_runs'] == 2
-    assert summary['best_rps'] == 5.0
+    # parallel 1 is the mean of 3 and 1000 rps; parallel 4 is a single 5 rps probe.
+    assert summary['best_rps'] == 501.5
+    assert summary['total_requests'] == 12
+    assert summary['success_rate'] == 100.0
     assert summary['concurrency'] == [1, 4]
 
     detail = build_run_detail(str(tmp_path), rel)
@@ -234,7 +237,8 @@ def test_sla_rate_probe_loads_as_open_loop(tmp_path) -> None:
     # The directory encodes the swept rate (2). Concurrency is the fixed parallel.
     assert run.parallel == 7
     assert run.number == 4
-    assert run.name == 'Rate 2.0 rps / Number 4'
+    assert run.summary.request_throughput == 5.5
+    assert run.name == 'Rate 2.0 rps / Number 4 · 2 repeats / request gate passed'
     assert is_run_dir(str(perf_dir))
 
 
@@ -257,7 +261,7 @@ def test_sla_benchmark_writes_viewable_report(tmp_path, monkeypatch: pytest.Monk
 
     def runner(run_args: Arguments, output_path: str) -> dict:
         repetition = int(os.path.basename(output_path).rsplit('_', 1)[-1])
-        # The ignored repetition has a huge throughput so a bad dedup shows up as best_rps.
+        # The second repetition is huge so taking the max, or only the first probe, is visible.
         rps = 1000.0 if repetition else float(run_args.parallel)
         _write_probe(
             os.path.dirname(output_path),
@@ -286,7 +290,8 @@ def test_sla_benchmark_writes_viewable_report(tmp_path, monkeypatch: pytest.Monk
     listed = list_run_summaries(str(tmp_path))
     assert [item['path'] for item in listed] == ['sla-model']
     assert listed[0]['num_runs'] == 2
-    assert listed[0]['best_rps'] == 2.0
+    # Means of (1, 1000) and (2, 1000). The max of those means is 501, not 1000 and not 2.
+    assert listed[0]['best_rps'] == 501.0
     assert listed[0]['has_html'] is True
 
     detail = build_run_detail(str(tmp_path), 'sla-model')

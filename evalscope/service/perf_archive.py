@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 
 from evalscope.constants import PLOTLY_CDN_URL
 from evalscope.perf.utils.perf_constants import Metrics
+from evalscope.perf.utils.report.perf_data import _SLA_DIR_RE, _is_perf_run_name
 from evalscope.perf.utils.report.summary import (
     build_basic_info,
     build_best_config,
@@ -38,11 +39,9 @@ from .utils import recorded_start_time
 
 logger = get_logger()
 
-# Recognized perf run-directory markers (mirror perf_data.py).
+# Closed-loop and open-loop directory markers. SLA probe patterns live in perf_data.
 _PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
 _RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
-_SLA_DIR_RE = re.compile(r'^sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
-_SLA_REL_RE = re.compile(r'^sla_tuning/sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
 # Bound recursive scan depth so large output trees stay cheap to walk.
 MAX_SCAN_DEPTH = 3
 
@@ -80,12 +79,6 @@ class PerfArchiveError(Exception):
 # ------------------------------------------------------------------
 # Discovery / path resolution
 # ------------------------------------------------------------------
-
-
-def _is_perf_run_name(name: str) -> bool:
-    """Return True for a run directory the archive can open, including SLA probes."""
-    normalized = name.replace('\\', '/')
-    return bool(_PARALLEL_RE.match(normalized) or _RATE_RE.match(normalized) or _SLA_REL_RE.match(normalized))
 
 
 def is_run_dir(entry_path: str) -> bool:
@@ -217,6 +210,16 @@ def _find_run(runs, run_name: str):
     return None
 
 
+def _artifact_dirs(parent: str, run) -> List[str]:
+    """Absolute probe directories for one loaded point.
+
+    An aggregated SLA point lists every repeat in ``source_dirs``. A normal
+    sweep run has only its own directory.
+    """
+    names = run.source_dirs or [run.dir_name]
+    return [os.path.join(parent, name) for name in names]
+
+
 # ------------------------------------------------------------------
 # View-models
 # ------------------------------------------------------------------
@@ -254,14 +257,22 @@ def _weighted_avg_tokens(run_dir: str, runs) -> tuple[Optional[float], Optional[
     """
     token_runs = []
     for run in runs:
-        try:
-            with open(os.path.join(run_dir, run.dir_name, 'benchmark_summary.json'), 'r', encoding='utf-8') as f:
-                raw = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(raw, dict):
-            continue
-        if Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST not in raw or Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST not in raw:
+        raw = None
+        for artifact_dir in _artifact_dirs(run_dir, run):
+            try:
+                with open(os.path.join(artifact_dir, 'benchmark_summary.json'), 'r', encoding='utf-8') as f:
+                    candidate = json.load(f)
+            except Exception:
+                continue
+            if not isinstance(candidate, dict):
+                continue
+            if (
+                Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST in candidate
+                and Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST in candidate
+            ):
+                raw = candidate
+                break
+        if raw is None:
             continue
         token_runs.append(run)
 
@@ -366,7 +377,7 @@ def build_run_detail(root: str, rel_path: str) -> dict:
     api_type = first_args.get('api', '')
     is_emb = is_embedding(api_type)
     input_only = Metrics.is_input_only(api_type)
-    request_counts = [RunLoader.count_request_samples(os.path.join(run_dir, run.dir_name)) for run in runs]
+    request_counts = [RunLoader.count_request_samples_across(_artifact_dirs(run_dir, run)) for run in runs]
     summary_columns, summary_rows = build_summary_table(runs, input_only, request_counts)
 
     basic_info = dict(build_basic_info(first_args, runs, input_only))
@@ -413,7 +424,7 @@ def list_run_items(root: str, rel_path: str) -> List[dict]:
     items: List[dict] = []
     for r in runs:
         pct = r.percentiles.to_list()
-        num_requests = RunLoader.count_requests(os.path.join(run_dir, r.dir_name))
+        num_requests = RunLoader.count_requests_across(_artifact_dirs(run_dir, r))
         items.append(
             {
                 'dir_name': r.dir_name,
@@ -458,9 +469,18 @@ def query_request_page(
     page_size = max(1, min(500, page_size))
     offset = (page - 1) * page_size
 
-    records, total = RunLoader.query_requests(sub_dir, status=status, offset=offset, limit=page_size)
-    # Unfiltered row count drives has_db; avoid an extra query when unfiltered.
-    db_total = RunLoader.count_requests(sub_dir) if status else total
+    # Only SLA points span more than one database. Ordinary sweeps stay a single query.
+    matched = None
+    if run_name.replace('\\', '/').startswith('sla_tuning/'):
+        matched = _find_run(_load_runs(run_dir, with_requests=False), run_name)
+    if matched is not None and matched.source_dirs:
+        artifact_dirs = _artifact_dirs(run_dir, matched)
+        records, total = RunLoader.query_requests_across(artifact_dirs, status=status, offset=offset, limit=page_size)
+        db_total = RunLoader.count_requests_across(artifact_dirs) if status else total
+    else:
+        records, total = RunLoader.query_requests(sub_dir, status=status, offset=offset, limit=page_size)
+        # Unfiltered row count drives has_db; avoid an extra query when unfiltered.
+        db_total = RunLoader.count_requests(sub_dir) if status else total
 
     rows = []
     for i, r in enumerate(records):
