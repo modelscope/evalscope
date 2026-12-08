@@ -17,6 +17,11 @@ from evalscope.metrics.utils.text_normalizer.wer import normalize_text, word_err
         ('one', 'one'),
         ('ones', 'ones'),
         ('3 point 2', '3.2'),
+        # A standalone 1 is still spelled out; only the embedded forms are kept.
+        ('1', 'one'),
+        ('1s', 'ones'),
+        ('$1', '$1'),
+        ('1%', '1%'),
     ],
 )
 def test_number_normalizer_rewrites_only_a_standalone_one(text: str, expected: str) -> None:
@@ -31,6 +36,8 @@ def test_number_normalizer_rewrites_only_a_standalone_one(text: str, expected: s
         ('THE RATE ROSE ONE PERCENT', 'the rate rose one', (1, 4)),
         # "3.1" is one reference word, as "3.2" is.
         ('VERSION THREE POINT ONE', 'version three point one', (0, 2)),
+        # "0.1" counts as one reference word, so a dropped unit is one error out of two.
+        ('0.1 seconds', '0.1', (1, 2)),
     ],
 )
 def test_english_word_errors_keep_the_digit_one(reference: str, hypothesis: str, expected: tuple[int, int]) -> None:

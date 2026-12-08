@@ -49,7 +49,7 @@ LibriSpeech is a large-scale corpus of approximately 1,000 hours of read English
 - Requires an OpenAI-compatible server that supports the `input_audio` content part for audio input.
 """,  # noqa: E501
         subset_list=['test_clean', 'test_other'],
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         metric_list=['wer'],
         aggregation='weighted_mean',
         prompt_template='Please recognize the speech and only output the recognized content:',

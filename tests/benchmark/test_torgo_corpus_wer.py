@@ -55,4 +55,4 @@ def test_cer_and_wer_pool_edits_over_the_reference(utterances: list[tuple[str, s
     assert results['wer'] == pytest.approx(jiwer.wer(list(references), list(hypotheses)))
     assert results['cer'] == pytest.approx(jiwer.cer(list(references), list(hypotheses)))
     assert results['sem_score'] == pytest.approx((len(utterances) - 1) / 2)
-    assert adapter._benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.2'

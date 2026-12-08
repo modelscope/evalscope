@@ -60,7 +60,7 @@ Common Voice 15 is a massively multilingual speech corpus collected by Mozilla, 
         eval_split='test',
         metric_list=['wer'],
         aggregation='weighted_mean',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         prompt_template='Please recognize the speech and only output the recognized content:',
     )
 )
