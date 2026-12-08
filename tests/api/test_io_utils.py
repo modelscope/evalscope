@@ -255,3 +255,43 @@ class TestDelimitedToList:
         file_path = self._write(tmp_path / 'bom.tsv', 'input\ttarget', 'Question\tA')
 
         assert tsv_to_list(file_path) == [{'input': 'Question', 'target': 'A'}]
+
+    def test_csv_row_with_more_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        """An unquoted comma inside a value shifts every later column; it must not load silently."""
+        file_path = tmp_path / 'shifted.csv'
+        file_path.write_text(
+            'id,question,A,B,answer\n'
+            '1,What is 1 + 1?,2,3,A\n'
+            '2,Generally speaking, which is larger?,4,5,B\n',
+            encoding='utf-8',
+        )
+
+        with pytest.raises(ValueError, match=r'line 3: 1 more value\(s\).*Quote values'):
+            csv_to_list(str(file_path))
+
+    def test_tsv_row_with_more_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        file_path = self._write(tmp_path / 'shifted.tsv', 'input\ttarget', 'Question\tA\tB')
+
+        with pytest.raises(ValueError, match='line 2'):
+            tsv_to_list(file_path)
+
+    def test_csv_quoted_delimiter_and_trailing_delimiter_still_load(self, tmp_path: Path) -> None:
+        file_path = tmp_path / 'quoted.csv'
+        file_path.write_text(
+            'id,question,answer\n'
+            '1,"Generally speaking, which is larger?",B\n'
+            '2,Plain question,A,\n',
+            encoding='utf-8',
+        )
+
+        assert csv_to_list(str(file_path)) == [
+            {'id': '1', 'question': 'Generally speaking, which is larger?', 'answer': 'B'},
+            {'id': '2', 'question': 'Plain question', 'answer': 'A'},
+        ]
+
+    def test_csv_rows_of_only_delimiters_are_skipped(self, tmp_path: Path) -> None:
+        """Spreadsheet exports can end with ',,,' rows; they are not samples with an empty answer."""
+        file_path = tmp_path / 'trailing.csv'
+        file_path.write_text('input,target\nQuestion,A\n,\n,\n', encoding='utf-8')
+
+        assert csv_to_list(str(file_path)) == [{'input': 'Question', 'target': 'A'}]
