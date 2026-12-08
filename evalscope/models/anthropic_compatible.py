@@ -16,7 +16,7 @@ from anthropic.types import Message
 
 from evalscope.api.messages import ChatMessage
 from evalscope.api.messages.perf_metrics import PerformanceMetrics
-from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelAPI, ModelOutput, ModelUsage
+from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelAPI, ModelOutput
 from evalscope.api.tool import ToolChoice, ToolInfo
 from evalscope.utils import get_logger
 from evalscope.utils.argument_utils import get_supported_params
@@ -48,17 +48,6 @@ NON_RETRYABLE_ANTHROPIC_ERRORS: Tuple[Type[Exception], ...] = (
     NotFoundError,
     UnprocessableEntityError,
 )
-
-
-def _prompt_tokens(usage: Optional[ModelUsage]) -> int:
-    """Count every prompt token, including the ones served from or written to the prompt cache.
-
-    Anthropic reports cached tokens separately from ``input_tokens``; the OpenAI path and the
-    perf plugin both count them as part of the prompt.
-    """
-    if not usage:
-        return 0
-    return usage.input_tokens + (usage.input_tokens_cache_read or 0) + (usage.input_tokens_cache_write or 0)
 
 
 class AnthropicCompatibleAPI(ModelAPI):
@@ -218,7 +207,7 @@ class AnthropicCompatibleAPI(ModelAPI):
             output.message.perf_metrics = PerformanceMetrics(
                 latency=total_time,
                 ttft=ttft,
-                input_tokens=_prompt_tokens(usage),
+                input_tokens=usage.prompt_tokens if usage else 0,
                 output_tokens=usage.output_tokens if usage else 0,
             )
             return output
@@ -305,7 +294,7 @@ class AnthropicCompatibleAPI(ModelAPI):
             output.message.perf_metrics = PerformanceMetrics(
                 latency=total_time,
                 ttft=ttft,
-                input_tokens=_prompt_tokens(usage),
+                input_tokens=usage.prompt_tokens if usage else 0,
                 output_tokens=usage.output_tokens if usage else 0,
             )
             return output

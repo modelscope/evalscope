@@ -21,7 +21,9 @@ class PerformanceMetrics(BaseModel):
     """Per-request performance metrics collected during model inference.
 
     Populated by model API implementations when ``collect_perf`` is enabled.
-    All timing fields are in seconds.  Token counts mirror :class:`ModelUsage`.
+    All timing fields are in seconds.  Token counts come from :class:`ModelUsage`;
+    ``input_tokens`` is ``ModelUsage.prompt_tokens``, so it includes cached
+    prompt tokens even when ``ModelUsage.input_tokens`` does not.
 
     Attributes:
         latency: Total end-to-end request latency in seconds
