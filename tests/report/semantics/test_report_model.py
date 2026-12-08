@@ -410,6 +410,38 @@ def test_v1_report_migrates_without_changing_values() -> None:
     assert 'name' not in report.to_dict()['metrics'][0]
 
 
+@pytest.mark.parametrize(('num', 'primary'), [(0, None), (4, 'accuracy')])
+def test_v1_report_withholds_a_primary_metric_with_no_scored_samples(num: int, primary: Optional[str]) -> None:
+    """A stored v1 report keeps its num=0 rows, but their 0.0 placeholder is not read back as a score."""
+    report = Report.from_dict({
+        'dataset_name': 'legacy_status_probe',
+        'metrics': [{
+            'name': 'mean_acc',
+            'num': num,
+            'score': 0.0,
+            'categories': [{
+                'name': ['default'],
+                'num': num,
+                'score': 0.0,
+                'subsets': [{'name': 'test', 'num': num, 'score': 0.0}],
+            }],
+        }],
+    })
+
+    assert report.metrics[0].num == num
+    if primary is None:
+        assert report.primary_metric_identity is None
+        assert report.score is None
+        assert report.primary_metric_unavailable_reason == (
+            f'No sample was scored for the primary metric {report.metrics[0].identity.key}.'
+        )
+    else:
+        assert report.primary_metric_identity.name == primary
+        assert report.score == 0.0
+        assert report.primary_metric_unavailable_reason is None
+    assert Report.from_dict(report.to_dict()) == report
+
+
 @pytest.mark.parametrize(('legacy_name', 'entry'), sorted(LEGACY_METRIC_MIGRATIONS.items()))
 def test_every_legacy_manifest_entry_keeps_its_declared_semantics(legacy_name: str, entry: MetricEntry) -> None:
     report = Report.from_dict({
@@ -692,8 +724,8 @@ def test_agg_score_rejects_invalid_explicit_structure(fields) -> None:
 
 
 def test_agg_score_structures_overlap_metric_syntax_for_primary_selection() -> None:
-    bleu = AggScore(score=0.5, metric_name='bleu-4', aggregation='mean')
-    rouge = AggScore(score=0.5, metric_name='Rouge-L-R', aggregation='mean')
+    bleu = AggScore(score=0.5, metric_name='bleu-4', aggregation='mean', num=1)
+    rouge = AggScore(score=0.5, metric_name='Rouge-L-R', aggregation='mean', num=1)
 
     assert bleu.identity == MetricIdentity(name='bleu', aggregation='mean', dimensions={'ngram': 4})
     assert rouge.identity == MetricIdentity(
@@ -710,3 +742,42 @@ def test_agg_score_structures_overlap_metric_syntax_for_primary_selection() -> N
     )
 
     assert report.primary_metric_identity == rouge.identity
+
+
+def test_category_skips_subsets_without_scored_samples() -> None:
+    category = Category(
+        name='math',
+        subsets=[
+            Subset(name='algebra', score=0.8, num=10, num_correct=8),
+            Subset(name='geometry', score=0.0, num=0),
+        ],
+    )
+    # The empty subset has no score, so it neither halves macro_score nor hides num_correct.
+    assert (category.score, category.macro_score, category.num, category.num_correct) == (0.8, 0.8, 10, 8)
+    assert Category(name='empty', subsets=[Subset(name='a', score=0.0, num=0)]).macro_score == 0.0
+
+
+def test_collection_report_ignores_a_subset_whose_scores_are_all_null() -> None:
+    rows = [
+        {'metric': 'accuracy', 'categories': 'default', 'dataset_name': 'gsm8k', 'subset_name': 'test', 'score': score}
+        for score in (1.0, 0.0, 1.0)
+    ]
+    rows += [
+        {'metric': 'accuracy', 'categories': 'default', 'dataset_name': 'math', 'subset_name': 'test', 'score': None}
+    ] * 2
+    report = ReportGenerator.gen_collection_report(pd.DataFrame(rows), 'data_collection', 'model')
+
+    metric = report.metrics[0]
+    assert (metric.score, metric.macro_score, metric.num) == (0.6667, 0.6667, 3)
+    assert report.score == 0.6667
+
+
+def test_collection_report_withholds_a_primary_metric_with_no_scored_samples() -> None:
+    rows = [
+        {'metric': 'accuracy', 'categories': 'default', 'dataset_name': 'math', 'subset_name': 'test', 'score': None}
+    ] * 2
+    report = ReportGenerator.gen_collection_report(pd.DataFrame(rows), 'data_collection', 'model')
+
+    assert report.metrics[0].num == 0
+    assert (report.primary_metric_identity, report.score) == (None, None)
+    assert report.primary_metric_unavailable_reason.startswith('No sample was scored for the primary metric')
