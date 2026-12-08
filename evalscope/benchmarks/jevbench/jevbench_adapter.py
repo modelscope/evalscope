@@ -17,7 +17,7 @@ from evalscope.constants import Tags
         dataset_id='evalscope/jevbench',
         eval_split='test',
         train_split=None,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         subset_list=['default'],
         metric_list=['public_accuracy'],
         primary_metric=MetricSelector(name='public_accuracy', aggregation='official'),
