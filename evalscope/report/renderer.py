@@ -159,11 +159,6 @@ def _load_meta_readme(ds: str, lang: str = DEFAULT_LANGUAGE) -> str:
     return _process_readme_content(content) if content else ''
 
 
-def _safe_filename(name: str) -> str:
-    """Strip unsafe characters from *name* for use as a file name component."""
-    return ''.join(c if c.isalnum() or c in ('-', '_') else '_' for c in name)
-
-
 def _md_to_html(text: str) -> str:
     """Convert Markdown text to HTML for display in the report.
 
@@ -229,11 +224,7 @@ def _overview_chart_div(rows: List[dict]) -> str:
     return fig.to_html(full_html=False, include_plotlyjs=False, config=_PLOTLY_CDN_CONFIG)
 
 
-def _subset_chart_div(
-    ds: str,
-    model: str,
-    subset_rows: List[dict],
-) -> str:
+def _subset_chart_div(subset_rows: List[dict]) -> str:
     """Return a Plotly HTML div for a per-dataset subset bar chart, or empty string."""
     if not subset_rows:
         return ''
@@ -252,8 +243,7 @@ def _subset_chart_div(
     fig = plot_single_dataset_scores(subset_df)
     if fig is None:
         return ''
-    div_id = f'chart-{_safe_filename(ds)}-{_safe_filename(model)}'
-    return fig.to_html(full_html=False, include_plotlyjs=False, config=_PLOTLY_CDN_CONFIG, div_id=div_id)
+    return fig.to_html(full_html=False, include_plotlyjs=False, config=_PLOTLY_CDN_CONFIG)
 
 
 # ---------------------------------------------------------------------------
@@ -407,11 +397,7 @@ def gen_html_report_file(
 
             show_category = True
 
-            chart_div = _subset_chart_div(
-                ds=ds,
-                model=model,
-                subset_rows=subset_rows,
-            )
+            chart_div = _subset_chart_div(subset_rows)
             analysis_raw = rpt.analysis if rpt.analysis and rpt.analysis.strip() not in ('', 'N/A') else ''
             analysis_html = _md_to_html(analysis_raw) if analysis_raw else ''
             diagnosis_status, diagnosis = load_diagnosis(str(os.path.dirname(reports_dir)), model, ds)
