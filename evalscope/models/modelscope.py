@@ -222,7 +222,8 @@ class ModelScopeAPI(ModelAPI):
                 )
 
             # construct choice
-            content, tool_calls = parse_tool_calls_from_text(response.output, tools)
+            output = truncate_at_stop_seqs(response.output, config.stop_seqs)
+            content, tool_calls = parse_tool_calls_from_text(output, tools)
             # A parsed call is what a tool-calling benchmark reads as the model's
             # choice. The local path only reports stop/max_tokens, so mirror the
             # hosted providers and report tool_calls when a call was parsed.
@@ -327,6 +328,17 @@ class ModelScopeAPI(ModelAPI):
                 chat += f'{message.role}: {message.content}\n'
         # return
         return cast(str, chat)
+
+
+def truncate_at_stop_seqs(text: str, stop_seqs: Optional[List[str]]) -> str:
+    """Cut a completion at its first stop sequence.
+
+    StopStringCriteria ends generation on the token that completes a stop sequence, so the decoded text still
+    contains the stop sequence and any characters of that token after it. API servers return the text before it.
+    """
+    positions = [text.find(stop) for stop in stop_seqs or [] if stop]
+    positions = [position for position in positions if position != -1]
+    return text[: min(positions)] if positions else text
 
 
 def message_content_to_string(messages: List[ChatMessage]) -> List[ChatMessage]:
