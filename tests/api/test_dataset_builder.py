@@ -1,4 +1,5 @@
-from typing import Any, ClassVar, Dict
+import math
+from typing import Any, ClassVar, Dict, Iterator
 
 import pytest
 
@@ -52,6 +53,63 @@ def test_build_dataset_from_records_rejects_invalid_repeats(repeats: object) -> 
             shuffle=False,
             seed=None,
         )
+
+
+@pytest.mark.parametrize('records', [[], [{'value': 1}, {'value': 2}]])
+@pytest.mark.parametrize('limit', [True, False, '2', [], -1, -0.1, 1.5, math.nan, math.inf])
+def test_build_dataset_from_records_rejects_invalid_limits(records: list[dict], limit: object) -> None:
+    with pytest.raises(ValueError, match='Limit must'):
+        build_dataset_from_records(
+            records=records,
+            sample_fields=record_to_sample,
+            name='subset',
+            location=None,
+            limit=limit,
+            repeats=1,
+            shuffle=False,
+            seed=None,
+        )
+
+
+@pytest.mark.parametrize('limit', [True, -1])
+def test_builder_rejects_invalid_limit_before_reading_records(limit: object) -> None:
+    reads: list[int] = []
+
+    def records() -> Iterator[dict]:
+        reads.append(1)
+        yield {'value': 1}
+
+    with pytest.raises(ValueError, match='Limit must'):
+        build_dataset_from_records(
+            records=records(),
+            sample_fields=record_to_sample,
+            name='subset',
+            location=None,
+            limit=limit,
+            repeats=1,
+            shuffle=False,
+            seed=None,
+        )
+
+    assert reads == []
+
+
+@pytest.mark.parametrize('limit, count', [(None, 4), (0, 0), (0.0, 0), (0.5, 2), (1.0, 4), (2, 2), (9, 4)])
+def test_builder_preserves_valid_limit_counts_and_repeat_groups(limit: int | float | None, count: int) -> None:
+    dataset = build_dataset_from_records(
+        records=[{'value': index} for index in range(4)],
+        sample_fields=record_to_sample,
+        name='subset',
+        location=None,
+        limit=limit,
+        repeats=2,
+        shuffle=False,
+        seed=None,
+    )
+
+    assert [sample.input for sample in dataset] == [str(index) for index in range(count) for _ in range(2)]
+    assert [sample.id for sample in dataset] == list(range(count * 2))
+    assert [sample.group_id for sample in dataset] == [index for index in range(count) for _ in range(2)]
 
 
 def test_build_dataset_from_records_filter_runs_before_reindex() -> None:
