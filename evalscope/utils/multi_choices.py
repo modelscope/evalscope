@@ -266,10 +266,8 @@ def _last_labelled_answer(
             label = label_re.match(tail)
             if label is None:
                 continue
-            if label_re is _SINGLE_BRACKETED_LABEL_RE:
-                if label['first_label'] in allowed_options:
-                    # Keep a list like [1,0] intact so the single-choice caller rejects it.
-                    return label.group(1)
+            # Check the whole first label before _label_prefix can treat its digits as separate choices.
+            if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
                 continue
             prefix = _label_prefix(label.group(1), allowed_options)
             if prefix:
