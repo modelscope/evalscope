@@ -461,7 +461,7 @@ class ReviewResult(BaseModel):
         if isinstance(target, str):
             target = target.strip()
             data['target'] = [target] if target else None
-        elif isinstance(target, list):
+        elif isinstance(target, list) and all(isinstance(value, str) for value in target):
             data['target'] = list(dict.fromkeys(value.strip() for value in target if value.strip()))
         legacy_input = data.pop('input', None)
         if legacy_input and not data.get('messages'):

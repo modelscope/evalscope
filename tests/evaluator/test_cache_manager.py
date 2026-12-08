@@ -152,6 +152,27 @@ def test_filter_review_cache_skips_malformed_and_schema_invalid_rows(
     assert 'Skipping invalid review cache row' in caplog_evalscope.text
 
 
+@pytest.mark.parametrize('invalid_target', [[None], ['answer', 42], [{'value': 'answer'}]])
+def test_filter_review_cache_skips_nonstring_answer_alternatives(
+    tmp_path: Path,
+    caplog_evalscope: pytest.LogCaptureFixture,
+    invalid_target: list,
+) -> None:
+    manager = _make_manager(tmp_path)
+    task_states = [_make_task_state(0), _make_task_state(1)]
+    _write_review_cache(
+        manager,
+        'default',
+        [{**_review_row(0, 0.0), 'target': invalid_target}, _review_row(1, 1.0)],
+    )
+
+    cached_scores, remaining_states = manager.filter_review_cache('default', task_states)
+
+    assert [score.sample_id for score in cached_scores] == [1]
+    assert remaining_states == task_states[:1]
+    assert 'Skipping invalid review cache row' in caplog_evalscope.text
+
+
 def test_filter_prediction_cache_skips_malformed_and_schema_invalid_rows(
     tmp_path: Path,
     caplog_evalscope: pytest.LogCaptureFixture,
