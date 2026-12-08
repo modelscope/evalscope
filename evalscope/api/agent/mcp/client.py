@@ -134,14 +134,15 @@ class MCPServer:
         tools = list(result.tools)
         seen_cursors = set()
         pages = 1
+        # ``cursor=`` was added in mcp 1.9; the session signature does not change across pages.
+        supports_cursor = 'cursor' in inspect.signature(self._session.list_tools).parameters
         while result.nextCursor is not None:
             if result.nextCursor in seen_cursors:
                 raise RuntimeError(
                     f'MCPServer[{self.name}]: tools/list repeated cursor {result.nextCursor!r}; '
                     'the server pagination is broken'
                 )
-            # ``cursor=`` was added in mcp 1.9; ``params=`` is missing before 1.18.
-            if 'cursor' not in inspect.signature(self._session.list_tools).parameters:
+            if not supports_cursor:
                 logger.warning(f'MCPServer[{self.name}]: upgrade to mcp>=1.9 to list tools beyond the first page')
                 break
             if pages >= MAX_LIST_TOOLS_PAGES:
