@@ -16,7 +16,7 @@ import pytest
 
 from evalscope.config import TaskConfig, parse_task_config
 from evalscope.evaluation_versioning import _fingerprint_task_config
-from evalscope.plugins import load_plugins
+from evalscope.plugins import load_plugins, plugin_identities_used_by
 from evalscope.run import run_task
 from evalscope.utils.io_utils import yaml_to_dict
 
@@ -52,17 +52,36 @@ def test_run_without_plugins_records_none(fake_plugins, tmp_path: Path) -> None:
     assert 'plugins' not in _fingerprint_task_config(_config())
 
 
-def test_cache_identity_follows_the_loaded_plugins(fake_plugins) -> None:
-    fake_plugins.install('company-audit', full_plugin_source(fake_plugins.prefix), version='0.4.2')
-    config = _config()
-    without_plugin = _fingerprint_task_config(config)
+@pytest.mark.parametrize('use', ['eval_type', 'datasets', 'metric_list'])
+def test_cache_identity_keys_only_the_plugins_a_run_uses(fake_plugins, use: str) -> None:
+    prefix = fake_plugins.prefix
+    fake_plugins.install('company-audit', full_plugin_source(prefix), version='0.4.2')
+    unrelated = _config()
+    without_plugin = _fingerprint_task_config(unrelated)
 
     load_plugins(['company-audit'])
-    with_plugin = _fingerprint_task_config(config)
 
-    # The same config gets a different identity once a plugin is loaded in the process.
-    assert with_plugin['plugins'] == [{'name': 'company-audit', 'distribution': 'fake-plugin', 'version': '0.4.2'}]
-    assert {key: value for key, value in with_plugin.items() if key != 'plugins'} == without_plugin
+    # A run that uses nothing from the plugin keeps its identity, so its cache stays usable.
+    assert _fingerprint_task_config(unrelated) == without_plugin
+    uses_plugin = {
+        'eval_type': _config(eval_type=f'{prefix}_model_api'),
+        'datasets': _config(datasets=[f'{prefix}_benchmark']),
+        'metric_list': _config(dataset_args={'gsm8k': {'metric_list': [f'{prefix}_metric']}}),
+    }[use]
+    identity = _fingerprint_task_config(uses_plugin)
+    assert identity['plugins'] == [{'name': 'company-audit', 'distribution': 'fake-plugin', 'version': '0.4.2'}]
+
+
+def test_cache_identity_does_not_depend_on_plugin_order(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    for name in ('beta', 'alpha'):
+        fake_plugins.install(
+            name, f"from evalscope.api.registry import register_model_api\nregister_model_api('{prefix}_{name}')(object)\n"
+        )
+    load_plugins(['beta', 'alpha'])
+
+    config = {'eval_type': f'{prefix}_beta', 'dataset_args': {'x': {'filters': {f'{prefix}_alpha': None}}}}
+    assert [plugin['name'] for plugin in plugin_identities_used_by(config)] == ['alpha', 'beta']
 
 
 def test_task_config_resolves_agent_runner_registered_by_plugin(fake_plugins) -> None:
@@ -134,7 +153,7 @@ class VersionedAdapter(DefaultDataAdapter):
 RUN_SCRIPT = """
 import json, sys
 from evalscope import TaskConfig, run_task
-from evalscope.plugins import load_plugins
+from evalscope.plugins import load_plugins, plugin_identities_used_by
 
 work_dir, use_cache = sys.argv[1], sys.argv[2] or None
 load_plugins(['versioned'])

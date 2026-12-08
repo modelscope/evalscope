@@ -9,6 +9,10 @@ installed distribution, without forking EvalScope. It registers, with the existi
 | Benchmark | `example_arith` | `evalscope eval --datasets` |
 | Metric | `example_numeric_match` | the benchmark's `metric_list` |
 
+Plugin metrics are not yet declared in EvalScope's metric semantics catalog, so the report shows
+`example_numeric_match` as a diagnostic value without a primary score (see the Limitations section
+of the plugins guide).
+
 The model API talks to a toy HTTP endpoint (`evalscope_example_plugin/server.py`) that speaks a
 small non-OpenAI protocol: `POST /v1/arith` with `{"model", "prompt", "max_tokens"}` returns
 `{"id", "text", "usage": {"input_tokens", "output_tokens"}}`. The model API sends each sample

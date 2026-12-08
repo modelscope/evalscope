@@ -12,7 +12,15 @@ from pathlib import Path
 import pytest
 
 from evalscope import plugins
-from evalscope.api.registry import BENCHMARK_REGISTRY, METRIC_REGISTRY, MODEL_APIS
+from evalscope.api import registry
+from evalscope.api.registry import (
+    AGENT_TOOL_INFO_REGISTRY,
+    AGENT_TOOL_REGISTRY,
+    BENCHMARK_REGISTRY,
+    METRIC_REGISTRY,
+    MODEL_APIS,
+    TRACE_SIGNAL_PROVIDER_REGISTRY,
+)
 from evalscope.arguments import check_eval_type
 from evalscope.plugins import (
     PluginConflictError,
@@ -114,6 +122,50 @@ raise RuntimeError('missing provider SDK')
     assert f'{prefix}_partial' not in MODEL_APIS
     assert module not in sys.modules
     assert plugins.loaded_plugins() == []
+
+
+TOOL_PLUGIN = """
+from evalscope.api.registry import register_agent_tool, register_trace_signal_provider
+from evalscope.api.tool import ToolInfo
+
+
+@register_agent_tool('{name}_tool', info=ToolInfo(name='{name}_tool', description='A fake tool.'))
+async def run(call, env):
+    return None
+
+
+@register_trace_signal_provider('{name}_bench')
+class FakeTraceSignalProvider:
+    pass
+"""
+
+
+def test_every_registry_in_the_registry_module_is_tracked() -> None:
+    tracked = dict(plugins._tracked_registries())
+    expected = [value for attr, value in vars(registry).items() if attr.isupper() and isinstance(value, dict)]
+    assert sorted(map(id, tracked.values())) == sorted(map(id, expected))
+    assert tracked['agent_tool_info'] is AGENT_TOOL_INFO_REGISTRY
+    assert tracked['trace_signal_provider'] is TRACE_SIGNAL_PROVIDER_REGISTRY
+
+
+def test_agent_tool_info_and_trace_providers_are_recorded_and_rolled_back(fake_plugins) -> None:
+    ok, broken = fake_plugins.module_name('ok'), fake_plugins.module_name('broken')
+    fake_plugins.install('tools-ok', TOOL_PLUGIN.replace('{name}', ok))
+    fake_plugins.install('tools-broken', TOOL_PLUGIN.replace('{name}', broken) + "raise RuntimeError('boom')\n")
+
+    [info] = load_plugins(['tools-ok'])
+    assert info.registrations == {
+        'agent_tool': [f'{ok}_tool'],
+        'agent_tool_info': [f'{ok}_tool'],
+        'trace_signal_provider': [f'{ok}_bench'],
+    }
+
+    with pytest.raises(PluginLoadError, match='boom'):
+        load_plugins(['tools-broken'])
+    assert f'{broken}_tool' not in AGENT_TOOL_REGISTRY
+    assert f'{broken}_tool' not in AGENT_TOOL_INFO_REGISTRY
+    assert f'{broken}_bench' not in TRACE_SIGNAL_PROVIDER_REGISTRY
+    assert f'{ok}_tool' in AGENT_TOOL_INFO_REGISTRY
 
 
 @pytest.mark.parametrize(

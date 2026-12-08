@@ -41,8 +41,17 @@ run_task(TaskConfig(eval_type='company_api', datasets=['company_bench'], ...))
 ```
 
 What the plugin registers is still selected with `--eval-type`, `--datasets` and the benchmark's
-metrics. Registrations cannot be undone, so every later run in the same process uses the loaded
-plugins.
+metrics. Registrations cannot be undone, so every later run in the same process can use the
+loaded plugins.
+
+## Limitations
+
+Metrics registered by a plugin are computed and stored in the review results, but they are not
+yet declared in EvalScope's metric semantics catalog. They are reported as diagnostic values: the
+run logs `[metric-semantics] undeclared metric`, the report has no primary score
+(`Report.score` is `None`), and selecting a plugin metric as `primary_metric` fails the run with
+`Primary metric selector matched diagnostic identity`. Declaring semantics for plugin metrics is
+left to a later version.
 
 ## Errors
 
@@ -57,8 +66,10 @@ plugins.
 
 Each run records the plugins loaded in the process, with their package name, version and
 registered names, under `plugin_packages` in `configs/task_config.yaml`. The log also contains a
-`Using plugin ...` line. The cache identity includes the loaded plugin versions, so `use_cache`
+`Using plugin ...` line. The cache identity includes the versions of the plugins whose registered
+names the run refers to (its model API, benchmarks, metrics, filters and so on), so `use_cache`
 refuses predictions made with another version unless `rerun_review=True` explicitly reuses them.
+Runs that refer to no plugin keep the cache identity they have without plugins.
 
 ## Example
 

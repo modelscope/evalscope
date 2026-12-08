@@ -36,7 +36,14 @@ load_plugins(['company-audit'])
 run_task(TaskConfig(eval_type='company_api', datasets=['company_bench'], ...))
 ```
 
-插件注册的内容仍通过 `--eval-type`、`--datasets` 和评测集的指标选择。注册无法撤销，同一进程中之后的每次运行都会使用已加载的插件。
+插件注册的内容仍通过 `--eval-type`、`--datasets` 和评测集的指标选择。注册无法撤销，同一进程中之后的每次运行都可以使用已加载的插件。
+
+## 限制
+
+插件注册的指标会正常计算并写入评测结果，但目前还没有在 EvalScope 的指标语义目录中声明，只作为诊断值报告：
+日志中会出现 `[metric-semantics] undeclared metric`，报告没有主分数（`Report.score` 为 `None`），
+把插件指标设为 `primary_metric` 会以 `Primary metric selector matched diagnostic identity` 报错并中止运行。
+插件指标的语义声明留待后续版本支持。
 
 ## 报错
 
@@ -47,8 +54,8 @@ run_task(TaskConfig(eval_type='company_api', datasets=['company_bench'], ...))
 ## 可复现
 
 每次运行都会在 `configs/task_config.yaml` 的 `plugin_packages` 下记录进程中已加载的插件及其包名、版本和注册的名称，
-日志中也有一行 `Using plugin ...`。缓存身份包含已加载插件的版本，插件版本变化后 `use_cache` 会拒绝复用旧预测，
-除非用 `rerun_review=True` 显式复用。
+日志中也有一行 `Using plugin ...`。缓存身份包含本次运行引用到的插件（其模型 API、评测集、指标、过滤器等）的版本，
+插件版本变化后 `use_cache` 会拒绝复用旧预测，除非用 `rerun_review=True` 显式复用。没有引用任何插件的运行，缓存身份与未加载插件时相同。
 
 ## 示例
 

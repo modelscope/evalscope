@@ -12,16 +12,19 @@ benchmarks, metrics, filters, ...). Nothing is imported unless the plugin is ena
 by name when the process starts: ``evalscope eval --plugin company-audit``, or
 ``load_plugins(['company-audit'])`` before ``run_task`` in Python.
 
-Registrations cannot be undone, so every run in the process uses the loaded plugins.
-Run records and cache identities therefore list the plugins actually loaded in the
-process (see :func:`loaded_plugin_records`), not the plugins a run asked for.
+Registrations cannot be undone, so every run in the process can use the loaded plugins.
+Run records list every plugin loaded in the process (see :func:`loaded_plugin_records`).
+A run's cache identity includes only the plugins whose registered names the run refers to
+(see :func:`plugin_identities_used_by`), so runs that do not use a plugin keep their cache.
 """
 
 import argparse
 import importlib.metadata
+import inspect
+import re
 import sys
 import threading
-from typing import Any, Dict, List, MutableMapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Iterator, List, MutableMapping, Optional, Sequence, Set, Tuple, Union
 
 from pydantic import BaseModel, Field
 
@@ -90,28 +93,6 @@ def add_plugin_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def normalize_plugin_names(names: Union[None, str, Sequence[Any]]) -> List[str]:
-    """Return stripped, de-duplicated plugin names in their original order.
-
-    Raises:
-        ValueError: if ``names`` is not a string or a list/tuple, or a name is empty or not a string.
-    """
-    if names is None:
-        return []
-    if isinstance(names, str):
-        names = [names]
-    if not isinstance(names, (list, tuple)):
-        raise ValueError(f'Plugin names must be a string or a list of strings, got {type(names).__name__}.')
-    result: List[str] = []
-    for name in names:
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError(f'Plugin names must be non-empty strings, got {name!r}.')
-        name = name.strip()
-        if name not in result:
-            result.append(name)
-    return result
-
-
 def available_plugins() -> List[PluginInfo]:
     """List installed plugins without importing them."""
     return sorted((_plugin_info(ep) for ep in _entry_points()), key=lambda info: info.name)
@@ -134,8 +115,17 @@ def load_plugins(names: Union[None, str, Sequence[str]]) -> List[PluginInfo]:
         PluginNotFoundError: a name is not provided by any installed distribution.
         PluginConflictError: a plugin registers a name that is already registered.
         PluginLoadError: a plugin fails to import or its name is ambiguous.
+        ValueError: ``names`` is not a string or a list/tuple of non-empty strings.
     """
-    names = normalize_plugin_names(names)
+    if names is None:
+        return []
+    if isinstance(names, str):
+        names = [names]
+    if not isinstance(names, (list, tuple)):
+        raise ValueError(f'Plugin names must be a string or a list of strings, got {type(names).__name__}.')
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        raise ValueError(f'Plugin names must be non-empty strings, got {list(names)!r}.')
+    names = list(dict.fromkeys(name.strip() for name in names))
     if not names:
         return []
     with _lock:
@@ -152,14 +142,40 @@ def loaded_plugin_records() -> List[Dict[str, Any]]:
     return [info.model_dump(mode='json') for info in loaded_plugins()]
 
 
-def loaded_plugin_identities() -> List[Dict[str, Optional[str]]]:
-    """Return the name, distribution and version of each loaded plugin, for cache identities."""
+def plugin_identities_used_by(config: Any) -> List[Dict[str, Optional[str]]]:
+    """Return the loaded plugins that a run configuration refers to, for its cache identity.
+
+    A plugin counts when any string in ``config`` (keys and values, at any depth) is a name it
+    registered: its model API as ``eval_type``, its benchmark in ``datasets``, its metric or filter
+    in ``dataset_args``, an evaluator or trace provider keyed by a dataset name, and so on. Other
+    loaded plugins are left out, so runs that do not use them keep their cache. The result is
+    sorted by plugin name, so the order in which plugins were enabled does not matter.
+    """
+    referenced = set(_strings(config))
+    used = [
+        info
+        for info in loaded_plugins()
+        if any(name in referenced for names in info.registrations.values() for name in names)
+    ]
     return [
-        {'name': info.name, 'distribution': info.distribution, 'version': info.version} for info in loaded_plugins()
+        {'name': info.name, 'distribution': info.distribution, 'version': info.version}
+        for info in sorted(used, key=lambda info: info.name)
     ]
 
 
 # --- internals -------------------------------------------------------------
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _strings(item)
 
 
 def _entry_points() -> List[importlib.metadata.EntryPoint]:
@@ -200,21 +216,19 @@ def _select_entry_point(
 
 
 def _tracked_registries() -> List[Tuple[str, MutableMapping[str, Any]]]:
-    """Registries a plugin may write to, with the kind label used in records."""
+    """Every registry a plugin may write to, with the kind label used in records.
+
+    Collected from :mod:`evalscope.api.registry` (its upper-case dict globals) rather than
+    listed by hand, so a registry added there is tracked without changing this module.
+    """
     from evalscope.api import registry
 
-    tracked: List[Tuple[str, MutableMapping[str, Any]]] = [
-        ('benchmark', registry.BENCHMARK_REGISTRY),
-        ('model_api', registry.MODEL_APIS),
-        ('metric', registry.METRIC_REGISTRY),
-        ('filter', registry.FILTER_REGISTRY),
-        ('aggregation', registry.AGGREGATION_REGISTRY),
-        ('evaluator', registry.EVALUATOR_REGISTRY),
-        ('agent_strategy', registry.STRATEGY_REGISTRY),
-        ('agent_environment', registry.ENVIRONMENT_REGISTRY),
-        ('agent_runner', registry.RUNNER_REGISTRY),
-        ('agent_tool', registry.AGENT_TOOL_REGISTRY),
-    ]
+    tracked: List[Tuple[str, MutableMapping[str, Any]]] = []
+    for attr, mapping in vars(registry).items():
+        if not attr.isupper() or not isinstance(mapping, dict):
+            continue
+        label = mapping.kind if isinstance(mapping, registry.Registry) else attr.replace('_REGISTRY', '')
+        tracked.append((re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_'), mapping))
     return tracked
 
 
@@ -223,20 +237,30 @@ def _snapshot(tracked: List[Tuple[str, MutableMapping[str, Any]]]) -> Dict[str, 
     return {kind: dict.copy(mapping) for kind, mapping in tracked}
 
 
-def _owner_module(value: Any) -> str:
-    """Return the module that defines a registered value (the adapter class for a benchmark)."""
+def _owner_module(tracked: List[Tuple[str, MutableMapping[str, Any]]], kind: str, key: str, value: Any) -> str:
+    """Return the module that registered an entry (the adapter class's module for a benchmark)."""
     target = getattr(value, 'data_adapter', None) or value
-    return getattr(target, '__module__', None) or ''
+    if inspect.isclass(target) or inspect.isroutine(target):
+        return getattr(target, '__module__', None) or ''
+    # A schema such as an agent tool's ToolInfo has no module of its own: it belongs to the
+    # module that registered the handler under the same name.
+    for other_kind, mapping in tracked:
+        other = dict.get(mapping, key, _MISSING)
+        if other_kind != kind and (inspect.isclass(other) or inspect.isroutine(other)):
+            return getattr(other, '__module__', None) or ''
+    return ''
 
 
-def _is_builtin_side_effect(value: Any, new_modules: Set[str]) -> bool:
+def _is_builtin_side_effect(
+    tracked: List[Tuple[str, MutableMapping[str, Any]]], kind: str, key: str, value: Any, new_modules: Set[str]
+) -> bool:
     """Whether an entry was registered by an EvalScope module that the plugin import loaded.
 
     A plugin that imports a built-in module (a benchmark adapter it subclasses, for example)
     makes that module register its own names. Python caches the module, so it never registers
     them again: those entries must stay registered and do not belong to the plugin.
     """
-    module = _owner_module(value)
+    module = _owner_module(tracked, kind, key, value)
     return (module == 'evalscope' or module.startswith('evalscope.')) and module in new_modules
 
 
@@ -244,12 +268,13 @@ def _rollback(
     tracked: List[Tuple[str, MutableMapping[str, Any]]], before: Dict[str, Dict[str, Any]], new_modules: Set[str]
 ) -> None:
     """Undo a failed plugin's registrations, keeping built-ins its imports registered on the way."""
+    # Decide ownership of every new entry before deleting any, since ownership can depend on
+    # an entry in another registry.
+    owned = _registered_names(tracked, before, new_modules)
     for kind, mapping in tracked:
-        snapshot = before[kind]
-        for key in [key for key in dict.keys(mapping) if key not in snapshot]:
-            if not _is_builtin_side_effect(dict.get(mapping, key), new_modules):
-                dict.__delitem__(mapping, key)
-        for key, value in snapshot.items():
+        for key in owned.get(kind, []):
+            dict.__delitem__(mapping, key)
+        for key, value in before[kind].items():
             if dict.get(mapping, key, _MISSING) is not value:
                 dict.__setitem__(mapping, key, value)
 
@@ -273,7 +298,8 @@ def _registered_names(
         added = sorted(
             key
             for key in dict.keys(mapping)
-            if key not in before[kind] and not _is_builtin_side_effect(dict.get(mapping, key), new_modules)
+            if key not in before[kind]
+            and not _is_builtin_side_effect(tracked, kind, key, dict.get(mapping, key), new_modules)
         )
         if added:
             registrations[kind] = added
