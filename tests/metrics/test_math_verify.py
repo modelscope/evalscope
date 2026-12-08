@@ -181,6 +181,13 @@ def test_mixed_benchmarks_keep_categorical_scores(name: Any, metadata: Any, pred
     ('Checked twice.\nANSWER: E', 'E'),
     (r'So the answer is \boxed{B}', 'B'),
     ('the answer is c', 'C'),
+    # Several labels on the answer line are not a single choice: the legacy cleanup decides, as before.
+    ('ANSWER: (C, D)', 'D'),
+    ('ANSWER: (C, A)', 'A'),
+    ('ANSWER: A B', 'B'),
+    ('ANSWER: A, B', 'B'),
+    ('ANSWER: A and B', 'B'),
+    ('ANSWER: (C, x)', 'C'),
 ])
 def test_math_verse_choice_reads_the_answer_line(prediction: str, expected: str) -> None:
     # Real MathVerse samples carry the options in the question text, not in Sample.choices.
