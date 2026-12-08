@@ -567,8 +567,23 @@ def test_parse_answers_lowercase_label_names_the_same_choice() -> None:
 
 
 def test_parse_answers_lowercase_label_multi_select() -> None:
+    # Lower-case labels are recognised when separated (comma or space). A
+    # run-together lower-case token ('bd') is left alone: it is indistinguishable
+    # from a justification word ('if') when its letters are also option letters.
     assert parse_answers(_make_state('ANSWER: b, d'), multiple_correct=True) == {'B', 'D'}
-    assert parse_answers(_make_state('ANSWER: bd'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers(_make_state('ANSWER: b d'), multiple_correct=True) == {'B', 'D'}
+
+
+def test_lowercase_justification_word_is_prose_not_labels() -> None:
+    """Over a wide alphabet (A-J) a lower-case word of option letters is not a label run."""
+    choices = [chr(ord('a') + i) for i in range(10)]  # 10 choices: A-J
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, if the premise holds.'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
 
 
 def test_parse_answers_zh_lowercase_label_names_the_same_choice() -> None:

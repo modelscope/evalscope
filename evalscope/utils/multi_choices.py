@@ -224,11 +224,15 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
 
 
 def _is_label_word(word: str, allowed_options: set[str]) -> bool:
-    # The label patterns accept a-z, so a lower-case token ('b', 'bd') names the
-    # same choice as its upper-case form. Compare in upper case (a no-op for the
-    # digit labels used past 26 choices).
-    upper = word.upper()
-    return upper in allowed_options or set(upper).issubset(allowed_options)
+    if len(word) == 1:
+        # A single label names the same choice in either case ('b' == 'B'); digit
+        # labels past 26 choices are unaffected by upper().
+        return word.upper() in allowed_options
+    # A run-together multi-label ('BD') keeps the original case: making it
+    # case-insensitive would read a lower-case justification word ('if', 'be')
+    # as several labels whenever its letters are also option letters (choices
+    # A-J), discarding the valid answer before the prose.
+    return set(word).issubset(allowed_options)
 
 
 def _label_prefix(capture: str, allowed_options: set[str]) -> str:
