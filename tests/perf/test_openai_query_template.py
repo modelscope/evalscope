@@ -44,3 +44,73 @@ def test_openai_query_template_preserves_chat_prompt(tmp_path: Path, use_file: b
         ]
     else:
         assert request['messages'] == messages
+
+
+def _build(template: dict, messages):
+    args = Arguments(api='openai', model='test-model', query_template=json.dumps(template))
+    return OpenaiPlugin(args).build_request(messages)
+
+
+SYSTEM = {'role': 'system', 'content': 'Answer concisely.'}
+WRAPPED = {'role': 'user', 'content': 'Question: %p'}
+
+
+def test_openai_query_template_applies_to_every_turn() -> None:
+    history = [{'role': 'user', 'content': 'Q1'}]
+    first = _build({'messages': [SYSTEM, WRAPPED]}, history)
+    history += [{'role': 'assistant', 'content': 'A1'}, {'role': 'user', 'content': 'Q2'}]
+
+    second = _build({'messages': [SYSTEM, WRAPPED]}, history)
+
+    assert second['messages'] == first['messages'] + [
+        {'role': 'assistant', 'content': 'A1'},
+        {'role': 'user', 'content': 'Question: Q2'},
+    ]
+    assert history[0] == {'role': 'user', 'content': 'Q1'}
+
+
+def test_openai_query_template_substitutes_model_and_other_fields() -> None:
+    template = {'model': '%m', 'stop': ['%m'], 'metadata': {'input': '%p'}, 'messages': [WRAPPED]}
+
+    request = _build(template, [{'role': 'user', 'content': 'keep %m and %p'}])
+
+    assert request['model'] == 'test-model'
+    assert request['stop'] == ['test-model']
+    assert request['metadata'] == {'input': 'keep %m and %p'}
+    assert request['messages'] == [{'role': 'user', 'content': 'Question: keep %m and %p'}]
+
+
+def test_openai_query_template_without_messages_fills_prompt_field() -> None:
+    request = _build({'prompt': '%p'}, 'Q1')
+
+    assert request['prompt'] == 'Q1'
+    assert 'messages' not in request
+
+
+def test_openai_query_template_multimodal_template_content() -> None:
+    image = {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AA=='}}
+    template = {'messages': [{'role': 'user', 'content': [image, {'type': 'text', 'text': 'Question: %p'}]}]}
+
+    request = _build(template, [{'role': 'user', 'content': 'Q1'}])
+
+    assert request['messages'][0]['content'] == [image, {'type': 'text', 'text': 'Question: Q1'}]
+
+
+@pytest.mark.parametrize(
+    'content',
+    ['Question: %p\nAnswer:', [{'type': 'text', 'text': 'Question: %p\nAnswer:'}]],
+)
+def test_openai_query_template_multimodal_dataset_content(content) -> None:
+    image = {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AA=='}}
+    text = {'type': 'text', 'text': 'What is this?'}
+
+    request = _build({'messages': [SYSTEM, {'role': 'user', 'content': content}]},
+                     [{'role': 'user', 'content': [image, text]}])
+
+    assert request['messages'] == [
+        SYSTEM,
+        {
+            'role': 'user',
+            'content': [{'type': 'text', 'text': 'Question: '}, image, text, {'type': 'text', 'text': '\nAnswer:'}],
+        },
+    ]
