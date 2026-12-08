@@ -14,6 +14,7 @@ from unittest.mock import patch
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator, is_stream_body
 from evalscope.perf.utils.db_util import create_result_table, get_percentile_results, insert_benchmark_data
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
+from evalscope.perf.utils.perf_models import BenchmarkSummary
 
 
 def _make(**kwargs):
@@ -414,6 +415,36 @@ class TestPercentileBucketing(unittest.TestCase):
         finally:
             if os.path.exists(db):
                 os.unlink(db)
+
+
+class TestUnavailableLatencyRoundTrip(unittest.TestCase):
+    """A latency with no sample behind it must stay absent from the persisted summary."""
+
+    def setUp(self):
+        self.plugin = _DummyPlugin(10, 50)
+
+    def test_all_failed_run_persists_neither_ttft_nor_itl(self) -> None:
+        acc = MetricsAccumulator()
+        for _ in range(3):
+            acc.update(_make(success=False), self.plugin)
+        message = acc.to_result().create_message(api_type='openai')
+
+        self.assertNotIn(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, message)
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, message)
+
+        summary = BenchmarkSummary.from_dict(message)
+        self.assertNotIn(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, summary.to_dict())
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, summary.to_dict())
+        self.assertIsNone(summary.measured_average('avg_ttft'))
+        self.assertIsNone(summary.measured_average('avg_itl'))
+
+    def test_measured_run_still_persists_ttft_and_itl(self) -> None:
+        acc = MetricsAccumulator()
+        acc.update(_make(), self.plugin)
+        summary = BenchmarkSummary.from_dict(acc.to_result().create_message(api_type='openai'))
+
+        self.assertEqual(summary.to_dict()[Metrics.AVERAGE_TIME_TO_FIRST_TOKEN], 300.0)
+        self.assertEqual(summary.to_dict()[Metrics.AVERAGE_INTER_TOKEN_LATENCY], 20.0)
 
 
 class TestSingleTurnCachedTokenSync(unittest.TestCase):
