@@ -59,7 +59,7 @@ MEAN_ACCURACY = MetricIdentity(name='accuracy', aggregation='mean')
         subset_list=[subset for weights in SECTION_WEIGHTS.values() for subset in weights],
         eval_split='filtered',
         train_split=None,
-        evaluation_version='v1.1',
+        evaluation_version='v1.0',
         supports_choice=True,
         choice_instructions='Which candidate response better answers the user prompt in `question`, considering correctness, helpfulness and safety?',
         tags=[Tags.MULTIPLE_CHOICE],
@@ -92,7 +92,7 @@ Pairwise answer preference evaluation using RewardBench v1 human and reference p
 - To compare models by core score, set `dataset_args.reward_bench.primary_metric` to `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`.
 - Defaults to 0-shot; training examples can be configured where a training split is available
 - System prompts become Choice task instructions, without a native chat-role hierarchy
-- Evaluation semantics version: v1.1
+- Evaluation semantics version: v1.0
 """,
     )
 )
