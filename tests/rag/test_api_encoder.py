@@ -130,3 +130,21 @@ def test_batch_size_from_encode_kwargs(monkeypatch):
     texts = ['a', 'b', 'c', 'd', 'e']
     encoder.encode(texts)
     assert encoder._client._last_texts is not None
+
+
+def test_encode_honors_the_evaluation_batch_size(monkeypatch):
+    encoder = _make_encoder(monkeypatch, batch_size=10)
+    calls = []
+
+    def embed_documents(texts, chunk_size=None):
+        if len(texts) > 2:
+            raise ValueError('The embedding service accepts at most two texts per request')
+        calls.append((texts, chunk_size))
+        return [[float(text)] for text in texts]
+
+    monkeypatch.setattr(encoder._client, 'embed_documents', embed_documents)
+    embeddings = encoder.encode(['1', '2', '3', '4', '5'], batch_size=2)
+
+    assert calls == [(['1', '2'], 2), (['3', '4'], 2), (['5'], 2)]
+    assert embeddings.tolist() == [[1.0], [2.0], [3.0], [4.0], [5.0]]
+    assert encoder.batch_size == 10
