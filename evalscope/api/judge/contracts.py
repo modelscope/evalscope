@@ -7,6 +7,7 @@ satisfy the schema is a ``parse_error``, never a silently-zero score.
 
 import json
 import math
+import re
 from decimal import Decimal
 from typing import Any, Dict, Literal, Optional, Sequence, Tuple, Type, get_args, get_origin
 
@@ -63,7 +64,10 @@ class OutputContract(BaseModel):
             return ParseResult.failure('empty response')
 
         if self.allow_json_fences:
-            response = response.strip().removeprefix('```json\n').removeprefix('```\n').removesuffix('```').strip()
+            response = response.strip()
+            fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*)```', response, re.IGNORECASE | re.DOTALL)
+            if fenced:
+                response = fenced.group(1).strip()
 
         try:
             data = json.loads(
