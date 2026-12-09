@@ -174,18 +174,27 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 output.query_latency = timestamp - st
                 output.first_chunk_latency = output.query_latency
 
-                if isinstance(payload, dict):
-                    if payload.get('status') == 'failed':
-                        output.error = json.dumps(payload, ensure_ascii=False)
-                    output.generated_text = response_text_from_dict(payload)
-                    usage = response_usage_from_dict(payload)
-                    if usage is not None:
-                        output.prompt_tokens, output.completion_tokens = usage
-                        self._set_cached_tokens(output, payload.get('usage', {}))
-                    output.response_messages.append(payload)
-                else:
-                    output.generated_text = str(payload)
-                    output.response_messages.append(payload)
+                if not isinstance(payload, dict):
+                    details = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+                    output.error = f'Expected a JSON object from the Responses API, received: {details}'
+                    output.success = False
+                    output.is_stream = is_stream_body(body)
+                    return output
+
+                if (
+                    payload.get('status') == 'failed'
+                    or payload.get('error') is not None
+                    or payload.get('object') == 'error'
+                ):
+                    output.error = json.dumps(payload, ensure_ascii=False)
+                elif not self._is_usable_response(payload):
+                    output.error = f'Unusable Responses API result: {json.dumps(payload, ensure_ascii=False)}'
+                output.generated_text = response_text_from_dict(payload)
+                usage = response_usage_from_dict(payload)
+                if usage is not None:
+                    output.prompt_tokens, output.completion_tokens = usage
+                    self._set_cached_tokens(output, payload.get('usage', {}))
+                output.response_messages.append(payload)
                 output.success = output.error is None
                 return output
         except Exception:
@@ -199,6 +208,14 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             if not output.is_stream:
                 output.is_stream = is_stream_body(body)
             return output
+
+    @staticmethod
+    def _is_usable_response(payload: Dict[str, Any]) -> bool:
+        """Whether a non-streaming body is a finished Responses result (completed or token-limited)."""
+        status = payload.get('status')
+        if status is not None and status not in ('completed', 'incomplete'):
+            return False
+        return isinstance(payload.get('output'), list) or response_usage_from_dict(payload) is not None
 
     @staticmethod
     def _load_query_template(query_template: str) -> Dict:
