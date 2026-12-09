@@ -91,6 +91,9 @@ MMLU-Pro is an enhanced version of MMLU with increased difficulty and reasoning 
     )
 )
 class MMLUProAdapter(MultiChoiceAdapter):
+    # Few-shot prompts are built from SYSTEM_W_EXAMPLES_PROMPT_TEMPLATE and format_prompt_template.
+    renders_few_shot_prompt_template = False
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 

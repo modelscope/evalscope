@@ -118,6 +118,9 @@ Here are some examples of how to solve similar problems:
     )
 )
 class DrivelologyBinaryClassificationAdapter(DefaultDataAdapter):
+    # Prompts, including few-shot ones, are built as chat messages in record_to_sample.
+    renders_few_shot_prompt_template = False
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.add_overall_metric = False
