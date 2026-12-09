@@ -41,6 +41,11 @@ def provider() -> Iterator[str]:
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             mode, status = request['model'].split(':')
             response = _response(status)
+            if mode == 'raw':
+                response = {} if status == 'empty' else {**response, 'status': status}
+                if status == 'emptyoutput':
+                    response = {**_response('completed'), 'output': []}
+                mode = 'json'
             if mode == 'html':
                 body = b'<html>Upstream unavailable</html>'
                 content_type = 'text/html'
@@ -135,6 +140,34 @@ def test_json_error_envelope_is_counted_as_failure(provider: str, model: str) ->
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
     assert accumulator.total_completion_tokens == 0
+
+
+@pytest.mark.parametrize('model', ['raw:empty', 'raw:cancelled'])
+def test_unusable_response_body_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert output.error
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+def test_completed_response_with_empty_output_and_usage_is_success(provider: str) -> None:
+    model = 'raw:emptyoutput'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+    assert output.success is True
+    assert output.generated_text == ''
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
 
 
 @pytest.mark.parametrize('model', ['json:failed', 'sse:error', 'sse:failed'])
