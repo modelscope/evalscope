@@ -53,6 +53,18 @@ def test_accepts_surrounding_whitespace():
 
 
 @pytest.mark.parametrize('reply', [
+    '\u3000{"verdict": "A"}\xa0',
+    '```json\n\u3000{"verdict": "A"}\xa0\n```',
+])
+def test_accepts_unicode_whitespace_with_optional_fences(reply: str) -> None:
+    contract = OutputContract(schema_model=Grade, allow_json_fences=True)
+    result = contract.parse(reply)
+
+    assert result.ok
+    assert result.value.verdict == 'A'
+
+
+@pytest.mark.parametrize('reply', [
     '```json\n{"verdict": "A"}\n```',
     '```\n{"verdict": "A"}\n```',
     'Here is my grade:\n{"verdict": "A"}',
