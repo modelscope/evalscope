@@ -4,25 +4,27 @@
 
 Terminal-Bench is a command-line benchmark suite designed to evaluate AI agents on real-world multi-step terminal tasks. These tasks cover a wide range of scenarios from compilation and debugging to system administration, all executed in isolated containers. Each task is rigorously validated and automatically scored (0/1), aiming to push frontier models to prove they can not only answer questions but also take action.
 
-EvalScope supports three versions:
+EvalScope supports four versions:
 
 - **`terminal_bench_v2`**: The original 89-task benchmark (Terminal-Bench 2.0).
 - **`terminal_bench_v2_1`**: An improved iteration with 26 task fixes addressing bugs, timeout adjustments, and reward hacking prevention (Terminal-Bench 2.1, recommended).
 - **`terminal_bench_v4`**: Terminal-Bench 4.0, pinned to upstream revision **4.0.0**, with 66 tasks and separate verifier environments. Results are not directly comparable to 2.0/2.1.
+- **`terminal_bench_v4_1`**: Terminal-Bench 4.1, pinned to upstream revision **4.1.0** with the same 66 tasks and hardened verifiers. Task definitions are loaded from ModelScope instead of Harbor Hub.
 
 Links:
 
 - Project Repository: [harbor](https://github.com/harbor-framework/harbor)
 - Dataset (Hub): [terminal-bench-2](https://hub.harborframework.com/datasets/terminal-bench/terminal-bench-2/latest) | [terminal-bench-2-1](https://hub.harborframework.com/datasets/terminal-bench/terminal-bench-2-1/latest) | [terminal-bench 4.0](https://hub.harborframework.com/datasets/terminal-bench/terminal-bench/4)
+- Dataset (ModelScope, 4.1): [evalscope/terminal-bench](https://modelscope.cn/datasets/evalscope/terminal-bench) (branch `v4.1.0`)
 
 ## Requirements
 
 ```{important}
 - **Python Version**: Must use **Python >= 3.12**.
-- **Harbor Version**: Requires **Harbor >= 0.14.0, < 1.0.0**. Earlier versions cannot handle 4.0's sidecar artifacts and verifier collection hooks.
+- **Harbor Version**: Requires **Harbor >= 0.14.0, < 1.0.0** for 2.0/2.1/4.0, and **Harbor >= 0.28.0, < 1.0.0** for 4.1. Earlier versions cannot handle 4.0's sidecar artifacts and verifier collection hooks, and 4.1 needs the newer provider options.
 - **Docker Environment**: Docker is used by default for evaluation. Please ensure Docker Engine, Docker Compose, and the `docker` CLI are installed and available in the environment running EvalScope.
 - **Network Connection**:
-  - The dataset is downloaded from Harbor Hub. Please ensure network connectivity.
+  - 2.0/2.1/4.0 download the dataset from Harbor Hub; 4.1 downloads it from ModelScope. Please ensure network connectivity.
   - Container building and runtime may require internet access to download dependencies. Ensure a stable network environment.
 - **Model Requirements**: Only the `terminus-2` agent uses your configured model for inference. Other agents (claude-code, codex, etc.) are standalone CLI tools that use their own API keys.
 ```
@@ -34,6 +36,42 @@ pip install --upgrade 'evalscope[terminal_bench]'
 ```
 
 ## Usage
+
+### Terminal-Bench 4.1
+
+Task definitions are mirrored to ModelScope (`evalscope/terminal-bench`, branch `v4.1.0`) in the official prebuilt
+form: environments, verifiers, and Compose sidecars reference digest-pinned Docker Hub images, so no local image build
+is needed. EvalScope downloads the snapshot and hands its `tasks` directory to Harbor's local-path dataset loader.
+The task set is the same 66 tasks as 4.0; 11 use Docker Compose and 3 require an H100 GPU.
+
+```python
+import os
+from evalscope import TaskConfig, run_task
+
+run_task(TaskConfig(
+    model='qwen3-coder-plus',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    datasets=['terminal_bench_v4_1'],
+    dataset_args={
+        'terminal_bench_v4_1': {
+            'extra_params': {
+                'task_names': ['bun-sourcemap-leak'],
+            },
+        },
+    },
+    eval_batch_size=1,
+))
+```
+
+Task filters match the task directory names in the snapshot, so use `bun-sourcemap-leak` or a glob such as
+`ctr-*` rather than the `terminal-bench/` prefixed Hub name. Use `exclude_task_names` for a CPU-only run, for
+example `['fp8-rmsnorm-gemm', 'jax-speedrun-gpu', 'math-eval-grader']`.
+
+Because the images are prebuilt, the `e2b` environment converts them into E2B templates instead of building
+Dockerfiles. Provider options are passed through `environment_kwargs.kwargs`, for example
+`{'kwargs': {'prebuilt_template_id': '<template>'}}`; they require Harbor >= 0.28.0. E2B cannot run the GPU tasks.
 
 ### Terminal-Bench 4.0
 
@@ -149,9 +187,10 @@ The following parameters are supported in `extra_params` within `dataset_args`:
   multiplied again by `timeout_multiplier`.
 - `agent_timeout_multiplier` / `verifier_timeout_multiplier` (float): Per-phase multiplier overriding the global
   multiplier. Do not set a phase multiplier together with that phase's absolute timeout.
-- `max_turns` (int or None): Maximum interaction turns. Defaults to 200 for 2.0/2.1 and None (Harbor default) for 4.0.
-- `task_names` (list, 4.0): Optional Harbor task names or glob patterns. Defaults to None, loading all tasks.
-- `environment_kwargs` (dict): Extra kwargs passed to Harbor `EnvironmentConfig` for container resource limits. Supported keys: `override_cpus`, `override_memory_mb`, `override_storage_mb`, `override_gpus`, `force_build`, `delete`, `env`, etc.
+- `max_turns` (int or None): Maximum interaction turns. Defaults to 200 for 2.0/2.1 and None (Harbor default) for 4.0/4.1.
+- `task_names` (list, 4.0/4.1): Optional task names or glob patterns. Defaults to None, loading all tasks. 4.0 matches Harbor Hub names (`terminal-bench/<slug>`); 4.1 matches snapshot task directory names (`<slug>`).
+- `exclude_task_names` (list, 4.1): Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of a CPU-only run.
+- `environment_kwargs` (dict): Extra kwargs passed to Harbor `EnvironmentConfig` for container resource limits. Supported keys: `override_cpus`, `override_memory_mb`, `override_storage_mb`, `override_gpus`, `force_build`, `delete`, `env`, etc. Provider options go under `kwargs` (e.g. `prebuilt_template_id`, `registry_credentials`, `docker_host` for `e2b`; requires Harbor >= 0.28.0).
 
 `override_storage_mb` is only effective when the Docker storage driver and host filesystem support container quotas.
 Container builds and verifier scripts may download dependencies; configure any approved mirror or proxy with
@@ -193,5 +232,5 @@ After evaluation completes, a result table similar to the following will be outp
 
 1. **Docker Connection Failed**: Please check if Docker Desktop or Docker Engine is running and the current user has permission to access the Docker socket.
 2. **Docker CLI Not Found**: If EvalScope runs inside a container, mounting `/var/run/docker.sock` is not enough. The container also needs the `docker` command-line client installed.
-3. **Dataset Download Failed**: The dataset is downloaded via GitHub. Please check network connectivity or configure a proxy.
+3. **Dataset Download Failed**: 2.0/2.1/4.0 download the dataset via Harbor Hub and 4.1 via ModelScope. Please check network connectivity or configure a proxy.
 4. **Python Version Error**: If you encounter syntax errors or package compatibility issues, please confirm you are using Python 3.12+.
