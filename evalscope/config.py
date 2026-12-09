@@ -23,6 +23,7 @@ from evalscope.constants import (
     JudgeStrategy,
     ModelTask,
 )
+from evalscope.plugins import loaded_plugin_records
 from evalscope.utils.argument_utils import BaseArgument, parse_dataset_limit
 from evalscope.utils.deprecation_utils import deprecated_warning
 from evalscope.utils.import_utils import check_import
@@ -819,6 +820,10 @@ class TaskConfig(BaseArgument):
         try:
             logger.info(f'Dump task config to {task_cfg_file}')
             payload = self.to_dict()
+            # Plugins loaded in this process can affect the run, so record their package versions.
+            plugin_packages = loaded_plugin_records()
+            if plugin_packages:
+                payload['plugin_packages'] = plugin_packages
             if generated_metadata:
                 payload.update(generated_metadata)
             os.makedirs(output_dir, exist_ok=True)
@@ -840,6 +845,7 @@ def _strip_generated_evaluation_metadata(task_cfg: Dict[str, Any]) -> Dict[str, 
     result = copy.deepcopy(task_cfg)
     result.pop('resolved_benchmarks', None)
     result.pop('evaluation_identity', None)
+    result.pop('plugin_packages', None)
     return result
 
 
