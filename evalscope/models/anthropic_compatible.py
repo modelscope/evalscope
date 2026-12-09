@@ -207,7 +207,7 @@ class AnthropicCompatibleAPI(ModelAPI):
             output.message.perf_metrics = PerformanceMetrics(
                 latency=total_time,
                 ttft=ttft,
-                input_tokens=usage.input_tokens if usage else 0,
+                input_tokens=usage.prompt_tokens if usage else 0,
                 output_tokens=usage.output_tokens if usage else 0,
             )
             return output
@@ -294,7 +294,7 @@ class AnthropicCompatibleAPI(ModelAPI):
             output.message.perf_metrics = PerformanceMetrics(
                 latency=total_time,
                 ttft=ttft,
-                input_tokens=usage.input_tokens if usage else 0,
+                input_tokens=usage.prompt_tokens if usage else 0,
                 output_tokens=usage.output_tokens if usage else 0,
             )
             return output

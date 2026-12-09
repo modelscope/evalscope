@@ -12,7 +12,7 @@ class ModelUsage(BaseModel):
     """Token usage for completion."""
 
     input_tokens: int = Field(default=0)
-    """Total input tokens used."""
+    """Input tokens as reported by the provider (see :attr:`prompt_tokens`)."""
 
     output_tokens: int = Field(default=0)
     """Total output tokens used."""
@@ -28,6 +28,19 @@ class ModelUsage(BaseModel):
 
     reasoning_tokens: Optional[int] = Field(default=None)
     """Number of tokens used for reasoning."""
+
+    @property
+    def prompt_tokens(self) -> int:
+        """Input tokens including cached ones.
+
+        Providers disagree on ``input_tokens``: Anthropic leaves cache reads and
+        writes out of it, OpenAI-compatible ones count them in. Only the former
+        adds up to ``total_tokens`` once the cache counts are included.
+        """
+        cached = (self.input_tokens_cache_read or 0) + (self.input_tokens_cache_write or 0)
+        if cached and self.input_tokens + cached + self.output_tokens == self.total_tokens:
+            return self.input_tokens + cached
+        return self.input_tokens
 
     def __add__(self, other: 'ModelUsage') -> 'ModelUsage':
 
