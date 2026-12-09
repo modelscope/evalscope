@@ -421,11 +421,35 @@ def test_configured_filter_reaches_multi_choice_extraction() -> None:
     assert adapter.filter_prediction(state.output.completion, state) == 'B'
 
 
-@pytest.mark.parametrize('label', ['$B$', '$\\boxed{B}$', '\\boxed{B}', '\\(\\text{B}\\)', '$\\boxed{\\text{B}}$'])
+@pytest.mark.parametrize(
+    'label', ['$B$', '$\\boxed{B}$', '\\boxed{B}', '\\(\\text{B}\\)', '$\\boxed{\\text{B}}$', '`B`', '**`B`**']
+)
 def test_parse_answers_math_wrapped_label_with_trailing_text(label: str) -> None:
     # Without the label, the last capital of the trailing sentence ('I') was taken instead.
     assert parse_answers(_make_state(f'reasoning\nANSWER: {label}\n\nI hope this helps.')) == {'B'}
     assert parse_answers_zh(_make_state(f'推理\n答案：{label}\n\nHope this helps.')) == {'B'}
+
+
+@pytest.mark.parametrize('label', ['`B`', '``B``', '` B `', '`B` because the passage supports it'])
+def test_parse_answers_inline_code_label(label: str) -> None:
+    assert parse_answers(_make_state(f'reasoning\nANSWER: {label}')) == {'B'}
+    assert parse_answers_zh(_make_state(f'推理\n答案：{label}')) == {'B'}
+
+
+@pytest.mark.parametrize('label', ['`B because the passage supports it', '`B', '`B\n` C'])
+def test_parse_answers_unclosed_inline_code_is_not_a_label(label: str) -> None:
+    # The span never closes on the answer line, so it is not read as the label 'B'.
+    assert parse_answers(_make_state(f'reasoning\nANSWER: {label}')) == set()
+    assert parse_answers_zh(_make_state(f'推理\n答案：{label}')) == set()
+    # An earlier, well-formed answer is still found.
+    assert parse_answers(_make_state(f'ANSWER: A\nANSWER: {label}')) == {'A'}
+    assert parse_answers_zh(_make_state(f'答案：A\n答案：{label}')) == {'A'}
+
+
+def test_parse_answers_last_marker_wins_with_inline_code() -> None:
+    # Behaviour change with inline code: a later backticked answer now replaces an earlier plain one.
+    assert parse_answers(_make_state('ANSWER: C\nWait, no.\nANSWER: `B`')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：C\n不对。\n答案：`B`')) == {'B'}
 
 
 @pytest.mark.parametrize(

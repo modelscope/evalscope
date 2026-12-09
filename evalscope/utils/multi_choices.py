@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.3'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -173,6 +173,10 @@ _MULTI_BRACKETED_LABEL_RE = re.compile(r'[\(\[（【]\s*([A-Za-z\d](?:[\s,，/�
 # Math typesetting a model may wrap the label in: '$B$', '\\(B\\)', '\\boxed{B}', '$\\boxed{\\text{B}}$'.
 _LATEX_LABEL_PREFIX_RE = re.compile(r'(?:(?:\$+|\\\(|\\(?:boxed|fbox|text|textbf|mathbf|mathrm)\s*\{)\s*)*')
 
+# Inline code a model may wrap the label in: '`B`', '``B``'. The span must close on the same line, so an
+# answer line that opens a backtick and runs on ('`B because ...') is not read as a label.
+_INLINE_CODE_LABEL_RE = re.compile(r'(`+)([^`\n]+)\1(?!`)')
+
 _PLAIN_LABEL_RE = re.compile(r'([A-Za-z\d][A-Za-z\d ,，/、]*)')
 _PLAIN_LABEL_ZH_RE = re.compile(r'([A-Za-z0-9][A-Za-z0-9 ,，/、]*)')
 
@@ -261,6 +265,11 @@ def _last_labelled_answer(
     """
     for marker in reversed(list(marker_re.finditer(text))):
         tail = text[marker.end() :]
+        if tail.startswith('`'):
+            code = _INLINE_CODE_LABEL_RE.match(tail)
+            if code is None:
+                continue
+            tail = code.group(2).strip()
         tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
         for label_re in (bracketed_label_re, plain_label_re):
             label = label_re.match(tail)
