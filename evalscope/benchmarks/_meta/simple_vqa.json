@@ -31,7 +31,7 @@
     "category": "vlm",
     "primary_metric": {
       "name": "is_correct",
-      "aggregation": null,
+      "aggregation": "mean",
       "dimensions": {}
     },
     "requires_judge": true
@@ -161,6 +161,6 @@
     "content_hash": "c502b024b2ab310a5a5250f31cc764e1",
     "needs_translation": false
   },
-  "updated_at": "2026-12-01T16:39:27.458578",
+  "updated_at": "2026-12-09T10:44:49.421866",
   "translation_updated_at": "2026-12-01T16:39:43"
 }
