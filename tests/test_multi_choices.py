@@ -697,3 +697,20 @@ def test_lowercase_abbreviation_does_not_discard_an_exact_label() -> None:
         output=ModelOutput.from_content(model='mock', content='ANSWER: B, e.g. it is B'),
     )
     assert parse_answers(state) == {'B'}
+
+
+def test_lowercase_label_after_connector_survives_trailing_prose() -> None:
+    """'b and d are correct' keeps both labels: the connector proves list intent.
+
+    The connector directly before 'd' means the prose guard must not stop the run
+    there; the prose after it terminates the loop as usual. In single-answer mode
+    the full run 'b and d' is not a single label, so the reply scores no answer —
+    the same as the upper-case form.
+    """
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: b and d are correct'),
+    )
+    assert parse_answers(state, multiple_correct=True) == {'B', 'D'}
+    assert parse_answers(state) == set()

@@ -264,6 +264,14 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     for i, token in enumerate(tokens):
         word = token.group(0)
         next_word = tokens[i + 1].group(0) if i + 1 < len(tokens) else None
+        # A connector directly before this token ('b and d are correct') already
+        # proves list intent, so the token is read as a label whatever follows;
+        # the prose then terminates the loop as usual.
+        follows_connector = (
+            i > 0
+            and tokens[i - 1].group(0).lower() in _LABEL_CONNECTORS
+            and not _LABEL_SEPARATOR_RE.search(capture[tokens[i - 1].end() : token.start()])
+        )
         if _is_lowercase_single_label(word, allowed_options):
             # A lower-case single letter is an article or determiner ('a dog', 'i
             # think') as often as it is a label, so it only counts where a label
@@ -273,6 +281,7 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
             # reading it as the choice.
             followed_by_prose = (
                 next_word is not None
+                and not follows_connector
                 and not _LABEL_SEPARATOR_RE.search(capture[token.end() : tokens[i + 1].start()])
                 and not _is_any_label(next_word, allowed_options)
                 and next_word.lower() not in _LABEL_CONNECTORS
