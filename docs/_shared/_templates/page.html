@@ -1,0 +1,11 @@
+{% extends "!page.html" %}
+
+{% block body_before %}
+  {{ super() }}
+  {% if display_toc %}
+    <details class="evalscope-mobile-toc">
+      <summary>{{ '本页目录' if language.startswith('zh') else 'On this page' }}</summary>
+      {{ toc }}
+    </details>
+  {% endif %}
+{% endblock %}
