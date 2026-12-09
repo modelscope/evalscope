@@ -138,8 +138,14 @@ class PolyMathAdapter(DefaultDataAdapter):
         WEIGHT_DENOMINATOR = 15  # 1 + 2 + 4 + 8 for ['low','medium','high','top']
 
         # With repeats the report also holds pass@k, vote@k or pass^k of the accuracy; DW-ACC weights its mean.
+        # `clipped_mean` gives the same value as `mean` for accuracies in [0, 1].
         accuracy = next(
-            (m for m in report.metrics if m.identity.name == 'accuracy' and m.identity.aggregation == 'mean'), None
+            (
+                m
+                for m in report.metrics
+                if m.identity.name == 'accuracy' and m.identity.aggregation in ('mean', 'clipped_mean')
+            ),
+            None,
         )
         if accuracy is None:
             return

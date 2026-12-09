@@ -48,7 +48,9 @@ def _report(aggregation: str, output_dir: Path) -> Report:
     return adapter.generate_report(scores, model_name='mock', output_dir=str(output_dir))
 
 
-@pytest.mark.parametrize('aggregation', ['mean', 'mean_and_pass_at_k', 'mean_and_vote_at_k', 'mean_and_pass_hat_k'])
+@pytest.mark.parametrize(
+    'aggregation', ['mean', 'clipped_mean', 'mean_and_pass_at_k', 'mean_and_vote_at_k', 'mean_and_pass_hat_k']
+)
 def test_dw_acc_weights_the_mean_accuracy_of_each_level(aggregation: str, tmp_path: Path) -> None:
     report = _report(aggregation, tmp_path)
 
