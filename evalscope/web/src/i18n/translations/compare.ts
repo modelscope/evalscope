@@ -3,6 +3,8 @@ import type { Dict } from './types'
 export const en: Dict = {
   title: 'Compare Models',
   scoreComparison: 'Score Comparison',
+  exportHtml: 'Export HTML',
+  exportedAt: 'Exported',
   predictionComparison: 'Prediction Comparison',
   selectedReports: 'Selected Reports',
   reportCount: '${n} reports',
@@ -47,6 +49,8 @@ export const en: Dict = {
 export const zh: Dict = {
   title: '模型对比',
   scoreComparison: '分数对比',
+  exportHtml: '导出 HTML',
+  exportedAt: '导出时间',
   predictionComparison: '预测对比',
   selectedReports: '已选报告',
   reportCount: '${n} 个报告',
