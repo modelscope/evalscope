@@ -378,6 +378,9 @@ class BenchmarkMeta:
             self._update_extra_params(args['extra_params'])
             del args['extra_params']
 
+        rebase_few_shot_template = 'prompt_template' in args and 'few_shot_prompt_template' not in args
+        default_prompt_template = self.prompt_template
+
         # Update fields with validation
         for key, value in args.items():
             if hasattr(self, key):
@@ -387,6 +390,30 @@ class BenchmarkMeta:
         self._normalize_metric_list()
         self._normalize_primary_metric()
         self._validate_primary_metric()
+
+        if rebase_few_shot_template:
+            self._rebase_few_shot_prompt_template(default_prompt_template)
+
+    def _rebase_few_shot_prompt_template(self, default_prompt: Optional[str]) -> None:
+        """Carry a configured ``prompt_template`` into a few-shot template built around the default one.
+
+        Many benchmarks declare ``few_shot_prompt_template`` as a header followed by the default
+        ``prompt_template``. Without this, a configured ``prompt_template`` is used only for zero-shot
+        prompts and is silently ignored whenever few-shot examples are added. The few-shot template is
+        left as declared when the run is zero-shot or the adapter does not render it, so the evaluation
+        identity of those runs does not change.
+        """
+        if self.few_shot_num <= 0:
+            return
+        if self.data_adapter is not None and not self.data_adapter.renders_few_shot_prompt_template:
+            return
+        prompt_template = self.prompt_template
+        few_shot_template = self.few_shot_prompt_template
+        if not prompt_template or not default_prompt or not few_shot_template:
+            return
+        if not few_shot_template.endswith(default_prompt):
+            return
+        self.few_shot_prompt_template = few_shot_template[: -len(default_prompt)] + prompt_template
 
     def _update_filters(self, new_filters: dict):
         if self.filters is None:

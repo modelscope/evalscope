@@ -34,6 +34,12 @@ class DataAdapter(LLMJudgeMixin, ABC):
     answer_parser_version: Optional[str] = None
     """Version of shared answer extraction semantics used by this adapter, if any."""
 
+    renders_few_shot_prompt_template: bool = True
+    """Whether few-shot prompts are rendered from ``few_shot_prompt_template``.
+
+    When False, a ``prompt_template`` set in dataset_args is not copied into the few-shot template.
+    """
+
     def __init__(self, benchmark_meta: 'BenchmarkMeta', task_config: Optional['TaskConfig'] = None):
         self._benchmark_meta = benchmark_meta
         self._task_config = task_config

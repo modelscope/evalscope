@@ -97,3 +97,71 @@ def test_mmmlu_default_prompt_uses_subset_language(language, dataset_args):
     sample = Sample(input='1+1=?', choices=['1', '2', '3', '4'], target='B', metadata={'language': language})
     prompt = adapter.format_prompt_template(sample)
     assert prompt.startswith(LANGUAGE_PROMPT_MAP[language].split('{')[0])
+
+
+GSM8K_CUSTOM = 'Q: {question}\nA:'
+
+
+def _gsm8k_sample() -> Sample:
+    return Sample(input='1+1=?', target='2', metadata={'reasoning': '1+1=2'})
+
+
+def test_gsm8k_few_shot_prompt_uses_dataset_args_prompt_template():
+    """GSM8K runs 4-shot by default, so a configured prompt_template must also shape few-shot prompts."""
+    adapter = _adapter('gsm8k', prompt_template=GSM8K_CUSTOM)
+    assert adapter.few_shot_num > 0
+    prompt = adapter.format_fewshot_template(fewshot='EXAMPLES', sample=_gsm8k_sample())
+    assert prompt.startswith('Here are some examples of how to solve similar problems:')
+    assert prompt.endswith('EXAMPLES\n\nQ: 1+1=?\nA:')
+    assert 'Please reason step by step' not in prompt
+
+
+def test_gsm8k_few_shot_prompt_default_is_unchanged():
+    from evalscope.benchmarks.gsm8k.gsm8k_adapter import FEWSHOT_TEMPLATE
+
+    adapter = _adapter('gsm8k')
+    assert adapter.few_shot_prompt_template == FEWSHOT_TEMPLATE
+    prompt = adapter.format_fewshot_template(fewshot='EXAMPLES', sample=_gsm8k_sample())
+    assert prompt == FEWSHOT_TEMPLATE.format(fewshot='EXAMPLES', question='1+1=?')
+
+
+def test_explicit_few_shot_prompt_template_takes_precedence():
+    adapter = _adapter(
+        'gsm8k', prompt_template=GSM8K_CUSTOM, few_shot_prompt_template='Shots:\n{fewshot}\nNow: {question}'
+    )
+    prompt = adapter.format_fewshot_template(fewshot='EXAMPLES', sample=_gsm8k_sample())
+    assert prompt == 'Shots:\nEXAMPLES\nNow: 1+1=?'
+    assert adapter.format_prompt_template(_gsm8k_sample()) == 'Q: 1+1=?\nA:'
+
+
+def test_gsm8k_few_shot_prompt_from_sample_uses_dataset_args_prompt_template():
+    """The rendered few-shot request goes through process_sample_input like a normal run."""
+    from evalscope.api.dataset import DatasetDict, MemoryDataset
+
+    adapter = _adapter('gsm8k', prompt_template=GSM8K_CUSTOM, few_shot_num=1)
+    demo = Sample(input='2+2=?', target='4', metadata={'reasoning': '2+2=4'})
+    adapter.fewshot_dataset = DatasetDict({'main': MemoryDataset([demo])})
+    prompt = adapter.process_sample_input(_gsm8k_sample(), subset='main')
+    assert prompt.endswith('\n\nQ: 1+1=?\nA:')
+    assert '2+2=?' in prompt
+    assert 'Please reason step by step' not in prompt
+
+
+@pytest.mark.parametrize(
+    'name, dataset_args',
+    [
+        # Zero-shot runs never render the few-shot template.
+        ('gsm8k', {'prompt_template': GSM8K_CUSTOM, 'few_shot_num': 0}),
+        # MMLU-Pro and Drivelology build few-shot prompts without few_shot_prompt_template.
+        ('mmlu_pro', {'prompt_template': 'Q: {question}\n{choices}\nANSWER: [LETTER] from {letters}'}),
+        ('drivel_binary', {'prompt_template': 'Text: {question}', 'few_shot_num': 4}),
+    ],
+)
+def test_unrendered_few_shot_template_keeps_its_evaluation_identity(name, dataset_args):
+    from evalscope.api.registry import BENCHMARK_REGISTRY
+    from evalscope.evaluation_versioning import ResolvedBenchmarkSpec
+
+    config = TaskConfig(model='mock', datasets=[name], dataset_args={name: dataset_args})
+    adapter = get_benchmark(name, config)
+    spec = ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    assert spec.few_shot_prompt_template == BENCHMARK_REGISTRY.get(name).few_shot_prompt_template
