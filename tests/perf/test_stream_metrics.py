@@ -480,12 +480,8 @@ class TestSingleTurnCachedTokenSync(unittest.TestCase):
         self.assertAlmostEqual(result.avg_cached_percent, 128 / 152 * 100.0)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestCachedTokensPersistence(unittest.TestCase):
-    """cached_tokens must be persisted to and read from the database."""
+    """cached_tokens must survive a finalize() → insert → DB round-trip."""
 
     def setUp(self):
         self.db = tempfile.mktemp(suffix='.db')
@@ -493,53 +489,51 @@ class TestCachedTokensPersistence(unittest.TestCase):
         cur = self.con.cursor()
         create_result_table(cur)
         self.con.commit()
+        self.plugin = _DummyPlugin(100, 50)
 
     def tearDown(self):
         self.con.close()
         os.unlink(self.db)
 
-    def _insert(self, cached_tokens=None, prompt=100, completion=50, success=True):
-        data = _make(prompt_tokens=prompt, completion_tokens=completion, success=success)
-        data.cached_tokens = cached_tokens
+    def _round_trip(self, cached_tokens, prompt=100, completion=50):
+        """finalize() a BenchmarkData, insert it, and read cached_tokens back."""
+        data = _make(prompt_tokens=prompt, completion_tokens=completion, is_stream=True)
         data.real_cached_tokens = cached_tokens
+        data.finalize(self.plugin)
         insert_benchmark_data(self.con.cursor(), data)
         self.con.commit()
-
-    def test_cached_tokens_column_exists(self):
-        cur = self.con.cursor()
-        cur.execute('PRAGMA table_info(result)')
-        cols = [row[1] for row in cur.fetchall()]
-        self.assertIn('cached_tokens', cols)
-
-    def test_cached_tokens_persisted(self):
-        self._insert(cached_tokens=80)
         cur = self.con.cursor()
         cur.execute('SELECT cached_tokens FROM result')
-        self.assertEqual(cur.fetchone()[0], 80)
+        return cur.fetchone()[0]
 
-    def test_cached_tokens_none_persisted(self):
-        self._insert(cached_tokens=None)
+    def test_positive_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(80), 80)
+
+    def test_zero_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(0), 0)
+
+    def test_none_cached_tokens_round_trip(self):
+        """Unreported cache usage persists as NULL."""
+        self.assertIsNone(self._round_trip(None))
+
+    def test_failed_request_has_null_cached_tokens(self):
+        """Failed requests don't insert token columns; cached_tokens is NULL."""
+        data = _make(success=False)
+        data.cached_tokens = 80
+        data.real_cached_tokens = 80
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
         cur = self.con.cursor()
         cur.execute('SELECT cached_tokens FROM result')
         self.assertIsNone(cur.fetchone()[0])
 
-    def test_get_percentile_results_with_cached_tokens(self):
-        self._insert(cached_tokens=80, prompt=100)
-        self._insert(cached_tokens=50, prompt=100)
-        # Verify the values are readable from the database
-        cur = self.con.cursor()
-        cur.execute('SELECT cached_tokens FROM result ORDER BY cached_tokens')
-        values = [row[0] for row in cur.fetchall()]
-        self.assertEqual(values, [50, 80])
-        # get_percentile_results should not crash on the new schema
+    def test_get_percentile_results_does_not_crash(self):
+        """get_percentile_results should work on a DB with cached_tokens rows."""
+        self._round_trip(80)
+        self._round_trip(50)
         result = get_percentile_results(self.db, api_type='openai')
         self.assertIsNotNone(result)
 
-    def test_failed_request_has_null_cached_tokens(self):
-        self._insert(success=False, cached_tokens=80)
-        cur = self.con.cursor()
-        # The column exists in the schema but failed requests don't insert it,
-        # so the value is NULL (SQLite default for missing columns).
-        cur.execute('SELECT cached_tokens FROM result')
-        row = cur.fetchone()
-        self.assertIsNone(row[0])
+
+if __name__ == '__main__':
+    unittest.main()
