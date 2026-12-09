@@ -79,11 +79,6 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.CACHED_TOKENS} INTEGER
                    )"""
     )
-    # Migrate existing tables: add cached_tokens column if missing.
-    cursor.execute(f'PRAGMA table_info({table})')
-    existing_cols = {row[1] for row in cursor.fetchall()}
-    if DatabaseColumns.CACHED_TOKENS not in existing_cols:
-        cursor.execute(f'ALTER TABLE {table} ADD COLUMN {DatabaseColumns.CACHED_TOKENS} INTEGER')
 
 
 def insert_benchmark_data(
