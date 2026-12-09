@@ -10,6 +10,7 @@ import pytest
 from evalscope.api.dataset import MemoryDataset, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.evaluator.cache import CacheManager, ModelResult, ReviewResult
+from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
 from evalscope.utils.io_utils import OutputsStructure
 
@@ -202,6 +203,29 @@ def test_filter_prediction_cache_keeps_last_valid_prediction(tmp_path: Path, inv
     assert [state.sample_id for state in cached_states] == [0, 1]
     assert [state.output.completion for state in cached_states] == ['latest', 'other']
     assert [sample.id for sample in remaining_dataset] == [2]
+
+
+def test_home_relative_outputs_dir_resumes_from_its_own_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('USERPROFILE', str(home))
+    monkeypatch.chdir(tmp_path)
+    manager = CacheManager(OutputsStructure(outputs_dir='~/run'), model_name='mock-model', benchmark_name='mock-bench')
+    state = _make_task_state(0)
+    manager.save_prediction_cache('default', state)
+    manager.delete_review_cache('default')
+    manager.save_review_cache('default', state, SampleScore(sample_id=0, score=Score(value={'acc': 1.0})))
+    manager.commit_review_reruns()
+    manager.close()
+
+    dataset = MemoryDataset(samples=[Sample(id=0, input='question-0', target='answer')])
+    cached_states, remaining_dataset = manager.filter_prediction_cache('default', dataset)
+    cached_scores, _ = manager.filter_review_cache('default', cached_states)
+
+    assert [state.sample_id for state in cached_states] == [0]
+    assert len(remaining_dataset) == 0
+    assert [score.sample_id for score in cached_scores] == [0]
+    assert not (tmp_path / '~').exists()
 
 
 def test_filter_prediction_cache_keeps_distinct_repeat_samples(tmp_path: Path) -> None:
