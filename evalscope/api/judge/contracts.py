@@ -64,9 +64,7 @@ class OutputContract(BaseModel):
             return ParseResult.failure('empty response')
 
         if self.allow_json_fences:
-            fenced = re.fullmatch(
-                r'```(?:json)?[ \t]*\r?\n(.*)\r?\n[ \t]*```', response.strip(), re.IGNORECASE | re.DOTALL
-            )
+            fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*)```', response.strip(), re.IGNORECASE | re.DOTALL)
             if fenced:
                 response = fenced.group(1)
 
