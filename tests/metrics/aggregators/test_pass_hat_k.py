@@ -24,11 +24,23 @@ def reference_pass_hat(scores: list[SampleScore]) -> list[AggScore]:
         if any(s.score.value[metric] not in (0, 1) for s in scores if metric in s.score.value):
             continue
         groups = {}
+        unindexed = {}
         for sample in scores:
             group = sample.group_id if sample.group_id is not None else sample.sample_id
+            entry = sample if metric in sample.score.value else None
+            if sample.generation_index is None:
+                unindexed.setdefault(group, []).append(entry)
+            else:
+                groups.setdefault(group, {})[sample.generation_index] = entry
+        # Reserve recorded positions first, then fill the free ones in legacy row order.
+        for group, entries in unindexed.items():
             attempts = groups.setdefault(group, {})
-            position = sample.generation_index if sample.generation_index is not None else len(attempts)
-            attempts[position] = sample if metric in sample.score.value else None
+            position = 0
+            for entry in entries:
+                while position in attempts:
+                    position += 1
+                attempts[position] = entry
+                position += 1
         max_k = min((max(attempts, default=-1) + 1 for attempts in groups.values()), default=0)
         for k in range(1, max_k + 1):
             values, ids = [], []
@@ -62,6 +74,23 @@ def test_estimates_use_all_available_attempts_even_after_a_gap() -> None:
     estimates = [a for a in result if a.aggregation == 'pass_hat_k']
     assert [(a.dimensions['k'], a.score) for a in estimates] == [(1, 2 / 3), (2, 1 / 3)]
     assert _dump(result) == _dump(reference_pass_hat(samples))
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize(
+    ('cls', 'aggregation', 'second_estimate'),
+    [(MeanPassAtK, 'pass_at_k', 1.0), (MeanPassHatK, 'pass_hat_k', 0.0)],
+)
+def test_resumed_run_keeps_legacy_and_indexed_attempts(
+    reverse: bool, cls: type, aggregation: str, second_estimate: float
+) -> None:
+    samples = [_sample(1, None, sample_id=1), _sample(0, 0, sample_id=0)]
+    if reverse:
+        samples.reverse()
+
+    estimates = [item for item in cls()(samples) if item.aggregation == aggregation]
+
+    assert [(item.dimensions['k'], item.score) for item in estimates] == [(1, 0.5), (2, second_estimate)]
 
 
 @pytest.mark.parametrize('seed', range(40))

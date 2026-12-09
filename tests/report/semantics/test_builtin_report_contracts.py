@@ -172,3 +172,31 @@ def test_general_t2i_does_not_force_an_unknown_metric_to_primary() -> None:
     assert adapter.primary_metric is None
     assert report.primary_metric_identity is None
     assert report.metrics[0].semantics.kind is MetricKind.DIAGNOSTIC
+
+
+def test_drivel_writing_withholds_the_primary_when_no_judge_verdict_was_usable() -> None:
+    report = _generate_report('drivel_writing', [_sample_score({'bert_score': 0.8})])
+
+    judge, bert = (next(metric for metric in report.metrics if metric.identity.name == name)
+                   for name in ('judge_score', 'bert_score'))
+    # The judge rows stay as num=0 diagnostics, but their 0.0 is not presented as the run's score.
+    assert (judge.num, judge.score, bert.num, bert.score) == (0, 0.0, 1, 0.8)
+    assert report.primary_metric_identity is None
+    assert report.score is None
+    assert report.primary_metric_unavailable_reason == (
+        f'No sample was scored for the primary metric {judge.identity.key}.'
+    )
+    assert Report.model_validate(report.model_dump(mode='json')).score is None
+    # Without a primary, the sample count must not depend on which metric is listed first.
+    assert report.num == 1
+    report.metrics.reverse()
+    assert report.num == 1
+
+
+def test_drivel_writing_keeps_a_genuine_zero_judge_score_as_the_primary() -> None:
+    report = _generate_report('drivel_writing', [_sample_score({'judge_score': 0.0, 'bert_score': 0.8})])
+
+    assert report.primary_metric is not None
+    assert report.primary_metric.identity.name == 'judge_score'
+    assert (report.primary_metric.num, report.score) == (1, 0.0)
+    assert report.primary_metric_unavailable_reason is None

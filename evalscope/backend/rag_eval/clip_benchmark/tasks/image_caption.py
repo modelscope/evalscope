@@ -1,49 +1,43 @@
 import os
+from collections.abc import Iterable
+from typing import Any
 
 import pandas as pd
 from tqdm import tqdm
 
+from evalscope.backend.rag_eval.clip_benchmark.tasks.zeroshot_retrieval import dataloader_with_indices
 from evalscope.backend.rag_eval.utils.tools import save_to_jsonl, save_to_tsv
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
 
 
-def evaluate(model, dataloader, limit=None, output_path=''):
+def evaluate(model: Any, dataloader: Iterable, limit: int | None = None, output_path: str = '') -> dict[str, Any]:
     """
-    Evaluate the model on the dataset
+    Convert captioned images and reference descriptions into a retrieval dataset.
     Parameters
     ----------
     model: MultiModalModel
         model to caption the image
     dataloader: torch.utils.data.Dataloader
     limit: int
-        limit the number of samples to evaluate
+        Maximum number of images to caption, keeping all descriptions for each retained image.
     Returns
     -------
-    dict of retrieval metrics
+    Conversion status and retrieval data path.
     """
-    sample_count = 0
-    dataloader = dataloader_with_indices(dataloader)
     query_caption_index = []
     total_captions = []
     total_querys = []
-    for batch_images, batch_texts, inds in tqdm(dataloader):
+    for batch_images, batch_texts, inds in tqdm(dataloader_with_indices(dataloader, limit)):
         captions = model.encode_image(batch_images)
         querys = [text for texts in batch_texts for text in texts]
 
-        batch_texts_image_index = [ind for ind, texts in zip(inds, batch_texts) for text in texts]
+        batch_texts_image_index = [ind for ind, texts in zip(inds.tolist(), batch_texts) for text in texts]
 
         total_captions.extend(captions)
         total_querys.extend(querys)
         query_caption_index.extend(batch_texts_image_index)
-
-        if limit is not None:
-            # Update sample counter
-            sample_count += len(batch_images)
-
-            if sample_count >= limit:
-                break
 
     write_file(total_querys, total_captions, query_caption_index, output_path)
     return {'convertion_successful': True, 'save_path': output_path}
@@ -71,12 +65,3 @@ def write_file(query_list, corpus_list, qrels_list, output_path):
 
     logger.info('Write files to {}'.format(output_path))
     return
-
-
-def dataloader_with_indices(dataloader):
-    start = 0
-    for x, y in dataloader:
-        end = start + len(x)
-        inds = list(range(start, end))
-        yield x, y, inds
-        start = end

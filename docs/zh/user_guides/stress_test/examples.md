@@ -204,6 +204,8 @@ evalscope perf \
 
 用 `--query-template` 直接定义完整的请求体 JSON，其中 `%m` 和 `%p` 会被替换为模型名称和 prompt：
 
+使用 `--api openai` 时，模板中最后一条包含 `%p` 的消息会套用到数据集的每条 user 消息上（包括 `--multi-turn` 的后续轮次），其余模板消息只发送一次。若模板消息中没有 `%p`，则用数据集消息替换模板的 `messages`。
+
 ```bash
 evalscope perf \
   --url 'http://127.0.0.1:8000/v1/chat/completions' \

@@ -225,6 +225,11 @@ def model_usage_from_openai_response(response: Response) -> Optional[ModelUsage]
         input_tokens_cache_read=(
             usage.input_tokens_details.cached_tokens if usage.input_tokens_details is not None else None
         ),
+        input_tokens_cache_write=(
+            getattr(usage.input_tokens_details, 'cache_write_tokens', None)
+            if usage.input_tokens_details is not None
+            else None
+        ),
         reasoning_tokens=(
             usage.output_tokens_details.reasoning_tokens if usage.output_tokens_details is not None else None
         ),

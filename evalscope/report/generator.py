@@ -7,7 +7,12 @@ from evalscope.api.metric.semantics import MetricDirection, MetricIdentity, Metr
 from evalscope.constants import DataCollection
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.naming import canonicalize_producer_identity
-from evalscope.metrics.semantics.primary import PrimarySelection, PrimarySelectionStatus, select_primary
+from evalscope.metrics.semantics.primary import (
+    PrimarySelection,
+    PrimarySelectionStatus,
+    select_primary,
+    withhold_unscored_primary,
+)
 from evalscope.metrics.semantics.resolver import AUDIT_MESSAGE_PREFIX
 from evalscope.report.report import Category, Metric, Report, Subset
 from evalscope.utils import get_logger
@@ -59,12 +64,15 @@ class ReportGenerator:
             unavailable_reason = (
                 'The collection contains multiple scored metrics, so no single primary metric is selected.'
             )
+        primary_identity, unavailable_reason = withhold_unscored_primary(
+            selection.identity, unavailable_reason, {metric.identity.key for metric in metrics_list if metric.num > 0}
+        )
         return Report(
             name=DataCollection.NAME,
             metrics=metrics_list,
             dataset_name=all_dataset_name,
             model_name=model_name,
-            primary_metric_identity=selection.identity,
+            primary_metric_identity=primary_identity,
             primary_metric_unavailable_reason=unavailable_reason,
         )
 
@@ -73,6 +81,8 @@ class ReportGenerator:
         score_dict: Dict[str, List['AggScore']],
         model_name: str,
         data_adapter: 'DataAdapter',
+        *,
+        primary_metric: Optional[MetricSelector] = None,
     ) -> Report:
         """
         Generate a report for a specific dataset based on provided subset scores.
@@ -90,6 +100,7 @@ class ReportGenerator:
             ```
             model_name: Name written into the report.
             data_adapter: Adapter providing benchmark metadata and primary metric selection.
+            primary_metric: Selector for this report. Defaults to the adapter's primary metric.
         Returns:
             Report: A structured report object containing metrics, categories, and subsets.
 
@@ -154,7 +165,7 @@ class ReportGenerator:
         semantics_by_identity, selection = ReportGenerator._resolve_semantics(
             benchmark_name=dataset_name,
             identities=identities,
-            selector=data_adapter.primary_metric,
+            selector=primary_metric if primary_metric is not None else data_adapter.primary_metric,
         )
 
         metrics_list = []
@@ -190,6 +201,14 @@ class ReportGenerator:
             )
             metrics_list.append(metric)
 
+        # ``num`` is a weight for some aggregations (corpus WER counts reference words), so a row with
+        # ``num=0`` still counts as scored when it lists the samples it aggregated.
+        scored_keys = {
+            score.identity.key for scores in score_dict.values() for score in scores if score.num or score.ids
+        }
+        primary_identity, unavailable_reason = withhold_unscored_primary(
+            selection.identity, None if selection.identity else selection.unavailable_reason, scored_keys
+        )
         report = Report(
             name=report_name,
             metrics=metrics_list,
@@ -197,8 +216,8 @@ class ReportGenerator:
             model_name=model_name,
             dataset_description=data_adapter.description,
             dataset_pretty_name=data_adapter.pretty_name,
-            primary_metric_identity=selection.identity,
-            primary_metric_unavailable_reason=None if selection.identity else selection.unavailable_reason,
+            primary_metric_identity=primary_identity,
+            primary_metric_unavailable_reason=unavailable_reason,
         )
         return report
 

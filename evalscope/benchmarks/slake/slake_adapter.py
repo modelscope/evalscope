@@ -84,6 +84,7 @@ and medical knowledge that has to be recalled on top of what the image shows.
 @register_benchmark(
     BenchmarkMeta(
         name='slake',
+        evaluation_version='v1.1',
         pretty_name='SLAKE',
         dataset_id='evalscope/SLAKE',
         hf_dataset_id='BoKelvin/SLAKE',

@@ -1,5 +1,6 @@
 import json
 import pickle
+import sqlite3
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ from evalscope.perf.sla.sla_run import (
     run_sla_auto_tune,
 )
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
+from evalscope.perf.utils.db_util import create_result_table, get_percentile_results, insert_benchmark_data
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult
 
@@ -59,7 +61,8 @@ def _tune(values: dict, criteria: list, start: int = 1, runs: int = 1, api: str 
         result = run_sla_auto_tune(args, runner)
         with open(f'{output_dir}/sla_summary.json', encoding='utf-8') as summary_file:
             on_disk = json.load(summary_file)
-        assert dict(result) == on_disk
+        # Compare as JSON text: a percentile with no samples is NaN, which never equals itself.
+        assert json.dumps(dict(result), sort_keys=True) == json.dumps(on_disk, sort_keys=True)
         assert all(set(value) == {'metrics', 'percentiles'} for value in on_disk.values())
         return result
 
@@ -256,6 +259,70 @@ def test_missing_latency_in_a_successful_run_stays_missing_in_the_summary() -> N
     result = _tune({1: lambda: next(rounds)}, criteria, runs=2)
     assert result.selections[0].selected_value is None
     assert not check_sla(result['parallel_1'], parse_sla_params(criteria))
+
+
+def _measured_run(latency: float, *, succeeded: int, total: int, tokens: int = 2) -> dict:
+    accumulator = MetricsAccumulator(concurrency=2)
+    with TemporaryDirectory() as output_dir:
+        db = f'{output_dir}/benchmark.db'
+        with sqlite3.connect(db) as con:
+            create_result_table(con.cursor())
+            for i in range(total):
+                data = BenchmarkData(
+                    start_time=i, completed_time=i + latency, success=i < succeeded, is_stream=True,
+                    query_latency=latency, first_chunk_latency=latency / 2, prompt_tokens=2, completion_tokens=tokens,
+                )
+                accumulator.update(data, api_plugin=None)
+                insert_benchmark_data(con.cursor(), data)
+        percentiles = get_percentile_results(db)
+    summary = BenchmarkSummary.from_dict(accumulator.to_result().create_message())
+    return {'metrics': summary, 'percentiles': percentiles}
+
+
+@pytest.mark.parametrize('failed_first', [False, True])
+@pytest.mark.parametrize(
+    ('metric', 'rule', 'expected'),
+    [
+        ('p99_latency', '<=300ms', 0.2),
+        ('p95_latency', '<=300ms', 0.2),
+        ('p99_ttft', '<=150ms', 100.0),
+        ('p50_ttft', '<=150ms', 100.0),
+        ('p99_tpot', '<=150ms', 100.0),
+        ('avg_tpot', '<=150ms', 100.0),
+    ],
+)
+def test_all_failed_round_does_not_hide_response_times_accepted_by_success_rate(
+    failed_first: bool, metric: str, rule: str, expected: float
+) -> None:
+    fast = _measured_run(0.05, succeeded=2, total=2)
+    slow = _measured_run(0.2, succeeded=4, total=4)
+    failed = _measured_run(0.2, succeeded=0, total=4)
+    assert metric not in get_metric_values(failed)
+    rounds = iter([failed] + [slow] * 9 if failed_first else [slow] * 9 + [failed])
+    criteria = [{'success_rate': '>=90%', metric: rule}]
+    result = _tune({1: fast, 2: lambda: next(rounds)}, criteria, runs=10)
+
+    assert result.selections[0].selected_value == 2
+    high = result.probes[1]
+    assert high.metric_values == pytest.approx({'success_rate': 90.0, metric: expected})
+    assert high.statistics[metric].n == 9
+    assert high.statistics['success_rate'].n == 10
+    saved = result['parallel_2']
+    assert get_metric_values(saved)[metric] == pytest.approx(expected)
+    assert check_sla(saved, parse_sla_params(criteria))
+
+
+def test_responding_run_without_tpot_still_fails_next_to_an_all_failed_round() -> None:
+    measured = _measured_run(0.2, succeeded=4, total=4)
+    one_token = _measured_run(0.2, succeeded=4, total=4, tokens=1)
+    rounds = iter([_measured_run(0.2, succeeded=0, total=4), one_token] + [measured] * 8)
+    criteria = [{'success_rate': '>=90%', 'avg_tpot': '<=150ms'}, {'success_rate': '>=90%', 'p99_tpot': '<=150ms'}]
+    result = _tune({1: lambda: next(rounds)}, criteria, runs=10)
+
+    assert [selection.selected_value for selection in result.selections] == [None, None]
+    saved = result['parallel_1']
+    assert {'avg_tpot', 'p99_tpot'}.isdisjoint(get_metric_values(saved))
+    assert not check_sla(saved, parse_sla_params(criteria))
 
 
 @pytest.mark.parametrize(('total', 'succeeded'), [(10, -1), (10, 11), (10, None)])

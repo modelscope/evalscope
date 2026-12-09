@@ -2,6 +2,8 @@ import re
 import string
 from typing import Any
 
+from evalscope.utils.multi_choices import extract_answer_line
+
 # Chinese punctuation that ``string.punctuation`` does not cover.
 ZH_PUNCTUATION = '！？。＂＃＄％＆＇（）＊＋，－／：；＜＝＞＠［＼］＾＿｀｛｜｝～、，；：《》【】'
 
@@ -15,8 +17,6 @@ ZH_YES = {'是', '是的', '有', '包含', '存在', '可以', '能', '会'}
 ZH_NO = {'否', '不是', '没有', '无', '不包含', '不存在', '不可以', '不能', '不会', '不正常'}
 
 _PUNCTUATION_TABLE = str.maketrans({char: ' ' for char in string.punctuation + ZH_PUNCTUATION})
-
-_ANSWER_PATTERN = re.compile(r'ANSWER:\s*(.*)', flags=re.IGNORECASE)
 
 # The official med-vqa answer preprocessing (``preprocess_answer`` in tools/create_label.py) maps
 # word-form numbers to digits and drops articles before comparing answers. The Chinese number
@@ -112,7 +112,7 @@ def parse_answer(prediction: str) -> str:
     Returns:
         The answer text, or the whole reply when no marker is present.
     """
-    matches = _ANSWER_PATTERN.findall(prediction or '')
-    if matches:
-        return matches[-1].strip().strip('"\'')
+    answer = extract_answer_line(prediction)
+    if answer is not None:
+        return answer.strip('"\'')
     return (prediction or '').strip()

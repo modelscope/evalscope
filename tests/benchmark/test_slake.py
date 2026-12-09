@@ -4,8 +4,13 @@ Scoring is normalized exact match, so a regression here fails silently: a mis-pa
 over-normalized answer still looks like a plausible short answer and the run completes with a
 wrong score.
 """
+from evalscope.api.dataset import Sample
+from evalscope.api.evaluator import TaskState
+from evalscope.api.model import ModelOutput
+from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.slake.slake_adapter import EN_PROMPT_TEMPLATE, ZH_PROMPT_TEMPLATE
 from evalscope.benchmarks.slake.utils import normalize_answer, parse_answer
+from evalscope.config import TaskConfig
 
 
 def test_parse_answer_reads_the_marker_line() -> None:
@@ -29,6 +34,11 @@ def test_parse_answer_falls_back_to_the_whole_reply() -> None:
     assert parse_answer('CT') == 'CT'
     assert parse_answer('') == ''
     assert parse_answer(None) == ''
+
+
+def test_parse_answer_reads_a_bold_marker_line() -> None:
+    for answer_line in ('**ANSWER: CT**', '**ANSWER:** CT', '**Answer**: CT', 'ANSWER: **CT**'):
+        assert parse_answer(f'Looking at the image.\n{answer_line}') == 'CT'
 
 
 def test_normalize_answer_ignores_case_and_punctuation() -> None:
@@ -84,3 +94,17 @@ def test_prompts_request_the_answer_marker() -> None:
         prompt = template.format(question='Which organ is shown?')
         assert prompt.startswith('Which organ is shown?')
         assert 'ANSWER:' in prompt
+
+
+def test_bold_answer_line_scores_through_the_adapter() -> None:
+    adapter = get_benchmark('slake', TaskConfig(datasets=['slake']))
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='Which modality is used?', target='CT'),
+        output=ModelOutput.from_content('mock', 'Looking at the image.\n**Answer**: CT'),
+        completed=True,
+    )
+    score = adapter.calculate_metrics(state).score
+    assert score.extracted_prediction == 'CT'
+    assert score.main_value == 1.0
+    assert adapter._benchmark_meta.evaluation_version == 'v1.1'

@@ -37,8 +37,10 @@ def parse_tool_call(id: str, function: str, arguments: str, tools: Optional[List
             report_parse_error(ex)
 
     # otherwise parse it as yaml (which will pickup unquoted strings, numbers, and true/false)
-    # and then create a dict that maps it to the first function argument
-    elif function and tools:
+    # and then create a dict that maps it to the first function argument.
+    # An empty string means the call takes no arguments (sent as "" or streamed with no argument
+    # deltas); the yaml fallback would turn it into {first_parameter: None}.
+    elif arguments and function and tools:
         tool_info = next(
             (tool for tool in tools if tool.name == function and len(tool.parameters.properties) > 0),
             None,

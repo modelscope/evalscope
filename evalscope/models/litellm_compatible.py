@@ -16,6 +16,8 @@ import litellm
 from litellm.exceptions import (
     AuthenticationError,
     BadRequestError,
+    ContentPolicyViolationError,
+    ContextWindowExceededError,
     NotFoundError,
     PermissionDeniedError,
     UnprocessableEntityError,
@@ -25,7 +27,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from evalscope.api.messages import ChatMessage
 from evalscope.api.messages.perf_metrics import PerformanceMetrics
-from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelAPI, ModelOutput
+from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelAPI, ModelOutput, StopReason
 from evalscope.api.tool import ToolChoice, ToolInfo
 from evalscope.utils import get_logger
 from evalscope.utils.function_utils import async_retry_call, retry_call
@@ -120,6 +122,10 @@ class LiteLLMAPI(ModelAPI):
             config=config,
         )
 
+    def _sample_error_output(self, ex: ContextWindowExceededError | ContentPolicyViolationError) -> ModelOutput:
+        stop_reason: StopReason = 'model_length' if isinstance(ex, ContextWindowExceededError) else 'content_filter'
+        return ModelOutput.from_content(model=self.model_name, content=ex.message, stop_reason=stop_reason)
+
     def generate(
         self,
         input: List[ChatMessage],
@@ -195,6 +201,9 @@ class LiteLLMAPI(ModelAPI):
             )
             return output
 
+        except (ContextWindowExceededError, ContentPolicyViolationError) as ex:
+            logger.warning(f'LiteLLM [{self.model_name}] sample error: {ex}')
+            return self._sample_error_output(ex)
         except Exception as ex:
             logger.error(f'LiteLLM [{self.model_name}] error: {ex}')
             raise
@@ -274,6 +283,9 @@ class LiteLLMAPI(ModelAPI):
             )
             return output
 
+        except (ContextWindowExceededError, ContentPolicyViolationError) as ex:
+            logger.warning(f'LiteLLM [{self.model_name}] async sample error: {ex}')
+            return self._sample_error_output(ex)
         except Exception as ex:
             logger.error(f'LiteLLM [{self.model_name}] async error: {ex}')
             raise

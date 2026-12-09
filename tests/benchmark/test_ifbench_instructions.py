@@ -6,8 +6,10 @@ from evalscope.benchmarks.ifbench.ifbench_adapter import IFBenchAdapter
 from evalscope.benchmarks.ifbench.instructions import (
     AlphabetLoopChecker,
     CharacterCountUniqueWordsChecker,
+    ConjunctionCountChecker,
     EuropeanCapitalsSortChecker,
     IncludeKeywordChecker,
+    IndentStairsChecker,
     KeywordsMultipleChecker,
     KeywordSpecificPositionChecker,
     LastWordFirstNextChecker,
@@ -31,7 +33,7 @@ def test_ifbench_evaluation_version_reflects_scoring_change() -> None:
     metadata = BENCHMARK_REGISTRY['ifbench']
 
     assert metadata.data_adapter is IFBenchAdapter
-    assert metadata.evaluation_version == 'v1.5'
+    assert metadata.evaluation_version == 'v1.6'
 
 
 @pytest.mark.parametrize(
@@ -503,3 +505,50 @@ def test_evaluation_short_circuits_empty_incrementing_word_count(response: str) 
     )
     assert evaluation_lib.test_instruction_following_strict(inp, response).follow_instruction_list == [False]
     assert evaluation_lib.test_instruction_following_loose(inp, response).follow_instruction_list == [False]
+
+
+@pytest.mark.parametrize(
+    'response',
+    [
+        'Tea and coffee. And milk AND water.',
+        'Tea and, coffee and. Milk and!',
+        'and And AND and, and. and!',
+    ],
+)
+def test_conjunction_count_counts_one_word_once(response: str) -> None:
+    instruction = ConjunctionCountChecker('count:conjunctions')
+    instruction.build_description(small_n=2)
+
+    assert not instruction.check_following(response)
+
+
+def test_conjunction_count_accepts_distinct_conjunctions_with_case_and_punctuation() -> None:
+    instruction = ConjunctionCountChecker('count:conjunctions')
+    instruction.build_description(small_n=3)
+    assert instruction.check_following('And so, we waited, but nothing came.')
+
+    instruction.build_description(small_n=4)
+    assert not instruction.check_following('And so, we waited, but nothing came.')
+
+
+@pytest.mark.parametrize(
+    'response',
+    [
+        'a\n b\n  c\n\n',
+        'a\n\n\n b\n  c',
+        'a\n   \n\t\n b\n  c',
+        'a\n b\n  c\n\n\n',
+    ],
+)
+def test_indent_stairs_ignores_consecutive_blank_lines(response: str) -> None:
+    instruction = IndentStairsChecker('format:line_indent')
+    instruction.build_description()
+
+    assert instruction.check_following(response)
+
+
+def test_indent_stairs_blank_lines_do_not_hide_a_step_down() -> None:
+    instruction = IndentStairsChecker('format:line_indent')
+    instruction.build_description()
+
+    assert not instruction.check_following('  a\n\n\n b\n\n\n   c')

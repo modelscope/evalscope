@@ -13,7 +13,7 @@ import json
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import Mapping, Optional, Sequence
+from typing import AbstractSet, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
@@ -132,6 +132,29 @@ def select_primary(
         status=PrimarySelectionStatus.AMBIGUOUS,
         unavailable_reason=(f'Found {len(graded)} non-diagnostic metric identities; no unique primary metric.'),
     )
+
+
+def withhold_unscored_primary(
+    identity: Optional[MetricIdentity],
+    unavailable_reason: Optional[str],
+    scored_keys: AbstractSet[str],
+) -> Tuple[Optional[MetricIdentity], Optional[str]]:
+    """Withhold a selected primary metric that no sample was scored on.
+
+    Its rows stay in the report as ``num=0`` diagnostics, but their 0.0 is a placeholder, not a
+    score. Each producer decides which identities count as scored.
+
+    Args:
+        identity: The selected primary identity, or ``None``.
+        unavailable_reason: Reason to keep when ``identity`` is ``None`` or stays selected.
+        scored_keys: ``MetricIdentity.key`` of every metric that scored at least one sample.
+
+    Returns:
+        The primary identity and unavailable reason the report should persist.
+    """
+    if identity is not None and identity.key not in scored_keys:
+        return None, f'No sample was scored for the primary metric {identity.key}.'
+    return identity, unavailable_reason
 
 
 @lru_cache(maxsize=256)
