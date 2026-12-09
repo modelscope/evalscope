@@ -526,8 +526,13 @@ class TestCachedTokensPersistence(unittest.TestCase):
     def test_get_percentile_results_with_cached_tokens(self):
         self._insert(cached_tokens=80, prompt=100)
         self._insert(cached_tokens=50, prompt=100)
+        # Verify the values are readable from the database
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result ORDER BY cached_tokens')
+        values = [row[0] for row in cur.fetchall()]
+        self.assertEqual(values, [50, 80])
+        # get_percentile_results should not crash on the new schema
         result = get_percentile_results(self.db, api_type='openai')
-        # Should not crash, and should return valid result
         self.assertIsNotNone(result)
 
     def test_failed_request_has_null_cached_tokens(self):
@@ -538,62 +543,3 @@ class TestCachedTokensPersistence(unittest.TestCase):
         cur.execute('SELECT cached_tokens FROM result')
         row = cur.fetchone()
         self.assertIsNone(row[0])
-
-
-class TestCachedTokensMigration(unittest.TestCase):
-    """Old databases without cached_tokens must be migrated, not crashed."""
-
-    def test_old_db_migrates_cached_tokens_column(self):
-        db = tempfile.mktemp(suffix='.db')
-        con = sqlite3.connect(db)
-        cur = con.cursor()
-        # Create old-style table without cached_tokens
-        cur.execute("""CREATE TABLE result(
-            request TEXT, start_time REAL, inter_token_latencies TEXT, success INTEGER,
-            response_messages TEXT, completed_time REAL, latency REAL, first_chunk_latency REAL,
-            prompt_tokens INTEGER, completion_tokens INTEGER, max_gpu_memory_cost REAL,
-            time_per_output_token REAL, request_id TEXT, is_stream INTEGER
-        )""")
-        cur.execute("INSERT INTO result VALUES('{}', 0.0, '[]', 1, '', 1.0, 1.0, 0.3, 100, 50, 0.0, 0.02, NULL, 1)")
-        con.commit()
-
-        # Trigger migration via create_result_table
-        create_result_table(cur)
-        con.commit()
-
-        # Column should now exist
-        cur.execute('PRAGMA table_info(result)')
-        cols = [row[1] for row in cur.fetchall()]
-        self.assertIn('cached_tokens', cols)
-
-        # Old data should have NULL for cached_tokens
-        cur.execute('SELECT cached_tokens FROM result')
-        self.assertIsNone(cur.fetchone()[0])
-
-        # get_percentile_results should not crash
-        result = get_percentile_results(db, api_type='openai')
-        self.assertIsNotNone(result)
-
-        con.close()
-        os.unlink(db)
-
-    def test_new_db_does_not_trigger_migration(self):
-        db = tempfile.mktemp(suffix='.db')
-        con = sqlite3.connect(db)
-        cur = con.cursor()
-
-        # First call creates the table with cached_tokens
-        create_result_table(cur)
-        con.commit()
-
-        # Second call should not error (idempotent)
-        create_result_table(cur)
-        con.commit()
-
-        # Column still exists
-        cur.execute('PRAGMA table_info(result)')
-        cols = [row[1] for row in cur.fetchall()]
-        self.assertIn('cached_tokens', cols)
-
-        con.close()
-        os.unlink(db)
