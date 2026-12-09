@@ -480,5 +480,60 @@ class TestSingleTurnCachedTokenSync(unittest.TestCase):
         self.assertAlmostEqual(result.avg_cached_percent, 128 / 152 * 100.0)
 
 
+class TestCachedTokensPersistence(unittest.TestCase):
+    """cached_tokens must survive a finalize() → insert → DB round-trip."""
+
+    def setUp(self):
+        self.db = tempfile.mktemp(suffix='.db')
+        self.con = sqlite3.connect(self.db)
+        cur = self.con.cursor()
+        create_result_table(cur)
+        self.con.commit()
+        self.plugin = _DummyPlugin(100, 50)
+
+    def tearDown(self):
+        self.con.close()
+        os.unlink(self.db)
+
+    def _round_trip(self, cached_tokens, prompt=100, completion=50):
+        """finalize() a BenchmarkData, insert it, and read cached_tokens back."""
+        data = _make(prompt_tokens=prompt, completion_tokens=completion, is_stream=True)
+        data.real_cached_tokens = cached_tokens
+        data.finalize(self.plugin)
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        return cur.fetchone()[0]
+
+    def test_positive_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(80), 80)
+
+    def test_zero_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(0), 0)
+
+    def test_none_cached_tokens_round_trip(self):
+        """Unreported cache usage persists as NULL."""
+        self.assertIsNone(self._round_trip(None))
+
+    def test_failed_request_has_null_cached_tokens(self):
+        """Failed requests don't insert token columns; cached_tokens is NULL."""
+        data = _make(success=False)
+        data.cached_tokens = 80
+        data.real_cached_tokens = 80
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        self.assertIsNone(cur.fetchone()[0])
+
+    def test_get_percentile_results_does_not_crash(self):
+        """get_percentile_results should work on a DB with cached_tokens rows."""
+        self._round_trip(80)
+        self._round_trip(50)
+        result = get_percentile_results(self.db, api_type='openai')
+        self.assertIsNotNone(result)
+
+
 if __name__ == '__main__':
     unittest.main()
