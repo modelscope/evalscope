@@ -173,6 +173,30 @@ def test_mixed_benchmarks_keep_categorical_scores(name: Any, metadata: Any, pred
         assert score.value == {'accuracy':1}
 
 
+@pytest.mark.parametrize(('prediction', 'expected'), [
+    ('The value is prime.\nANSWER: C. A prime number', 'C'),
+    ('It is a square.\nANSWER: B (a parallelogram is not enough)', 'B'),
+    ('Angle AED is 60°.\nANSWER: C\n\nAngle CED is a supplementary angle of angle AED.', 'C'),
+    ('ANSWER: (D)', 'D'),
+    ('Checked twice.\nANSWER: E', 'E'),
+    (r'So the answer is \boxed{B}', 'B'),
+    ('the answer is c', 'C'),
+    # Several labels on the answer line are not a single choice: the legacy cleanup decides, as before.
+    ('ANSWER: (C, D)', 'D'),
+    ('ANSWER: (C, A)', 'A'),
+    ('ANSWER: A B', 'B'),
+    ('ANSWER: A, B', 'B'),
+    ('ANSWER: A and B', 'B'),
+    ('ANSWER: (C, x)', 'C'),
+])
+def test_math_verse_choice_reads_the_answer_line(prediction: str, expected: str) -> None:
+    # Real MathVerse samples carry the options in the question text, not in Sample.choices.
+    task_state = state(prediction, expected, {'question_type': 'multi-choice'})
+    score = adapter('math_verse').calculate_metrics(task_state).score
+    assert score.extracted_prediction == expected
+    assert score.value == {'accuracy': 1}
+
+
 @pytest.mark.parametrize(('prediction', 'rounded_prediction', 'expected'), [
     ('2.04', '2.0', 1), ('2.06', '2.1', 0),
 ])
