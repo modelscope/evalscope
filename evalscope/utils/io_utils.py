@@ -377,19 +377,20 @@ def _read_dict_rows(reader: csv.DictReader, path: str) -> List[Dict[str, str]]:
     """Rows of a ``csv.DictReader``, rejecting rows that hold more values than the header.
 
     ``DictReader`` keeps the surplus values of such a row under a ``None`` key, so every column after
-    an unquoted delimiter inside a value would silently shift by one. Empty surplus values (a trailing
-    delimiter) are dropped, and rows holding nothing but delimiters are skipped.
+    an unquoted delimiter inside a value would silently shift by one. This holds even when the surplus
+    values are empty (``a, b,`` under a two-column header), so any surplus on a non-empty row is
+    rejected. Rows holding nothing but delimiters are skipped.
     """
     rows: List[Dict[str, str]] = []
     for row in reader:
-        extra = [value for value in row.pop(None, None) or [] if value != '']
-        if extra:
+        extra = row.pop(None, None)
+        if all(value in ('', None) for value in row.values()) and not any(extra or []):
+            continue
+        if extra is not None:
             raise ValueError(
                 f'"{path}" line {reader.line_num}: {len(extra)} more value(s) than the header has columns '
                 f'({extra!r}). Quote values that contain the delimiter.'
             )
-        if all(value in ('', None) for value in row.values()):
-            continue
         rows.append(row)
     return rows
 
