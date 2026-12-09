@@ -1,5 +1,6 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
+import math
 from typing import Any
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
@@ -12,6 +13,17 @@ from evalscope.utils.multi_choices import MultipleChoiceTemplate
 # flake8: noqa
 
 logger = get_logger()
+
+
+def _number_as_text(value: Any) -> Any:
+    """Render a numeric option value as text; other values are passed through unchanged.
+
+    JSONL and Parquet rows keep numbers as numbers ({"A": 4}), which ``Sample.choices`` rejects. NaN is not a number
+    a user writes as an option, so it is passed through like a missing value.
+    """
+    if isinstance(value, (int, float)) and not (isinstance(value, float) and math.isnan(value)):
+        return str(value)
+    return value
 
 
 @register_benchmark(
@@ -106,7 +118,7 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
         choices = []
         for choice_key in self.choices:
             if choice_key in record:
-                choices.append(record[choice_key])
+                choices.append(_number_as_text(record[choice_key]))
             else:
                 break  # Stop when we reach a choice key that doesn't exist
 

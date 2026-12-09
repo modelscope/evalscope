@@ -1,0 +1,54 @@
+"""general_mcq reads option values from JSONL rows that keep numbers as numbers."""
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from evalscope.api.registry import get_benchmark
+from evalscope.config import TaskConfig
+
+
+def _adapter(**dataset_args):
+    return get_benchmark(
+        'general_mcq',
+        TaskConfig(model='mock', datasets=['general_mcq'], dataset_args={'general_mcq': dataset_args}),
+    )
+
+
+def test_numeric_options_are_rendered_as_text():
+    sample = _adapter().record_to_sample(
+        {'id': 1, 'question': 'What is 2 + 2?', 'A': 3, 'B': 4, 'C': 4.5, 'D': 0, 'answer': 'B'}
+    )
+    assert sample.choices == ['3', '4', '4.5', '0']
+    assert sample.target == 'B'
+
+
+def test_string_options_are_unchanged():
+    sample = _adapter().record_to_sample({'question': 'Pick one', 'A': 'x', 'B': 'y', 'answer': 'A'})
+    assert sample.choices == ['x', 'y']
+
+
+def test_binary_options_are_still_decoded_as_utf8():
+    """Parquet binary columns arrive as bytes; they keep loading as decoded text, not as "b'...'"."""
+    sample = _adapter().record_to_sample({'question': 'Pick one', 'A': 'café'.encode(), 'B': 7, 'answer': 'A'})
+    assert sample.choices == ['café', '7']
+
+
+@pytest.mark.parametrize('missing', [None, float('nan')])
+def test_missing_option_values_are_not_rendered_as_text(missing):
+    with pytest.raises(ValidationError):
+        _adapter().record_to_sample({'question': 'Pick one', 'A': 1, 'B': 2, 'C': missing, 'answer': 'A'})
+
+
+def test_jsonl_with_numeric_options_loads(tmp_path: Path):
+    rows = [
+        {'id': 1, 'question': 'What is 2 + 2?', 'A': 3, 'B': 4, 'C': 5, 'D': 6, 'answer': 'B'},
+        {'id': 2, 'question': 'What is 0.5 * 4?', 'A': 2.0, 'B': 1.5, 'C': 'four', 'D': 0.5, 'answer': 'A'},
+    ]
+    (tmp_path / 'math_val.jsonl').write_text('\n'.join(json.dumps(row) for row in rows) + '\n', encoding='utf-8')
+
+    dataset = _adapter(local_path=str(tmp_path), subset_list=['math'], few_shot_num=0).load_dataset()['math']
+
+    assert [sample.choices for sample in dataset] == [['3', '4', '5', '6'], ['2.0', '1.5', 'four', '0.5']]
+    assert 'B) 4' in dataset[0].input[-1].content
