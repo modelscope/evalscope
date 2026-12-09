@@ -11,11 +11,13 @@ for backward compatibility.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
+from evalscope.perf.utils.perf_constants import PercentileMetrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
 from evalscope.utils.logger import get_logger
 
@@ -37,6 +39,282 @@ logger = get_logger()
 # Patterns for recognized run directory names
 _PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
 _RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
+# SLA auto-tune stores each repetition under sla_tuning/ (see sla_run.py).
+_SLA_DIR_RE = re.compile(r'^sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
+_SLA_REL_RE = re.compile(r'^sla_tuning/sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
+
+
+def _is_perf_run_name(dir_name: str) -> bool:
+    """Return True for a perf run directory name the dashboard can open, including an SLA probe."""
+    normalized = dir_name.replace('\\', '/')
+    return bool(_PARALLEL_RE.match(normalized) or _RATE_RE.match(normalized) or _SLA_REL_RE.match(normalized))
+
+
+def _request_count(args: Dict, summary: BenchmarkSummary) -> int:
+    """Prefer the configured request count, then the recorded total."""
+    raw = args.get('number', summary.total_requests)
+    if isinstance(raw, list):
+        raw = raw[0] if raw else summary.total_requests
+    if isinstance(raw, bool):
+        return summary.total_requests
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        return summary.total_requests
+    if number > 0:
+        return number
+    return summary.total_requests
+
+
+def _recorded_parallel(raw: object) -> Optional[int]:
+    """Return a positive concurrency count, or None when *raw* is not one."""
+    if isinstance(raw, list):
+        raw = raw[0] if raw else None
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if value > 0:
+        return value
+    return None
+
+
+def _sla_identity(dir_name: str, args: Dict, summary: BenchmarkSummary) -> Optional[Tuple[int, int, Optional[float]]]:
+    """Map an SLA probe directory to ``(parallel, number, rate)``.
+
+    ``rate`` is ``None`` for closed-loop probes. Rate probes keep the fixed
+    concurrency recorded on the run (summary ``Concurrency``, else args
+    ``parallel``); ``0`` means that value was not a positive count. Returns
+    ``None`` when the directory name is not an SLA probe or the pressure
+    value is not usable.
+    """
+    leaf = dir_name.replace('\\', '/').rsplit('/', 1)[-1]
+    match = _SLA_DIR_RE.match(leaf)
+    if match is None:
+        return None
+    kind, raw_value = match.group(1), match.group(2)
+    try:
+        value = float(raw_value)
+    except ValueError:
+        return None
+    if not math.isfinite(value):
+        return None
+    number = _request_count(args, summary)
+    if kind == 'parallel':
+        if value <= 0 or not value.is_integer():
+            return None
+        return int(value), number, None
+    # The directory name only carries the swept rate. sla_run keeps
+    # fixed_parallel, and metrics_consumer records it as Concurrency.
+    parallel = _recorded_parallel(summary.concurrency)
+    if parallel is None:
+        parallel = _recorded_parallel(args.get('parallel'))
+    return 0 if parallel is None else parallel, number, value
+
+
+def _summary_alias(attr: str) -> str:
+    """JSON key for a :class:`BenchmarkSummary` attribute."""
+    field = BenchmarkSummary.model_fields[attr]
+    return str(field.alias or attr)
+
+
+def _finite_number(value: object) -> Optional[float]:
+    """Return *value* as a finite float, or None when it is not a real measurement."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _recorded_summary(summary: BenchmarkSummary) -> Dict[str, object]:
+    """Copy only fields that were present in the source summary."""
+    payload: Dict[str, object] = {}
+    for name, field in BenchmarkSummary.model_fields.items():
+        if name not in summary.model_fields_set:
+            continue
+        payload[str(field.alias or name)] = getattr(summary, name)
+    return payload
+
+
+def _sum_attr(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
+    """Sum *attr* across summaries that recorded it. None when none of them did."""
+    if not any(attr in summary.model_fields_set for summary in summaries):
+        return None
+    total = 0.0
+    for summary in summaries:
+        if attr not in summary.model_fields_set:
+            continue
+        number = _finite_number(getattr(summary, attr))
+        if number is None:
+            continue
+        total += number
+    return total
+
+
+def _mean_throughput(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
+    """Mean throughput across repeats.
+
+    A repeat with no successful request contributes 0. A negative recorded value
+    (``-1``, unmeasured) is not a throughput and is treated the same way. Returns
+    None when a successful repeat did not record a usable value.
+    """
+    if not any(attr in summary.model_fields_set for summary in summaries):
+        return None
+    values: List[float] = []
+    for summary in summaries:
+        if summary.succeed_requests <= 0:
+            values.append(0.0)
+            continue
+        if attr not in summary.model_fields_set:
+            return None
+        number = _finite_number(getattr(summary, attr))
+        if number is None or number < 0:
+            return None
+        values.append(number)
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def _mean_successful(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
+    """Mean of a latency or per-request field over repeats that had a success.
+
+    Failed repeats record ``-1`` for unmeasured latencies. Averaging those in
+    would make the point look faster than any successful repeat.
+    """
+    values: List[float] = []
+    for summary in summaries:
+        if summary.succeed_requests <= 0 or attr not in summary.model_fields_set:
+            continue
+        number = _finite_number(getattr(summary, attr))
+        if number is None or number < 0:
+            continue
+        values.append(number)
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def _request_gate_passed(summaries: List[BenchmarkSummary]) -> bool:
+    """Match the SLA request gate: every repeat must count and fully succeed."""
+    return all(
+        summary.total_requests > 0 and summary.succeed_requests == summary.total_requests for summary in summaries
+    )
+
+
+def _average_percentiles(results: List[PercentileResult]) -> PercentileResult:
+    """Average percentile rows that share a label. Rows come from successful repeats."""
+    if len(results) == 1:
+        return results[0]
+    width = min(len(result.rows) for result in results)
+    merged_rows: List[dict] = []
+    for index in range(width):
+        template = results[0].rows[index]
+        merged: Dict[str, object] = {PercentileMetrics.PERCENTILES: template.percentile}
+        totals: Dict[str, float] = {}
+        counts: Dict[str, int] = {}
+        for result in results:
+            row = result.rows[index]
+            if row.percentile != template.percentile:
+                continue
+            for key, value in row.to_dict().items():
+                if key == PercentileMetrics.PERCENTILES:
+                    continue
+                number = _finite_number(value)
+                if number is None:
+                    continue
+                totals[key] = totals.get(key, 0.0) + number
+                counts[key] = counts.get(key, 0) + 1
+        for key, total in totals.items():
+            merged[key] = total / counts[key]
+        merged_rows.append(merged)
+    return PercentileResult.from_list(merged_rows)
+
+
+_SUM_FIELDS = (
+    'time_taken',
+    'total_requests',
+    'succeed_requests',
+    'stream_requests',
+    'non_stream_requests',
+)
+_THROUGHPUT_FIELDS = (
+    'request_throughput',
+    'output_token_throughput',
+    'total_token_throughput',
+    'input_token_throughput',
+    'output_token_throughput_per_device',
+    'total_token_throughput_per_device',
+)
+_SUCCESS_MEAN_FIELDS = (
+    'avg_latency',
+    'avg_ttft',
+    'avg_tpot',
+    'avg_itl',
+    'avg_steady_itl',
+    'avg_pd_handoff_latency',
+    'avg_pd_handoff_overhead',
+    'avg_input_tokens',
+    'avg_output_tokens',
+    'avg_turns',
+    'avg_cached_percent',
+    'cache_request_coverage_percent',
+    'cache_token_coverage_percent',
+    'avg_first_turn_ttft',
+    'avg_subsequent_turn_ttft',
+    'avg_decoded_tokens_per_iter',
+    'approx_spec_acceptance_rate',
+)
+
+
+def _aggregate_sla_repeats(repeats: List[RunData]) -> RunData:
+    """Fold every repeat of one pressure into a single dashboard point.
+
+    Request counts are summed, so the success rate is the SLA rate (successes
+    over all requests) rather than the first probe's rate. Throughput is the
+    mean across repeats, with an all-failed repeat contributing 0. Latencies
+    are averaged only over repeats that produced a success.
+    """
+    summaries = [run.summary for run in repeats]
+    payload = _recorded_summary(summaries[0])
+    for attr in _SUM_FIELDS:
+        total = _sum_attr(summaries, attr)
+        if total is not None:
+            payload[_summary_alias(attr)] = total
+    total_requests = _sum_attr(summaries, 'total_requests')
+    succeed_requests = _sum_attr(summaries, 'succeed_requests')
+    if total_requests is not None and succeed_requests is not None:
+        payload[_summary_alias('failed_requests')] = total_requests - succeed_requests
+    for attr in _THROUGHPUT_FIELDS:
+        mean = _mean_throughput(summaries, attr)
+        if mean is not None:
+            payload[_summary_alias(attr)] = mean
+    for attr in _SUCCESS_MEAN_FIELDS:
+        mean = _mean_successful(summaries, attr)
+        if mean is not None:
+            payload[_summary_alias(attr)] = mean
+
+    successful_percentiles = [
+        run.percentiles for run in repeats if run.summary.succeed_requests > 0 and run.percentiles.rows
+    ]
+    percentiles = _average_percentiles(successful_percentiles) if successful_percentiles else repeats[0].percentiles
+    requests: List[RequestRecord] = []
+    for run in repeats:
+        requests.extend(run.requests)
+    return repeats[0].model_copy(
+        update={
+            'summary': BenchmarkSummary.from_dict(payload),
+            'percentiles': percentiles,
+            'requests': requests,
+            'repeats': len(repeats),
+            'request_gate_passed': _request_gate_passed(summaries),
+            'source_dirs': [run.dir_name for run in repeats],
+        }
+    )
 
 
 class RunLoader:
@@ -46,6 +324,11 @@ class RunLoader:
 
     * ``parallel_<N>_number_<M>`` – closed-loop / fixed-concurrency mode
     * ``rate_<R>_number_<M>``     – open-loop / fixed-rate mode
+    * ``sla_tuning/sla_<parallel|rate>_<value>_run_<i>`` – SLA auto-tune probes
+
+    SLA tuning repeats each pressure. Repeats of one pressure are aggregated
+    into a single point (summed request counts, mean throughput) so the
+    dashboard success rate matches the SLA probe instead of the first repeat.
     """
 
     @staticmethod
@@ -71,18 +354,61 @@ class RunLoader:
             if run is not None:
                 runs.append(run)
 
+        runs.extend(RunLoader._load_sla_runs(output_dir, with_requests=with_requests))
         return sorted(runs, key=lambda r: (r.sort_key, r.number))
 
     @staticmethod
     def load_run(run_dir: str, dir_name: str, *, with_requests: bool = True) -> Optional[RunData]:
-        """Load a single run sub-directory (``parallel_*``/``rate_*``).
+        """Load a single run sub-directory (``parallel_*``/``rate_*`` or one SLA probe).
 
         Useful when only one run's per-request data is needed (e.g. a single
         per-request chart) so the sibling runs' DBs stay untouched.
         """
-        if not (_PARALLEL_RE.match(dir_name) or _RATE_RE.match(dir_name)):
+        if not _is_perf_run_name(dir_name):
             return None
         return RunLoader._load_single(run_dir, dir_name, with_requests=with_requests)
+
+    @staticmethod
+    def _load_sla_runs(output_dir: str, *, with_requests: bool) -> List[RunData]:
+        """Load one aggregated point per SLA pressure from ``sla_tuning/``."""
+        tuning_dir = os.path.join(output_dir, 'sla_tuning')
+        if not os.path.isdir(tuning_dir):
+            return []
+
+        # key: (kind, pressure text) -> [(run index, directory name), ...]
+        grouped: Dict[Tuple[str, str], List[Tuple[int, str]]] = {}
+        try:
+            entries = os.listdir(tuning_dir)
+        except OSError:
+            return []
+        for entry in entries:
+            match = _SLA_DIR_RE.match(entry)
+            if match is None:
+                continue
+            if not os.path.isfile(os.path.join(tuning_dir, entry, 'benchmark_summary.json')):
+                continue
+            kind, value, index_text = match.group(1), match.group(2), match.group(3)
+            grouped.setdefault((kind, value), []).append((int(index_text), entry))
+
+        runs: List[RunData] = []
+        for key in sorted(grouped):
+            loaded: List[RunData] = []
+            for _index, entry in sorted(grouped[key]):
+                dir_name = f'sla_tuning/{entry}'
+                run = RunLoader._load_single(
+                    os.path.join(tuning_dir, entry),
+                    dir_name,
+                    with_requests=with_requests,
+                )
+                if run is not None:
+                    loaded.append(run)
+            if not loaded:
+                continue
+            if len(loaded) == 1:
+                runs.append(loaded[0])
+                continue
+            runs.append(_aggregate_sla_repeats(loaded))
+        return runs
 
     # ── Private helpers ────────────────────────────────────────────────────
 
@@ -102,6 +428,7 @@ class RunLoader:
 
         m_parallel = _PARALLEL_RE.match(dir_name)
         m_rate = _RATE_RE.match(dir_name)
+        leaf = dir_name.replace('\\', '/').rsplit('/', 1)[-1]
         if m_parallel:
             parallel = int(m_parallel.group(1))
             number = int(m_parallel.group(2))
@@ -112,6 +439,11 @@ class RunLoader:
             parallel = 0
             number = int(m_rate.group(2))
             rate = float(m_rate.group(1))
+        elif _SLA_DIR_RE.match(leaf):
+            sla_identity = _sla_identity(dir_name, args, summary)
+            if sla_identity is None:
+                return None
+            parallel, number, rate = sla_identity
         else:
             parallel = summary.concurrency
             number = summary.total_requests
@@ -282,4 +614,61 @@ class RunLoader:
             logger.warning(f'Failed to query DB {db_path}: {exc}')
             return [], 0
 
+        return records, total
+
+    @staticmethod
+    def count_requests_across(run_dirs: List[str]) -> int:
+        """Sum per-request rows across repeat databases."""
+        return sum(RunLoader.count_requests(run_dir) for run_dir in run_dirs)
+
+    @staticmethod
+    def count_request_samples_across(run_dirs: List[str]) -> Optional[dict]:
+        """Sum total, successful, and successful streaming requests across repeat databases."""
+        totals = {'total': 0, 'successful': 0, 'stream_successful': 0}
+        found = False
+        for run_dir in run_dirs:
+            samples = RunLoader.count_request_samples(run_dir)
+            if samples is None:
+                continue
+            found = True
+            for key in totals:
+                totals[key] += int(samples[key])
+        if not found:
+            return None
+        return totals
+
+    @staticmethod
+    def query_requests_across(
+        run_dirs: List[str],
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Tuple[List[RequestRecord], int]:
+        """Page request rows across SLA repeat databases, in directory order.
+
+        ``rowid`` ordering stays inside each database. Repeats are concatenated
+        from the earliest run index to the latest, which is the order of *run_dirs*.
+        """
+        records: List[RequestRecord] = []
+        total = 0
+        remaining_offset = max(0, offset)
+        remaining = max(0, limit)
+        for run_dir in run_dirs:
+            _ignored, count = RunLoader.query_requests(run_dir, status=status, offset=0, limit=0)
+            total += count
+            if remaining <= 0 or count <= 0:
+                continue
+            if remaining_offset >= count:
+                remaining_offset -= count
+                continue
+            chunk, _count = RunLoader.query_requests(
+                run_dir,
+                status=status,
+                offset=remaining_offset,
+                limit=remaining,
+            )
+            records.extend(chunk)
+            remaining -= len(chunk)
+            remaining_offset = 0
         return records, total
