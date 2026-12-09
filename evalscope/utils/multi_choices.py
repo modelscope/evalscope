@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.1'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -160,10 +160,11 @@ def format_example(
 _ANSWER_MARKER_RE = re.compile(r'(?i)ANSWER\s*\**\s*:\s*\**\s*')
 _ANSWER_MARKER_ZH_RE = re.compile(r'答案\s*\**\s*[:：]\s*\**\s*')
 
-# A label the model may wrap the way the options are printed, optionally listing several labels:
-# '(A)', '[A]', '(A, C)', '(A/C)'.  Only label-shaped content is accepted, so bracketed prose
-# such as '(see the diagram above)' and an echoed '[LETTER]' placeholder stay unparseable.
-_BRACKETED_LABEL_RE = re.compile(r'[\(\[（【]\s*([A-Za-z\d](?:\s*[,，/、]\s*[A-Za-z\d])*)\s*[\)\]）】]')
+# After A-Z, answer_character uses numeric labels such as 10 and 51.
+_OPTION_LABEL = r'(?:[A-Za-z]|\d+)'
+_SINGLE_BRACKETED_LABEL_RE = re.compile(
+    rf'[\(\[（【]\s*((?P<first_label>{_OPTION_LABEL})(?:\s*[,，/、]\s*{_OPTION_LABEL})*)\s*[\)\]）】]'
+)
 
 # Accept multi-select forms such as '[AD]', '[A D]', and '[A,D]'.
 # Use one separator class to avoid ambiguous whitespace matching and exponential backtracking.
@@ -251,7 +252,7 @@ def _last_labelled_answer(
     marker_re: re.Pattern,
     plain_label_re: re.Pattern,
     allowed_options: set[str],
-    bracketed_label_re: re.Pattern = _BRACKETED_LABEL_RE,
+    bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
 ) -> Optional[str]:
     """Label of the last answer marker that is actually followed by one.
 
@@ -264,6 +265,9 @@ def _last_labelled_answer(
         for label_re in (bracketed_label_re, plain_label_re):
             label = label_re.match(tail)
             if label is None:
+                continue
+            # Check the whole first label before _label_prefix can treat its digits as separate choices.
+            if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
                 continue
             prefix = _label_prefix(label.group(1), allowed_options)
             if prefix:
@@ -298,7 +302,7 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
         _ANSWER_MARKER_RE,
         _PLAIN_LABEL_RE,
         allowed_options,
-        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _BRACKETED_LABEL_RE,
+        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
     )
 
     if matched is None:
@@ -364,7 +368,7 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         _ANSWER_MARKER_ZH_RE,
         _PLAIN_LABEL_ZH_RE,
         allowed_options,
-        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _BRACKETED_LABEL_RE,
+        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
     )
 
     if matched is None:
