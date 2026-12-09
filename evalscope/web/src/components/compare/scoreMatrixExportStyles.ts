@@ -1,6 +1,7 @@
 /** Standalone styles for the downloaded document, independent of the dashboard CSS bundle. */
 export const scoreMatrixStyles = `:root {
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace;
 }
 
 [data-theme="dark"] {
@@ -67,4 +68,9 @@ td { text-align: center; font: 600 .875rem var(--font-sans); font-variant-numeri
 .index, .badge { padding: .1rem .4rem; border-radius: .25rem; background: var(--bg-deep); font-size: .75rem; }
 .index { margin-right: .4rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .badge { margin-left: .5rem; color: var(--accent); }
+.legend { font-size: .875rem; }
+footer { margin-top: 1.25rem; font-size: .875rem; color: var(--text-muted); }
+footer h2 { margin: 0 0 .3rem; font-size: 1rem; color: var(--text); }
+footer ul { margin: 0; padding-left: 1.25rem; }
+code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 `

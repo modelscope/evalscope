@@ -21,6 +21,9 @@ export function scoreMatrixHtml(matrix: ScoreMatrix, locale: Locale, theme: Them
   const bestLabel = escapeHtml(t('compare.best'))
   const baseline = matrix.rows.find(row => row.isBaseline)
   const mode = escapeHtml(matrix.mode === 'baseline' ? t('compare.vsBaseline') : t('compare.absoluteScores'))
+  const legend = escapeHtml(t(matrix.mode === 'baseline' ? 'compare.exportLegendDelta' : 'compare.exportLegendAbsolute'))
+  const exportedAt = date.toLocaleString(locale, { timeZoneName: 'short' })
+  const sources = matrix.rows.map(row => `<li>${escapeHtml(row.label)}: <code>${escapeHtml(row.key)}</code></li>`)
   const headers = matrix.columns.map(column => {
     const hint = column.hintKey ? ` title="${escapeHtml(t(column.hintKey))}"` : ''
     return `<th scope="col" title="${escapeHtml(column.title)}">${escapeHtml(column.dataset)}<span class="metric"${hint}>${escapeHtml(column.metric)}</span></th>`
@@ -58,10 +61,13 @@ export function scoreMatrixHtml(matrix: ScoreMatrix, locale: Locale, theme: Them
 <body><main>
 <header><h1>${title}</h1>
 <p>${escapeHtml(t('compare.scoreComparison'))} · ${mode}${baseline ? ` · ${baselineLabel}: ${escapeHtml(baseline.label)}` : ''}</p>
-<p>${escapeHtml(t('compare.exportedAt'))} <time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(date.toLocaleString(locale))}</time></p></header>
+<p>${escapeHtml(t('compare.exportedAt'))} <time datetime="${escapeHtml(date.toISOString())}">${escapeHtml(exportedAt)}</time></p>
+<p class="legend">${legend}</p>
+<p class="legend">${escapeHtml(t('compare.exportScope'))}</p></header>
 <div class="table-wrap"><table aria-label="${title}">
 <thead><tr><th scope="col">${escapeHtml(t('compare.model'))}</th>${headers.join('')}</tr></thead>
 <tbody>${rows.join('\n')}</tbody>
 </table></div>
+<footer><h2>${escapeHtml(t('compare.exportReports'))}</h2><ul>${sources.join('')}</ul></footer>
 </main></body></html>`
 }

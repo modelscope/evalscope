@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Translate } from '@/contexts/LocaleContext'
 import { buildScoreMatrix, signedDifference, type ComparisonMode } from '@/domain/compare/scoreMatrix'
@@ -6,6 +8,7 @@ import { RATIO_PERCENT_SEMANTICS } from '@/domain/report/primaryMetrics'
 import { lookupTranslation } from '@/i18n/translations'
 import { scoreBg, scoreColor } from '@/utils/colorScale'
 import { scoreMatrixFilename, scoreMatrixHtml } from './scoreMatrixExport'
+import { scoreMatrixStyles } from './scoreMatrixExportStyles'
 
 const date = new Date('2026-12-09T01:02:03Z')
 const special = `&<>"'<script>alert(1)</script>`
@@ -162,5 +165,102 @@ describe('offline score matrix', () => {
 
   it('uses only a fixed prefix and UTC digits in the download filename', () => {
     expect(scoreMatrixFilename(date)).toBe('evalscope-score-comparison-20261209-010203.html')
+  })
+
+  it('matches hand-computed values for a two-model percent comparison, independent of the formatters', () => {
+    const wer: MetricSemantics = { ...higher, direction: 'lower_is_better' }
+    const rows = [
+      { dataset_id: 'gpqa', dataset: 'GPQA-Diamond', metric: 'Score ↑', plus: 0.8, max: 0.9, max_best: true },
+      { dataset_id: 'asr', dataset: 'ASR', metric: 'WER ↓', plus: 0.2, max: 0.1, max_best: true },
+    ]
+    const en: Translate = (key, vars) => {
+      const text = lookupTranslation('en', key)
+      if (!vars) return text
+      return text.replace(/\$\{(\w+)\}/g, (match, name) => (name in vars ? String(vars[name]) : match))
+    }
+    const render = (mode: ComparisonMode, baseline: string) => {
+      const matrix = buildScoreMatrix({
+        data: rows, reportKeys: ['plus', 'max'], scoreSemantics: { gpqa: higher, asr: wer },
+        displayNames: { plus: 'qwen-plus', max: 'qwen3-max' }, displayLabels: {}, mode, baseline, baselineLabel: 'Baseline',
+      })
+      const doc = new DOMParser().parseFromString(scoreMatrixHtml(matrix, 'en', 'dark', date, en), 'text/html')
+      return Array.from(doc.querySelectorAll('tbody tr'), row => Array.from(row.querySelectorAll('td'), cell => ({
+        text: cell.textContent, tone: cell.querySelector<HTMLElement>('.delta')?.style.color ?? null,
+      })))
+    }
+    expect(render('baseline', 'plus')).toEqual([
+      [{ text: '80%Baseline', tone: 'var(--text-muted)' }, { text: '20%Baseline', tone: 'var(--text-muted)' }],
+      [{ text: '90%+10 pp', tone: 'var(--success)' }, { text: '10%-10 pp', tone: 'var(--success)' }],
+    ])
+    expect(render('baseline', 'max')).toEqual([
+      [{ text: '80%-10 pp', tone: 'var(--danger)' }, { text: '20%+10 pp', tone: 'var(--danger)' }],
+      [{ text: '90%Baseline', tone: 'var(--text-muted)' }, { text: '10%Baseline', tone: 'var(--text-muted)' }],
+    ])
+    expect(render('absolute', 'plus')).toEqual([
+      [{ text: '80%', tone: null }, { text: '20%', tone: null }],
+      [{ text: '90%', tone: null }, { text: '10%', tone: null }],
+    ])
+  })
+
+  it('explains the reading of each mode, the row scope and the report references in visible text', () => {
+    const delta = snapshot().doc
+    const legends = Array.from(delta.querySelectorAll('header .legend'), node => node.textContent)
+    expect(legends[0]).toContain('差值 = 该模型分数 − 基准分数')
+    expect(legends[0]).toContain('↓ 越低越好')
+    expect(legends[1]).toContain('共有的数据集')
+    const absolute = snapshot('absolute').doc
+    expect(absolute.querySelector('header .legend')?.textContent).toContain('● 标记每列的最优分数')
+    expect(absolute.body.textContent).not.toContain('差值')
+    const refs = Array.from(delta.querySelectorAll('footer li code'), node => node.textContent)
+    expect(refs).toEqual(['first', 'next', 'third', 'fourth'])
+    expect(delta.querySelector('footer li')?.textContent).toBe(`${shortSpecial}: first`)
+  })
+
+  it('shows the export time with its time zone', () => {
+    const shown = snapshot().doc.querySelector('time')?.textContent ?? ''
+    expect(shown).toBe(date.toLocaleString('zh', { timeZoneName: 'short' }))
+    expect(shown).toMatch(/UTC|GMT|[A-Z]{2,5}/)
+  })
+
+  it('keeps the standalone theme tokens identical to the dashboard stylesheet', () => {
+    const dashboard = readFileSync(join(__dirname, '..', '..', 'index.css'), 'utf-8')
+    /** Custom properties a theme resolves to: plain `:root` first (unless excluded), then that theme's blocks. */
+    const tokens = (css: string, theme: 'dark' | 'light', withRoot = true): Map<string, string> => {
+      const result = new Map<string, string>()
+      for (const [, selector, body] of css.replaceAll(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+        const names = selector.split(',').map(name => name.trim())
+        const isTheme = names.includes(`[data-theme="${theme}"]`)
+        if (!isTheme && !(withRoot && names.length === 1 && names[0] === ':root')) continue
+        for (const [, key, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+          if (isTheme || !result.has(key)) result.set(key, value.trim())
+        }
+      }
+      return result
+    }
+    for (const theme of ['dark', 'light'] as const) {
+      const source = tokens(dashboard, theme)
+      const exported = tokens(scoreMatrixStyles, theme, false)
+      expect(exported.size).toBeGreaterThan(10)
+      for (const [key, value] of exported) expect([theme, key, source.get(key)]).toEqual([theme, key, value])
+    }
+
+    const darkExported = tokens(scoreMatrixStyles, 'dark', false)
+    const lightExported = tokens(scoreMatrixStyles, 'light', false)
+    expect(new Set(darkExported.keys())).toEqual(new Set(lightExported.keys()))
+
+    const darkDefined = tokens(scoreMatrixStyles, 'dark')
+    const lightDefined = tokens(scoreMatrixStyles, 'light')
+    const referenced = new Set<string>()
+    for (const source of [
+      scoreMatrixStyles,
+      snapshot('baseline', 'first').html,
+      snapshot('baseline', 'next').html,
+      snapshot('absolute', 'first').html,
+    ]) {
+      for (const [, name] of source.matchAll(/var\(\s*(--[\w-]+)/g)) referenced.add(name)
+    }
+    for (const name of referenced) {
+      expect([name, darkDefined.has(name) && lightDefined.has(name)]).toEqual([name, true])
+    }
   })
 })

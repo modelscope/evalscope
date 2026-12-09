@@ -122,7 +122,7 @@ export type ComparisonMode = 'absolute' | 'baseline'
 
 export type ComparisonRecord = { better: number; equal: number; worse: number }
 
-interface ScoreCell {
+export interface ScoreCell {
   primary: string
   isMissing: boolean
   best: boolean
