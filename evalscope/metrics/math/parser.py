@@ -2,6 +2,7 @@
 
 import math
 import re
+import unicodedata
 import warnings
 from decimal import Decimal, InvalidOperation, localcontext
 from functools import wraps
@@ -19,6 +20,12 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 # Currency symbols other than \$ yield no number, so drop one that directly precedes a number.
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
+# Math-Verify reads ASCII digits only, so a number written in full-width digits (１８) or in the digits of another
+# script (Devanagari १८, Bengali ১৮, Arabic-Indic ١٨) yields no answer. \d matches every Unicode decimal digit.
+_NON_ASCII_DIGIT_RE = re.compile(r'(?![0-9])\d')
+# A full-width point between digits (３．５) and a full-width minus sign before them (－５) belong to the number.
+_FULL_WIDTH_POINT_RE = re.compile(r'(?<=[0-9])．(?=[0-9])')
+_FULL_WIDTH_MINUS_RE = re.compile(r'(?<![0-9])－(?=[0-9])')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -62,7 +69,12 @@ def _math_call(function: Callable[_P, _R]) -> Callable[_P, _R]:
 
 
 def _normalize_number_formatting(text: str) -> str:
-    """Join LaTeX-spaced thousands groups and drop a currency prefix so Math-Verify reads one number."""
+    """Join LaTeX-spaced thousands groups and drop a currency prefix so Math-Verify reads one number.
+
+    Full-width digits and the digits of other scripts are written in ASCII first.
+    """
+    text = _NON_ASCII_DIGIT_RE.sub(lambda digit: str(unicodedata.decimal(digit.group())), text)
+    text = _FULL_WIDTH_MINUS_RE.sub('-', _FULL_WIDTH_POINT_RE.sub('.', text))
     return _CURRENCY_PREFIX_RE.sub('', _DIGIT_GROUP_SPACING_RE.sub('', text))
 
 
