@@ -714,3 +714,25 @@ def test_lowercase_label_after_connector_survives_trailing_prose() -> None:
     )
     assert parse_answers(state, multiple_correct=True) == {'B', 'D'}
     assert parse_answers(state) == set()
+
+
+def test_bracketed_list_accepts_mixed_case_orderings() -> None:
+    """An explicit bracketed list is a list by construction: '[B, d]' resolves both.
+
+    The unbracketed form keeps the prose guard ('B, d' stops at 'B'), but inside
+    brackets the pattern only accepts labels and separators, so case cannot hide
+    prose. Verified on base and PR head; EN and ZH behave the same.
+    """
+    # EN, multi-select: every case ordering resolves to both choices.
+    for reply in ('ANSWER: [B, D]', 'ANSWER: [b, D]', 'ANSWER: [B, d]', 'ANSWER: [b, d]'):
+        assert parse_answers(_make_state(reply), multiple_correct=True) == {'B', 'D'}, reply
+    # ZH bracketed form behaves the same.
+    assert parse_answers_zh(_make_state('答案：（B，d）'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers_zh(_make_state('答案：（b，D）'), multiple_correct=True) == {'B', 'D'}
+    # Prose inside brackets is still not a label.
+    assert parse_answers(_make_state('ANSWER: [B, dog]'), multiple_correct=True) == {'B'}
+    # Single-answer: a two-label bracketed reply is no answer, same as '[B, D]'.
+    assert parse_answers(_make_state('ANSWER: [B, d]')) == set()
+    assert parse_answers(_make_state('ANSWER: [B, D]')) == set()
+    # The unbracketed mixed-case form keeps the prose guard.
+    assert parse_answers(_make_state('ANSWER: B, d'), multiple_correct=True) == {'B'}

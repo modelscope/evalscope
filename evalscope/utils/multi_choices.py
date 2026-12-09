@@ -250,7 +250,7 @@ def _is_any_label(word: str, allowed_options: set[str]) -> bool:
     return _is_exact_label(word, allowed_options) or _is_lowercase_single_label(word, allowed_options)
 
 
-def _label_prefix(capture: str, allowed_options: set[str]) -> str:
+def _label_prefix(capture: str, allowed_options: set[str], bracketed: bool = False) -> str:
     """Leading part of a capture that holds nothing but labels of the current sample.
 
     Models routinely justify the choice in the same breath ('ANSWER: B, not C'), and a
@@ -258,6 +258,10 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
+
+    A ``bracketed`` capture ('[B, d]') is an explicit list by construction — its pattern
+    only accepts labels and separators — so every token in it is a label regardless of
+    case.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
     end = 0
@@ -290,8 +294,9 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
                 break
             # A lower-case letter must not extend a run that already carries an
             # exact upper-case label ('B, i.e. ...' stops at 'B'); inside an
-            # all-lowercase run ('b, d', 'b and d') it is a label.
-            if any(_is_exact_label(t.group(0), allowed_options) for t in tokens[:i]):
+            # all-lowercase run ('b, d', 'b and d') or an explicit bracketed list
+            # ('[B, d]') it is a label.
+            if not bracketed and any(_is_exact_label(t.group(0), allowed_options) for t in tokens[:i]):
                 break
             end = token.end()
             continue
@@ -323,14 +328,14 @@ def _last_labelled_answer(
     for marker in reversed(list(marker_re.finditer(text))):
         tail = text[marker.end() :]
         tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
-        for label_re in (bracketed_label_re, plain_label_re):
+        for is_bracketed, label_re in ((True, bracketed_label_re), (False, plain_label_re)):
             label = label_re.match(tail)
             if label is None:
                 continue
             # Check the whole first label before _label_prefix can treat its digits as separate choices.
             if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
                 continue
-            prefix = _label_prefix(label.group(1), allowed_options)
+            prefix = _label_prefix(label.group(1), allowed_options, bracketed=is_bracketed)
             if prefix:
                 return prefix
     return None
