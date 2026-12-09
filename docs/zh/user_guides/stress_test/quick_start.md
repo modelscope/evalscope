@@ -106,6 +106,8 @@ results = run_perf_benchmark(task_cfg)
 
 此外，每个并发数的测试结果会单独输出，包含了每个并发数下的请求数量、成功请求数量、失败请求数量、平均延迟时间、平均每token延迟时间等指标。
 
+Performance 面板的汇总表和 HTML 报告还会显示每个 run 的 **Test Duration (s)**，直接使用 `benchmark_summary.json` 中记录的值。它表示该轮测量的墙钟时间区间，而不是请求延迟之和，也不是 `--duration` 配置的请求发送时限。部分 run 缺少有效耗时时，对应单元格显示 `—`；全部未记录时不展示该列。
+
 ```text
 Benchmarking summary:
 ┌───────────────────────────┬───────────────┐
