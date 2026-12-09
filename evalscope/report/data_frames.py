@@ -423,7 +423,9 @@ def _build_prediction_row(
 
     prediction = score.prediction
     extracted_prediction = score.extracted_prediction
-    main_value = score.main_value
+    # A non-usable score carries no metric value. ``main_value`` lazily falls back to the first
+    # key, so diagnostic metadata kept in ``value`` must not become the sample's score.
+    main_value = score.main_value if score.status.is_usable else None
 
     target = review_result.target
     gold = target[0] if target and len(target) == 1 else target or '*No Gold Provided*'
