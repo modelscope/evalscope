@@ -245,7 +245,7 @@ class APIEncoder(BaseEncoder):
 
         Args:
             inputs: DataLoader of batched inputs (MTEB 2.x) or str/list[str] (legacy).
-            **kwargs: Additional parameters (task_metadata, prompt_type, hf_split, etc.).
+            **kwargs: Additional parameters, including a per-call batch_size override.
 
         Returns:
             Torch tensor of shape (n_texts, embed_dim).
@@ -266,6 +266,8 @@ class APIEncoder(BaseEncoder):
         kwargs.pop('hf_split', None)
         kwargs.pop('hf_subset', None)
 
+        batch_size = kwargs.pop('batch_size', self.batch_size)
+
         # Resolve prompt based on prompt_type
         prompt = None
         if prompt_type == _PROMPT_TYPE_QUERY:
@@ -277,13 +279,14 @@ class APIEncoder(BaseEncoder):
         for key, val in kwargs.items():
             if key in self._supported_encode_params:
                 encode_kwargs[key] = val
+        encode_kwargs.setdefault('chunk_size', batch_size)
 
         embeddings: List[List[float]] = []
-        for i in tqdm(range(0, len(texts), self.batch_size)):
-            batch_texts = texts[i : i + self.batch_size]
+        for i in tqdm(range(0, len(texts), batch_size)):
+            batch_texts = texts[i : i + batch_size]
             if prompt is not None:
                 batch_texts = [prompt + text for text in batch_texts]
             batch_texts = self._truncate_texts(batch_texts)
-            response = self._client.embed_documents(batch_texts, chunk_size=self.batch_size, **encode_kwargs)
+            response = self._client.embed_documents(batch_texts, **encode_kwargs)
             embeddings.extend(response)
         return torch.tensor(embeddings)
