@@ -72,6 +72,31 @@ sandbox:
 | `docker`     | (default)            | `SandboxManagerFactory`        |
 | `volcengine` | `volcano`, `volc`    | `VolcengineSandboxManager`     |
 
+## Floo (per-sample agent environment)
+
+[Floo](https://getfloo.com) is not an ms_enclave engine: agent benchmarks
+can instead run each sample in a Floo sandbox through the registered
+`floo` environment, backed by the `floo-sandbox` Python SDK
+(`pip install 'evalscope[sandbox]'`). Set a Floo API key in the `FLOO_KEY`
+environment variable, then select the environment in the agent config:
+
+```python
+task = TaskConfig(
+    datasets=['swe_bench_verified'],
+    agent_config=NativeAgentConfig(
+        environment='floo',
+        environment_extra={
+            'app_name': 'evalscope',        # Floo app, created when missing
+            'image': 'python:3.11-slim',    # registry image for the sandbox
+        },
+    ),
+)
+```
+
+The sandbox is created on the first command of a sample, persists for the
+sample's duration, and is terminated when the sample finishes, the same
+lifecycle as `EnclaveAgentEnvironment`.
+
 ## Per-sample overrides (agent benchmarks)
 
 Agent benchmarks that need a different sandbox per sample (e.g. SWE-bench

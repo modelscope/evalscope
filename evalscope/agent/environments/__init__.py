@@ -6,6 +6,12 @@ submodules below. The registry itself lives in
 """
 
 from .enclave import EnclaveAgentEnvironment
+from .floo import FlooAgentEnvironment
 from .local import LocalAgentEnvironment, TemporaryLocalAgentEnvironment
 
-__all__ = ['EnclaveAgentEnvironment', 'LocalAgentEnvironment', 'TemporaryLocalAgentEnvironment']
+__all__ = [
+    'EnclaveAgentEnvironment',
+    'FlooAgentEnvironment',
+    'LocalAgentEnvironment',
+    'TemporaryLocalAgentEnvironment',
+]
