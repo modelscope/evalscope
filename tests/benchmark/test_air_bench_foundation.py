@@ -33,6 +33,16 @@ def test_foundation_gold_option(gold: str, choices: tuple[str | None, ...], expe
         ('My answer: clearly A.', 'A'),
         ('Answer: Clearly, A', 'A'),
         ('answer - definitely option B', 'B'),
+        # Reviewer regression: a marker later in the reply must win over a
+        # rejected option mentioned earlier.
+        ('A is wrong. Answer: Based on the voice, B.', 'B'),
+        # Non-answers must yield no label instead of stealing a letter from
+        # words like ``Answer`` or the first character.
+        ('Answer: Cannot determine.', ''),
+        # A digit suffix disqualifies the label.
+        ('Answer: B2', ''),
+        # Marker without whitespace still extracts the label.
+        ('answer:B', 'B'),
     ],
 )
 def test_foundation_extract_answer(prediction: str, expected: str) -> None:

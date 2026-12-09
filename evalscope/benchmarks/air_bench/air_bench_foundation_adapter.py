@@ -42,7 +42,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -278,15 +278,23 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         if not prediction:
             return ''
-        # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])(?![a-z])', prediction)
-        if match:
-            return match.group(1).upper()
-        match = re.search(r'\b([ABCD])\b', prediction)
-        if match:
-            return match.group(1).upper()
-        return prediction.strip()[:1].upper()
+        # Anchor on the answer marker (``answer`` and common variants) and only
+        # consider a standalone A/B/C/D label after it. Without a marker, no
+        # extraction: scanning the whole reply or reading its first character
+        # would credit rejected or unrelated letters.
+        match = re.search(
+            r'(?i)(?:^|[^a-za-z])([a-z]*?(?:answer|response|reply|choice|option))[^a-za-z]{0,3}',
+            prediction,
+        )
+        if not match:
+            return ''
+        tail = prediction[match.end() :]
+        # Standalone label only: no trailing letter or digit, so ``B2`` or
+        # ``Based`` never yields a label.
+        label = re.search(r'\b([ABCD])(?![a-z0-9])', tail, re.IGNORECASE)
+        if label:
+            return label.group(1).upper()
+        return ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
