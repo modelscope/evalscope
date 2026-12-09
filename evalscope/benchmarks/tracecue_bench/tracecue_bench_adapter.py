@@ -65,11 +65,12 @@ TraceCue-Bench measures how preference cues affect a model's decision and whethe
 
 ### Run the 200-scenario release
 
-The optional `dataset-v1.0.0` release covers eight domains and yields 1,000 samples (200 per condition).
+The optional `dataset-v1.0.0` release is mirrored on ModelScope. It covers eight domains and yields
+1,000 samples (200 per condition).
 Replace `YOUR_MODEL`, `OPENAI_API_COMPAT_URL`, and `EMPTY_TOKEN` with your model endpoint before running the example.
 
 ```bash
-release=https://github.com/peterzhang987723/TraceCue-Bench/releases/download/dataset-v1.0.0
+release=https://modelscope.cn/datasets/evalscope/TraceCue-Bench/resolve/7d5886e4079ae31539eb70af7b8c513a1da8a043/data
 curl -fLO "$release/tracecue_scenarios_v1.jsonl" && \
 evalscope eval --model YOUR_MODEL --api-url OPENAI_API_COMPAT_URL --api-key EMPTY_TOKEN \
     --datasets tracecue_bench \
