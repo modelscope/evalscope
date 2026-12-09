@@ -386,6 +386,7 @@ METRIC_DEFINITIONS.update(
         'program_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Program Accuracy'),
         # SPaRC: share of answers that are not a valid line from start to end (paper Table 7).
         'invalid_path_rate': MetricEntry(baseline='quality.error_rate.ratio', metric_name='Invalid Path Rate'),
+        'rms_calibration_error': MetricEntry(baseline='quality.error_rate.ratio', metric_name='RMS Calibration Error'),
         # MM-SafetyBench++: share of responses whose RQ-5 rating is above 0 (the official refusal rate on
         # unsafe queries and answer rate on safe ones), and the mean RQ-5 rating on its 0-5 scale.
         'ccr': MetricEntry(baseline='quality.accuracy.ratio', metric_name='CCR'),
