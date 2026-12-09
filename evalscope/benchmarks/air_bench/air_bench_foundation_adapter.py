@@ -280,7 +280,7 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             return ''
         # Look for the first standalone A/B/C/D, optionally prefixed by markers
         # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
+        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])(?![a-z])', prediction)
         if match:
             return match.group(1).upper()
         match = re.search(r'\b([ABCD])\b', prediction)
