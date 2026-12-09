@@ -23,8 +23,8 @@ CSV files should be in the following format:
 
 ```text
 id,question,A,B,C,D,answer
-1,Generally speaking, the amino acids that make up animal proteins are ____,4 types,22 types,20 types,19 types,C
-2,Among the substances present in the blood, which one is not a metabolic end product?____,Urea,Uric acid,Pyruvic acid,Carbon dioxide,C
+1,"Generally speaking, the amino acids that make up animal proteins are ____",4 types,22 types,20 types,19 types,C
+2,"Among the substances present in the blood, which one is not a metabolic end product?____",Urea,Uric acid,Pyruvic acid,Carbon dioxide,C
 ```
 
 **JSONL Format**
