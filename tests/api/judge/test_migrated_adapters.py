@@ -197,6 +197,10 @@ def test_qwen_image_bench_uses_chinese_prompts_without_task_config() -> None:
     [
         (['{"Physical Logic":{"score":0},"Detail":{"Noise":{"score":"N/A"}}}',
           '```json\n{"Attributes":{"Color":{"score":2}}}\n```'], ScoreStatus.SUCCESS, 50.0),
+        (['{"Physical Logic":{"score":0}}',
+          '```JSON\r\n{"Attributes":{"Color":{"score":2}}}\r\n```'], ScoreStatus.SUCCESS, 50.0),
+        (['```json\n{"Physical Logic":{"score":0}}',
+          '{"Attributes":{"Color":{"score":1}}}'], ScoreStatus.DEGRADED, 60.0),
         (['not JSON', '{"Attributes":{"Color":{"score":1}}}'], ScoreStatus.DEGRADED, 60.0),
         (['not JSON', '[ERROR] judge transport unavailable'], ScoreStatus.EXCLUDED, None),
         (['{"Realism":{"Physical Logic":{"score":"N/A"}}}', '{"Attributes":{"Color":{"score":"N/A"}}}'],
