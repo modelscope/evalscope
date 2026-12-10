@@ -114,10 +114,16 @@ class MMLUProAdapter(MultiChoiceAdapter):
         options = sample.choices if sample.choices is not None else []
         opt_str_list = []
         for i, opt in enumerate(options):
-            opt_str_list.append(f"""{chr(65 + i)} {opt}""")
+            # Match the official MMLU-Pro format_cot_example: "A. <text>". See #2377.
+            opt_str_list.append(f"""{chr(65 + i)}. {opt}""")
         opt_str = '\n'.join(opt_str_list)
         opt_str = f"""Options:\n{opt_str}"""
         ans_str = sample.metadata['cot_content'] if sample.metadata is not None else ''
+        # The official script rewrites the rationale prefix to "Answer:" so it
+        # is not mistaken for another option label (all 70 validation
+        # demonstrations start with "A: Let's think step by step."). See #2377.
+        if ans_str.startswith('A: '):
+            ans_str = 'Answer: ' + ans_str[len('A: ') :]
         ans_str = ans_str.replace('The answer is', 'ANSWER:')
         ans_opt = ans_str.split('ANSWER:')[-1].split('.')[0].strip().strip('(').strip(')')
         ans_str = ans_str.replace(f'ANSWER: ({ans_opt})', f'ANSWER: {ans_opt}')
