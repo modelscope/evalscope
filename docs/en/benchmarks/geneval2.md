@@ -23,7 +23,8 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 
 - Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
-- Set `metric_args` `aggregation='am'` for the arithmetic-mean variant of the paper.
+- Set `metric_list` to ``[{'SoftTIFAScore': {'aggregation': 'am'}}]`` for the
+  arithmetic-mean variant of the paper.
 - The ModelScope mirror includes the exact prompts. For a local file, point
   `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.
 

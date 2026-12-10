@@ -1,32 +1,26 @@
 # GenEval 2
 
+## 概述
 
-## Overview
+GenEval 2 通过原子级 VQA 问题与软概率评分衡量文生图 prompt 对齐度，解决原始 GenEval 的基准漂移问题。
 
-GenEval 2 measures text-to-image prompt alignment through atomic VQA questions with soft
-probability scoring, addressing the benchmark drift of the original GenEval.
+## 任务描述
 
-## Task Description
+- **任务类型**：文生图生成
+- **输入**：被分解为原子视觉问题的 prompt
+- **输出**：通过 Soft-TIFA 对原子问题打分的图像
+- **领域**：对象、属性、计数、位置与动词对齐技能
 
-- **Task Type**: Text-to-image generation
-- **Input**: A prompt decomposed into atomic visual questions
-- **Output**: Image scored through Soft-TIFA over the atomic questions
-- **Domain**: Object, attribute, count, position, and verb alignment skills
+## 核心特性
 
-## Key Features
+- 800 条官方 prompt，每条含 3-10 个原子问题并带技能标签。
+- Soft-TIFA GM：judge 对接受答案的概率质量，按 prompt 以几何平均聚合；各技能的原子分数在语料层取平均。
 
-- 800 official prompts with 3-10 atoms each and per-question skill labels.
-- Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
-  with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
+## 评估说明
 
-## Evaluation Notes
-
-- Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
-  judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
-- Set `metric_args` `aggregation='am'` for the arithmetic-mean variant of the paper.
-- The ModelScope mirror includes the exact prompts. For a local file, point
-  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.
-
+- 评分使用 ``SoftTIFAScore`` 指标与本地 transformers judge；官方 judge 为 Qwen/Qwen3-VL-8B-Instruct，需要 transformers >= 4.57 与 GPU 运行环境。
+- 若要使用论文中的算术平均（AM）变体，请将 `metric_list` 设置为 ``[{'SoftTIFAScore': {'aggregation': 'am'}}]``。
+- ModelScope 镜像包含全部 prompt。如使用本地文件，可将 `dataset_args.dataset_id` 指向官方 ``geneval2_data.jsonl``。
 
 ## Properties
 
@@ -86,3 +80,5 @@ task_cfg = TaskConfig(
 
 run_task(task_cfg=task_cfg)
 ```
+
+
