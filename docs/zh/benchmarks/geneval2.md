@@ -1,0 +1,88 @@
+# GenEval 2
+
+
+## Overview
+
+GenEval 2 measures text-to-image prompt alignment through atomic VQA questions with soft
+probability scoring, addressing the benchmark drift of the original GenEval.
+
+## Task Description
+
+- **Task Type**: Text-to-image generation
+- **Input**: A prompt decomposed into atomic visual questions
+- **Output**: Image scored through Soft-TIFA over the atomic questions
+- **Domain**: Object, attribute, count, position, and verb alignment skills
+
+## Key Features
+
+- 800 official prompts with 3-10 atoms each and per-question skill labels.
+- Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
+  with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
+
+## Evaluation Notes
+
+- Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
+  judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
+- Set `metric_args` `aggregation='am'` for the arithmetic-mean variant of the paper.
+- The ModelScope mirror includes the exact prompts. For a local file, point
+  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.
+
+
+## Properties
+
+| Property | Value |
+|----------|-------|
+| **Benchmark Name** | `geneval2` |
+| **Dataset ID** | [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2/summary) |
+| **Paper** | [Paper](https://arxiv.org/abs/2512.16853) |
+| **Tags** | `TextToImage` |
+| **Metrics** | `SoftTIFAScore` |
+| **Default Shots** | 0-shot |
+| **Evaluation Split** | `test` |
+
+
+## Data Statistics
+
+*Statistics not available.*
+
+## Sample Example
+
+*Sample example not available.*
+
+## Prompt Template
+
+*No prompt template defined.*
+
+## Usage
+
+### Using CLI
+
+```bash
+evalscope eval \
+    --model YOUR_MODEL \
+    --model-task image_generation \
+    --eval-type text2image \
+    --api-url http://127.0.0.1:18131/v1 \
+    --api-key EMPTY_TOKEN \
+    --datasets geneval2 \
+    --limit 10  # Remove this line for formal evaluation
+```
+
+### Using Python
+
+```python
+from evalscope import run_task
+from evalscope.config import TaskConfig
+
+task_cfg = TaskConfig(
+    model='YOUR_MODEL',
+    eval_type='text2image',
+    model_task='image_generation',
+    api_url='http://127.0.0.1:18131/v1',
+    api_key='EMPTY_TOKEN',
+    datasets=['geneval2'],
+    limit=10,  # Remove this line for formal evaluation
+)
+
+run_task(task_cfg=task_cfg)
+```

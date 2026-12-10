@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "pretty_name": "GenEval 2",
+    "dataset_id": "evalscope/GenEval2",
+    "paper_url": "https://arxiv.org/abs/2512.16853",
+    "tags": [
+      "TextToImage"
+    ],
+    "metrics": [
+      "SoftTIFAScore"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\nGenEval 2 measures text-to-image prompt alignment through atomic VQA questions with soft\nprobability scoring, addressing the benchmark drift of the original GenEval.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: A prompt decomposed into atomic visual questions\n- **Output**: Image scored through Soft-TIFA over the atomic questions\n- **Domain**: Object, attribute, count, position, and verb alignment skills\n\n## Key Features\n\n- 800 official prompts with 3-10 atoms each and per-question skill labels.\n- Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt\n  with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.\n\n## Evaluation Notes\n\n- Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official\n  judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.\n- Set `metric_args` `aggregation='am'` for the arithmetic-mean variant of the paper.\n- The ModelScope mirror includes the exact prompts. For a local file, point\n  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "aigc",
+    "primary_metric": {
+      "name": "soft_tifa_score",
+      "aggregation": "mean",
+      "dimensions": {
+        "scope": "overall"
+      }
+    },
+    "eval_type": "text2image",
+    "requires_local_dataset": false
+  },
+  "statistics": {},
+  "sample_example": {},
+  "readme": {
+    "en": "# GenEval 2\n\n\n## Overview\n\nGenEval 2 measures text-to-image prompt alignment through atomic VQA questions with soft\nprobability scoring, addressing the benchmark drift of the original GenEval.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: A prompt decomposed into atomic visual questions\n- **Output**: Image scored through Soft-TIFA over the atomic questions\n- **Domain**: Object, attribute, count, position, and verb alignment skills\n\n## Key Features\n\n- 800 official prompts with 3-10 atoms each and per-question skill labels.\n- Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt\n  with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.\n\n## Evaluation Notes\n\n- Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official\n  judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.\n- Set `metric_args` `aggregation='am'` for the arithmetic-mean variant of the paper.\n- The ModelScope mirror includes the exact prompts. For a local file, point\n  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `geneval2` |\n| **Dataset ID** | [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2512.16853) |\n| **Tags** | `TextToImage` |\n| **Metrics** | `SoftTIFAScore` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n*Statistics not available.*\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets geneval2 \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['geneval2'],\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "",
+    "content_hash": "e0d738976011c67d70c82a0db4646cee",
+    "needs_translation": true
+  },
+  "updated_at": "2026-12-08T20:33:28.820225"
+}
