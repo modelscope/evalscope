@@ -253,3 +253,48 @@ class TestGeneval2FullPipeline:
             for review in map(json.loads, reviews.read_text(encoding='utf-8').splitlines())
         ]
         assert set(statuses) == {ScoreStatus.EXCLUDED}
+
+
+class TestGeneval2SkillLabelIntegrity:
+
+    def test_missing_skills_column_excludes_sample(self, tmp_path, monkeypatch):
+        """A record without per-atom skill labels is excluded (fail-closed), never aborts aggregation."""
+        from evalscope.metrics.vision.metrics import SoftTIFAScore
+
+        _stub_metric_init(monkeypatch)
+
+        def scripted(self, image_path, question, variants):
+            return _scripted_probabilities(question, variants)
+
+        monkeypatch.setattr(SoftTIFAScore, '_answer_probability', scripted)
+
+        # Fixture copy with the 'skills' column stripped from one record.
+        bad_lines = []
+        for i, line in enumerate((FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()):
+            row = json.loads(line)
+            if i == 0:
+                row.pop('skills')
+            bad_lines.append(json.dumps(row))
+        bad_path = tmp_path / 'geneval2_no_skills.jsonl'
+        bad_path.write_text('\n'.join(bad_lines), encoding='utf-8')
+
+        with _api_service() as api_url:
+            run_task(TaskConfig(
+                model='test-image-model',
+                model_task=ModelTask.IMAGE_GENERATION,
+                eval_type=EvalType.TEXT2IMAGE,
+                api_url=api_url,
+                api_key='test-key',
+                work_dir=str(tmp_path),
+                datasets=['geneval2'],
+                dataset_args={'geneval2': {'dataset_id': str(bad_path)}},
+            ))
+
+        # The stripped record is excluded from aggregation; the rest still produce scores.
+        rows = _read_report_scores(tmp_path, 'geneval2')
+        assert rows  # remaining records aggregate normally
+        reviews = next(tmp_path.glob('*/reviews/*/geneval2_default.jsonl'))
+        records = [json.loads(line) for line in reviews.read_text(encoding='utf-8').splitlines()]
+        statuses = [r['sample_score']['score']['status'] for r in records]
+        assert statuses.count(ScoreStatus.EXCLUDED) == 1
+        assert statuses.count(ScoreStatus.SUCCESS) == len(statuses) - 1

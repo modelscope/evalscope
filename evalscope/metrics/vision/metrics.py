@@ -501,13 +501,18 @@ class SoftTIFAScore(T2IMetric):
         vqa_list = (metadata or {}).get('vqa_list') or []
         if not vqa_list:
             raise ValueError('SoftTIFAScore requires vqa_list metadata from the GenEval 2 dataset.')
+        skills = (metadata or {}).get('skills') or []
+        # Per-skill corpus counts need one label per atom; a mismatched/missing skills
+        # column cannot be scored, so exclude the sample (fail-closed) like vqa_list.
+        if len(skills) != len(vqa_list):
+            raise ValueError('SoftTIFAScore requires one skill label per vqa_list atom.')
 
         soft_scores = [
             self._answer_probability(image_path, question, answer_variants(question, answer))
             for question, answer in vqa_list
         ]
         overall = prompt_score(soft_scores, self._aggregation)
-        counts = skill_counts((metadata or {}).get('skills') or [], soft_scores)
+        counts = skill_counts(skills, soft_scores)
         # Bare component names: the adapter's _record_metric_result maps 'overall' to the
         # metric identity and every other key to a {'component': skill} dimension row.
         values = {'overall': overall}
