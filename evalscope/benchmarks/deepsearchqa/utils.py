@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -78,22 +79,37 @@ def build_grader_prompt(question: str, reference: str, answer_type: str, respons
     )
 
 
+# Match a whole number in prose before text normalization removes signs and decimal points.
+_NUMBER = re.compile(
+    r'(?<![\w./+−-])(?<!\d,)'  # Do not start inside a word, a fraction or a grouped number.
+    r'[+−-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)'
+    r'(?:[eE][+−-]?\d+)?'
+    r'(?!\w|[.,/+−-]\d)'  # Allow sentence punctuation, but not the start of another numeric component.
+)
+
+
+def _number_value(text: str) -> Decimal | str:
+    canonical = text.replace(',', '').replace('−', '-')
+    try:
+        return Decimal(canonical)
+    except InvalidOperation:
+        return canonical  # Compare literals when the exponent exceeds Decimal's supported range.
+
+
 def rule_fallback_score(prediction: str, reference: str, answer_type: str) -> Tuple[Dict[str, float], Dict[str, Any]]:
-    normalized_prediction = _normalize_text(prediction)
     reference_parts = _reference_parts(reference, answer_type)
-    if answer_type == 'Single Answer':
-        correct = int(any(part and _normalize_text(part) in normalized_prediction for part in reference_parts))
-        expected = len(reference_parts)
-        excessive = 0
+    if answer_type == 'Single Answer' and _NUMBER.fullmatch(reference.strip()):
+        target = _number_value(reference.strip())
+        correct = int(any(_number_value(match.group()) == target for match in _NUMBER.finditer(prediction)))
     else:
+        normalized_prediction = _normalize_text(prediction)
         correct = sum(1 for part in reference_parts if part and _normalize_text(part) in normalized_prediction)
-        expected = len(reference_parts)
-        excessive = 0
-    return _score_from_counts(correct=correct, expected=expected, excessive=excessive), {
+    expected = len(reference_parts)
+    return _score_from_counts(correct=correct, expected=expected, excessive=0), {
         'source': 'rule_fallback',
         'correct': correct,
         'expected': expected,
-        'excessive': excessive,
+        'excessive': 0,
     }
 
 
