@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import evalscope  # noqa: F401 - trigger strategy registration
 from evalscope.agent.runner import run_native_agent
+from evalscope.agent.tools.submit import SUBMIT_TOOL_INFO
 from evalscope.api.agent import AgentContext, AgentLoop, AgentLoopResult, AgentTrace, EventType, ToolExecutor
 from evalscope.api.agent.runner import run_agent_loop
 from evalscope.api.agent.types import NativeAgentConfig
@@ -22,7 +23,15 @@ from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageTool, ChatMessageUser
 from evalscope.api.model.model_output import ChatCompletionChoice, ModelOutput
 from evalscope.api.registry import get_strategy
-from evalscope.api.tool import ToolCall, ToolCallError, ToolFunction, ToolInfo, ToolParams, validate_tool_arguments
+from evalscope.api.tool import (
+    ToolCall,
+    ToolCallError,
+    ToolFunction,
+    ToolInfo,
+    ToolParams,
+    parse_tool_call,
+    validate_tool_arguments,
+)
 from evalscope.config import TaskConfig
 from evalscope.utils.json_schema import JSONSchema
 
@@ -201,6 +210,140 @@ class TestLoopIntegration(unittest.TestCase):
                     tool_results = [event for event in result.trace.events if event.type == EventType.TOOL_RESULT]
                     self.assertEqual([event.payload['error'] for event in tool_results], ['parsing'])
                     self.assertEqual(result.final_output.message.tool_calls[0].function.arguments, {'answer': 'done'})
+
+
+CLEAR_CACHE = ToolInfo(
+    name='clear_cache',
+    description='Delete a cache directory.',
+    parameters=ToolParams(properties={'path': JSONSchema(type='string')}, required=[]),
+)
+
+# Arguments cut off by the output token limit: the JSON never closes.
+TRUNCATED_ARGUMENTS = '{"path": "/var/cache/ap'
+
+
+class TestUnparsableArguments(unittest.TestCase):
+    """A call whose arguments failed to parse is never run with the empty placeholder.
+
+    ``parse_tool_call`` keeps such a call with ``arguments={}`` and the error in
+    ``parse_error``. ``{}`` satisfies a schema whose parameters all have
+    defaults, so dispatching it would run the tool on its defaults instead of
+    the target the model was still writing.
+    """
+
+    def setUp(self):
+        self.calls: List[Dict[str, Any]] = []
+
+        async def clear_cache(call: ToolCall, env: Any) -> str:
+            self.calls.append(call.function.arguments)
+            return 'cleared'
+
+        self.handlers = {'clear_cache': clear_cache}
+
+    def _truncated_call(self, name: str = 'clear_cache', call_id: str = 'c1') -> ToolCall:
+        tool = SUBMIT_TOOL_INFO if name == 'submit' else CLEAR_CACHE
+        return parse_tool_call(call_id, name, TRUNCATED_ARGUMENTS, [tool])
+
+    def test_parse_tool_call_keeps_the_error(self):
+        call = self._truncated_call()
+        self.assertEqual(call.function.arguments, {})
+        self.assertIsNotNone(call.parse_error)
+
+    def test_unparsable_call_is_not_dispatched(self):
+        for validate in (False, True):
+            with self.subTest(validate_arguments=validate):
+                self.calls.clear()
+                executor = ToolExecutor(
+                    handlers=self.handlers, environment=None, tool_infos=[CLEAR_CACHE], validate_arguments=validate
+                )
+                observation, error, _ = asyncio.run(executor.execute(self._truncated_call()))
+                self.assertIsInstance(error, ToolCallError)
+                self.assertEqual(error.type, 'parsing')
+                self.assertIn(TRUNCATED_ARGUMENTS, observation)
+                self.assertEqual(self.calls, [])
+
+    def test_unparsable_call_reaches_the_model_and_the_loop_continues(self):
+        model = MagicMock()
+        model.generate_async = AsyncMock(
+            side_effect=[
+                _output([self._truncated_call(call_id='cut')]),
+                _output([_call({'path': '/var/cache/app/tmp'}, name='clear_cache', call_id='good')]),
+                _output([_submit('done')]),
+            ]
+        )
+        executor = ToolExecutor(handlers=self.handlers, environment=None, tool_infos=[CLEAR_CACHE])
+        loop = AgentLoop(
+            model=model, strategy=get_strategy('function_calling')(), tool_executor=executor, max_steps=5
+        )
+        ctx = AgentContext(sample_id='s', messages=[ChatMessageUser(content='go')], tools=[CLEAR_CACHE])
+
+        result = asyncio.run(loop.run(ctx))
+
+        rejected = result.messages[2]
+        self.assertIsInstance(rejected, ChatMessageTool)
+        self.assertEqual(rejected.error.type, 'parsing')
+        self.assertEqual(self.calls, [{'path': '/var/cache/app/tmp'}])
+        tool_results = [ev for ev in result.trace.events if ev.type == EventType.TOOL_RESULT]
+        self.assertEqual([ev.payload['error'] for ev in tool_results], ['parsing', None])
+
+    def test_unparsable_submit_does_not_end_the_episode(self):
+        for strategy_name in ('function_calling', 'react'):
+            with self.subTest(strategy=strategy_name):
+                model = MagicMock()
+                model.generate_async = AsyncMock(
+                    side_effect=[_output([self._truncated_call(name='submit')]), _output([_submit('42')])]
+                )
+                result = run_agent_loop(
+                    model=model,
+                    strategy=get_strategy(strategy_name)(),
+                    handlers={},
+                    environment=None,
+                    initial_messages=[ChatMessageUser(content='go')],
+                    all_tools=[],
+                    max_steps=3,
+                    sample_id='s',
+                    trace_strategy_name=strategy_name,
+                    trace_env_name=None,
+                )
+
+                tool_message = next(message for message in result.messages if isinstance(message, ChatMessageTool))
+                self.assertEqual(tool_message.error.type, 'parsing')
+                submits = [event for event in result.trace.events if event.type == EventType.SUBMIT]
+                self.assertEqual(len(submits), 1)
+                self.assertEqual(get_strategy(strategy_name)().extract_final_answer(result), '42')
+
+    def test_unparsable_submit_keeps_the_other_calls_of_the_turn(self):
+        model = MagicMock()
+        model.generate_async = AsyncMock(
+            side_effect=[
+                _output(
+                    [
+                        _call({'path': '/var/cache/app/tmp'}, name='clear_cache', call_id='cache'),
+                        self._truncated_call(name='submit', call_id='cut'),
+                    ]
+                ),
+                _output([_submit('42')]),
+            ]
+        )
+        result = run_agent_loop(
+            model=model,
+            strategy=get_strategy('function_calling')(),
+            handlers=self.handlers,
+            environment=None,
+            initial_messages=[ChatMessageUser(content='go')],
+            all_tools=[CLEAR_CACHE],
+            max_steps=3,
+            sample_id='s',
+            trace_strategy_name='function_calling',
+            trace_env_name=None,
+        )
+
+        answered = {m.tool_call_id: m for m in result.messages if isinstance(m, ChatMessageTool)}
+        self.assertEqual(set(answered), {'cache', 'cut'})
+        self.assertIsNone(answered['cache'].error)
+        self.assertEqual(answered['cut'].error.type, 'parsing')
+        self.assertEqual(self.calls, [{'path': '/var/cache/app/tmp'}])
+        self.assertEqual(get_strategy('function_calling')().extract_final_answer(result), '42')
 
 
 class TestConfigPlumbing(unittest.TestCase):

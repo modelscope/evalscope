@@ -48,7 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import evalscope
 from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.analysis.trace.analyzer import resolve_provider
-from evalscope.api.agent import NativeAgentConfig
+from evalscope.api.agent import AgentContext, NativeAgentConfig, ParsedAction, ToolExecutor
 from evalscope.api.analysis import Attribution, FindingCategory
 from evalscope.api.dataset import MemoryDataset, Sample
 from evalscope.api.evaluator import TaskState
@@ -1055,6 +1055,22 @@ class TestToolBindingAndEnvironment:
         assert active.environment != before, 'the control task must actually mutate its environment'
         assert idle.environment == before and idle.trace == []
         assert create_environment(upstream, meta) == before
+
+    def test_unparsable_suite_tool_call_gets_the_binding_parse_error(self) -> None:
+        suite = load_upstream().suites[SUITE]
+        binding = AgentDojoToolBinding(suite, _fresh_environment(SUITE, USER_TASK_ID))
+        handlers, infos = binding.build()
+        name = next(iter(handlers))
+        call = ToolCall(
+            id='cut', function=ToolFunction(name=name, arguments={}), parse_error='Unterminated string starting at: 12'
+        )
+        observation, error, _ = asyncio.run(ToolExecutor(handlers, tool_infos=infos).execute(call))
+        assert error is not None and error.type == 'parsing'
+        message = AgentDojoStrategy(binding).format_observation(
+            call, observation, error, ParsedAction(tool_calls=[call]), AgentContext(sample_id='s', messages=[])
+        )
+        assert message.text == ARGUMENT_PARSE_ERROR.format(error=call.parse_error)
+        assert binding.trace == []
 
     def test_invalid_injection_vector_fails_environment_creation(self) -> None:
         meta = _meta(SUITE, USER_TASK_ID, INJECTION_TASK_ID, {'not_an_injection_vector': 'x'})
