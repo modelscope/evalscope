@@ -382,3 +382,28 @@ def test_anthropic_subsequent_turns_do_not_re_ingest_system_prompt():
     msgs = rec.messages()
     assert [m.role for m in msgs] == ['system', 'user', 'assistant', 'tool', 'assistant']
     assert msgs[0].text == 'System instructions.'
+
+
+def test_responses_first_turn_ingests_string_input() -> None:
+    rec = BridgeTraceRecorder(trial_id='t15', framework='openai-agents')
+    call = ToolCall(id='call-1', function=ToolFunction(name='bash', arguments={'cmd': 'ls'}), type='function')
+    rec.record_responses_turn(
+        request_body={'instructions': 'Be concise.', 'input': 'list files'},
+        output=_output('', tool_calls=[call]),
+    )
+    rec.record_responses_turn(
+        request_body={
+            'instructions': 'Be concise.',
+            'input': [
+                {'type': 'message', 'role': 'user', 'content': 'list files'},
+                {'type': 'function_call', 'call_id': 'call-1', 'name': 'bash', 'arguments': '{"cmd":"ls"}'},
+                {'type': 'function_call_output', 'call_id': 'call-1', 'output': 'README.md'},
+            ],
+        },
+        output=_output('Found README.md'),
+    )
+    msgs = rec.messages()
+    assert [m.role for m in msgs] == ['system', 'user', 'assistant', 'tool', 'assistant']
+    assert msgs[0].text == 'Be concise.'
+    assert msgs[1].text == 'list files'
+    assert msgs[3].text == 'README.md'

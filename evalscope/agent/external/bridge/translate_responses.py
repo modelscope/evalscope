@@ -144,7 +144,12 @@ def responses_request_to_messages(body: Dict[str, Any]) -> List[ChatMessage]:
         else:
             pending_assistant.content = [block]
 
-    for item in body.get('input') or []:
+    raw_input = body.get('input')
+    if isinstance(raw_input, str):
+        messages.append(ChatMessageUser(content=raw_input))
+        return messages
+
+    for item in raw_input if isinstance(raw_input, list) else []:
         if not isinstance(item, dict):
             continue
         itype = item.get('type')
