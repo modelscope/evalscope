@@ -79,7 +79,7 @@ Here are some examples of how to solve similar problems:
         eval_split='test',
         prompt_template=PROMPT_TEMPLATE,
         few_shot_prompt_template=FEWSHOT_TEMPLATE,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class CoinFlipAdapter(DefaultDataAdapter):
@@ -129,6 +129,7 @@ class CoinFlipAdapter(DefaultDataAdapter):
 
         for ss in sample_scores:
             gt = ss.sample_metadata['answer'].strip().upper()
+            # A reply with no verdict, or both, is a miss, not the opposite verdict
             pred = extract_verdict(ss.score.extracted_prediction or '', allow_lowercase_exact=True)
 
             if pred == 'YES':
@@ -139,7 +140,7 @@ class CoinFlipAdapter(DefaultDataAdapter):
                 fp += 1
             elif pred == 'NO' and gt == 'NO':
                 tn += 1
-            elif pred == 'NO' and gt == 'YES':
+            elif gt == 'YES':
                 fn += 1
 
         accuracy = (tp + tn) / total_count if total_count > 0 else 0.0

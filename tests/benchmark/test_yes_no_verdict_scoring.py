@@ -87,6 +87,19 @@ def test_ambiguous_yes_reply_counts_as_a_miss(name: str) -> None:
     assert metrics['yes_ratio'] == 0.0
 
 
+@pytest.mark.parametrize('name', ['pope', 'drivel_binary', 'coin_flip'])
+def test_ambiguous_yes_reply_lowers_recall_next_to_a_hit(name: str) -> None:
+    # With a true positive present, tp + fn > 0, so recall is not rescued by the zero-division guard
+    adapter = get_benchmark(name, TaskConfig(model='m', datasets=[name]))
+    scores = [_sample_score(name, 'Yes', 'Yes'), _sample_score(name, 'I do not know.', 'Yes')]
+
+    metrics = {item.metric_name: item.score for item in adapter.aggregate_scores(scores)}
+
+    assert metrics['accuracy'] == 0.5
+    assert metrics['precision'] == 1.0
+    assert metrics['recall'] == 0.5
+
+
 def test_coin_flip_reported_accuracy_reads_the_answer_line_verdict() -> None:
     adapter = get_benchmark('coin_flip', TaskConfig(model='m', datasets=['coin_flip']))
     replies = [
