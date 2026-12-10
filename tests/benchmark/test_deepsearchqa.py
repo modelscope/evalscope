@@ -1,6 +1,7 @@
 import json
 import unittest
 from typing import Dict
+from unittest.mock import patch
 
 from evalscope.api.metric import SampleScore, Score
 from evalscope.api.registry import get_benchmark
@@ -25,6 +26,54 @@ class TestDeepSearchQAUtils(unittest.TestCase):
         self.assertEqual(metadata['correct'], 1)
         self.assertEqual(metadata['expected'], 1)
         self.assertEqual(value['f1'], 1.0)
+
+    def test_numeric_single_answer_matches_a_complete_number_in_prose(self) -> None:
+        cases = [
+            ('86', '86', True),
+            ('In 2024 the count was **86**.', '86', True),
+            ('The population was 209,550,294.', '209550294', True),
+            ('209550294', '209,550,294', True),
+            ('86.0', '86', True),
+            ('8.6e1', '86', True),
+            ('−0.25', '-.25', True),
+            ('1e99999999999999999999', '1e99999999999999999999', True),
+            ('860', '86', False),
+            ('186', '86', False),
+            ('-86', '86', False),
+            ('−86', '86', False),
+            ('86.5', '86', False),
+            ('86.000000000000000001', '86', False),
+            ('.86', '86', False),
+            ('86,000', '86', False),
+            ('1,086', '86', False),
+            ('86e2', '86', False),
+            ('1/86', '86', False),
+            ('x86', '86', False),
+        ]
+        for prediction, reference, matches in cases:
+            with self.subTest(prediction=prediction, reference=reference):
+                value, metadata = rule_fallback_score(prediction, reference, 'Single Answer')
+
+                self.assertEqual(value, dict.fromkeys(('precision', 'recall', 'f1'), float(matches)))
+                self.assertEqual(metadata['correct'], int(matches))
+                self.assertEqual(metadata['expected'], 1)
+
+    def test_unavailable_judge_uses_the_numeric_single_answer_rule(self) -> None:
+        adapter = get_benchmark('deepsearchqa', TaskConfig(
+            model='m', datasets=['deepsearchqa'], judge={'strategy': 'auto', 'models': [{'model_id': 'j'}]},
+        ))
+        judge = ScriptedJudge([])
+        adapter.llm_judge = judge
+        state = make_state('860', '86')
+        state.metadata = {'answer_type': 'Single Answer'}
+
+        with patch.object(judge, 'generate', side_effect=ConnectionError('judge unavailable')):
+            score = adapter.calculate_metrics(state).score
+
+        self.assertEqual(score.status, ScoreStatus.DEGRADED)
+        self.assertEqual(score.judge_summary.failures, {'transport_error': 1})
+        self.assertEqual(score.value, {'precision': 0.0, 'recall': 0.0, 'f1': 0.0})
+        self.assertEqual(score.metadata['expected'], 1)
 
     def test_rule_fallback_does_not_match_empty_reference_part(self):
         value, metadata = rule_fallback_score('', '', 'Single Answer')

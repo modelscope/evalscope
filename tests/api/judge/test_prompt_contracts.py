@@ -387,7 +387,7 @@ def test_wide_search_non_integer_or_out_of_range_column_scores_are_rejected(repl
 def test_strict_judge_scoring_versions_are_advanced() -> None:
     assert SHARED_SCORING_VERSION == 'v1.3'
     expected_versions = {
-        'deepsearchqa': 'v1.1',
+        'deepsearchqa': 'v1.2',
         'gedit': 'v1.2',
         'job_bench': 'v1.1',
         'plawbench': 'v1.1',
