@@ -106,7 +106,9 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
         choices = []
         for choice_key in self.choices:
             if choice_key in record:
-                choices.append(record[choice_key])
+                # Option values may be JSON numbers (common for arithmetic
+                # questions); Sample.choices expects strings. See #2379.
+                choices.append(str(record[choice_key]))
             else:
                 break  # Stop when we reach a choice key that doesn't exist
 
