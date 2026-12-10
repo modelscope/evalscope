@@ -28,6 +28,7 @@ except ImportError:
     )
 
 import evalscope  # noqa: F401 - trigger registration
+from evalscope.api.agent import ToolExecutor
 from evalscope.api.agent.mcp import MCPServer, MCPServerConfigHTTP, MCPServerConfigStdio, mcp_tools
 from evalscope.api.tool import ToolCall
 from evalscope.api.tool.tool_call import ToolFunction
@@ -82,6 +83,19 @@ class TestMCPServer(unittest.TestCase):
                 call = ToolCall(id='c0', function=ToolFunction(name='echo', arguments={'message': 'hi'}))
                 observation = await handler(call, None)
                 self.assertIn('echoed: hi', observation)
+
+        asyncio.run(_run())
+
+    def test_is_error_result_is_a_failed_tool_call(self):
+        async def _run():
+            cfg = MCPServerConfigStdio(command=sys.executable, args=['-m', 'tests.agent.mcp_error_server'])
+            async with MCPServer(cfg) as server:
+                handlers, infos = await mcp_tools(server)
+                call = ToolCall(id='c0', function=ToolFunction(name='fail', arguments={'message': 'hi'}))
+                observation, error, _ = await ToolExecutor(handlers, tool_infos=infos).execute(call)
+                self.assertEqual(error.type, 'unknown')
+                self.assertEqual(observation, await server.call_tool('fail', {'message': 'hi'}))
+                self.assertTrue(observation.startswith('[error] '))
 
         asyncio.run(_run())
 
