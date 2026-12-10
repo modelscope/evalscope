@@ -440,6 +440,7 @@ class SoftTIFAScore(T2IMetric):
         aggregation: str = 'gm',
         **kwargs,
     ):
+        device, cache_dir = self._resolve_defaults(device, cache_dir)
         check_import(
             ['torch', 'transformers'], ['torch', 'transformers'], raise_error=True, feature_name='SoftTIFAScore'
         )
@@ -459,10 +460,12 @@ class SoftTIFAScore(T2IMetric):
         self._torch = torch
         self._aggregation = aggregation
         self._model = Qwen3VLForConditionalGeneration.from_pretrained(
-            model, torch_dtype='auto', device_map=device or 'auto'
+            model, torch_dtype='auto', device_map=device or 'auto', cache_dir=cache_dir
         )
         self._model.eval()
-        self._processor = AutoProcessor.from_pretrained(model, torch_dtype='auto', device_map=device or 'auto')
+        self._processor = AutoProcessor.from_pretrained(
+            model, torch_dtype='auto', device_map=device or 'auto', cache_dir=cache_dir
+        )
 
     def apply(self, images: List[str], texts: List[Any], **kwargs) -> List[Score]:
         return [self._score_image(image, text) for image, text in zip(images, texts)]
