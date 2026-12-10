@@ -490,7 +490,7 @@ class Report(BaseModel):
         df = pd.DataFrame.from_dict(table, orient='columns')
         if ReportKey.num_correct in df:
             df[ReportKey.num_correct] = df[ReportKey.num_correct].astype('Int64')
-        if flatten_categories:
+        if flatten_categories and not df.empty:
             df = self._flatten_categories(df)
         return df
 

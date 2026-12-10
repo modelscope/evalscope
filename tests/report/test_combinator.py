@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import List, Optional
 
 from evalscope.api.metric import AggScore
@@ -208,3 +209,38 @@ def test_percentage_weighted_average_skips_subsets_without_scored_samples() -> N
     }
     result = percentage_weighted_average_from_subsets(['evaluated', 'empty'], subsets, [0.5, 0.5], 'weighted')
     assert (result.score, result.num) == (0.8, 20)
+
+
+def test_gen_table_keeps_other_reports_when_no_subsets_are_visible(tmp_path: Path) -> None:
+    empty_category = _categorized_report(('default', ))
+    empty_category.dataset_name = 'empty-category'
+    empty_category.metrics[0].categories = [Category(name='default')]
+
+    aggregate_only = _categorized_report(('default', ))
+    aggregate_only.dataset_name = 'aggregate-only'
+    aggregate_only.metrics[0].categories = [
+        Category(name='default', subsets=[Subset(name='OVERALL', score=0.8, num=5, is_aggregate=True)]),
+    ]
+
+    reports_dir = tmp_path / 'reports'
+    for report in [empty_category, aggregate_only, _categorized_report(('math', ))]:
+        report.to_json(str(reports_dir / report.model_name / f'{report.dataset_name}.json'))
+
+    table = gen_table(reports_path_list=[str(reports_dir)], add_overall_metric=True)
+
+    assert 'gsm8k' in table
+    assert '80%' in table
+    assert 'empty-category' not in table
+    assert 'aggregate-only' not in table
+
+
+def test_to_dataframe_keeps_aggregate_rows_when_requested() -> None:
+    report = _categorized_report(('math', ))
+    report.metrics[0].categories = [
+        Category(name='math', subsets=[Subset(name='OVERALL', score=0.8, num=5, is_aggregate=True)]),
+    ]
+
+    assert report.to_dataframe().empty
+    frame = report.to_dataframe(include_aggregate=True)
+    assert frame['Subset'].tolist() == ['OVERALL']
+    assert frame['Score'].tolist() == [0.8]
