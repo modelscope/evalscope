@@ -312,6 +312,39 @@ class TestUnparsableArguments(unittest.TestCase):
                 self.assertEqual(len(submits), 1)
                 self.assertEqual(get_strategy(strategy_name)().extract_final_answer(result), '42')
 
+    def test_unparsable_submit_keeps_the_other_calls_of_the_turn(self):
+        model = MagicMock()
+        model.generate_async = AsyncMock(
+            side_effect=[
+                _output(
+                    [
+                        _call({'path': '/var/cache/app/tmp'}, name='clear_cache', call_id='cache'),
+                        self._truncated_call(name='submit', call_id='cut'),
+                    ]
+                ),
+                _output([_submit('42')]),
+            ]
+        )
+        result = run_agent_loop(
+            model=model,
+            strategy=get_strategy('function_calling')(),
+            handlers=self.handlers,
+            environment=None,
+            initial_messages=[ChatMessageUser(content='go')],
+            all_tools=[CLEAR_CACHE],
+            max_steps=3,
+            sample_id='s',
+            trace_strategy_name='function_calling',
+            trace_env_name=None,
+        )
+
+        answered = {m.tool_call_id: m for m in result.messages if isinstance(m, ChatMessageTool)}
+        self.assertEqual(set(answered), {'cache', 'cut'})
+        self.assertIsNone(answered['cache'].error)
+        self.assertEqual(answered['cut'].error.type, 'parsing')
+        self.assertEqual(self.calls, [{'path': '/var/cache/app/tmp'}])
+        self.assertEqual(get_strategy('function_calling')().extract_final_answer(result), '42')
+
 
 class TestConfigPlumbing(unittest.TestCase):
     """The flag travels from NativeAgentConfig to the executor on both entry points."""
