@@ -112,21 +112,44 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:
         """Score the generated image against the sample's atomic questions in metadata."""
         from evalscope.constants import ScoreStatus
+        from evalscope.utils.logger import get_logger
 
-        image_path = (task_state.metadata or {}).get(FileConstants.IMAGE_PATH, original_prediction)
+        logger = get_logger()
+        meta = task_state.metadata or {}
+        image_path = meta.get(FileConstants.IMAGE_PATH, original_prediction)
+        if isinstance(task_state.input, list) and task_state.input:
+            prompt = task_state.input[0].content
+        else:
+            prompt = task_state.input
+
         score = Score(prediction=image_path, extracted_prediction=image_path)
-        try:
-            metric_args = self.get_metric_args(_SCORER)
-            metric_cls = get_metric(_SCORER)
-            metric_score = metric_cls(**metric_args)(image_path, task_state.metadata)
-            self._record_metric_result(score, _SCORER, metric_score)
-        except Exception as error:  # noqa: BLE001
-            from evalscope.utils.logger import get_logger
-
-            logger = get_logger()
-            logger.error(f'Error calculating metric {_SCORER}: {error}')
-            # Excluded, never silently scored 0: the corpus aggregation needs real counts.
-            score.status = ScoreStatus.EXCLUDED
-            score.explanation = f'SoftTIFAScore failed: {error}'
-            score.metadata.setdefault('metric_errors', {})['soft_tifa_score'] = str(error)
+        for metric in self.metric_list:
+            metric_name = ''
+            try:
+                if isinstance(metric, str):
+                    metric_name = metric
+                elif isinstance(metric, dict):
+                    metric_name = list(metric.keys())[0]
+                else:
+                    continue
+                metric_args = self.get_metric_args(metric_name)
+                metric_cls = get_metric(metric_name)
+                metric_func = metric_cls(**metric_args)
+                if metric_name == _SCORER:
+                    # SoftTIFA needs the sample metadata (vqa_list/skills), not the prompt.
+                    metric_score = metric_func(image_path, meta)
+                else:
+                    # T2IMetric.__call__ already reduces apply()'s list to the single-sample
+                    # value (float or per-metric component dict); do not index it again.
+                    metric_score = metric_func(image_path, prompt)
+                self._record_metric_result(score, metric_name, metric_score)
+            except Exception as error:  # noqa: BLE001
+                logger.error(f'Error calculating metric {metric}: {error}')
+                if metric_name == _SCORER:
+                    # Excluded, never silently scored 0: the corpus aggregation needs real counts.
+                    score.status = ScoreStatus.EXCLUDED
+                    score.explanation = f'SoftTIFAScore failed: {error}'
+                    score.metadata.setdefault('metric_errors', {})['soft_tifa_score'] = str(error)
+                else:
+                    self._record_metric_result(score, self.canonical_metric_name(metric_name), 0)
         return score
