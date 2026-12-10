@@ -48,7 +48,7 @@ def test_fewshot_rationale_and_evaluation_choices(tmp_path: Path, shuffle_choice
     )
     sample = adapter.load_dataset()['math'][0]
     prompt = sample.input[-1].content
-    assert 'A one\nB two\nC three\nD five\nA is odd and B is even. ANSWER: B.' in prompt
+    assert 'A. one\nB. two\nC. three\nD. five\nA is odd and B is even. ANSWER: B.' in prompt
     assert (sample.choices != question['options']) == shuffle_choices
     assert sample.choices[ord(sample.target) - ord('A')] == 'zero'
     assert f'{sample.target}) zero' in prompt.split(question['question'])[-1]
