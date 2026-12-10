@@ -440,7 +440,9 @@ class SoftTIFAScore(T2IMetric):
         aggregation: str = 'gm',
         **kwargs,
     ):
-        check_import(['torch', 'transformers'], ['torch', 'transformers'], raise_error=True, feature_name='SoftTIFAScore')
+        check_import(
+            ['torch', 'transformers'], ['torch', 'transformers'], raise_error=True, feature_name='SoftTIFAScore'
+        )
         import torch
         from transformers import AutoProcessor
 
