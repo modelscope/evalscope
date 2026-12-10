@@ -421,6 +421,117 @@ class MPS(T2IMetric):
         return self.model(images, texts, **kwargs)
 
 
+@register_metric(name='SoftTIFAScore')
+class SoftTIFAScore(T2IMetric):
+    """Soft-TIFA VQA scoring for GenEval 2 (arXiv:2512.16853).
+
+    Asks each atomic question of a sample to a local Qwen3-VL judge, takes the probability
+    mass of the accepted answer variants as the soft score, aggregates per prompt with a
+    geometric mean (official Soft-TIFA GM), and reports per-skill arithmetic-mean components.
+    """
+
+    _aggregation: str = 'gm'
+
+    def _init_once(
+        self,
+        model: str = 'Qwen/Qwen3-VL-8B-Instruct',
+        device=None,
+        cache_dir=None,
+        aggregation: str = 'gm',
+        **kwargs,
+    ):
+        device, cache_dir = self._resolve_defaults(device, cache_dir)
+        check_import(
+            ['torch', 'transformers'], ['torch', 'transformers'], raise_error=True, feature_name='SoftTIFAScore'
+        )
+        import torch
+        from transformers import AutoProcessor
+
+        try:
+            from transformers import Qwen3VLForConditionalGeneration
+        except ImportError as error:
+            raise ImportError(
+                'SoftTIFAScore requires transformers >= 4.57 (Qwen3-VL support); upgrade transformers.'
+            ) from error
+
+        if aggregation not in ('gm', 'am'):
+            raise ValueError(f"Unknown Soft-TIFA aggregation: {aggregation}. Use 'gm' or 'am'.")
+
+        self._torch = torch
+        self._aggregation = aggregation
+        self._model = Qwen3VLForConditionalGeneration.from_pretrained(
+            model, torch_dtype='auto', device_map=device or 'auto', cache_dir=cache_dir
+        )
+        self._model.eval()
+        self._processor = AutoProcessor.from_pretrained(
+            model, torch_dtype='auto', device_map=device or 'auto', cache_dir=cache_dir
+        )
+
+    def apply(self, images: List[str], texts: List[Any], **kwargs) -> List[Score]:
+        return [self._score_image(image, text) for image, text in zip(images, texts)]
+
+    def _answer_probability(self, image_path: str, question: str, variants: List[str]) -> float:
+        """Greedy one-token pass; return the summed probability of the accepted variants."""
+        import torch
+        from PIL import Image
+
+        messages = [
+            {
+                'role': 'user',
+                'content': [
+                    {'type': 'image', 'image': Image.open(image_path).convert('RGB')},
+                    {'type': 'text', 'text': f'{question} Answer in one word.'},
+                ],
+            }
+        ]
+        inputs = self._processor.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors='pt'
+        ).to(self._model.device)
+        with torch.no_grad():
+            outputs = self._model.generate(
+                **inputs,
+                max_new_tokens=1,
+                do_sample=False,
+                output_scores=True,
+                return_dict_in_generate=True,
+            )
+        probs = torch.nn.functional.softmax(outputs.scores[0], dim=-1)[0]
+        return sum(probs[self._processor.tokenizer.encode(variant)[0]].item() for variant in variants)
+
+    def _score_image(self, image_path: str, metadata: Any) -> Score:
+        from evalscope.metrics.vision.soft_tifa_scoring import answer_variants, prompt_score, skill_counts
+
+        vqa_list = (metadata or {}).get('vqa_list') or []
+        if not vqa_list:
+            raise ValueError('SoftTIFAScore requires vqa_list metadata from the GenEval 2 dataset.')
+        skills = (metadata or {}).get('skills') or []
+        # Per-skill corpus counts need one label per atom; a mismatched/missing skills
+        # column cannot be scored, so exclude the sample (fail-closed) like vqa_list.
+        if len(skills) != len(vqa_list):
+            raise ValueError('SoftTIFAScore requires one skill label per vqa_list atom.')
+
+        soft_scores = [
+            self._answer_probability(image_path, question, answer_variants(question, answer))
+            for question, answer in vqa_list
+        ]
+        overall = prompt_score(soft_scores, self._aggregation)
+        counts = skill_counts(skills, soft_scores)
+        # Bare component names: the adapter's _record_metric_result maps 'overall' to the
+        # metric identity and every other key to a {'component': skill} dimension row.
+        values = {'overall': overall}
+        for skill, skill_count in counts.items():
+            values[skill] = skill_count['numerator'] / skill_count['denominator']
+        return Score(
+            value=values,
+            prediction=image_path,
+            extracted_prediction=image_path,
+            metadata={
+                'corpus_counts': {'components': counts},
+                'soft_scores': soft_scores,
+            },
+        )
+
+
 # ############################
 # Text Rendering Metrics #####
 # ############################

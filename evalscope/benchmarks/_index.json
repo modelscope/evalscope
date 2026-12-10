@@ -110,6 +110,7 @@
  "general_t2i": "evalscope.benchmarks.text2image.general_t2i_adapter",
  "general_vmcq": "evalscope.benchmarks.general_vmcq.general_vmcq_adapter",
  "general_vqa": "evalscope.benchmarks.general_vqa.general_vqa_adapter",
+ "geneval2": "evalscope.benchmarks.text2image.geneval2_adapter",
  "genia_ner": "evalscope.benchmarks.ner.genia_ner_adapter",
  "global_mmlu": "evalscope.benchmarks.global_mmlu.global_mmlu_adapter",
  "global_mmlu_lite": "evalscope.benchmarks.global_mmlu.global_mmlu_adapter",
