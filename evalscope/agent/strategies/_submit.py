@@ -24,8 +24,10 @@ def parse_submit_action(
 ) -> Optional[ParsedAction]:
     """Return the terminal action for a submit call, or ``None`` if absent.
 
-    Invalid submits remain executable actions when schema validation is enabled,
-    allowing :class:`ToolExecutor` to return the standard parsing observation.
+    A submit whose arguments failed to parse, and an invalid submit when schema
+    validation is enabled, remain executable actions, allowing
+    :class:`ToolExecutor` to return the standard parsing observation instead of
+    ending the episode with an answer the model never finished writing.
     """
     if not enabled:
         return None
@@ -34,6 +36,8 @@ def parse_submit_action(
     if submit_call is None:
         return None
 
+    if submit_call.parse_error:
+        return ParsedAction(tool_calls=[submit_call], raw_text=raw_text)
     if ctx.validate_tool_arguments and validate_tool_arguments(submit_call, SUBMIT_TOOL_INFO) is not None:
         return ParsedAction(tool_calls=[submit_call], raw_text=raw_text)
     answer = extract_submit_answer(submit_call)
