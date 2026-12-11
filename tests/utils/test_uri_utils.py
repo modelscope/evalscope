@@ -28,6 +28,27 @@ def test_http_media_preserves_original_url(scheme: str, monkeypatch: pytest.Monk
     assert calls == [(url, 30), (url, 30)]
 
 
+@pytest.mark.parametrize(
+    'content_type, expected',
+    [
+        ('image/jpeg', 'image/jpeg'),
+        ('audio/ogg; codecs=opus', 'audio/ogg'),
+        ('application/octet-stream', 'image/png'),
+        ('image/not a type', 'image/png'),
+        ('', 'image/png'),
+    ],
+)
+def test_extensionless_http_media_type(content_type: str, expected: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b'media'
+    if content_type:
+        response.headers['Content-Type'] = content_type
+    monkeypatch.setattr(requests, 'get', lambda *args, **kwargs: response)
+
+    assert file_as_data_uri('https://example.test/media/123') == f'data:{expected};base64,bWVkaWE='
+
+
 @pytest.mark.parametrize('source', ['image.png', '/tmp/image.png', 'file:///tmp/image.png', 'ftp://example.test/image.png'])
 def test_non_http_sources_are_not_http_urls(source: str) -> None:
     assert not is_http_url(source)
