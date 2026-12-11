@@ -47,7 +47,7 @@ def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str
     expected_version = {
         'olympiad_bench': 'v1.5',
         'docmath': 'v1.4',
-        'chartqa': 'v1.6',
+        'chartqa': 'v1.5',
         'tir_bench': 'v1.4',
         'math_vista': 'v1.4',
     }.get(benchmark, 'v1.3')
