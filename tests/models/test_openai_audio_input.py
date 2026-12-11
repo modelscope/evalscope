@@ -26,6 +26,7 @@ REMOTE_AUDIO_URL = 'https://example.test/audio'
 def _mock_response(content: bytes) -> Mock:
     response = Mock()
     response.content = content
+    response.headers = {}
     return response
 
 

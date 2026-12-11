@@ -72,6 +72,10 @@ def file_as_data(file: str, default_mime_type: str = 'image/png') -> tuple[bytes
 
         response = requests.get(file, timeout=30)
         response.raise_for_status()
+        if not guessed_type:
+            content_type = response.headers.get('Content-Type', '').partition(';')[0].strip().lower()
+            if re.fullmatch(r'(?:image|audio|video)/[a-z0-9][a-z0-9.+_-]*', content_type):
+                mime_type = content_type
         return response.content, mime_type
 
     with open(file, 'rb') as f:
