@@ -11,9 +11,7 @@ import { createTaskApi } from './task'
 const perfTaskApi = createTaskApi('perf')
 
 export const submitPerfTask = perfTaskApi.submit
-export const getPerfProgress = perfTaskApi.progress
 export const getPerfLog = perfTaskApi.log
-export const getPerfReportUrl = perfTaskApi.reportUrl
 export const stopPerfTask = perfTaskApi.stop
 
 // ------------------------------------------------------------------ //

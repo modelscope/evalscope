@@ -1,19 +1,25 @@
-import { useCallback, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useQueryParams } from '@/hooks/useQueryParams'
 import Tabs from '@/components/ui/Tabs'
+import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
 import EvalTaskPanel from '@/components/tasks/EvalTaskPanel'
 import PerfTaskPanel from '@/components/tasks/PerfTaskPanel'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
 import ConfigLibraryTools from '@/components/tasks/ConfigLibraryTools'
+import TaskRunMonitor from '@/components/tasks/TaskRunMonitor'
+import { getEvalLog, stopEvalTask, submitEvalTask } from '@/api/eval'
+import { getPerfLog, stopPerfTask, submitPerfTask } from '@/api/perf'
+import { isDomainError } from '@/api/errors'
 import { useTaskWorkspace } from '@/components/tasks/useTaskWorkspace'
-import { createPresetId, mergeLibrary, readWorkspace, savePreset, withoutExtraConfig } from '@/components/tasks/configStorage'
+import { createPresetId, mergeLibrary, persistableEvalDraft, readWorkspace, savePreset } from '@/components/tasks/configStorage'
 import {
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
+  connectionPayload,
   editConnection,
   validateConnection,
   validateEvalDraft,
@@ -23,31 +29,35 @@ import {
 } from '@/components/tasks/taskConfig'
 
 /**
- * Unified "run a task" page — hosts the Evaluation and Performance task
- * runners as sub-tabs. The active sub-tab is reflected in the `?tab=` query
- * param so it survives refresh / sharing.
+ * Keeps drafts and outstanding submissions alive across the creation and
+ * task detail views. Only the task ID and type are stored in the detail URL.
  */
 export default function TasksPage() {
   const { t } = useLocale()
   const { get, set } = useQueryParams()
   const tab = get('tab') === 'perf' ? 'perf' : 'eval'
+  const taskId = get('task')
+  const headerMenuGroup = useId()
+  const taskFormId = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const previousTaskId = useRef(taskId)
+  const [submissions, setSubmissions] = useState<Record<string, { pending?: boolean; error?: string; rejected?: boolean }>>({})
   const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
-  const [rememberKey, setRememberKey] = useState(
-    () => workspace.connections.find((entry) => entry.id === workspace.selectedConnection)?.rememberKey ?? false,
-  )
+  useLayoutEffect(() => {
+    if (previousTaskId.current && !taskId) {
+      heading.current?.focus()
+    }
+    previousTaskId.current = taskId
+  }, [taskId])
 
   function resetConnection() {
     setWorkspace({ ...workspace, selectedConnection: '', connection: { ...DEFAULT_CONNECTION } })
-    setRememberKey(false)
     setConnectionErrors({})
   }
 
   function clearWorkspace() {
-    if (clear()) {
-      setRememberKey(false)
-      setConnectionErrors({})
-    }
+    if (clear()) setConnectionErrors({})
   }
 
   function checkConnection() {
@@ -78,7 +88,6 @@ export default function TasksPage() {
       selectedConnection: id,
       connection: { ...(entry?.value ?? DEFAULT_CONNECTION) },
     })
-    setRememberKey(entry?.rememberKey ?? false)
     setConnectionErrors({})
   }
 
@@ -101,7 +110,7 @@ export default function TasksPage() {
   }
 
   function saveEval(name: string, asNew: boolean): boolean {
-    const template = withoutExtraConfig(workspace.eval)
+    const template = persistableEvalDraft(workspace.eval)
     if (Object.keys(validateEvalDraft(template)).length) {
       setMessage('invalidTemplate')
       return false
@@ -144,62 +153,86 @@ export default function TasksPage() {
     }
   }
 
+  function updatePreset(collection: 'connections' | 'evalTemplates' | 'perfTemplates', id: string, name: string | null) {
+    function update<T extends { id: string; name: string }>(entries: T[]): T[] {
+      return name === null
+        ? entries.filter((entry) => entry.id !== id)
+        : entries.map((entry) => entry.id === id ? { ...entry, name } : entry)
+    }
+    if (collection === 'connections') {
+      const removedActive = name === null && workspace.selectedConnection === id
+      return commit({
+        ...workspace,
+        selectedConnection: removedActive ? '' : workspace.selectedConnection,
+        connections: update(workspace.connections),
+      })
+    }
+    if (collection === 'evalTemplates') {
+      return commit({
+        ...workspace,
+        selectedEval: name === null && workspace.selectedEval === id ? '' : workspace.selectedEval,
+        evalTemplates: update(workspace.evalTemplates),
+      })
+    }
+    return commit({
+      ...workspace,
+      selectedPerf: name === null && workspace.selectedPerf === id ? '' : workspace.selectedPerf,
+      perfTemplates: update(workspace.perfTemplates),
+    })
+  }
+
   const selectedEval = workspace.evalTemplates.find((entry) => entry.id === workspace.selectedEval)
   const selectedPerf = workspace.perfTemplates.find((entry) => entry.id === workspace.selectedPerf)
   const evalToolbar = (
     <PresetToolbar
       label={t('tasks.library.evalTemplate')}
+      saveLabel={t('tasks.library.saveTemplate')}
       entries={workspace.evalTemplates}
       selectedId={workspace.selectedEval}
       dirty={JSON.stringify(workspace.eval) !== JSON.stringify(selectedEval?.value ?? DEFAULT_EVAL)}
       onLoad={(id) => loadTemplate('eval', id)}
       onSave={saveEval}
       onReset={() => setWorkspace({ ...workspace, selectedEval: '', eval: { ...DEFAULT_EVAL } })}
-      onDelete={() =>
-        commit({
-          ...workspace,
-          selectedEval: '',
-          evalTemplates: workspace.evalTemplates.filter((entry) => entry.id !== workspace.selectedEval),
-        })
-      }
     />
   )
   const perfToolbar = (
     <PresetToolbar
       label={t('tasks.library.perfTemplate')}
+      saveLabel={t('tasks.library.saveTemplate')}
       entries={workspace.perfTemplates}
       selectedId={workspace.selectedPerf}
       dirty={JSON.stringify(workspace.perf) !== JSON.stringify(selectedPerf?.value ?? DEFAULT_PERF)}
       onLoad={(id) => loadTemplate('perf', id)}
       onSave={savePerf}
       onReset={() => setWorkspace({ ...workspace, selectedPerf: '', perf: { ...DEFAULT_PERF } })}
-      onDelete={() =>
-        commit({
-          ...workspace,
-          selectedPerf: '',
-          perfTemplates: workspace.perfTemplates.filter((entry) => entry.id !== workspace.selectedPerf),
-        })
-      }
     />
   )
 
-  const [selected, setSelected] = useState<Record<'eval' | 'perf', string | null>>(() => {
-    const read = (kind: 'eval' | 'perf'): string | null => {
-      try {
-        return sessionStorage.getItem(`evalscope-active-task-${kind}`)
-      } catch {
-        return null
-      }
+  function openTask(kind: 'eval' | 'perf', id: string) {
+    set({ tab: kind, task: id, model: undefined, dataset: undefined })
+  }
+
+  async function submit(payload: Record<string, unknown>) {
+    const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
+    const id = `${tab}_${Date.now()}_${suffix}`
+    const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
+    setSubmissions((previous) => ({ ...previous, [id]: { pending: true } }))
+    openTask(tab, id)
+    try {
+      await invoke({ ...payload, ...connectionPayload(workspace.connection, tab) }, id)
+      setSubmissions((previous) => {
+        const next = { ...previous }
+        delete next[id]
+        return next
+      })
+    } catch (error) {
+      const rejected = isDomainError(error) && (error.status === 400 || error.status === 422)
+      setSubmissions((previous) => ({
+        ...previous,
+        [id]: { rejected, error: rejected ? error.message : t('tasks.submitUnconfirmed') },
+      }))
     }
-    return { eval: read('eval'), perf: read('perf') }
-  })
-  const handleAdopt = useCallback(
-    (kind: 'eval' | 'perf', taskId: string) => {
-      setSelected((previous) => ({ ...previous, [kind]: taskId }))
-      set('tab', kind)
-    },
-    [set],
-  )
+  }
 
   const tabs = [
     { key: 'eval', label: t('tasks.evalTab'), panelId: 'tasks-eval-panel' },
@@ -208,91 +241,113 @@ export default function TasksPage() {
 
   return (
     <div className="page-enter flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="relative flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t('tasks.library.title')}</h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">{t('tasks.library.subtitle')}</p>
+          <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">
+            {t(taskId ? 'tasks.detailsTitle' : 'tasks.newTask')}
+          </h1>
         </div>
-        <ConfigLibraryTools
-          library={workspace}
-          onImport={(incoming) => commit(mergeLibrary(workspace, incoming))}
-          onClear={clearWorkspace}
-        />
+        <div className="flex flex-wrap items-start gap-2">
+          {!taskId && (
+            <ConfigLibraryTools
+              menuGroup={headerMenuGroup}
+              library={workspace}
+              onImport={(incoming) => commit(mergeLibrary(workspace, incoming))}
+              onClear={clearWorkspace}
+              onUpdatePreset={updatePreset}
+            />
+          )}
+          <ActiveTasksPanel menuGroup={headerMenuGroup} onAdopt={openTask} selectedTaskId={taskId} />
+        </div>
       </div>
-      {message && (
-        <p
-          role={message === 'storageFailed' || message === 'invalidStorage' ? 'alert' : 'status'}
-          className="text-sm text-[var(--text-muted)]"
-        >
-          {t(`tasks.library.${message}`)}
-        </p>
-      )}
-      <ActiveTasksPanel onAdopt={handleAdopt} selectedTaskId={selected[tab]} />
-      <Tabs
-        keepMounted
-        beforePanels={
-          <ModelConnectionEditor
-            connection={workspace.connection}
-            entries={workspace.connections}
-            selectedId={workspace.selectedConnection}
-            errors={connectionErrors}
-            rememberKey={rememberKey}
-            onRememberKeyChange={setRememberKey}
-            onChange={changeConnection}
-            onLoad={loadConnection}
-            onSave={saveConnection}
-            onReset={resetConnection}
-            onDelete={() =>
-              commit({
-                ...workspace,
-                selectedConnection: '',
-                connection: { ...DEFAULT_CONNECTION },
-                connections: workspace.connections.filter((entry) => entry.id !== workspace.selectedConnection),
-              })
-            }
-            onForgetKey={() =>
-              commit({
-                ...workspace,
-                connection: { ...workspace.connection, apiKey: '' },
-                connections: workspace.connections.map((entry) =>
-                  entry.id === workspace.selectedConnection
-                    ? { ...entry, rememberKey: false, value: { ...entry.value, apiKey: '' } }
-                    : entry,
-                ),
-              })
-            }
+      {taskId ? (
+        <>
+          <button type="button" className="self-start text-sm text-[var(--accent)] hover:underline" onClick={() => set('task', undefined)}>
+            {t(submissions[taskId]?.rejected ? 'tasks.editDraft' : 'tasks.backToCreate')}
+          </button>
+          <TaskRunMonitor
+            key={taskId}
+            taskId={taskId}
+            pending={submissions[taskId]?.pending}
+            submissionError={submissions[taskId]?.error}
+            submissionRejected={submissions[taskId]?.rejected}
+            stopTask={tab === 'perf' ? stopPerfTask : stopEvalTask}
+            getLog={tab === 'perf' ? getPerfLog : getEvalLog}
           />
-        }
-        tabs={tabs}
-        activeKey={tab}
-        onChange={(k) => set('tab', k)}
-        panels={{
-          'tasks-eval-panel': (
-            <EvalTaskPanel
-              connection={workspace.connection}
-              draft={workspace.eval}
-              toolbar={evalToolbar}
-              onValidateConnection={checkConnection}
-              onChange={(evalDraft) => setWorkspace({ ...workspace, eval: evalDraft })}
-              active={tab === 'eval'}
-              selectedTaskId={selected.eval}
-              onSelect={(id) => handleAdopt('eval', id)}
-            />
-          ),
-          'tasks-perf-panel': (
-            <PerfTaskPanel
-              connection={workspace.connection}
-              draft={workspace.perf}
-              toolbar={perfToolbar}
-              onValidateConnection={checkConnection}
-              onChange={(perfDraft) => setWorkspace({ ...workspace, perf: perfDraft })}
-              active={tab === 'perf'}
-              selectedTaskId={selected.perf}
-              onSelect={(id) => handleAdopt('perf', id)}
-            />
-          ),
-        }}
-      />
+        </>
+      ) : (
+        <>
+          {message && (
+            <p
+              role={message === 'storageFailed' || message === 'invalidStorage' ? 'alert' : 'status'}
+              className="text-sm text-[var(--text-muted)]"
+            >
+              {t(`tasks.library.${message}`)}
+            </p>
+          )}
+          <Tabs
+            beforePanels={
+              <ModelConnectionEditor
+                connection={workspace.connection}
+                entries={workspace.connections}
+                selectedId={workspace.selectedConnection}
+                errors={connectionErrors}
+                onChange={changeConnection}
+                onLoad={loadConnection}
+                onSave={saveConnection}
+                onReset={resetConnection}
+                onForgetKey={() =>
+                  commit({
+                    ...workspace,
+                    connection: { ...workspace.connection, apiKey: '' },
+                    connections: workspace.connections.map((entry) =>
+                      entry.id === workspace.selectedConnection
+                        ? { ...entry, rememberKey: false, value: { ...entry.value, apiKey: '' } }
+                        : entry,
+                    ),
+                  })
+                }
+              />
+            }
+            tabs={tabs}
+            activeKey={tab}
+            onChange={(k) => set('tab', k)}
+            panels={{
+              'tasks-eval-panel': (
+                <EvalTaskPanel
+                  formId={taskFormId}
+                  draft={workspace.eval}
+                  toolbar={evalToolbar}
+                  onValidateConnection={checkConnection}
+                  onChange={(evalDraft) => setWorkspace({ ...workspace, eval: evalDraft })}
+                  onSubmit={submit}
+                />
+              ),
+              'tasks-perf-panel': (
+                <PerfTaskPanel
+                  formId={taskFormId}
+                  draft={workspace.perf}
+                  toolbar={perfToolbar}
+                  onValidateConnection={checkConnection}
+                  onChange={(perfDraft) => setWorkspace({ ...workspace, perf: perfDraft })}
+                  onSubmit={submit}
+                />
+              ),
+            }}
+          />
+          <div className="sticky bottom-0 z-20 flex justify-end border-t border-[var(--border)] bg-[var(--bg)] py-2">
+            <Button
+              type="submit"
+              form={taskFormId}
+              variant="primary"
+              disabled={tab === 'eval' && workspace.connection.api === 'local'}
+              className="btn-glow w-full sm:w-auto"
+            >
+              {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

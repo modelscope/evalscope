@@ -26,6 +26,13 @@ export function isRemoteApi(api: ConnectionApi): boolean {
   return api !== 'local'
 }
 
+export const SANDBOX_ENGINES = { docker: 'Docker', e2b: 'E2B', volcengine: 'Volcengine' } as const
+export type SandboxEngine = keyof typeof SANDBOX_ENGINES
+
+export function isSandboxEngine(value: string): value is SandboxEngine {
+  return Object.hasOwn(SANDBOX_ENGINES, value)
+}
+
 export interface ModelConnection {
   model: string
   url: string
@@ -51,10 +58,17 @@ export interface EvalDraft {
   datasetArgs: string
   extraConfig: string
   sandboxEnabled: boolean
-  sandboxEngine: 'docker' | 'volcengine'
+  sandboxEngine: SandboxEngine
   sandboxUrl: string
   sandboxImage: string
   sandboxPool: string
+  sandboxE2BUrl: string
+  sandboxE2BDomain: string
+  sandboxE2BKey: string
+  sandboxE2BTemplate: string
+  sandboxE2BImage: string
+  sandboxE2BTimeout: string
+  sandboxE2BMax: string
 }
 
 /** TaskConfig keys allowed in Extra Config; unknown keys are ignored. */
@@ -101,6 +115,13 @@ export const DEFAULT_EVAL: EvalDraft = {
   sandboxUrl: '',
   sandboxImage: '',
   sandboxPool: '',
+  sandboxE2BUrl: '',
+  sandboxE2BDomain: '',
+  sandboxE2BKey: '',
+  sandboxE2BTemplate: '',
+  sandboxE2BImage: '',
+  sandboxE2BTimeout: '',
+  sandboxE2BMax: '',
 }
 export const DEFAULT_PERF: PerfDraft = {
   parallel: '1',
@@ -158,11 +179,18 @@ function validateExtraConfig(
   return { ok: true, value }
 }
 
+export function hasSandboxOverride(extraConfig: string): boolean {
+  if (!extraConfig.trim()) return false
+  const parsed = validateExtraConfig(extraConfig)
+  return parsed.ok && 'sandbox' in parsed.value
+}
+
 export function validateEvalDraft(draft: EvalDraft): FieldErrors {
   const extra = draft.extraConfig.trim() ? validateExtraConfig(draft.extraConfig) : undefined
   const overrides = extra?.ok ? extra.value : {}
   const validateGeneration = !('generation_config' in overrides)
   const validateSandbox = draft.sandboxEnabled && !('sandbox' in overrides)
+  const validateE2B = validateSandbox && draft.sandboxEngine === 'e2b'
   const errors = collectNumericErrors([
     { id: 'batchSize', value: draft.batchSize, min: 1, step: 1 },
     { id: 'repeats', value: draft.repeats, min: 1, step: 1 },
@@ -175,6 +203,10 @@ export function validateEvalDraft(draft: EvalDraft): FieldErrors {
       { id: 'reasoningTokens', value: draft.reasoningTokens, min: 1, step: 1 },
     ] : []),
     ...(validateSandbox ? [{ id: 'sandboxPool', value: draft.sandboxPool, min: 1, step: 1 }] : []),
+    ...(validateE2B ? [
+      { id: 'sandboxE2BTimeout', value: draft.sandboxE2BTimeout, min: 1, step: 1 },
+      { id: 'sandboxE2BMax', value: draft.sandboxE2BMax, min: 1, step: 1 },
+    ] : []),
   ])
   if (!draft.datasets.split(',').some((name) => name.trim())) errors.datasets = FORM_MESSAGE_KEYS.required
   const limitError = validateDatasetLimit(draft.limit)
@@ -184,6 +216,15 @@ export function validateEvalDraft(draft: EvalDraft): FieldErrors {
   if (validateSandbox && draft.sandboxEngine === 'docker' && draft.sandboxUrl.trim()) {
     const error = validateApiUrl(draft.sandboxUrl, false)
     if (error) errors.sandboxUrl = error
+  }
+  if (validateE2B) {
+    const url = draft.sandboxE2BUrl.trim()
+    const urlError = validateApiUrl(url, false)
+    if (urlError || /[?#]/.test(url)) errors.sandboxE2BUrl = urlError ?? 'eval.sandboxE2BInvalidUrl'
+    const domain = draft.sandboxE2BDomain.trim()
+    if (domain && (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(domain) || validateApiUrl(`https://${domain}`, true))) {
+      errors.sandboxE2BDomain = 'eval.sandboxE2BInvalidDomain'
+    }
   }
   if (draft.datasetArgs.trim()) {
     const result = validateDatasetArgs(draft.datasetArgs)
@@ -280,6 +321,21 @@ export function buildEvalPayload(draft: EvalDraft): Record<string, unknown> {
     if (draft.sandboxEngine === 'docker') {
       if (draft.sandboxUrl.trim()) sandbox.manager_config = { base_url: draft.sandboxUrl.trim() }
       if (draft.sandboxImage.trim()) sandbox.default_config = { image: draft.sandboxImage.trim() }
+    }
+    if (draft.sandboxEngine === 'e2b') {
+      const manager = Object.fromEntries([
+        ['api_url', draft.sandboxE2BUrl.trim()],
+        ['domain', draft.sandboxE2BDomain.trim()],
+        ['api_key', draft.sandboxE2BKey.trim()],
+      ].filter(([, value]) => value))
+      const environment = Object.fromEntries([
+        ['template', draft.sandboxE2BTemplate.trim()],
+        ['image', draft.sandboxE2BImage.trim()],
+      ].filter(([, value]) => value))
+      if (draft.sandboxE2BMax.trim()) sandbox.manager_config = { ...manager, max_sandboxes: Number(draft.sandboxE2BMax) }
+      else if (Object.keys(manager).length) sandbox.manager_config = manager
+      if (draft.sandboxE2BTimeout.trim()) sandbox.default_config = { ...environment, sandbox_timeout: Number(draft.sandboxE2BTimeout) }
+      else if (Object.keys(environment).length) sandbox.default_config = environment
     }
     if (draft.sandboxPool.trim()) sandbox.pool_size = Number(draft.sandboxPool)
     payload.sandbox = sandbox

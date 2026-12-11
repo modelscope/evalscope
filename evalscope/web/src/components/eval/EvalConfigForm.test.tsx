@@ -14,7 +14,7 @@
 //   - an invalid pool size (0) blocks submit and marks the field invalid.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 
 vi.mock('@/api/eval', async (importOriginal) => {
@@ -35,12 +35,12 @@ function renderForm(onSubmit = vi.fn()) {
   return onSubmit
 }
 
-/** Fills the two required fields and opens the "More Parameters" section where sandbox lives. */
+/** Fills the required fields and opens the execution environment. */
 function fillRequiredAndExpand() {
   fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'qwen-plus' } })
   fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k' } })
   fireEvent.change(screen.getByRole('textbox', { name: /API URL/ }), { target: { value: 'http://localhost:8000/v1' } })
-  fireEvent.click(screen.getByRole('button', { name: /More Parameters/i }))
+  fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
 }
 
 function submit() {
@@ -77,7 +77,8 @@ describe('EvalConfigForm sandbox payload', () => {
     fireEvent.click(screen.getByLabelText(/Enable Sandbox/))
     fireEvent.change(screen.getByLabelText('Manager URL'), { target: { value: 'https://sandbox.example.com' } })
     fireEvent.change(screen.getByLabelText('Docker Image'), { target: { value: 'my-image:latest' } })
-    fireEvent.change(screen.getByLabelText('Pool Size'), { target: { value: '3' } })
+    fireEvent.click(screen.getByText('Advanced sandbox settings', { selector: 'summary' }))
+    fireEvent.change(screen.getByLabelText('Code execution pool size'), { target: { value: '3' } })
 
     submit()
 
@@ -96,11 +97,46 @@ describe('EvalConfigForm sandbox payload', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
     fireEvent.click(screen.getByLabelText(/Enable Sandbox/))
-    fireEvent.change(screen.getByLabelText('Pool Size'), { target: { value: '0' } })
+    fireEvent.click(screen.getByText('Advanced sandbox settings', { selector: 'summary' }))
+    fireEvent.change(screen.getByLabelText('Code execution pool size'), { target: { value: '0' } })
 
     submit()
 
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Pool Size')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Code execution pool size')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('leaves the E2B connection unspecified when inheriting server settings', () => {
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    fireEvent.click(screen.getByLabelText('Enable Sandbox'))
+    fireEvent.change(screen.getByLabelText('Engine'), { target: { value: 'e2b' } })
+    submit()
+    expect(onSubmit.mock.calls[0][0].sandbox).toEqual({ enabled: true, engine: 'e2b' })
+  })
+
+  it('reveals an invalid E2B address and keeps the environment open through correction', () => {
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    fireEvent.click(screen.getByLabelText('Enable Sandbox'))
+    fireEvent.change(screen.getByLabelText('Engine'), { target: { value: 'e2b' } })
+    const address = screen.getByRole('textbox', { name: 'E2B service API URL' })
+    const advanced = screen.getByText('Advanced sandbox settings', { selector: 'summary' }).closest('details')
+    fireEvent.change(address, { target: { value: 'not-an-address' } })
+    fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
+    expect(address).not.toBeVisible()
+
+    submit()
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(address).toHaveFocus()
+    expect(address).toHaveAttribute('aria-invalid', 'true')
+    expect(advanced).not.toHaveAttribute('open')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.change(address, { target: { value: 'https://sandbox.example' } })
+    expect(address).not.toHaveAttribute('aria-invalid', 'true')
+    expect(address).toBeVisible()
+    expect(address).toHaveFocus()
+    expect(screen.getByLabelText('Temporary E2B API Key')).toBeVisible()
   })
 })

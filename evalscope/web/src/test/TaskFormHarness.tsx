@@ -37,8 +37,6 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         entries={[]}
         selectedId=""
         errors={errors}
-        rememberKey={false}
-        onRememberKeyChange={() => {}}
         onChange={(patch) => {
           setConnection(editConnection(connection, patch))
           setErrors({})
@@ -46,7 +44,6 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         onLoad={() => {}}
         onSave={() => false}
         onReset={() => {}}
-        onDelete={() => {}}
         onForgetKey={() => {}}
       />
       {kind === 'eval' ? (

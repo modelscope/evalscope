@@ -1957,6 +1957,21 @@
       ],
       "type": "object"
     },
+    "ListRecentTasksResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/ActiveTaskInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "type": "object"
+    },
     "ListReportsGroupedResponse": {
       "additionalProperties": false,
       "properties": {
@@ -4269,6 +4284,9 @@
     "list_perf_runs_response": {
       "$ref": "#/$defs/ListPerfRunsResponse"
     },
+    "list_recent_tasks_response": {
+      "$ref": "#/$defs/ListRecentTasksResponse"
+    },
     "list_reports_grouped_response": {
       "$ref": "#/$defs/ListReportsGroupedResponse"
     },
@@ -4387,6 +4405,7 @@
     "delete_perf_run_response",
     "active_task_info",
     "list_active_tasks_response",
+    "list_recent_tasks_response",
     "metric_identity",
     "metric_display_kind",
     "metric_semantics",

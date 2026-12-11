@@ -2,6 +2,7 @@ import json
 import math
 import os
 from typing import Any, Dict, List
+from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 from tabulate import tabulate
@@ -18,6 +19,7 @@ from evalscope.service.api_models import (
     ProgressResponse,
     TaskStatusResponse,
 )
+from evalscope.utils.argument_utils import get_secret_value
 from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import validate_http_endpoint
 
@@ -135,16 +137,73 @@ def _parse_request() -> tuple[dict, str]:
     return data, task_id
 
 
+def _e2b_api_address(url: str) -> tuple[str, str | None, int, str]:
+    parsed = urlsplit(url)
+    default_port = 443 if parsed.scheme == 'https' else 80
+    return (
+        parsed.scheme,
+        parsed.hostname,
+        parsed.port if parsed.port is not None else default_port,
+        parsed.path.rstrip('/'),
+    )
+
+
+def _validate_e2b_connection(manager: dict) -> None:
+    from e2b import ConnectionConfig
+
+    api_url = manager.get('api_url')
+    domain = manager.get('domain')
+    if api_url:
+        try:
+            validate_http_endpoint(api_url)
+            if urlsplit(api_url).query or urlsplit(api_url).fragment:
+                raise ValueError('Unexpected query or fragment')
+        except ValueError:
+            raise RequestValidationError(
+                'E2B service API URL must be HTTP(S) without credentials, query or fragment'
+            ) from None
+    if domain:
+        try:
+            parsed = urlsplit(f'//{domain}')
+            if (
+                not parsed.hostname
+                or domain != parsed.netloc
+                or parsed.username is not None
+                or any(character.isspace() for character in domain)
+            ):
+                raise ValueError('Invalid hostname')
+            parsed.port
+        except ValueError:
+            raise RequestValidationError('E2B sandbox domain must be a hostname, with an optional port') from None
+
+    if get_secret_value(manager.get('api_key')):
+        return
+    # Resolve endpoints exactly as the SDK does. A browser-supplied address must
+    # never inherit a service credential intended for a different destination.
+    default = ConnectionConfig()
+    requested = ConnectionConfig(api_url=api_url, domain=domain)
+    if requested.domain.lower() != default.domain.lower() or _e2b_api_address(requested.api_url) != _e2b_api_address(
+        default.api_url
+    ):
+        raise RequestValidationError('An E2B API key is required for a custom E2B connection')
+
+
 def _build_task_config(data: dict) -> TaskConfig:
     """Build a TaskConfig from request data with common defaults applied."""
     if not data.get('eval_type'):
         data['eval_type'] = EvalType.OPENAI_API
+
+    from evalscope.api.sandbox.engine import SandboxConfigError, SandboxEngine, resolve_engine
 
     try:
         task_config = TaskConfig.from_dict(data)
     except ImportError:
         raise RequestValidationError(
             'Required evaluation dependencies are missing; install the selected feature extras'
+        ) from None
+    except SandboxConfigError:
+        raise RequestValidationError(
+            'Invalid sandbox configuration. Check the engine, connection credentials and benchmark compatibility.'
         ) from None
     except (ValueError, TypeError):
         raise RequestValidationError('Invalid evaluation configuration; check field names and types') from None
@@ -160,16 +219,16 @@ def _build_task_config(data: dict) -> TaskConfig:
     if generation.top_p is not None and not 0 <= generation.top_p <= 1:
         raise RequestValidationError('Top P must be between 0 and 1')
     if task_config.sandbox and task_config.sandbox.enabled:
-        from evalscope.api.sandbox.engine import resolve_engine
-
         try:
-            resolve_engine(task_config.sandbox.engine)
+            sandbox_engine = resolve_engine(task_config.sandbox.engine)
             if task_config.sandbox.pool_size is not None and task_config.sandbox.pool_size < 1:
                 raise ValueError('Invalid pool size')
             if task_config.sandbox.engine == 'docker' and task_config.sandbox.manager_config.get('base_url'):
                 validate_http_endpoint(task_config.sandbox.manager_config['base_url'])
         except ValueError:
             raise RequestValidationError('Invalid sandbox engine, pool size or manager URL') from None
+        if sandbox_engine is SandboxEngine.E2B:
+            _validate_e2b_connection(task_config.sandbox.manager_config)
     if task_config.dataset_args:
         if any(not isinstance(value, dict) for value in task_config.dataset_args.values()):
             raise RequestValidationError('Dataset Args must map dataset names to configuration objects')

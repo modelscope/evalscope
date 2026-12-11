@@ -79,6 +79,7 @@ export interface WebApiContracts {
   judge_summary: JudgeSummary;
   list_active_tasks_response: ListActiveTasksResponse;
   list_perf_runs_response: ListPerfRunsResponse;
+  list_recent_tasks_response: ListRecentTasksResponse;
   list_reports_grouped_response: ListReportsGroupedResponse;
   list_reports_response: ListReportsResponse;
   load_report_response: LoadReportResponse;
@@ -542,6 +543,9 @@ export interface PerfRunSummary {
   success_rate: number;
   timestamp: string;
   total_requests: number;
+}
+export interface ListRecentTasksResponse {
+  tasks: ActiveTaskInfo[];
 }
 export interface ListReportsGroupedResponse {
   filters: ReportFilters;

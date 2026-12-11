@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { Activity } from 'lucide-react'
-import { listActiveTasks } from '@/api/tasks'
-import type { ActiveTaskInfo, ListActiveTasksResponse } from '@/api/types'
-import Card from '@/components/ui/Card'
+import { listActiveTasks, listRecentTasks } from '@/api/tasks'
+import type { ActiveTaskInfo } from '@/api/types'
 import { useLocale } from '@/contexts/LocaleContext'
 import { usePolling } from '@/hooks/usePolling'
 import { formatTimestamp } from '@/utils/formatUtils'
+import DismissibleDetails from '@/components/ui/DismissibleDetails'
 
 interface ActiveTasksPanelProps {
+  menuGroup?: string
   /** Attach a running task to its runner panel for live monitoring. */
   onAdopt: (kind: 'eval' | 'perf', taskId: string) => void
   selectedTaskId?: string | null
@@ -26,11 +28,11 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
   if (typeof task.percent === 'number' && Number.isFinite(task.percent)) {
     percent = Math.max(0, Math.min(100, task.percent))
   }
-  const progressLabel = percent === null ? t(`tasks.state.${task.status}`) : `${Math.round(percent)}%`
+  const running = task.status === 'running' || task.status === 'finalizing'
 
   return (
-    <div className={`flex flex-wrap items-center gap-3 px-5 py-3 ${selected ? 'bg-[var(--accent-dim)]' : ''}`}>
-      <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--accent-dim)] px-2 py-0.5 text-xs font-medium text-[var(--accent)]">
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:flex sm:flex-wrap ${selected ? 'bg-[var(--accent-dim)]' : ''}`}>
+      <span className="hidden shrink-0 items-center rounded-full bg-[var(--accent-dim)] px-2 py-0.5 text-xs font-medium text-[var(--accent)] sm:inline-flex">
         {kindLabel}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -41,21 +43,11 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
           {[task.endpoint, task.task_id].filter(Boolean).join(' · ')}
         </span>
       </div>
-      <div className="flex w-32 shrink-0 items-center gap-2">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-card2)]">
-          <div
-            role="progressbar"
-            aria-label={name}
-            aria-valuenow={percent ?? undefined}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className={`h-full rounded-full bg-[var(--accent)] transition-all ${percent === null ? 'animate-pulse' : ''}`}
-            style={{ width: percent === null ? '30%' : `${percent}%` }}
-          />
-        </div>
-        <span className="type-caption-mono w-10 text-right text-[var(--text-muted)]">{progressLabel}</span>
-      </div>
-      <span className="type-caption-mono hidden shrink-0 text-[var(--text-muted)] md:block">
+      <span className="shrink-0 text-xs text-[var(--text-muted)]">
+        <span className="sm:hidden">{kindLabel} · </span>
+        {t(`tasks.state.${task.status}`)}{running && percent !== null && ` ${Math.round(percent)}%`}
+      </span>
+      <span className="type-caption-mono hidden shrink-0 text-[var(--text-muted)] sm:block">
         {formatTimestamp(task.started_at, 'seconds')}
       </span>
       <button
@@ -63,7 +55,7 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
         aria-pressed={selected}
         aria-label={`${t('tasks.activeAdopt')}: ${name}`}
         onClick={() => onAdopt(task.kind === 'perf' ? 'perf' : 'eval', task.task_id)}
-        className="shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-md)] px-3 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-card2)] hover:text-[var(--text)]"
+        className="col-start-2 row-span-2 row-start-1 shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-md)] px-3 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-card2)] hover:text-[var(--text)]"
       >
         {t(selected ? 'tasks.selected' : 'tasks.activeAdopt')}
       </button>
@@ -76,53 +68,56 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
  * after a reload, from another tab, or from another machine: any registered
  * subprocess appears here and can be attached to its runner panel.
  */
-export default function ActiveTasksPanel({ onAdopt, selectedTaskId }: ActiveTasksPanelProps) {
+export default function ActiveTasksPanel({ menuGroup, onAdopt, selectedTaskId }: ActiveTasksPanelProps) {
   const { t } = useLocale()
-  const { data, error, refresh } = usePolling<ListActiveTasksResponse>({
-    fn: () => listActiveTasks(),
-    interval: 5000,
-    enabled: true,
-  })
-  const tasks = data?.tasks ?? []
-
-  if (data && tasks.length === 0 && !error) {
-    return <p className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-      <Activity size={15} aria-hidden="true" />
-      {t('tasks.empty')}
-    </p>
-  }
+  const [open, setOpen] = useState(false)
+  const active = usePolling({ fn: listActiveTasks, enabled: true })
+  const recent = usePolling({ fn: listRecentTasks, enabled: open })
+  const activeIds = new Set(active.data?.tasks.map((task) => task.task_id))
+  const sections = [
+    { title: t('tasks.activeTitle'), empty: t('tasks.empty'), ...active, tasks: active.data?.tasks },
+    {
+      title: t('tasks.recentTitle'),
+      empty: t(recent.data?.tasks.length ? 'tasks.recentNoOthers' : 'tasks.recentEmpty'),
+      ...recent,
+      tasks: recent.data?.tasks.filter((task) => !activeIds.has(task.task_id)),
+    },
+  ]
 
   return (
-    <Card
-      title={t('tasks.activeTitle')}
-      badge={data && !error && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success)]">
-          <Activity size={12} />
-          {tasks.length}
-        </span>
-      )}
-    >
-      {error && (
-        <div role="alert" className="p-4 text-sm text-[var(--danger)]">
-          {t(data ? 'tasks.staleData' : 'tasks.connectionError')}
-          <button type="button" className="ml-2 underline" onClick={() => refresh()}>
-            {t('common.retry')}
-          </button>
-        </div>
-      )}
-      {!data && !error && (
-        <p role="status" className="p-4 text-sm">{t('common.loading')}</p>
-      )}
-      <div className="divide-y divide-[var(--border)]">
-        {tasks.map((task) => (
-          <ActiveTaskRow
-            key={task.task_id}
-            task={task}
-            onAdopt={onAdopt}
-            selected={task.task_id === selectedTaskId}
-          />
+    <DismissibleDetails name={menuGroup} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="coarse-target flex cursor-pointer items-center gap-2 rounded border border-[var(--border)] px-3 py-2 text-sm">
+        <Activity size={15} aria-hidden="true" />
+        {t('tasks.runningCount', { count: active.error ? '—' : active.data?.total ?? '—' })}
+      </summary>
+      <div className="absolute right-0 top-full z-30 mt-2 max-h-[65dvh] w-full max-w-[37rem] space-y-3 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-[var(--shadow)]">
+        {sections.map(({ title, empty, tasks, error, refresh }) => (
+          <section key={title} aria-label={title}>
+            <h2 className="mb-1 px-3 text-sm font-semibold">{title}</h2>
+            {error && (
+              <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">
+                {t(tasks ? 'tasks.staleData' : 'tasks.connectionError')}
+                <button type="button" className="ml-2 underline" onClick={() => void refresh()}>{t('common.retry')}</button>
+              </p>
+            )}
+            {!tasks && !error && <p role="status" className="px-3 py-2 text-sm">{t('common.loading')}</p>}
+            {!error && tasks?.length === 0 && <p className="px-3 py-2 text-sm text-[var(--text-muted)]">{empty}</p>}
+            <div className="divide-y divide-[var(--border)]">
+              {tasks?.map((task) => (
+                <ActiveTaskRow
+                  key={task.task_id}
+                  task={task}
+                  onAdopt={(kind, id) => {
+                    setOpen(false)
+                    onAdopt(kind, id)
+                  }}
+                  selected={task.task_id === selectedTaskId}
+                />
+              ))}
+            </div>
+          </section>
         ))}
       </div>
-    </Card>
+    </DismissibleDetails>
   )
 }

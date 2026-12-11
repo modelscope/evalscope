@@ -5,9 +5,7 @@ import { createTaskApi } from './task'
 const evalTaskApi = createTaskApi('eval')
 
 export const submitEvalTask = evalTaskApi.submit
-export const getEvalProgress = evalTaskApi.progress
 export const getEvalLog = evalTaskApi.log
-export const getEvalReportUrl = evalTaskApi.reportUrl
 export const stopEvalTask = evalTaskApi.stop
 
 export async function listBenchmarks(

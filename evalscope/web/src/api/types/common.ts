@@ -8,6 +8,7 @@ export type {
   ConfigResponse,
   DataFrameResponse,
   ListActiveTasksResponse,
+  ListRecentTasksResponse,
   LogResponse,
   TaskStatusResponse,
 } from '@/api/generated/contracts'

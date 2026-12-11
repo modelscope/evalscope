@@ -11,6 +11,7 @@ from .common import (
     ConfigResponse,
     DataFrameResponse,
     ListActiveTasksResponse,
+    ListRecentTasksResponse,
     LogResponse,
     ProgressResponse,
     TaskConfigSummary,
@@ -92,6 +93,7 @@ class WebApiContracts(BaseModel):
     delete_perf_run_response: DeletePerfRunResponse
     active_task_info: ActiveTaskInfo
     list_active_tasks_response: ListActiveTasksResponse
+    list_recent_tasks_response: ListRecentTasksResponse
     metric_identity: MetricIdentity
     metric_display_kind: MetricDisplayKind
     metric_semantics: MetricSemantics
@@ -112,6 +114,7 @@ __all__ = [
     'DeleteReportResponse',
     'EvalInvokeResponse',
     'ListActiveTasksResponse',
+    'ListRecentTasksResponse',
     'ListPerfRunsResponse',
     'ListReportsGroupedResponse',
     'ListReportsResponse',

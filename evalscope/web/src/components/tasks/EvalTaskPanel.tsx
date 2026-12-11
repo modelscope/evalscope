@@ -1,43 +1,36 @@
 import { useLocale } from '@/contexts/LocaleContext'
 import type { ReactNode } from 'react'
-import { connectionPayload, type ModelConnection, type EvalDraft, type FieldErrors } from './taskConfig'
+import type { EvalDraft, FieldErrors } from './taskConfig'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
-import TaskRunnerShell, { type TaskSelectionProps } from '@/components/tasks/TaskRunnerShell'
-import { submitEvalTask, stopEvalTask, getEvalLog } from '@/api/eval'
+import TaskRunnerShell from '@/components/tasks/TaskRunnerShell'
 
-interface Props extends TaskSelectionProps {
-  connection: ModelConnection
+interface Props {
+  formId: string
   draft: EvalDraft
   onChange: (draft: EvalDraft) => void
   toolbar: ReactNode
   onValidateConnection: () => FieldErrors
+  onSubmit: (payload: Record<string, unknown>) => Promise<void>
 }
 
 export default function EvalTaskPanel({
-  connection,
+  formId,
   draft,
   onChange,
   toolbar,
   onValidateConnection,
-  ...selection
+  onSubmit,
 }: Props) {
   const { t } = useLocale()
 
   return (
     <TaskRunnerShell
-      {...selection}
-      idPrefix="eval"
-      title={t('eval.title')}
       configTitle={t('eval.config')}
-      statusTitle={t('eval.status')}
-      readyLabel={t('eval.ready')}
-      submitTask={(payload, id) => submitEvalTask({ ...payload, ...connectionPayload(connection, 'eval') }, id)}
-      stopTask={stopEvalTask}
-      getLog={getEvalLog}
-      renderForm={({ onSubmit, disabled }) => (
+      onSubmit={onSubmit}
+      renderForm={(submit) => (
         <EvalConfigForm
-          onSubmit={onSubmit}
-          disabled={disabled || connection.api === 'local'}
+          onSubmit={submit}
+          formId={formId}
           draft={draft}
           onChange={onChange}
           toolbar={toolbar}

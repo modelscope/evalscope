@@ -1,5 +1,5 @@
 import { apiValidated } from './client'
-import type { ActiveTaskInfo, ListActiveTasksResponse } from './types'
+import type { ActiveTaskInfo, ListActiveTasksResponse, ListRecentTasksResponse } from './types'
 
 /**
  * List tasks currently running on the service, regardless of which browser
@@ -11,4 +11,8 @@ export async function listActiveTasks(signal?: AbortSignal): Promise<ListActiveT
 
 export async function getTask(taskId: string, signal?: AbortSignal): Promise<ActiveTaskInfo> {
   return apiValidated<ActiveTaskInfo>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, { signal })
+}
+
+export async function listRecentTasks(): Promise<ListRecentTasksResponse> {
+  return apiValidated<ListRecentTasksResponse>('/api/v1/tasks/recent')
 }

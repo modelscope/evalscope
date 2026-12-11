@@ -71,6 +71,10 @@ class ListActiveTasksResponse(ApiResponseModel):
     total: int
 
 
+class ListRecentTasksResponse(ApiResponseModel):
+    tasks: List[ActiveTaskInfo]
+
+
 class ProgressResponse(ApiResponseModel):
     """Progress tracker payload with stable fields and tracker-specific metadata."""
 

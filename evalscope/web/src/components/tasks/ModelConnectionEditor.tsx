@@ -3,13 +3,12 @@ import { ChevronDown, Eye, EyeOff, PlugZap } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Card from '@/components/ui/Card'
 import Field from '@/components/ui/Field'
-import Switch from '@/components/ui/Switch'
 import Button from '@/components/ui/Button'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { inputClass } from '@/components/ui/formStyles'
 import { AliasField, ApiUrlField, ModelField } from './TaskFormFields'
 import PresetToolbar from './PresetToolbar'
-import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, isConnectionApi, isRemoteApi, type ModelConnection, type FieldErrors } from './taskConfig'
+import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, endpointOrigin, isConnectionApi, isRemoteApi, validateConnection, type ModelConnection, type FieldErrors } from './taskConfig'
 import type { ConnectionPreset } from './configStorage'
 
 interface Props {
@@ -17,12 +16,9 @@ interface Props {
   entries: ConnectionPreset[]
   selectedId: string
   errors: FieldErrors
-  rememberKey: boolean
-  onRememberKeyChange: (value: boolean) => void
   onChange: (patch: Partial<ModelConnection>) => void
   onLoad: (id: string) => void
   onSave: (name: string, asNew: boolean, rememberKey: boolean) => boolean
-  onDelete: () => void
   onReset: () => void
   onForgetKey: () => void
 }
@@ -32,47 +28,38 @@ export default function ModelConnectionEditor({
   entries,
   selectedId,
   errors,
-  rememberKey,
-  onRememberKeyChange,
   onChange,
   onLoad,
   onSave,
-  onDelete,
   onReset,
   onForgetKey,
 }: Props) {
   const { t } = useLocale()
   const selected = entries.find((entry) => entry.id === selectedId)
-  const [expanded, setExpanded] = useState(!selectedId)
+  const [expanded, setExpanded] = useState(() => Object.keys(validateConnection(connection)).length > 0)
   const hasErrors = Object.keys(errors).length > 0
   const showFields = expanded || hasErrors
   const [showKey, setShowKey] = useState(false)
-  const [pendingSave, setPendingSave] = useState<{ name: string; asNew: boolean } | null>(null)
   const [forgetOpen, setForgetOpen] = useState(false)
-  const dirty =
-    JSON.stringify({ ...connection, apiKey: rememberKey ? connection.apiKey : '' }) !==
-      JSON.stringify(selected?.value ?? DEFAULT_CONNECTION) || rememberKey !== (selected?.rememberKey ?? false)
+  const savedKey = selected?.value.apiKey
+  const canRememberKey = isRemoteApi(connection.api) && Boolean(connection.apiKey)
+  const remembersCurrentKey = selected?.value.api === connection.api &&
+    endpointOrigin(selected.value.url) === endpointOrigin(connection.url) && savedKey === connection.apiKey
+  const dirty = JSON.stringify({ ...connection, apiKey: savedKey ? connection.apiKey : '' }) !==
+    JSON.stringify(selected?.value ?? DEFAULT_CONNECTION)
 
-  function save(name: string, asNew: boolean): boolean {
-    if (rememberKey && connection.apiKey && !selected?.rememberKey) {
-      setPendingSave({ name, asNew })
-      return false
-    }
-    return onSave(name, asNew, rememberKey)
-  }
   function load(id: string) {
     onLoad(id)
     setShowKey(false)
   }
   function reset() {
     onReset()
-    onRememberKeyChange(false)
     setShowKey(false)
   }
 
   return (
     <Card>
-      <div className={`flex items-start gap-3 ${showFields ? 'mb-4' : ''}`}>
+      <div className="mb-3 flex items-start gap-3">
         <PlugZap size={20} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold">{t('tasks.library.connection')}</h2>
@@ -92,17 +79,18 @@ export default function ModelConnectionEditor({
           <ChevronDown size={14} className={showFields ? 'rotate-180' : ''} />
         </button>
       </div>
+      <PresetToolbar
+        label={t('tasks.library.connection')}
+        saveLabel={t('tasks.library.saveConnection')}
+        entries={entries}
+        selectedId={selectedId}
+        dirty={dirty}
+        onLoad={load}
+        onSave={onSave}
+        rememberKey={canRememberKey ? remembersCurrentKey : undefined}
+        onReset={reset}
+      />
       <div id="model-connection-fields" hidden={!showFields} onChangeCapture={() => setExpanded(true)}>
-        <PresetToolbar
-          label={t('tasks.library.connection')}
-          entries={entries}
-          selectedId={selectedId}
-          dirty={dirty}
-          onLoad={load}
-          onSave={save}
-          onDelete={onDelete}
-          onReset={reset}
-        />
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Field id="connection-api" name="api" labelKey="perf.task.apiType" hintKey="perf.task.apiHint">
             {(aria) => (
@@ -165,52 +153,15 @@ export default function ModelConnectionEditor({
           )}
           <AliasField id="connection-alias" value={connection.alias} onChange={(alias) => onChange({ alias })} />
         </div>
-        {connection.api === 'local' ? (
+        {connection.api === 'local' && (
           <p className="mt-3 text-sm text-[var(--text-muted)]">{t('tasks.library.localOnly')}</p>
-        ) : (
-          <div className="mt-4 border-t border-[var(--border)] pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Switch
-                id="connection-rememberKey"
-                aria-labelledby="connection-rememberKey-label"
-                checked={rememberKey}
-                onCheckedChange={onRememberKeyChange}
-              />
-              <label
-                id="connection-rememberKey-label"
-                htmlFor="connection-rememberKey"
-                className="text-xs text-[var(--text)]"
-              >
-                {t('tasks.library.rememberKey')}
-              </label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!connection.apiKey && !selected?.value.apiKey}
-                onClick={() => setForgetOpen(true)}
-              >
-                {t('tasks.library.forgetKey')}
-              </Button>
-            </div>
-            {rememberKey && (
-              <p className="mt-1 text-xs text-[var(--text-muted)]">{t('tasks.library.plaintextWarning')}</p>
-            )}
-          </div>
+        )}
+        {savedKey && (
+          <Button type="button" variant="ghost" size="sm" className="mt-3" onClick={() => setForgetOpen(true)}>
+            {t('tasks.library.forgetKey')}
+          </Button>
         )}
       </div>
-      <ConfirmDialog
-        open={Boolean(pendingSave)}
-        title={t('tasks.library.rememberKey')}
-        message={t('tasks.library.plaintextWarning')}
-        confirmLabel={t('tasks.library.confirm')}
-        cancelLabel={t('tasks.library.cancel')}
-        onCancel={() => setPendingSave(null)}
-        onConfirm={() => {
-          if (pendingSave) onSave(pendingSave.name, pendingSave.asNew, true)
-          setPendingSave(null)
-        }}
-      />
       <ConfirmDialog
         open={forgetOpen}
         title={t('tasks.library.forgetKey')}
@@ -221,7 +172,6 @@ export default function ModelConnectionEditor({
         onCancel={() => setForgetOpen(false)}
         onConfirm={() => {
           onForgetKey()
-          onRememberKeyChange(false)
           setShowKey(false)
           setForgetOpen(false)
         }}

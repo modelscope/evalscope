@@ -1,182 +1,123 @@
 import { useId, useState } from 'react'
-import { Bookmark, Save } from 'lucide-react'
+import { Save } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Button from '@/components/ui/Button'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import DismissibleDetails from '@/components/ui/DismissibleDetails'
 import { FORM_INPUT_CLASS } from '@/components/ui/formStyles'
 
-interface PresetToolbarProps {
+interface Props {
   label: string
+  saveLabel: string
   entries: { id: string; name: string }[]
   selectedId: string
   dirty: boolean
   onLoad: (id: string) => void
-  onSave: (name: string, asNew: boolean) => boolean
-  onDelete: () => void
+  onSave: (name: string, asNew: boolean, rememberKey: boolean) => boolean
   onReset: () => void
+  rememberKey?: boolean
 }
 
-/** Common preset actions; values and persistence stay with the workspace owner. */
-export default function PresetToolbar({
-  label,
-  entries,
-  selectedId,
-  dirty,
-  onLoad,
-  onSave,
-  onDelete,
-  onReset,
-}: PresetToolbarProps) {
+export default function PresetToolbar({ label, saveLabel, entries, selectedId, dirty, onLoad, onSave, onReset, rememberKey }: Props) {
   const { t } = useLocale()
   const id = useId()
   const selected = entries.find((entry) => entry.id === selectedId)
-  const [editedName, setEditedName] = useState<string | null>(null)
-  const [pending, setPending] = useState<{ action: () => void; danger: boolean } | null>(null)
-  const [nameError, setNameError] = useState(false)
-  const name = editedName ?? selected?.name ?? ''
+  const [pending, setPending] = useState<(() => void) | null>(null)
+  const [saving, setSaving] = useState<{ name: string; asNew: boolean; rememberKey: boolean } | null>(null)
 
-  function save(asNew: boolean) {
-    if (!name.trim()) {
-      setNameError(true)
-      return
-    }
-    if (onSave(name.trim(), asNew)) {
-      setEditedName(null)
-      setNameError(false)
-    }
-  }
   function replace(action: () => void) {
-    if (dirty) setPending({ action, danger: false })
+    if (dirty) setPending(() => action)
     else action()
-  }
-  function reset() {
-    onReset()
-    setEditedName(null)
-    setNameError(false)
   }
 
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,0.6fr)] rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] p-3"
-    >
-      <div className="flex items-center justify-between gap-2 text-xs sm:col-span-2 text-[var(--text-muted)]">
-        <label htmlFor={`${id}-select`} className="flex items-center gap-1.5">
-          <Bookmark size={13} />
-          {label}
-        </label>
-        <span role="status">{dirty ? t('tasks.library.unsaved') : t('tasks.library.ready')}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          id={`${id}-select`}
-          value={selectedId}
-          className={`${FORM_INPUT_CLASS} !w-auto min-w-[10rem] flex-1 basis-full sm:basis-auto`}
-          onChange={(event) => {
-            const next = event.target.value
-            replace(() => {
-              onLoad(next)
-              setEditedName(null)
-              setNameError(false)
-            })
-          }}
-        >
-          <option value="">{t('tasks.library.draft')}</option>
-          {entries.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.name}
-            </option>
-          ))}
-        </select>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={!selected}
-          onClick={() =>
-            replace(() => {
-              onLoad(selectedId)
-              setEditedName(null)
-              setNameError(false)
-            })
-          }
-        >
-          {t('tasks.library.load')}
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => save(false)}>
-          <Save size={13} />
-          {t('tasks.library.save')}
-        </Button>
-        <DismissibleDetails className="relative">
-          <summary className="coarse-target cursor-pointer rounded-[var(--radius-sm)] px-2 py-2 text-xs text-[var(--text-muted)]">
-            {t('tasks.library.actions')}
-          </summary>
-          <div className="absolute right-0 top-full z-30 flex w-44 flex-col gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)]">
-            <Button type="button" variant="ghost" size="sm" onClick={() => save(true)}>
-              {t('tasks.library.saveAs')}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => replace(reset)}>
-              {t('tasks.library.reset')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={!selected}
-              onClick={() => setPending({ action: reset, danger: false })}
-            >
-              {t('tasks.library.new')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={!selected}
-              onClick={() => setPending({ action: onDelete, danger: true })}
-            >
-              {t('tasks.library.delete')}
-            </Button>
-          </div>
-        </DismissibleDetails>
-      </div>
-      <div>
-        <label htmlFor={`${id}-name`} className="sr-only">
-          {t('tasks.library.name', { kind: label })}
-        </label>
-        <input
-          id={`${id}-name`}
-          value={name}
-          maxLength={120}
-          placeholder={t('tasks.library.name', { kind: label })}
-          className={FORM_INPUT_CLASS}
-          aria-invalid={nameError}
-          aria-describedby={nameError ? `${id}-error` : undefined}
-          onChange={(event) => {
-            setEditedName(event.target.value)
-            setNameError(false)
-          }}
-        />
-        {nameError && (
-          <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-[var(--danger)]">
-            {t('form.validation.required')}
-          </p>
-        )}
-      </div>
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+      <label htmlFor={id} className="sr-only">{label}</label>
+      <select
+        id={id}
+        value={selectedId}
+        className={`${FORM_INPUT_CLASS} !w-auto min-w-0 max-w-full text-sm`}
+        onChange={(event) => {
+          const next = event.target.value
+          replace(() => onLoad(next))
+        }}
+      >
+        <option value="" disabled>{label}</option>
+        {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+      </select>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setSaving({ name: selected?.name ?? '', asNew: !selected, rememberKey: Boolean(selected && rememberKey) })}
+      >
+        <Save size={14} /> {saveLabel}
+      </Button>
+      <DismissibleDetails className="relative">
+        <summary aria-label={`${label} · ${t('tasks.library.actions')}`} className="coarse-target cursor-pointer px-2 py-2 text-xs text-[var(--text-muted)]">
+          {t('tasks.library.actions')}
+        </summary>
+        <div className="absolute z-30 w-48 rounded border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)]">
+          {selected && (
+            <>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSaving({ name: '', asNew: true, rememberKey: false })}>{t('tasks.library.saveAs')}</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={!dirty} onClick={() => replace(() => onLoad(selectedId))}>{t('tasks.library.restoreSaved')}</Button>
+            </>
+          )}
+          <Button type="button" variant="ghost" size="sm" onClick={() => replace(onReset)}>{t('tasks.library.reset')}</Button>
+        </div>
+      </DismissibleDetails>
       <ConfirmDialog
         open={Boolean(pending)}
-        title={t(pending?.danger ? 'tasks.library.delete' : 'tasks.library.replace')}
-        message={t(pending?.danger ? 'tasks.library.deleteHint' : 'tasks.library.replaceHint')}
-        danger={pending?.danger}
+        title={t('tasks.library.replace')}
+        message={t('tasks.library.replaceHint')}
         confirmLabel={t('tasks.library.confirm')}
         cancelLabel={t('tasks.library.cancel')}
         onCancel={() => setPending(null)}
         onConfirm={() => {
-          pending?.action()
+          pending?.()
           setPending(null)
         }}
       />
+      <ConfirmDialog
+        open={Boolean(saving)}
+        title={saveLabel}
+        confirmLabel={t('tasks.library.save')}
+        cancelLabel={t('tasks.library.cancel')}
+        confirmDisabled={!saving?.name.trim()}
+        onCancel={() => setSaving(null)}
+        onConfirm={() => {
+          if (saving?.name.trim()) {
+            onSave(saving.name.trim(), saving.asNew, saving.rememberKey)
+            setSaving(null)
+          }
+        }}
+      >
+        <label htmlFor={`${id}-name`} className="mb-1 block text-sm">{t('tasks.library.name', { kind: label })}</label>
+        <input
+          id={`${id}-name`}
+          value={saving?.name ?? ''}
+          maxLength={120}
+          className={FORM_INPUT_CLASS}
+          onChange={(event) => setSaving((previous) => previous && { ...previous, name: event.target.value })}
+        />
+        {rememberKey !== undefined && (
+          <div className="mt-3 space-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                aria-describedby={saving?.rememberKey ? `${id}-key-warning` : undefined}
+                checked={Boolean(saving?.rememberKey)}
+                onChange={(event) => setSaving((previous) => previous && { ...previous, rememberKey: event.target.checked })}
+              />
+              {t('tasks.library.rememberKey')}
+            </label>
+            {saving?.rememberKey && (
+              <p id={`${id}-key-warning`} className="text-xs text-[var(--text-muted)]">{t('tasks.library.plaintextWarning')}</p>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   )
 }
