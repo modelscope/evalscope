@@ -37,7 +37,7 @@ SimpleQA is a benchmark by OpenAI designed to evaluate language models' ability 
 | **Dataset ID** | [evalscope/SimpleQA](https://modelscope.cn/datasets/evalscope/SimpleQA/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `QA` |
-| **Metrics** | `is_correct`, `is_incorrect`, `is_not_attempted` |
+| **Metrics** | `is_correct`, `is_incorrect`, `is_not_attempted`, `accuracy_given_attempted`, `f1` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `test` |
 
