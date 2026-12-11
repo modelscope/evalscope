@@ -41,6 +41,21 @@ def test_facts_are_offline_and_preserve_source_scores(make_run: Callable, monkey
     assert load_diagnosis(str(root), 'm', 'demo')[0] == 'ready'
 
 
+def test_non_ascii_report_survives_diagnosis(make_run: Callable) -> None:
+    root = make_run()
+    path = root / 'reports/m/demo.json'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    data['dataset_description'] = '中文数据集 — café'
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+
+    [report] = diagnose_run(str(root), config())
+
+    persisted = json.loads(path.read_text(encoding='utf-8'))
+    assert persisted['dataset_description'] == '中文数据集 — café'
+    assert persisted['analysis'] == render_markdown(report)
+    assert load_diagnosis(str(root), 'm', 'demo')[0] == 'ready'
+
+
 def test_nested_runs_are_not_silently_dropped(make_run: Callable) -> None:
     root = make_run('parent/a/b/c/d/run')
     reports = diagnose_run(str(root.parents[4]), config())
