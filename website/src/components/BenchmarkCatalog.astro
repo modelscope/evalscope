@@ -256,7 +256,7 @@ const labels =
     const requestedCategory = params.get('category') ?? 'All';
     let category = validCategories.has(requestedCategory) ? requestedCategory : 'All';
     const tags = new Set((params.get('tags') ?? '').split(',').filter((tag) => validTags.has(tag)));
-    let term = params.get('q') ?? '';
+    let term = params.get('q') ?? search.value;
     const pageSize = Number(root.dataset.pageSize);
     let shown = pageSize;
     const entries = [...list.querySelectorAll<HTMLElement>('[data-item]')].map((element) => ({
