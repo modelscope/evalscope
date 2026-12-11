@@ -5,6 +5,8 @@ import Card from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
 
 interface TaskFormShellProps {
+  /** A form ID lets the Tasks page provide its own submit button. */
+  formId?: string
   onSubmit: (event: React.SyntheticEvent<HTMLFormElement>) => void
   /** Always-visible fields, laid out in a 1/2-column responsive grid. */
   children: ReactNode
@@ -33,6 +35,7 @@ interface TaskFormShellProps {
  * built-in, unlocalized bubbles.
  */
 export default function TaskFormShell({
+  formId,
   onSubmit,
   children,
   moreParams,
@@ -45,7 +48,7 @@ export default function TaskFormShell({
   toolbar,
 }: TaskFormShellProps) {
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form id={formId} onSubmit={onSubmit} className="space-y-4" noValidate>
       {toolbar}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{children}</div>
 
@@ -76,9 +79,11 @@ export default function TaskFormShell({
         </>
       )}
 
-      <Button type="submit" variant="primary" disabled={disabled} className="btn-glow">
-        {submitLabel}
-      </Button>
+      {!formId && (
+        <Button type="submit" variant="primary" disabled={disabled} className="btn-glow">
+          {submitLabel}
+        </Button>
+      )}
     </form>
   )
 }

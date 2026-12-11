@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Field from '@/components/ui/Field'
-import { FORM_INPUT_CLASS, inputClass } from '@/components/ui/formStyles'
+import { inputClass } from '@/components/ui/formStyles'
 import { buildPerfPayload, validatePerfDraft, type PerfDraft } from '@/components/tasks/taskConfig'
 import TaskFormShell from '@/components/tasks/TaskFormShell'
 import { useTaskForm } from '@/components/tasks/useTaskForm'
 
 interface Props {
+  formId?: string
   onSubmit: (config: Record<string, unknown>) => void
   disabled?: boolean
   draft: PerfDraft
@@ -15,75 +16,85 @@ interface Props {
   onValidateConnection: () => Record<string, string>
 }
 
-/** Stable field ids, reused as label/error association targets and focus targets. */
-const IDS = {
-  parallel: 'perf-parallel',
-  number: 'perf-number',
-  rate: 'perf-rate',
-  maxTokens: 'perf-maxTokens',
-  minTokens: 'perf-minTokens',
-  dataset: 'perf-dataset',
-  maxPromptLen: 'perf-maxPromptLen',
-  minPromptLen: 'perf-minPromptLen',
-  tokenizerPath: 'perf-tokenizerPath',
-} as const
-
-/** DOM order of focusable fields, drives first-invalid focus on submit. */
-const DOM_ORDER: string[] = [
-  'connection-model',
-  'connection-url',
-  IDS.parallel,
-  IDS.number,
-  IDS.rate,
-  IDS.maxTokens,
-  IDS.minTokens,
-  IDS.dataset,
-  IDS.maxPromptLen,
-  IDS.minPromptLen,
-  IDS.tokenizerPath,
+const ADVANCED = ['rate', 'minTokens', 'maxPromptLen', 'minPromptLen'] as const
+const FORM_NAMES: Record<keyof PerfDraft, string> = {
+  dataset: 'dataset',
+  parallel: 'parallel',
+  number: 'number',
+  maxTokens: 'max_tokens',
+  tokenizerPath: 'tokenizer_path',
+  rate: 'rate',
+  minTokens: 'min_tokens',
+  maxPromptLen: 'max_prompt_length',
+  minPromptLen: 'min_prompt_length',
+}
+const FIELD_LABELS: Record<keyof PerfDraft, string> = {
+  dataset: 'perf.task.dataset',
+  parallel: 'perf.task.parallel',
+  number: 'perf.task.number',
+  maxTokens: 'perf.task.maxTokens',
+  tokenizerPath: 'perf.task.tokenizerPath',
+  rate: 'perf.task.rate',
+  minTokens: 'perf.task.minTokens',
+  maxPromptLen: 'perf.task.maxPromptLen',
+  minPromptLen: 'perf.task.minPromptLen',
+}
+const ADVANCED_IDS = ADVANCED.map((key) => `perf-${key}`)
+const DOM_ORDER = [
+  'connection-model', 'connection-url',
+  'perf-dataset', 'perf-tokenizerPath', 'perf-parallel', 'perf-number', 'perf-maxTokens',
+  ...ADVANCED_IDS,
 ]
 
-/** Fields that live inside the collapsible "More Parameters" section. */
-const MORE_PARAMS_IDS: string[] = [IDS.tokenizerPath]
-
-export default function PerfConfigForm({ onSubmit, disabled, draft, onChange, toolbar, onValidateConnection }: Props) {
+export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onChange, toolbar, onValidateConnection }: Props) {
   const { t } = useLocale()
-  const { parallel, number, rate, maxTokens, minTokens, dataset, maxPromptLen, minPromptLen, tokenizerPath } = draft
-  const changeField = <K extends keyof PerfDraft>(field: K, value: PerfDraft[K]) => {
-    onChange({ ...draft, [field]: value })
-    clearErr(`perf-${field}`)
-  }
-  const setParallel = (value: string) => changeField('parallel', value)
-  const setNumber = (value: string) => changeField('number', value)
-  const setRate = (value: string) => changeField('rate', value)
-  const setMaxTokens = (value: string) => changeField('maxTokens', value)
-  const setMinTokens = (value: string) => changeField('minTokens', value)
-  const setDataset = (value: string) => changeField('dataset', value)
-  const setMaxPromptLen = (value: string) => changeField('maxPromptLen', value)
-  const setMinPromptLen = (value: string) => changeField('minPromptLen', value)
-  const setTokenizerPath = (value: string) => changeField('tokenizerPath', value)
-
-  const {
-    errorFor: errMsg,
-    clearError: clearErr,
-    showMore,
-    toggleMore,
-    submitHandler,
-  } = useTaskForm({
+  const random = draft.dataset.trim() === 'random'
+  const { errorFor, clearError, showMore, toggleMore, submitHandler } = useTaskForm({
     domOrder: DOM_ORDER,
-    moreParamsIds: MORE_PARAMS_IDS,
+    moreParamsIds: random ? ADVANCED_IDS : [...ADVANCED_IDS, 'perf-tokenizerPath'],
     values: Object.fromEntries(Object.entries(draft).map(([field, value]) => [`perf-${field}`, value])),
   })
+
+  function field(key: keyof PerfDraft, options: { placeholder?: string; type?: 'text' | 'number'; min?: number } = {}) {
+    const id = `perf-${key}`
+    const error = errorFor(id)
+    return (
+      <Field
+        id={id}
+        name={FORM_NAMES[key]}
+        labelKey={FIELD_LABELS[key]}
+        hintKey={key === 'rate' ? 'perf.task.rateHint' : undefined}
+        required={key === 'tokenizerPath' && random}
+        error={error}
+      >
+        {(aria) => (
+          <input
+            {...aria}
+            {...options}
+            step={key === 'rate' ? 'any' : undefined}
+            inputMode={key === 'parallel' || key === 'number' ? 'numeric' : undefined}
+            value={draft[key]}
+            onChange={(event) => {
+              onChange({ ...draft, [key]: event.target.value })
+              clearError(id)
+            }}
+            className={inputClass(error)}
+          />
+        )}
+      </Field>
+    )
+  }
 
   const validate = () => ({
     ...onValidateConnection(),
     ...Object.fromEntries(Object.entries(validatePerfDraft(draft)).map(([field, error]) => [`perf-${field}`, error])),
   })
-  const buildConfig = () => onSubmit(buildPerfPayload(draft))
+  const tokenizer = field('tokenizerPath', { placeholder: '/path/to/tokenizer' })
 
   return (
     <TaskFormShell
-      onSubmit={submitHandler(validate, buildConfig)}
+      formId={formId}
+      onSubmit={submitHandler(validate, () => onSubmit(buildPerfPayload(draft)))}
       moreParamsColumns={2}
       moreParamsLabel={t('perf.task.moreParams')}
       showMore={showMore}
@@ -92,164 +103,20 @@ export default function PerfConfigForm({ onSubmit, disabled, draft, onChange, to
       disabled={disabled}
       toolbar={toolbar}
       moreParams={
-        <Field
-          id={IDS.tokenizerPath}
-          name="tokenizer_path"
-          labelKey="perf.task.tokenizerPath"
-          error={errMsg(IDS.tokenizerPath)}
-        >
-          {(aria) => (
-            <input
-              {...aria}
-              type="text"
-              value={tokenizerPath}
-              onChange={(e) => {
-                setTokenizerPath(e.target.value)
-                clearErr(IDS.tokenizerPath)
-              }}
-              className={FORM_INPUT_CLASS}
-              placeholder="/path/to/tokenizer"
-            />
-          )}
-        </Field>
+        <>
+          {field('rate', { type: 'number' })}
+          {field('minTokens', { type: 'number', min: 0 })}
+          {field('maxPromptLen', { type: 'number', min: 0 })}
+          {field('minPromptLen', { type: 'number', min: 0 })}
+          {!random && tokenizer}
+        </>
       }
     >
-      <Field id={IDS.parallel} name="parallel" labelKey="perf.task.parallel" error={errMsg(IDS.parallel)}>
-        {(aria) => (
-          <input
-            {...aria}
-            type="text"
-            inputMode="numeric"
-            value={parallel}
-            onChange={(e) => {
-              setParallel(e.target.value)
-              clearErr(IDS.parallel)
-            }}
-            className={inputClass(errMsg(IDS.parallel))}
-            placeholder="1, 4, 8"
-          />
-        )}
-      </Field>
-
-      <Field id={IDS.number} name="number" labelKey="perf.task.number" error={errMsg(IDS.number)}>
-        {(aria) => (
-          <input
-            {...aria}
-            type="text"
-            inputMode="numeric"
-            value={number}
-            onChange={(e) => {
-              setNumber(e.target.value)
-              clearErr(IDS.number)
-            }}
-            className={inputClass(errMsg(IDS.number))}
-            placeholder="10, 100"
-          />
-        )}
-      </Field>
-
-      <Field id={IDS.rate} name="rate" labelKey="perf.task.rate" error={errMsg(IDS.rate)} hintKey="perf.task.rateHint">
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            step="any"
-            value={rate}
-            onChange={(e) => {
-              setRate(e.target.value)
-              clearErr(IDS.rate)
-            }}
-            className={inputClass(errMsg(IDS.rate))}
-          />
-        )}
-      </Field>
-
-      <Field id={IDS.maxTokens} name="max_tokens" labelKey="perf.task.maxTokens" error={errMsg(IDS.maxTokens)}>
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            min={1}
-            value={maxTokens}
-            onChange={(e) => {
-              setMaxTokens(e.target.value)
-              clearErr(IDS.maxTokens)
-            }}
-            className={inputClass(errMsg(IDS.maxTokens))}
-          />
-        )}
-      </Field>
-
-      <Field id={IDS.minTokens} name="min_tokens" labelKey="perf.task.minTokens" error={errMsg(IDS.minTokens)}>
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            min={0}
-            value={minTokens}
-            onChange={(e) => {
-              setMinTokens(e.target.value)
-              clearErr(IDS.minTokens)
-            }}
-            className={inputClass(errMsg(IDS.minTokens))}
-          />
-        )}
-      </Field>
-
-      <Field id={IDS.dataset} name="dataset" labelKey="perf.task.dataset">
-        {(aria) => (
-          <input
-            {...aria}
-            type="text"
-            value={dataset}
-            onChange={(e) => setDataset(e.target.value)}
-            className={FORM_INPUT_CLASS}
-            placeholder="openqa"
-          />
-        )}
-      </Field>
-
-      <Field
-        id={IDS.maxPromptLen}
-        name="max_prompt_length"
-        labelKey="perf.task.maxPromptLen"
-        error={errMsg(IDS.maxPromptLen)}
-      >
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            min={0}
-            value={maxPromptLen}
-            onChange={(e) => {
-              setMaxPromptLen(e.target.value)
-              clearErr(IDS.maxPromptLen)
-            }}
-            className={inputClass(errMsg(IDS.maxPromptLen))}
-          />
-        )}
-      </Field>
-
-      <Field
-        id={IDS.minPromptLen}
-        name="min_prompt_length"
-        labelKey="perf.task.minPromptLen"
-        error={errMsg(IDS.minPromptLen)}
-      >
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            min={0}
-            value={minPromptLen}
-            onChange={(e) => {
-              setMinPromptLen(e.target.value)
-              clearErr(IDS.minPromptLen)
-            }}
-            className={inputClass(errMsg(IDS.minPromptLen))}
-          />
-        )}
-      </Field>
+      {field('dataset', { placeholder: 'openqa' })}
+      {random && tokenizer}
+      {field('parallel', { placeholder: '1, 4, 8' })}
+      {field('number', { placeholder: '10, 100' })}
+      {field('maxTokens', { type: 'number', min: 1 })}
     </TaskFormShell>
   )
 }

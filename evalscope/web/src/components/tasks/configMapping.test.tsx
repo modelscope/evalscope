@@ -246,6 +246,7 @@ describe('Evaluation form → TaskConfig payload', () => {
 describe('Performance form → Arguments payload', () => {
   it('maps every remote field and trims optional text', () => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('connection-apiKey', 'fake-key')
     change('connection-alias', ' server-A ')
     change('perf-parallel', '1, 2')
@@ -256,7 +257,6 @@ describe('Performance form → Arguments payload', () => {
     change('perf-dataset', ' openqa ')
     change('perf-maxPromptLen', '100')
     change('perf-minPromptLen', '0')
-    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-tokenizerPath', ' /tmp/tokenizer ')
     submitPerf()
     expect(submit).toHaveBeenCalledWith({
@@ -299,12 +299,14 @@ describe('Performance form → Arguments payload', () => {
   })
   it.each(['', '-1', '.1', '2.5'])('accepts supported rate %j', (value) => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-rate', value)
     submitPerf()
     expect(submit).toHaveBeenCalledOnce()
   })
   it.each(['0', '-2'])('rejects unsafe rate %j', (value) => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-rate', value)
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
@@ -317,12 +319,14 @@ describe('Performance form → Arguments payload', () => {
   })
   it.each(['perf-maxTokens', 'perf-minTokens', 'perf-maxPromptLen', 'perf-minPromptLen'])('rejects fractional integer %s', (id) => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change(id, '1.5')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
   it('rejects inverted token and prompt-length ranges', () => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-maxTokens', '8'); change('perf-minTokens', '10')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
@@ -333,6 +337,7 @@ describe('Performance form → Arguments payload', () => {
   })
   it('checks minimums against backend defaults when maximums are blank', () => {
     const submit = perfForm()
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-maxTokens', '')
     change('perf-minTokens', '3000')
     submitPerf()
@@ -348,6 +353,6 @@ describe('Performance form → Arguments payload', () => {
     change('perf-dataset', 'random')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Tokenizer Path')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Tokenizer Path/)).toHaveAttribute('aria-invalid', 'true')
   })
 })

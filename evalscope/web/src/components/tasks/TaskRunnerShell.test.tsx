@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import type { ActiveTaskInfo, EvalInvokeResponse } from '@/api/types'
+import type { ActiveTaskInfo } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { DomainError } from '@/api/errors'
 import TaskRunnerShell from './TaskRunnerShell'
+import TaskRunMonitor from './TaskRunMonitor'
 
 vi.mock('@/api/tasks', () => ({ getTask: vi.fn() }))
 import { getTask } from '@/api/tasks'
@@ -20,32 +21,26 @@ function Form({ onSubmit, disabled }: { onSubmit: (config: Record<string, unknow
   const [draft, setDraft] = useState('')
   return <><input aria-label="Draft" value={draft} onChange={(e) => setDraft(e.target.value)} /><button disabled={disabled} onClick={() => onSubmit({ model: draft })}>Submit</button></>
 }
-function Runner(props: Partial<ComponentProps<typeof TaskRunnerShell>> = {}) {
-  const [taskId, setTaskId] = useState<string | null>(props.selectedTaskId ?? null)
+function Runner({ selectedTaskId, ...props }: Partial<ComponentProps<typeof TaskRunMonitor>> & { selectedTaskId?: string }) {
+  const [taskId, setTaskId] = useState<string | null>(selectedTaskId ?? null)
   return <LocaleProvider><MemoryRouter>
     <button onClick={() => setTaskId('eval_A')}>View A</button><button onClick={() => setTaskId('eval_B')}>View B</button>
-    <TaskRunnerShell idPrefix="eval" title="Evaluation" configTitle="Configuration" statusTitle="Status" readyLabel="Ready"
-      selectedTaskId={taskId} onSelect={setTaskId} submitTask={vi.fn().mockImplementation(() => new Promise(() => {}))}
-      stopTask={vi.fn().mockResolvedValue({})} getLog={vi.fn().mockResolvedValue(LOG)} renderForm={(form) => <Form {...form} />} {...props} />
+    {taskId && <TaskRunMonitor key={taskId} taskId={taskId}
+      stopTask={vi.fn().mockResolvedValue({})} getLog={vi.fn().mockResolvedValue(LOG)} {...props} />}
   </MemoryRouter></LocaleProvider>
 }
 async function click(name: string) { await act(async () => { fireEvent.click(screen.getByRole('button', { name })) }) }
 
- describe('TaskRunnerShell and selected task monitor', () => {
-  it('keeps the form draft and task identity when monitoring another task', async () => {
+describe('selected task monitor', () => {
+  it('uses the selected task identity', async () => {
     render(<Runner />)
-    fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'my draft' } })
     await click('View A')
-    expect(screen.getByRole('heading', { name: 'Viewing task: server-A' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'server-A' })).toBeInTheDocument()
     expect(screen.getByText('Running 10%')).toBeInTheDocument()
     expect(screen.getByText('ID: eval_A')).toBeInTheDocument()
     expect(screen.getByText(/Endpoint: host:8000/)).toBeInTheDocument()
     await click('View B')
-    expect(screen.getByLabelText('Draft')).toHaveValue('my draft')
     expect(screen.getByText('ID: eval_B')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
-    expect(sessionStorage.getItem('evalscope-active-task-eval')).toBe('eval_B')
-    expect(sessionStorage.length).toBe(1)
   })
   it('keeps clipboard feedback specific to the copied field and formats the start time', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -57,7 +52,7 @@ async function click(name: string) { await act(async () => { fireEvent.click(scr
       await click('Copy: host:8000')
       expect(writeText).toHaveBeenCalledWith('host:8000')
       expect(screen.getByRole('button', { name: 'Copy: host:8000' })).toHaveTextContent('Copied')
-      expect(screen.getByRole('button', { name: 'Copy: eval_A' })).toHaveTextContent(/^Copy$/)
+      expect(screen.getByLabelText('Copy: eval_A')).toHaveTextContent(/^Copy$/)
       expect(screen.getByText('2026-10-22 16:31:00')).toBeInTheDocument()
     } finally { vi.unstubAllGlobals() }
   })
@@ -93,28 +88,22 @@ async function click(name: string) { await act(async () => { fireEvent.click(scr
     let status!: (value: ActiveTaskInfo) => void
     let log!: (value: typeof LOG) => void
     let stop!: () => void
-    vi.mocked(getTask).mockImplementationOnce(() => new Promise((resolve) => { status = resolve }))
+    vi.mocked(getTask).mockResolvedValueOnce(TASK).mockImplementationOnce(() => new Promise((resolve) => { status = resolve }))
     const getLog = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { log = resolve })).mockResolvedValue(LOG)
     render(<Runner getLog={getLog} stopTask={vi.fn().mockImplementation(() => new Promise<void>((resolve) => { stop = resolve }))} />)
-    await click('View A'); await click('Stop'); await click('View B')
+    await click('View A'); await click('Stop')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    await click('View B')
     await act(async () => { status({ ...TASK, status: 'completed' }); log({ ...LOG, text: 'Old log' }); stop() })
     expect(screen.getByText('ID: eval_B')).toBeInTheDocument()
     expect(screen.getByText('Running 10%')).toBeInTheDocument()
     expect(screen.queryByText('Stopped')).not.toBeInTheDocument()
     expect(screen.queryByText('Old log')).not.toBeInTheDocument()
   })
-  it('does not let a late invoke result replace the selected task', async () => {
-    let finish!: (value: EvalInvokeResponse) => void
-    render(<Runner submitTask={vi.fn().mockImplementation(() => new Promise((resolve) => { finish = resolve }))} />)
-    await click('Submit'); await click('View B')
-    await act(async () => { finish({ task_id: 'eval_1782864000000', status: 'completed' }) })
-    expect(screen.getByText('ID: eval_B')).toBeInTheDocument()
-    expect(screen.getByText('Running 10%')).toBeInTheDocument()
-  })
   it('does not mark a 100 percent active task as completed', async () => {
     vi.mocked(getTask).mockResolvedValue({ ...TASK, percent: 100, status: 'finalizing' })
     render(<Runner />); await click('View A')
-    expect(screen.getByText('Finalizing report')).toBeInTheDocument()
+    expect(screen.getByText('Finalizing report 100%')).toBeInTheDocument()
     expect(screen.queryByText('Completed')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
   })
@@ -123,12 +112,11 @@ async function click(name: string) { await act(async () => { fireEvent.click(scr
     render(<Runner />); await click('View A')
     expect(screen.getByText('Preparing')).toBeInTheDocument()
     expect(screen.queryByText(/0%/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
-  it.each(['completed', 'error', 'unknown'] as const)('restores authoritative %s without invoking again', async (status) => {
-    const submitTask = vi.fn()
+  it.each(['completed', 'error', 'unknown'] as const)('restores authoritative %s', async (status) => {
     vi.mocked(getTask).mockResolvedValue({ ...TASK, status, report_url: status === 'completed' ? '/reports/run/model' : null })
-    await act(async () => { render(<Runner selectedTaskId="eval_A" submitTask={submitTask} />) })
-    expect(submitTask).not.toHaveBeenCalled()
+    await act(async () => { render(<Runner selectedTaskId="eval_A" />) })
     if (status === 'completed') expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/reports/run/model')
     if (status === 'error') expect(screen.getByText('Task failed. See the task log for details.')).toBeInTheDocument()
     if (status === 'unknown') expect(screen.getByText('Running state unknown')).toBeInTheDocument()
@@ -158,21 +146,29 @@ async function click(name: string) { await act(async () => { fireEvent.click(scr
 
 it('shows a rejected submission as failed with the server validation reason', async () => {
   vi.mocked(getTask).mockRejectedValue(new DomainError('http-4xx', 'Task not found', 404))
-  render(<Runner submitTask={vi.fn().mockRejectedValue(new DomainError('http-4xx', 'Dataset is not registered', 400))} />)
-  await click('Submit')
+  render(<Runner selectedTaskId="eval_A" submissionRejected submissionError="Dataset is not registered" />)
   expect(screen.getByText('Dataset is not registered')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
-  expect(sessionStorage.getItem('evalscope-active-task-eval')).toBeNull()
   const calls = vi.mocked(getTask).mock.calls.length
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(getTask).toHaveBeenCalledTimes(calls)
 })
 
 it('keeps monitoring when the submit transport outcome is uncertain', async () => {
-  render(<Runner submitTask={vi.fn().mockRejectedValue(new DomainError('network', 'Disconnected'))} />)
-  await click('Submit')
+  render(<Runner selectedTaskId="eval_A" submissionError="Submission could not be confirmed" />)
+  await act(async () => {})
   expect(screen.getByText(/Submission could not be confirmed/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+})
+
+it('submits only once while the same create action is pending', async () => {
+  let finish!: () => void
+  const submit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+  render(<TaskRunnerShell configTitle="Configuration" onSubmit={submit} renderForm={(onSubmit) => <Form onSubmit={onSubmit} disabled={false} />} />)
+  await click('Submit')
+  await click('Submit')
+  expect(submit).toHaveBeenCalledTimes(1)
+  await act(async () => { finish() })
 })
 
 it('drains every log page when restoring a finished task', async () => {

@@ -33,7 +33,7 @@ interface FormCase {
   /** Fields that must be filled for submission to be attempted. */
   fillRequired: () => void
   /** A field that lives inside the "More Parameters" disclosure. */
-  hiddenFieldLabel: string
+  hiddenFieldLabel: string | RegExp
   /** A visible numeric field, and a value outside its constraints. */
   visibleInvalid: { label: RegExp; value: string }
   /** Label of the field expected to be reported first when everything is blank. */
@@ -63,9 +63,8 @@ const CASES: FormCase[] = [
       fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'qwen-plus' } })
       fireEvent.change(screen.getByRole('textbox', { name: /API URL/ }), { target: { value: 'http://localhost:8000/v1' } })
     },
-    // The tokenizer path is the only field behind the perf disclosure.
-    hiddenFieldLabel: 'Tokenizer Path',
-    visibleInvalid: { label: /Rate Limit/, value: '0' },
+    hiddenFieldLabel: 'Rate Limit (req/s)',
+    visibleInvalid: { label: /Max Tokens/, value: '0' },
     firstRequiredLabel: /Model Name/,
   },
 ]

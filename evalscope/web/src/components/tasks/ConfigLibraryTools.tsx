@@ -5,15 +5,26 @@ import Button from '@/components/ui/Button'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import DismissibleDetails from '@/components/ui/DismissibleDetails'
 import { exportLibrary, MAX_IMPORT_BYTES, parseImport, type ConfigLibrary } from './configStorage'
+import { FORM_INPUT_CLASS } from '@/components/ui/formStyles'
 import Switch from '@/components/ui/Switch'
 
 interface Props {
+  menuGroup: string
   library: ConfigLibrary
   onImport: (library: ConfigLibrary) => boolean
   onClear: () => void
+  onUpdatePreset: (collection: Collection, id: string, name: string | null) => boolean
 }
 
-export default function ConfigLibraryTools({ library, onImport, onClear }: Props) {
+const COLLECTIONS = ['connections', 'evalTemplates', 'perfTemplates'] as const
+type Collection = typeof COLLECTIONS[number]
+const LABELS: Record<Collection, string> = {
+  connections: 'tasks.library.connection',
+  evalTemplates: 'tasks.library.evalTemplate',
+  perfTemplates: 'tasks.library.perfTemplate',
+}
+
+export default function ConfigLibraryTools({ menuGroup, library, onImport, onClear, onUpdatePreset }: Props) {
   const { t } = useLocale()
   const fileRef = useRef<HTMLInputElement>(null)
   const [incoming, setIncoming] = useState<ConfigLibrary | null>(null)
@@ -21,6 +32,12 @@ export default function ConfigLibraryTools({ library, onImport, onClear }: Props
   const [includeKeys, setIncludeKeys] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [editing, setEditing] = useState<{ name: string; remove: boolean } | null>(null)
+  const entries = COLLECTIONS.flatMap((collection) => library[collection].map((entry) => ({
+    collection, id: entry.id, name: entry.name, key: `${collection}:${entry.id}`,
+  })))
+  const preset = entries.find((entry) => entry.key === selected)
 
   async function importFile(file?: File) {
     if (!file) return
@@ -54,50 +71,89 @@ export default function ConfigLibraryTools({ library, onImport, onClear }: Props
   const hasKeys = incoming?.connections.some((entry) => Boolean(entry.value.apiKey))
 
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          aria-label={t('tasks.library.import')}
-          onChange={(event) => {
-            void importFile(event.target.files?.[0])
-          }}
-        />
-        <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-          <Upload size={14} />
-          {t('tasks.library.import')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setIncludeKeys(false)
-            setExportOpen(true)
-          }}
-        >
-          <Download size={14} />
-          {t('tasks.library.export')}
-        </Button>
-        <DismissibleDetails className="relative">
-          <summary className="coarse-target cursor-pointer rounded-[var(--radius-sm)] px-2 py-2 text-xs">
-            {t('tasks.library.actions')}
-          </summary>
-          <div className="absolute right-0 z-30 w-48 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)]">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setClearOpen(true)}>
-              {t('tasks.library.clear')}
-            </Button>
-          </div>
-        </DismissibleDetails>
+    <DismissibleDetails name={menuGroup}>
+      <summary className="coarse-target cursor-pointer rounded border border-[var(--border)] px-3 py-2 text-sm">
+        {t('tasks.library.manage')}
+      </summary>
+      <div className="absolute right-0 top-full z-30 mt-2 max-h-[65dvh] w-full max-w-[23rem] space-y-3 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-[var(--shadow)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={t('tasks.library.savedPreset')}
+            className={FORM_INPUT_CLASS}
+            value={preset?.key ?? ''}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            <option value="" disabled>{t('tasks.library.savedPreset')}</option>
+            {COLLECTIONS.map((collection) => (
+              <optgroup key={collection} label={t(LABELS[collection])}>
+                {entries.filter((entry) => entry.collection === collection).map((entry) => (
+                  <option key={entry.key} value={entry.key}>{entry.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <Button type="button" variant="ghost" size="sm" disabled={!preset} onClick={() => preset && setEditing({ name: preset.name, remove: false })}>
+            {t('tasks.library.rename')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={!preset} onClick={() => preset && setEditing({ name: preset.name, remove: true })}>
+            {t('tasks.library.delete')}
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            aria-label={t('tasks.library.import')}
+            onChange={(event) => {
+              void importFile(event.target.files?.[0])
+            }}
+          />
+          <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+            <Upload size={14} />
+            {t('tasks.library.import')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setIncludeKeys(false)
+              setExportOpen(true)
+            }}
+          >
+            <Download size={14} />
+            {t('tasks.library.export')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setClearOpen(true)}>{t('tasks.library.clear')}</Button>
+        </div>
+        {error && (
+          <p role="alert" className="text-xs text-[var(--danger)]">
+            {error}
+          </p>
+        )}
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-[var(--danger)]">
-          {error}
-        </p>
-      )}
+      <ConfirmDialog
+        open={Boolean(editing && preset)}
+        title={t(editing?.remove ? 'tasks.library.delete' : 'tasks.library.rename')}
+        message={editing?.remove ? t('tasks.library.deleteHint') : undefined}
+        danger={editing?.remove}
+        confirmDisabled={!editing?.name.trim()}
+        confirmLabel={t('tasks.library.confirm')}
+        cancelLabel={t('tasks.library.cancel')}
+        onCancel={() => setEditing(null)}
+        onConfirm={() => {
+          if (editing && preset && onUpdatePreset(preset.collection, preset.id, editing.remove ? null : editing.name.trim())) {
+            setEditing(null)
+          }
+        }}
+      >
+        {!editing?.remove && (
+          <input aria-label={t('tasks.library.savedPreset')} className={FORM_INPUT_CLASS} maxLength={120}
+            value={editing?.name ?? ''} onChange={(event) => setEditing({ name: event.target.value, remove: false })} />
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={Boolean(incoming)}
         title={t('tasks.library.import')}
@@ -144,6 +200,6 @@ export default function ConfigLibraryTools({ library, onImport, onClear }: Props
           setClearOpen(false)
         }}
       />
-    </div>
+    </DismissibleDetails>
   )
 }

@@ -117,6 +117,7 @@ def create_app(outputs: str = None):
                     'GET  /api/v1/perf/history/report': 'Get HTML report for a historical perf run',
                     'DELETE /api/v1/perf/run': 'Delete a historical perf run directory',
                     'GET  /api/v1/tasks/active': 'List currently running tasks',
+                    'GET  /api/v1/tasks/recent': 'List the latest service-launched tasks',
                     'GET  /api/v1/reports': 'Filterable, paginated report listing',
                     'GET  /api/v1/reports/runs/<run_id>/models/<model_id>': 'Load a single model report',
                     'DELETE /api/v1/reports/runs/<run_id>/models/<model_id>': 'Delete an evaluation report from disk',

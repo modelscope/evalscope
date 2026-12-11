@@ -8,8 +8,10 @@ import { inputClass } from '@/components/ui/formStyles'
 import { buildEvalPayload, validateEvalDraft, type EvalDraft } from '@/components/tasks/taskConfig'
 import TaskFormShell from '@/components/tasks/TaskFormShell'
 import { useTaskForm } from '@/components/tasks/useTaskForm'
+import EvalSandboxFields from './EvalSandboxFields'
 
 interface Props {
+  formId?: string
   onSubmit: (config: Record<string, unknown>) => void
   disabled?: boolean
   draft: EvalDraft
@@ -38,11 +40,6 @@ const IDS = {
   enableThinking: 'eval-enableThinking',
   datasetArgs: 'eval-datasetArgs',
   extraConfig: 'eval-extraConfig',
-  sandboxEngine: 'eval-sandboxEngine',
-  sandboxUrl: 'eval-sandboxUrl',
-  sandboxImage: 'eval-sandboxImage',
-  sandboxPool: 'eval-sandboxPool',
-  sandboxEnable: 'eval-sandboxEnable',
 } as const
 
 /** DOM order of focusable fields, drives first-invalid focus on submit. */
@@ -51,6 +48,12 @@ const DOM_ORDER: string[] = [
   'connection-url',
   IDS.datasets,
   IDS.limit,
+  'eval-sandboxUrl',
+  'eval-sandboxE2BUrl',
+  'eval-sandboxE2BDomain',
+  'eval-sandboxPool',
+  'eval-sandboxE2BTimeout',
+  'eval-sandboxE2BMax',
   IDS.batchSize,
   IDS.repeats,
   IDS.timeout,
@@ -62,12 +65,11 @@ const DOM_ORDER: string[] = [
   IDS.reasoningTokens,
   IDS.datasetArgs,
   IDS.extraConfig,
-  IDS.sandboxUrl,
-  IDS.sandboxPool,
 ]
 
 /** Fields that live inside the collapsible "More Parameters" section. */
 const MORE_PARAMS_IDS: string[] = [
+  IDS.batchSize,
   IDS.repeats,
   IDS.timeout,
   IDS.temperature,
@@ -78,11 +80,9 @@ const MORE_PARAMS_IDS: string[] = [
   IDS.reasoningTokens,
   IDS.datasetArgs,
   IDS.extraConfig,
-  IDS.sandboxUrl,
-  IDS.sandboxPool,
 ]
 
-export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, toolbar, onValidateConnection }: Props) {
+export default function EvalConfigForm({ formId, onSubmit, disabled, draft, onChange, toolbar, onValidateConnection }: Props) {
   const { t } = useLocale()
   const {
     datasets,
@@ -100,14 +100,13 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
     enableThinking,
     datasetArgs,
     extraConfig,
-    sandboxEnabled,
-    sandboxEngine,
-    sandboxUrl,
-    sandboxImage,
-    sandboxPool: sandboxPoolSize,
   } = draft
   const changeField = <K extends keyof EvalDraft>(field: K, value: EvalDraft[K]) => {
-    onChange({ ...draft, [field]: value })
+    const next = { ...draft, [field]: value }
+    if (['sandboxE2BUrl', 'sandboxE2BDomain', 'sandboxEngine'].includes(field) && draft[field] !== value) {
+      next.sandboxE2BKey = ''
+    }
+    onChange(next)
     clearErr(`eval-${field}`)
   }
   const setDatasets = (value: string) => changeField('datasets', value)
@@ -125,13 +124,6 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
   const setEnableThinking = (value: boolean) => changeField('enableThinking', value)
   const setDatasetArgs = (value: string) => changeField('datasetArgs', value)
   const setExtraConfig = (value: string) => changeField('extraConfig', value)
-  const setSandboxEnabled = (value: boolean) => changeField('sandboxEnabled', value)
-  const setSandboxEngine = (value: string) => {
-    if (value === 'docker' || value === 'volcengine') changeField('sandboxEngine', value)
-  }
-  const setSandboxUrl = (value: string) => changeField('sandboxUrl', value)
-  const setSandboxImage = (value: string) => changeField('sandboxImage', value)
-  const setSandboxPoolSize = (value: string) => changeField('sandboxPool', value)
 
   const {
     errorFor: errMsg,
@@ -229,6 +221,18 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
   /** Fields behind the "more parameters" disclosure. */
   const MORE_PARAMS = (
     <>
+      <Field id={IDS.batchSize} name="eval_batch_size" labelKey="eval.batchSize" error={errMsg(IDS.batchSize)}>
+        {(aria) => (
+          <input
+            {...aria}
+            type="number"
+            min={1}
+            value={evalBatchSize}
+            onChange={(e) => setEvalBatchSize(e.target.value)}
+            className={inputClass(errMsg(IDS.batchSize))}
+          />
+        )}
+      </Field>
       <Field id={IDS.repeats} name="repeats" labelKey="eval.repeats" error={errMsg(IDS.repeats)}>
         {(aria) => (
           <input
@@ -431,76 +435,12 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
           )}
         </Field>
       </section>
-      <hr className="md:col-span-2 my-2" />
-      <h3 className="md:col-span-2 font-semibold">{t('eval.sandbox')}</h3>
-      <Field id={IDS.sandboxEnable} name="sandbox_enabled" labelKey="eval.sandboxEnable">
-        {(aria) => <Switch {...aria} checked={sandboxEnabled} onCheckedChange={setSandboxEnabled} />}
-      </Field>
-      {sandboxEnabled && (
-        <>
-          <Field id={IDS.sandboxEngine} name="sandbox_engine" labelKey="eval.sandboxEngine" hintKey="eval.sandboxHint">
-            {(aria) => (
-              <select
-                {...aria}
-                value={sandboxEngine}
-                onChange={(e) => setSandboxEngine(e.target.value)}
-                className={inputClass()}
-              >
-                <option value="docker">docker</option>
-                <option value="volcengine">volcengine</option>
-              </select>
-            )}
-          </Field>
-          {sandboxEngine === 'docker' && (
-            <>
-              <Field id={IDS.sandboxUrl} name="sandbox_url" labelKey="eval.sandboxUrl" error={errMsg(IDS.sandboxUrl)}>
-                {(aria) => (
-                  <input
-                    {...aria}
-                    value={sandboxUrl}
-                    onChange={(e) => {
-                      setSandboxUrl(e.target.value)
-                      clearErr(IDS.sandboxUrl)
-                    }}
-                    className={inputClass(errMsg(IDS.sandboxUrl))}
-                  />
-                )}
-              </Field>
-              <Field id={IDS.sandboxImage} name="sandbox_image" labelKey="eval.sandboxImage">
-                {(aria) => (
-                  <input
-                    {...aria}
-                    value={sandboxImage}
-                    onChange={(e) => setSandboxImage(e.target.value)}
-                    className={inputClass()}
-                  />
-                )}
-              </Field>
-            </>
-          )}
-          <Field id={IDS.sandboxPool} name="sandbox_pool" labelKey="eval.sandboxPool" error={errMsg(IDS.sandboxPool)}>
-            {(aria) => (
-              <input
-                {...aria}
-                type="number"
-                min={1}
-                step={1}
-                value={sandboxPoolSize}
-                onChange={(e) => {
-                  setSandboxPoolSize(e.target.value)
-                  clearErr(IDS.sandboxPool)
-                }}
-                className={inputClass(errMsg(IDS.sandboxPool))}
-              />
-            )}
-          </Field>
-        </>
-      )}
     </>
   )
 
   return (
     <TaskFormShell
+      formId={formId}
       onSubmit={submitHandler(validate, buildConfig)}
       moreParamsLabel={t(extraConfig.trim() ? 'eval.moreParamsWithExtraConfig' : 'eval.moreParams')}
       showMore={showMore}
@@ -585,21 +525,7 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
         )}
       </Field>
 
-      <Field id={IDS.batchSize} name="eval_batch_size" labelKey="eval.batchSize" error={errMsg(IDS.batchSize)}>
-        {(aria) => (
-          <input
-            {...aria}
-            type="number"
-            min={1}
-            value={evalBatchSize}
-            onChange={(e) => {
-              setEvalBatchSize(e.target.value)
-              clearErr(IDS.batchSize)
-            }}
-            className={inputClass(errMsg(IDS.batchSize))}
-          />
-        )}
-      </Field>
+      <EvalSandboxFields draft={draft} change={changeField} errorFor={errMsg} />
     </TaskFormShell>
   )
 }

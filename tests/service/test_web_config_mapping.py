@@ -171,6 +171,51 @@ def test_sandbox_options_map_to_framework_config(engine: str) -> None:
         assert config.manager_config == {} and config.default_config == {}
 
 
+@pytest.fixture
+def e2b_service_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip('e2b')
+    monkeypatch.setenv('E2B_API_KEY', 'test-service-e2b-key')
+    monkeypatch.setenv('E2B_API_URL', 'https://api.default-sandbox.example/v1')
+    monkeypatch.setenv('E2B_DOMAIN', 'default-sandbox.example')
+
+
+@pytest.mark.usefixtures('e2b_service_defaults')
+@pytest.mark.parametrize('custom_endpoint', [
+    {'api_url': 'https://api.other-sandbox.example/v1'},
+    {'api_url': 'https://api.default-sandbox.example:0/v1'},
+    {'domain': 'other-sandbox.example'},
+])
+def test_web_e2b_custom_endpoint_cannot_inherit_service_key(
+    client, monkeypatch: pytest.MonkeyPatch, custom_endpoint: dict,
+) -> None:
+    execute = Mock()
+    monkeypatch.setattr('evalscope.service.blueprints.eval.run_in_subprocess', execute)
+    response = client.post('/api/v1/eval/invoke', json={
+        'model': 'same-model', 'api_url': 'http://localhost/v1', 'datasets': ['humaneval'],
+        'sandbox': {'enabled': True, 'engine': 'e2b', 'manager_config': custom_endpoint},
+    }, headers={'EvalScope-Task-Id': 'eval_e2b_custom'})
+    assert response.status_code == 400
+    assert 'key is required for a custom E2B connection' in response.get_json()['error']
+    assert 'test-service-e2b-key' not in response.get_data(as_text=True)
+    execute.assert_not_called()
+
+
+@pytest.mark.usefixtures('e2b_service_defaults')
+@pytest.mark.parametrize('manager', [
+    {},
+    {'api_url': 'https://api.default-sandbox.example:443/v1/'},
+    {'api_url': 'https://api.other-sandbox.example/v1', 'domain': 'other-sandbox.example', 'api_key': 'test-temporary-key'},
+])
+def test_web_e2b_accepts_default_or_explicit_connection(manager: dict) -> None:
+    task = _build_task_config({
+        'model': 'same-model',
+        'sandbox': {'enabled': True, 'engine': 'e2b', 'manager_config': manager},
+    })
+    assert task.sandbox.engine == 'e2b'
+    assert 'test-service-e2b-key' not in str(task.to_dict())
+    assert 'test-temporary-key' not in str(task.to_dict())
+
+
 def test_local_protocol_does_not_require_remote_url(client, monkeypatch: pytest.MonkeyPatch) -> None:
     execute = Mock(return_value={})
     monkeypatch.setattr('evalscope.service.blueprints.perf.run_in_subprocess', execute)
@@ -207,10 +252,10 @@ def test_backend_defaults_used_by_optional_ui_fields() -> None:
     assert config.eval_batch_size == 8
 
 
-@pytest.mark.parametrize('limit', [0, .25, 1, 20])
-def test_limit_matches_count_fraction_and_unlimited_semantics(limit: int | float) -> None:
+@pytest.mark.parametrize('limit', [None, 0, .25, 1, 20])
+def test_limit_matches_count_fraction_and_unlimited_semantics(limit: int | float | None) -> None:
     config = _build_task_config({'model': 'same-model', 'api_url': 'http://localhost/v1', 'limit': limit})
-    assert config.limit == (None if limit == 0 else limit)
+    assert config.limit == limit
 
 
 def test_perf_token_range_survives_task_identity(client, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

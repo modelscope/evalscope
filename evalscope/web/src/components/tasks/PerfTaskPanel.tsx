@@ -1,42 +1,35 @@
 import type { ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
-import { connectionPayload, type ModelConnection, type PerfDraft, type FieldErrors } from './taskConfig'
+import type { PerfDraft, FieldErrors } from './taskConfig'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
-import TaskRunnerShell, { type TaskSelectionProps } from '@/components/tasks/TaskRunnerShell'
-import { submitPerfTask, stopPerfTask, getPerfLog } from '@/api/perf'
+import TaskRunnerShell from '@/components/tasks/TaskRunnerShell'
 
-interface Props extends TaskSelectionProps {
-  connection: ModelConnection
+interface Props {
+  formId: string
   draft: PerfDraft
   onChange: (draft: PerfDraft) => void
   toolbar: ReactNode
   onValidateConnection: () => FieldErrors
+  onSubmit: (payload: Record<string, unknown>) => Promise<void>
 }
 
 export default function PerfTaskPanel({
-  connection,
+  formId,
   draft,
   onChange,
   toolbar,
   onValidateConnection,
-  ...selection
+  onSubmit,
 }: Props) {
   const { t } = useLocale()
   return (
     <TaskRunnerShell
-      {...selection}
-      idPrefix="perf"
-      title={t('perf.task.title')}
       configTitle={t('perf.task.config')}
-      statusTitle={t('perf.task.status')}
-      readyLabel={t('perf.task.ready')}
-      submitTask={(payload, id) => submitPerfTask({ ...payload, ...connectionPayload(connection, 'perf') }, id)}
-      stopTask={stopPerfTask}
-      getLog={getPerfLog}
-      renderForm={({ onSubmit, disabled }) => (
+      onSubmit={onSubmit}
+      renderForm={(submit) => (
         <PerfConfigForm
-          onSubmit={onSubmit}
-          disabled={disabled}
+          formId={formId}
+          onSubmit={submit}
           draft={draft}
           onChange={onChange}
           toolbar={toolbar}
