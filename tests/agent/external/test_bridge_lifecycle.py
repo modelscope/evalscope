@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import aiohttp
 import pytest
 
-from evalscope.agent.external.bridge import ModelProxyServer
+from evalscope.agent.external.bridge import ModelProxyServer, sse_anthropic, sse_openai
 from evalscope.agent.external.bridge.trace_recorder import BridgeTraceRecorder
 from evalscope.api.agent.trace import EventType
 from evalscope.api.model import GenerateConfig, ModelOutput
@@ -317,6 +317,133 @@ def test_streaming_upstream_failure_returns_complete_error_response() -> None:
             assert 'data: [DONE]' in body
         finally:
             await proxy.shutdown()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('protocol', ['openai', 'anthropic'])
+@pytest.mark.parametrize('disconnect', [False, True], ids=['connected', 'disconnected'])
+@pytest.mark.parametrize('after_heartbeat', [False, True], ids=['already-failed', 'while-waiting'])
+def test_streaming_upstream_timeout_records_error(
+    monkeypatch: pytest.MonkeyPatch,
+    protocol: str,
+    disconnect: bool,
+    after_heartbeat: bool,
+) -> None:
+    sse_module = sse_openai if protocol == 'openai' else sse_anthropic
+    ping_interval = sse_module.PING_INTERVAL_S
+    release_generation = asyncio.Event()
+    expected_frames = 3 if after_heartbeat else 2
+    if after_heartbeat:
+        monkeypatch.setattr(sse_module, 'PING_INTERVAL_S', 0)
+
+    class TimingOutModel:
+
+        async def generate_async(self, **kwargs: Any) -> None:
+            if after_heartbeat:
+                await release_generation.wait()
+            raise TimeoutError('upstream timed out')
+
+    class FakeResponse:
+
+        def __init__(self) -> None:
+            self.chunks: list[bytes] = []
+            self.eof = False
+
+        async def write(self, chunk: bytes) -> None:
+            self.chunks.append(chunk)
+            frame_number = len(self.chunks)
+            if frame_number == 1:
+                # Let the model start before the streamer waits on it.
+                await asyncio.sleep(0)
+            elif after_heartbeat and frame_number == 2:
+                # Fail the model during the next wait, after one keep-alive was written.
+                monkeypatch.setattr(sse_module, 'PING_INTERVAL_S', ping_interval)
+                asyncio.get_running_loop().call_soon(release_generation.set)
+            elif disconnect or frame_number == expected_frames + 2:
+                # Disconnect on the error frame with the fix. The frame cap bounds repeated
+                # heartbeats on main when testing a connected client.
+                raise ConnectionResetError
+
+        async def write_eof(self) -> None:
+            self.eof = True
+
+    response = FakeResponse()
+
+    async def prepare_response(request: Any) -> FakeResponse:
+        return response
+
+    async def run() -> None:
+        proxy = ModelProxyServer('127.0.0.1', None, asyncio.get_running_loop())
+        session = _fake_session(TimingOutModel())
+        body = {'model': 'test-model'}
+        config = GenerateConfig()
+        if protocol == 'openai':
+            await proxy._respond_streaming_openai(
+                None, session, body, [], [], None, config, include_usage=False
+            )
+        else:
+            await proxy._respond_streaming(None, session, body, [], [], config)
+
+        errors = [event for event in session.recorder.snapshot().events if event.type == EventType.ERROR]
+        assert len(errors) == 1, f'Expected a trace error; SSE writes after the initial frame: {response.chunks[1:]!r}'
+        assert errors[0].payload['source'] == 'upstream'
+        assert errors[0].payload['error'] == 'TimeoutError'
+        assert errors[0].payload['message'] == 'TimeoutError: upstream timed out'
+        assert len(response.chunks) == expected_frames
+        if after_heartbeat:
+            heartbeat_marker = b'"delta": {}, "finish_reason": null' if protocol == 'openai' else b'event: ping'
+            assert heartbeat_marker in response.chunks[1]
+        error_chunk = response.chunks[-1]
+        assert b'api_error' in error_chunk
+        assert b'upstream timed out' in error_chunk
+        if protocol == 'openai':
+            assert error_chunk.endswith(b'data: [DONE]\n\n')
+        else:
+            assert error_chunk.startswith(b'event: error\n')
+        if not disconnect:
+            assert response.eof
+        current_task = asyncio.current_task()
+        assert all(task is current_task or task.done() for task in asyncio.all_tasks())
+
+    monkeypatch.setattr(ModelProxyServer, '_prepare_sse_response', staticmethod(prepare_response))
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('protocol', ['openai', 'anthropic'])
+def test_streaming_waits_for_slow_generation_with_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+    protocol: str,
+) -> None:
+    async def run() -> None:
+        release_generation = asyncio.Event()
+
+        async def generate() -> ModelOutput:
+            await release_generation.wait()
+            return ModelOutput.from_content(model='test-model', content='finished')
+
+        task = asyncio.create_task(generate())
+        if protocol == 'openai':
+            monkeypatch.setattr(sse_openai, 'PING_INTERVAL_S', 0)
+            stream = sse_openai.stream_openai_response(task)
+            heartbeat_marker = b'"delta": {}, "finish_reason": null'
+            end_marker = b'data: [DONE]'
+        else:
+            monkeypatch.setattr(sse_anthropic, 'PING_INTERVAL_S', 0)
+            stream = sse_anthropic.stream_anthropic_response(task)
+            heartbeat_marker = b'event: ping'
+            end_marker = b'event: message_stop'
+
+        await anext(stream)  # Initial role or message_start frame.
+        assert heartbeat_marker in await asyncio.wait_for(anext(stream), timeout=1)
+        assert not task.done()
+
+        release_generation.set()
+        await task
+        remaining_frames = [chunk async for chunk in stream]
+        assert all(heartbeat_marker not in chunk for chunk in remaining_frames)
+        assert b'finished' in b''.join(remaining_frames)
+        assert end_marker in remaining_frames[-1]
 
     asyncio.run(run())
 
