@@ -138,7 +138,8 @@ def wer(refs: list[str], hyps: list[str], language: str) -> float:
     Inputs must be pre-normalized with normalize_inputs/normalize_text.
     """
     distance, ref_length = word_errors(refs, hyps, language)
-    return distance / ref_length
+    # With no reference tokens, every edit is an insertion (zero for correctly predicted silence).
+    return distance / (ref_length or 1)
 
 
 def word_errors(refs: list[str], hyps: list[str], language: str) -> tuple[int, int]:
