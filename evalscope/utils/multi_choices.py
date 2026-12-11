@@ -333,7 +333,12 @@ def _last_labelled_answer(
             if label is None:
                 continue
             # Check the whole first label before _label_prefix can treat its digits as separate choices.
-            if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
+            # A single lower-case letter naming an upper-case option ('[b]') passes too: the
+            # rejection is for digits splitting into single digits, not for case.
+            if label_re is _SINGLE_BRACKETED_LABEL_RE and not (
+                label['first_label'] in allowed_options
+                or _is_lowercase_single_label(label['first_label'], allowed_options)
+            ):
                 continue
             prefix = _label_prefix(label.group(1), allowed_options, bracketed=is_bracketed)
             if prefix:
