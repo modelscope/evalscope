@@ -25,8 +25,8 @@ CoinFlip is a symbolic reasoning benchmark that tests LLMs' ability to track bin
 - Answers should follow "ANSWER: YES/NO" format
 - Five metrics: accuracy, precision, recall, F1, yes_ratio
 - Accuracy is the primary metric; precision, recall, F1, and yes_ratio provide supporting diagnostics
-- Only accuracy divides by the full sample count; an answer that is not exactly YES/NO is excluded from
-  precision, recall and F1, so those three read high when answers are badly formatted
+- An answer with no single YES/NO verdict scores as incorrect: on a YES item it counts as a false negative
+  in recall and F1, and on a NO item it is not counted as a YES prediction
 - Supports few-shot evaluation with reasoning examples
 
 ## Properties
