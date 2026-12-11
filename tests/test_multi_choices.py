@@ -557,3 +557,182 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'The key distinction is that C applies only in edge cases.'
     )
     assert parse_answers(_make_state(reasoning)) == set()
+
+
+def test_parse_answers_lowercase_label_names_the_same_choice() -> None:
+    """An unambiguous lower-case label ('ANSWER: b') names the same choice as 'B'."""
+    assert parse_answers(_make_state('ANSWER: b')) == {'B'}
+    assert parse_answers(_make_state('answer: d.')) == {'D'}
+    assert parse_answers(_make_state('ANSWER: b, because the passage supports it.')) == {'B'}
+
+
+def test_parse_answers_lowercase_label_multi_select() -> None:
+    # Lower-case labels are recognised when separated (comma or space). A
+    # run-together lower-case token ('bd') is left alone: it is indistinguishable
+    # from a justification word ('if') when its letters are also option letters.
+    assert parse_answers(_make_state('ANSWER: b, d'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers(_make_state('ANSWER: b d'), multiple_correct=True) == {'B', 'D'}
+
+
+def test_lowercase_justification_word_is_prose_not_labels() -> None:
+    """Over a wide alphabet (A-J) a lower-case word of option letters is not a label run."""
+    choices = [chr(ord('a') + i) for i in range(10)]  # 10 choices: A-J
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, if the premise holds.'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
+
+
+def test_parse_answers_zh_lowercase_label_names_the_same_choice() -> None:
+    assert parse_answers_zh(_make_state('答案：b')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：d。')) == {'D'}
+
+
+def test_fallback_accepts_a_lowercase_bare_letter() -> None:
+    """A bare lower-case letter is the same unambiguous answer as the upper-case one."""
+    assert parse_answers(_make_state('b')) == {'B'}
+
+
+def test_parse_answers_lowercase_label_wrapped_forms() -> None:
+    """LaTeX, bracket and paren wrapping of a lower-case label resolve too."""
+    assert parse_answers(_make_state('ANSWER: $\\boxed{b}$')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: [b]')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: (b)')) == {'B'}
+
+
+def test_lowercase_label_at_full_alphabet_width() -> None:
+    """At 26 choices (A-Z) a lower-case label still resolves to its upper-case option."""
+    sample = Sample(input='q', choices=[chr(ord('a') + i) for i in range(26)], target='B')
+    state = TaskState(
+        model='mock',
+        sample=sample,
+        output=ModelOutput.from_content(model='mock', content='ANSWER: b'),
+    )
+    assert parse_answers(state) == {'B'}
+
+
+def test_multi_character_digit_label_over_many_choices() -> None:
+    """With >35 choices the labels are multi-character digits ('10'); they match exactly.
+
+    Comma-separated multi-digits ('10, 11') also resolve; a space-separated pair
+    ('10 11') does not, because the labels run together into '1011' whose digit set
+    includes '0', which is never an option. That is a pre-existing shape, not
+    specific to case.
+    """
+    choices = [f'c{i}' for i in range(77)]  # answer_character: A..Z, then 1, 2, ..., 51
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='A'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: 10'),
+    )
+    assert parse_answers(state) == {'10'}
+
+
+def test_lowercase_single_article_is_prose_not_a_label() -> None:
+    """A lower-case 'a' / 'i' inside prose must not extend the label run.
+
+    The rule is positional: a lower-case single letter counts only where a label
+    would fit — the capture ends there, a separator follows ('b, because ...'), or
+    another label / connector follows ('b d', 'b and d'). Prose after it ('a dog',
+    'i think') ends the run, and a lower-case letter never extends a run that
+    already carries an exact upper-case label ('B, i.e. ...' stops at 'B').
+    """
+    # choices A-D: 'a' would be a valid option letter.
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, a reasonable choice.'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
+    # choices A-J: 'i' would be a valid option letter.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, i think so'),
+    )
+    assert parse_answers(state) == {'B'}
+
+
+def test_lowercase_leading_article_of_an_option_string_is_prose() -> None:
+    """A reply that restates an option string gains no label from its first letter."""
+    # choices A-D: 'a dog barking' used to read 'a' as choice A.
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: a dog barking'),
+    )
+    assert parse_answers(state) == set()
+    assert parse_answers(state, multiple_correct=True) == set()
+    # choices A-J: 'i think ...' used to read 'i' as choice I.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: i think it is B'),
+    )
+    assert parse_answers(state) == set()
+
+
+def test_lowercase_abbreviation_does_not_discard_an_exact_label() -> None:
+    """'B, i.e. ...' / 'B, e.g. ...' must keep the parsed upper-case label."""
+    # choices A-J: 'i' of 'i.e.' would extend the run to 'B, I' and lose the answer.
+    choices = [chr(ord('a') + i) for i in range(10)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, i.e. the second option'),
+    )
+    assert parse_answers(state) == {'B'}
+    assert parse_answers(state, multiple_correct=True) == {'B'}
+    # choices A-E: 'e' of 'e.g.' would do the same.
+    choices = [chr(ord('a') + i) for i in range(5)]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=choices, target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: B, e.g. it is B'),
+    )
+    assert parse_answers(state) == {'B'}
+
+
+def test_lowercase_label_after_connector_survives_trailing_prose() -> None:
+    """'b and d are correct' keeps both labels: the connector proves list intent.
+
+    The connector directly before 'd' means the prose guard must not stop the run
+    there; the prose after it terminates the loop as usual. In single-answer mode
+    the full run 'b and d' is not a single label, so the reply scores no answer —
+    the same as the upper-case form.
+    """
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='q', choices=list(CHOICES), target='B'),
+        output=ModelOutput.from_content(model='mock', content='ANSWER: b and d are correct'),
+    )
+    assert parse_answers(state, multiple_correct=True) == {'B', 'D'}
+    assert parse_answers(state) == set()
+
+
+def test_bracketed_list_accepts_mixed_case_orderings() -> None:
+    """An explicit bracketed list is a list by construction: '[B, d]' resolves both.
+
+    The unbracketed form keeps the prose guard ('B, d' stops at 'B'), but inside
+    brackets the pattern only accepts labels and separators, so case cannot hide
+    prose. Verified on base and PR head; EN and ZH behave the same.
+    """
+    # EN, multi-select: every case ordering resolves to both choices.
+    for reply in ('ANSWER: [B, D]', 'ANSWER: [b, D]', 'ANSWER: [B, d]', 'ANSWER: [b, d]'):
+        assert parse_answers(_make_state(reply), multiple_correct=True) == {'B', 'D'}, reply
+    # ZH bracketed form behaves the same.
+    assert parse_answers_zh(_make_state('答案：（B，d）'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers_zh(_make_state('答案：（b，D）'), multiple_correct=True) == {'B', 'D'}
+    # Prose inside brackets is still not a label.
+    assert parse_answers(_make_state('ANSWER: [B, dog]'), multiple_correct=True) == {'B'}
+    # Single-answer: a two-label bracketed reply is no answer, same as '[B, D]'.
+    assert parse_answers(_make_state('ANSWER: [B, d]')) == set()
+    assert parse_answers(_make_state('ANSWER: [B, D]')) == set()
+    # The unbracketed mixed-case form keeps the prose guard.
+    assert parse_answers(_make_state('ANSWER: B, d'), multiple_correct=True) == {'B'}

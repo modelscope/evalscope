@@ -182,6 +182,10 @@ _LABEL_TOKEN_RE = re.compile(r'[A-Za-z\d]+')
 _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 
+# A separator between two labels: a half/full-width comma, a slash or an ideographic
+# comma. Only whitespace between two tokens means the sentence simply continues.
+_LABEL_SEPARATOR_RE = re.compile(r'[,，/、]')
+
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
 # sits outside the answer, so it goes with the markers; unbolded values keep theirs ('ANSWER: 3.5.').
@@ -214,14 +218,39 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
     stripped = completion.strip()
     if stripped in allowed_options:
         return {stripped}
+    # A bare lower-case letter ('b') names the same choice as 'B'; the label
+    # patterns above already accept a-z, so the fallback must match their case
+    # handling or the two paths disagree.
+    upper = stripped.upper()
+    if upper in allowed_options:
+        return {upper}
     return None
 
 
-def _is_label_word(word: str, allowed_options: set[str]) -> bool:
+def _is_exact_label(word: str, allowed_options: set[str]) -> bool:
+    """Token that is exactly one option label, or a run-together multi-label ('BD').
+
+    Case-sensitive: a whole multi-character label (a digit label past 26 choices,
+    e.g. '10') matches exactly; an upper-case run-together multi-label matches as a
+    subset ('BD'). Keeping the original case stops a lower-case justification word
+    ('if', 'be') from being read as several labels over a wide alphabet.
+    """
+    if len(word) == 1:
+        return word in allowed_options
     return word in allowed_options or set(word).issubset(allowed_options)
 
 
-def _label_prefix(capture: str, allowed_options: set[str]) -> str:
+def _is_lowercase_single_label(word: str, allowed_options: set[str]) -> bool:
+    """A single lower-case letter that names an upper-case option ('b' -> 'B')."""
+    return len(word) == 1 and word not in allowed_options and word.upper() in allowed_options
+
+
+def _is_any_label(word: str, allowed_options: set[str]) -> bool:
+    """An exact label or a lower-case single label; the two are mutually exclusive."""
+    return _is_exact_label(word, allowed_options) or _is_lowercase_single_label(word, allowed_options)
+
+
+def _label_prefix(capture: str, allowed_options: set[str], bracketed: bool = False) -> str:
     """Leading part of a capture that holds nothing but labels of the current sample.
 
     Models routinely justify the choice in the same breath ('ANSWER: B, not C'), and a
@@ -229,18 +258,55 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
+
+    A ``bracketed`` capture ('[B, d]') is an explicit list by construction — its pattern
+    only accepts labels and separators — so every token in it is a label regardless of
+    case.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
     end = 0
     for i, token in enumerate(tokens):
         word = token.group(0)
-        if _is_label_word(word, allowed_options):
+        next_word = tokens[i + 1].group(0) if i + 1 < len(tokens) else None
+        # A connector directly before this token ('b and d are correct') already
+        # proves list intent, so the token is read as a label whatever follows;
+        # the prose then terminates the loop as usual.
+        follows_connector = (
+            i > 0
+            and tokens[i - 1].group(0).lower() in _LABEL_CONNECTORS
+            and not _LABEL_SEPARATOR_RE.search(capture[tokens[i - 1].end() : token.start()])
+        )
+        if _is_lowercase_single_label(word, allowed_options):
+            # A lower-case single letter is an article or determiner ('a dog', 'i
+            # think') as often as it is a label, so it only counts where a label
+            # would fit: the capture ends there, a separator follows ('b, because
+            # ...'), or another label / connector follows ('b d', 'b and d').
+            # 'ANSWER: a dog barking' therefore stops before 'a' instead of
+            # reading it as the choice.
+            followed_by_prose = (
+                next_word is not None
+                and not follows_connector
+                and not _LABEL_SEPARATOR_RE.search(capture[token.end() : tokens[i + 1].start()])
+                and not _is_any_label(next_word, allowed_options)
+                and next_word.lower() not in _LABEL_CONNECTORS
+            )
+            if followed_by_prose:
+                break
+            # A lower-case letter must not extend a run that already carries an
+            # exact upper-case label ('B, i.e. ...' stops at 'B'); inside an
+            # all-lowercase run ('b, d', 'b and d') or an explicit bracketed list
+            # ('[B, d]') it is a label.
+            if not bracketed and any(_is_exact_label(t.group(0), allowed_options) for t in tokens[:i]):
+                break
+            end = token.end()
+            continue
+        if _is_exact_label(word, allowed_options):
             end = token.end()
             continue
         # Skip a connector only when another label follows it, so prose such as
         # 'B, not C' or 'B and that is why' cannot swallow later labels.
         follows_label = end > 0
-        precedes_label = i + 1 < len(tokens) and _is_label_word(tokens[i + 1].group(0), allowed_options)
+        precedes_label = i + 1 < len(tokens) and _is_any_label(tokens[i + 1].group(0), allowed_options)
         if follows_label and precedes_label and word.lower() in _LABEL_CONNECTORS:
             continue
         break
@@ -262,14 +328,19 @@ def _last_labelled_answer(
     for marker in reversed(list(marker_re.finditer(text))):
         tail = text[marker.end() :]
         tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
-        for label_re in (bracketed_label_re, plain_label_re):
+        for is_bracketed, label_re in ((True, bracketed_label_re), (False, plain_label_re)):
             label = label_re.match(tail)
             if label is None:
                 continue
             # Check the whole first label before _label_prefix can treat its digits as separate choices.
-            if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
+            # A single lower-case letter naming an upper-case option ('[b]') passes too: the
+            # rejection is for digits splitting into single digits, not for case.
+            if label_re is _SINGLE_BRACKETED_LABEL_RE and not (
+                label['first_label'] in allowed_options
+                or _is_lowercase_single_label(label['first_label'], allowed_options)
+            ):
                 continue
-            prefix = _label_prefix(label.group(1), allowed_options)
+            prefix = _label_prefix(label.group(1), allowed_options, bracketed=is_bracketed)
             if prefix:
                 return prefix
     return None
@@ -311,6 +382,10 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
     # Strip trailing period / full stop
     matched = matched.strip()
     matched = matched.rstrip('.')
+    # Labels are the upper-case option letters (A-Z) or digits; the label
+    # patterns accept a-z, so normalize case before comparing to the choices.
+    # Without this an unambiguous 'ANSWER: b' was scored as no answer.
+    matched = matched.upper()
 
     if multiple_correct:
         # Match must contain only the allowed choices
@@ -375,6 +450,9 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         return _fallback_parse_answer(text, allowed_options) or set()
 
     matched = matched.strip().rstrip('。.')
+    # Same case normalization as the English path: 'b' names the same choice
+    # as 'B'. Lower-case '答案：b' was scored as no answer.
+    matched = matched.upper()
 
     if multiple_correct:
         # Handle comma-separated or continuous letters. Mirror the English path: an ideographic
