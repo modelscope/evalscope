@@ -19,9 +19,12 @@ def make_run(tmp_path: Path) -> Callable:
             (root / folder).mkdir(parents=True, exist_ok=True)
         records = rows if rows is not None else [review(0, 1, prediction='A'), review(1)]
         (root / 'configs/task_config.yaml').write_text(
-            f'datasets: [demo]\nrepeats: {repeats}\ngeneration_config: {{max_tokens: 16}}\n'
+            f'datasets: [demo]\nrepeats: {repeats}\ngeneration_config: {{max_tokens: 16}}\n',
+            encoding='utf-8',
         )
-        (root / 'reviews/m/demo_default.jsonl').write_text(''.join(r.model_dump_json() + '\n' for r in records))
+        (root / 'reviews/m/demo_default.jsonl').write_text(
+            ''.join(r.model_dump_json() + '\n' for r in records), encoding='utf-8'
+        )
         (root / 'predictions/m/demo_default.jsonl').write_text(
             ''.join(
                 json.dumps(
@@ -32,14 +35,16 @@ def make_run(tmp_path: Path) -> Callable:
                 )
                 + '\n'
                 for r in records
-            )
+            ),
+            encoding='utf-8',
         )
         (root / 'reports/m/demo.json').write_text(
             Report(
                 dataset_name='demo',
                 model_name='m',
                 execution_summary={'requested': len(records), 'succeeded': len(records)},
-            ).model_dump_json()
+            ).model_dump_json(),
+            encoding='utf-8',
         )
         return root
 

@@ -100,7 +100,7 @@ def data_fingerprint(run_dir: str, model: str, benchmark: str) -> str:
             payload = {key: data.get(key) for key in ('datasets', 'repeats')}
             digest.update(json.dumps(payload, sort_keys=True, default=str).encode())
         elif path.suffix == '.json':
-            payload = json.loads(path.read_text())
+            payload = json.loads(path.read_text(encoding='utf-8'))
             payload.pop('analysis', None)
             digest.update(json.dumps(payload, sort_keys=True).encode())
         else:
@@ -157,7 +157,7 @@ def read_diagnosis_snapshot(
     if not path.is_file():
         return 'missing', None
     try:
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(payload, dict):
             return 'error', None
         if payload.get('schema_version', 1) != DiagnosisReport.model_fields['schema_version'].default:

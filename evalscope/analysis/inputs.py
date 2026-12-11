@@ -92,7 +92,7 @@ def load_inputs(run_dir: str, model: str, benchmark: str, config: TraceAnalysisC
     directions = {}
     correctness_metrics = set()
     if report.is_file():
-        result.report = Report.model_validate_json(report.read_text())
+        result.report = Report.model_validate_json(report.read_text(encoding='utf-8'))
         for name in {metric.identity.name for metric in result.report.metrics}:
             metrics = [metric for metric in result.report.metrics if metric.identity.name == name]
             declared = {metric.semantics.direction.value for metric in metrics}
