@@ -68,14 +68,12 @@ async def stream_anthropic_response(
     )
 
     # 2. Keep-alive pings while waiting for the underlying generation.
-    # ``shield`` prevents the wait_for timeout from cancelling the real call.
-    output: ModelOutput
-    while True:
-        try:
-            output = await asyncio.wait_for(asyncio.shield(generate_task), timeout=PING_INTERVAL_S)
-            break
-        except asyncio.TimeoutError:
+    # Wait for completion separately so an upstream TimeoutError reaches the handler.
+    while not generate_task.done():
+        done, _ = await asyncio.wait({generate_task}, timeout=PING_INTERVAL_S)
+        if not done:
             yield _sse('ping', {'type': 'ping'})
+    output = generate_task.result()
 
     if output.error:
         yield _sse(
