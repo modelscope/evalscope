@@ -217,3 +217,36 @@ def test_filter_prediction_cache_keeps_distinct_repeat_samples(tmp_path: Path) -
     assert [state.sample_id for state in cached_states] == [0, 1]
     assert [state.group_id for state in cached_states] == [0, 0]
     assert len(remaining_dataset) == 0
+
+
+def test_filter_prediction_cache_matches_sample_ids_after_reordering(tmp_path: Path) -> None:
+    manager = _make_manager(tmp_path)
+    dataset = MemoryDataset(samples=[
+        Sample(id=1, input='question-1', target='answer-1'),
+        Sample(id=0, input='question-0', target='answer-0'),
+        Sample(id=42, input='question-42', target='answer-42'),
+    ])
+    for sample_id in [1, 42, 2]:
+        state = _make_task_state(sample_id)
+        state.output = ModelOutput.from_content(model='mock-model', content=f'answer-{sample_id}')
+        manager.save_prediction_cache('default', state)
+    manager.close()
+
+    cached_states, remaining_dataset = manager.filter_prediction_cache('default', dataset)
+
+    assert [(state.sample_id, state.input, state.target, state.output.completion) for state in cached_states] == [
+        (1, 'question-1', 'answer-1', 'answer-1'),
+        (42, 'question-42', 'answer-42', 'answer-42'),
+    ]
+    assert [sample.id for sample in remaining_dataset] == [0]
+
+
+def test_model_result_restores_by_sample_id() -> None:
+    state = _make_task_state(42)
+    cached = ModelResult.from_task_state(state)
+    dataset = MemoryDataset(samples=[Sample(id=42, input='question-42', target='answer')])
+
+    restored = cached.to_task_state(dataset)
+
+    assert restored is not None
+    assert (restored.sample_id, restored.input) == (42, 'question-42')
