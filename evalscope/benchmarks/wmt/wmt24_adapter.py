@@ -4,7 +4,7 @@ from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, ContentText
-from evalscope.api.metric import SampleScore, Score
+from evalscope.api.metric import AggScore, SampleScore, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoreStatus, Tags
 from evalscope.utils.import_utils import check_import
@@ -141,7 +141,7 @@ LANGUAGE_BY_CODE = {
 @register_benchmark(
     BenchmarkMeta(
         name='wmt24pp',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         pretty_name='WMT2024++',
         dataset_id='extraordinarylab/wmt24pp',
         hf_dataset_id='extraordinarylab/wmt24pp',
@@ -255,12 +255,70 @@ class WMT24PPAdapter(DefaultDataAdapter):
 
     def _score_bleu(self, score: Score, prediction: str, reference: str) -> None:
         try:
-            from evalscope.metrics import bleu_ngram_one_sample
+            from evalscope.metrics.utils.functions import sentence_bleu_scores, tokenize_for_bleu
 
-            score.value.update(bleu_ngram_one_sample(prediction, reference))
+            hyp = tokenize_for_bleu(prediction)
+            ref = tokenize_for_bleu(reference)
+            stats = self._bleu_stats(hyp, ref)
+            score.value.update(sentence_bleu_scores(hyp, ref))
+            if score.metadata is None:
+                score.metadata = {}
+            score.metadata['bleu_stats'] = stats
         except Exception as exc:
             logger.warning(f'[WMT24PPAdapter] BLEU calculation failed: {exc}')
             self._record_failure(score, 'bleu', exc)
+
+    @staticmethod
+    def _bleu_stats(prediction: list[str], reference: list[str]) -> list[int]:
+        from sacrebleu.metrics import BLEU
+
+        segment = BLEU(tokenize='none', force=True).corpus_score([' '.join(prediction)], [[' '.join(reference)]])
+        return [segment.sys_len, segment.ref_len, *segment.counts, *segment.totals]
+
+    def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
+        """Pool BLEU counts and apply one brevity penalty per language pair."""
+        aggregates = super().aggregate_scores(sample_scores)
+        bleu_metrics = [a for a in aggregates if a.metric_name == 'bleu' and a.aggregation == 'mean']
+        if not bleu_metrics or self.aggregation != 'mean':
+            return aggregates
+
+        from sacrebleu.metrics import BLEU
+
+        from evalscope.metrics.utils.functions import tokenize_for_bleu
+
+        stats = []
+        ids = []
+        for review in sample_scores:
+            if not review.score.status.is_usable or 'bleu-4' not in review.score.value:
+                continue
+            counts = (review.score.metadata or {}).get('bleu_stats')
+            if counts is None:
+                # Pre-v1.3 native reviews store both segments, but not their n-gram counts.
+                counts = self._bleu_stats(
+                    tokenize_for_bleu(review.score.extracted_prediction or ''),
+                    tokenize_for_bleu(review.sample_metadata['target_text']),
+                )
+            stats.append(counts)
+            ids.append(review.sample_id)
+        if not stats:
+            return [a for a in aggregates if a not in bleu_metrics]
+
+        sys_len, ref_len, *ngrams = map(sum, zip(*stats, strict=True))
+        for metric in bleu_metrics:
+            bleu = BLEU.compute_bleu(
+                ngrams[:4],
+                ngrams[4:],
+                sys_len,
+                ref_len,
+                smooth_method='exp',
+                max_ngram_order=metric.dimensions['ngram'],
+            )
+            metric.score = min(1.0, bleu.score / 100)
+            metric.aggregation = 'corpus'
+            metric.num = len(ids)
+            metric.ids = ids
+            metric.num_correct = None
+        return aggregates
 
     def batch_calculate_metrics(
         self, task_states: List[TaskState], sample_scores: List[SampleScore]
