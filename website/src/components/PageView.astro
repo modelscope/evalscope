@@ -1,18 +1,24 @@
 ---
 import { Icon } from 'astro-icon/components';
-import agentTraceExistingLight from '../assets/demo/agent-trace-existing-light.png';
-import dashboardExistingLight from '../assets/demo/dashboard-existing-light.png';
-import evaluationOverviewExistingLight from '../assets/demo/evaluation-overview-existing-light.png';
-import evalShot from '../assets/demo/evaluation-qwen-plus-gsm8k.png';
-import performanceExistingLight from '../assets/demo/performance-existing-light.png';
-import perfCharts from '../assets/demo/performance-qwen-plus-charts.png';
-import perfShot from '../assets/demo/performance-qwen-plus-overview.png';
-import agentTraceHero from '../assets/illustrations/agent-trace-hero.png';
-import evaluationEvidenceHero from '../assets/illustrations/evaluation-evidence-hero.png';
-import performanceDecisionHero from '../assets/illustrations/performance-decision-hero.png';
+import diagnosisShot from '../assets/demo/webui-diagnosis-sample.jpg';
+import agentDiagnosisEn from '../assets/demo/webui-agent-diagnosis-en.png';
+import agentDiagnosisZh from '../assets/demo/webui-agent-diagnosis-zh.png';
+import agentExecutionEn from '../assets/demo/webui-agent-execution-en.png';
+import agentExecutionZh from '../assets/demo/webui-agent-execution-zh.png';
+import agentStepShot from '../assets/demo/webui-agent-step.png';
+import agentTimeoutEn from '../assets/demo/webui-agent-timeout-en.png';
+import agentTimeoutZh from '../assets/demo/webui-agent-timeout-zh.png';
+import modelBaselineEn from '../assets/demo/webui-model-baseline-en.png';
+import modelBaselineZh from '../assets/demo/webui-model-baseline-zh.png';
+import modelComparisonEn from '../assets/demo/webui-model-comparison-en.png';
+import modelComparisonZh from '../assets/demo/webui-model-comparison-zh.png';
+import performanceThroughputShot from '../assets/demo/webui-performance-throughput.png';
+import performanceLatencyShot from '../assets/demo/webui-performance-latency.png';
+import performanceOutputShot from '../assets/demo/webui-performance-output.png';
+import performanceRelativeEn from '../assets/demo/webui-performance-relative-en.png';
+import performanceRelativeZh from '../assets/demo/webui-performance-relative-zh.png';
 import researchSpiral from '../assets/illustrations/research-spiral.png';
-import visualizationEvidenceHero from '../assets/illustrations/visualization-evidence-hero.png';
-import { localizePath } from '../data/site';
+import { docsUrl, getStartedCliUrl, localizePath } from '../data/site';
 import { getBenchmarkCatalog } from '../lib/benchmarks';
 import type { Locale, PageSlug } from '../types';
 import ArchitectureDiagram from './ArchitectureDiagram.astro';
@@ -32,50 +38,30 @@ interface Props {
 }
 const { page, locale } = Astro.props;
 const zh = locale === 'zh';
-const count = getBenchmarkCatalog().length;
+const catalog = getBenchmarkCatalog();
+const count = catalog.length;
 const t = (en: string, cn: string) => (zh ? cn : en);
 const to = (path: '/' | `/${PageSlug}`) => localizePath(path, locale);
+const modelBaselineShot = zh ? modelBaselineZh : modelBaselineEn;
+const modelComparisonShot = zh ? modelComparisonZh : modelComparisonEn;
+const agentDiagnosisShot = zh ? agentDiagnosisZh : agentDiagnosisEn;
+const agentExecutionShot = zh ? agentExecutionZh : agentExecutionEn;
+const agentTimeoutShot = zh ? agentTimeoutZh : agentTimeoutEn;
+const performanceRelativeShot = zh ? performanceRelativeZh : performanceRelativeEn;
+const modelExampleCaption = t('Example scores · Model A as the baseline', '示例得分 · 以 Model A 为基线');
+const agentExampleCaption = t('Inventory example · Shipment lookup timeout', '库存核对样例 · 查询出库记录超时');
+const performanceExampleCaption = t(
+  'Load test example · 2 runs × 6 concurrency levels',
+  '压测样例 · 2 次运行 × 6 档并发'
+);
 const skillUrl = 'https://github.com/modelscope/evalscope/tree/main/skills/evalscope';
 const docsFaqUrl = zh
   ? 'https://evalscope.readthedocs.io/zh-cn/latest/get_started/faq.html'
   : 'https://evalscope.readthedocs.io/en/latest/get_started/faq.html';
-const skillInstallPrompt = `Install the EvalScope project skill from ${skillUrl}. Read it after installation, then tell me what you need from me before using EvalScope.`;
-const prompt =
-  'Use the EvalScope project skill to evaluate a model served through an OpenAI-compatible API on five GSM8K samples. Ask me for the model name, endpoint, and credentials configuration you need before running it, then report the results and where the outputs were saved.';
-const evidence = [
-  [
-    'Dataset',
-    t('Versioned samples', '版本化样本'),
-    t(
-      'The selected dataset and version define what the run is allowed to measure.',
-      '选定的数据集与版本定义了本次运行能够度量的范围。'
-    ),
-  ],
-  [
-    'Prediction',
-    t('Model or API output', '模型或 API 输出'),
-    t(
-      'Raw model responses remain attached to the input that produced them.',
-      '原始模型响应会与产生它们的输入保持关联。'
-    ),
-  ],
-  [
-    'Review',
-    t('Scoring evidence', '评分证据'),
-    t(
-      'A review records the scoring contract, verdict and any failure boundary.',
-      'Review 会记录评分契约、判定结果以及任何失败边界。'
-    ),
-  ],
-  [
-    'Report',
-    t('Decision artifacts', '决策产物'),
-    t(
-      'The report links summaries back to samples, configs and portable outputs.',
-      '报告将汇总结果关联回样本、配置和可携带产物。'
-    ),
-  ],
-];
+const skillInstallPrompt = t(
+  `Install the EvalScope skill from ${skillUrl}. Read the skill and tell me what information you need to run my first evaluation.`,
+  `请从 ${skillUrl} 安装 EvalScope Skill。阅读后告诉我，运行第一次评测需要提供哪些信息。`
+);
 const evalCommand = `evalscope eval \\
   --model your-model --eval-type openai_api \\
   --api-url https://api.example.com/v1 \\
@@ -91,11 +77,12 @@ evalscope eval \\
   --api-key "$MODEL_API_KEY" \\
   --datasets gsm8k --limit 5
 evalscope service --outputs ./outputs`;
-const perfCommand = `evalscope perf \\
+const perfCommand = `pip install 'evalscope[perf]'
+evalscope perf \\
   --model your-model --api openai \\
-  --url https://api.example.com/v1 \\
+  --url https://api.example.com/v1/chat/completions \\
   --api-key "$MODEL_API_KEY" \\
-  --number 24 --parallel 1 2 4`;
+  --number 24 24 24 --parallel 1 2 4`;
 ---
 
 {
@@ -106,100 +93,94 @@ const perfCommand = `evalscope perf \\
           <>
             <div class="hero-copy">
               <>
-                <p class="eyebrow">{t('OPEN-SOURCE EVALUATION INFRASTRUCTURE', '开源 AI 评测基础设施')}</p>
+                <p class="eyebrow">{t('OPEN-SOURCE AI EVALUATION', '开源 AI 评测框架')}</p>
                 <h1 class="display">
-                  {t('Evaluate every AI system — with evidence you can inspect.', '评测每个 AI 系统，证据全程可查。')}
+                  {zh ? (
+                    <>
+                      <span>测模型、</span>
+                      <span>查 Agent、</span>
+                      <span>压 API。</span>
+                    </>
+                  ) : (
+                    'Evaluate models, trace agents, and load-test APIs.'
+                  )}
                 </h1>
                 <div class="gold-line" />
                 <p class="lede">
                   {t(
-                    'One evidence path for LLMs, VLMs, agents, benchmarks, load tests, and the artifacts behind every decision.',
-                    '一条可追溯的证据路径，覆盖 LLM、VLM、Agent、评测集、压测与每个决策背后的产物。'
+                    'Run benchmarks on language and vision models, inspect agent tool calls, and compare API latency and throughput. Review the results in a local WebUI.',
+                    '用评测集检验语言模型和多模态模型，追踪 Agent 的工具调用，比较 API 的延迟与吞吐。结果可在本地 WebUI 查看。'
                   )}
                 </p>
                 <div class="button-row">
-                  <>
-                    <a class="button" href={to('/get-started')}>
-                      {t('Use with AI', '让 AI 帮你用')}
-                      <Icon name="tabler:sparkles" />
-                    </a>
-                    <a
-                      class="button alt"
-                      href="https://github.com/modelscope/evalscope"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t('View on GitHub', '在 GitHub 查看')}
-                      <Icon name="tabler:brand-github" />
-                    </a>
-                  </>
+                  <a class="button" href={to('/get-started')}>
+                    {t('Get started', '开始使用')} <Icon name="tabler:arrow-right" />
+                  </a>
+                  <a class="button alt" href={to('/benchmarks')}>
+                    {t('Find benchmarks', '查找评测集')}
+                  </a>
+                  <a class="button alt" href={to('/visualization')}>
+                    {t('Explore the WebUI', '看 WebUI')}
+                  </a>
                 </div>
                 <div class="hero-progress-copy" aria-hidden="true">
                   <i />
                   <span class="hero-progress-copy__ticks" />
                   <p>
-                    TURN MODELS INTO MEASURABLE PROGRESS
+                    {t('MODELS · AGENTS · APIS', '模型 · Agent · API')}
                     <br />
-                    EVALSCOPE&nbsp;&nbsp;//&nbsp;&nbsp;OPEN SOURCE&nbsp;&nbsp;//&nbsp;&nbsp;FOR A MORE CAPABLE AI
-                    ECOSYSTEM
+                    {t('EVALSCOPE / MODELSCOPE OPEN SOURCE', 'EVALSCOPE / 魔搭开源')}
                   </p>
                 </div>
               </>
             </div>
             <div class="hero-stack stage-card" data-stage-card>
+              <ScreenshotFrame
+                src={modelComparisonShot}
+                alt={t(
+                  'Model comparison radar chart above a score table comparing Model B and Model C against Model A',
+                  '上方是三个模型的雷达图，下方是 Model B 和 Model C 相对 Model A 的基线得分表'
+                )}
+                caption={modelExampleCaption}
+              />
+            </div>
+            <div class="hero-command">
               <CodeSnippet code={evalCommand} label="openai-compatible-eval.sh" locale={locale} />
-              <ScreenshotFrame src={evalShot} alt="Real EvalScope qwen-plus GSM8K results" />
             </div>
             <aside class="hero-side-reference" aria-hidden="true">
-              <i class="reference-cross reference-cross--top" />
+              <i class="reference-cross" />
               <p>
-                SAME
+                {t('MODELS', '模型')}
                 <br />
-                PROMPTS
+                {t('AGENTS', 'Agent')}
                 <br />
-                BETTER
-                <br />
-                INSIGHTS
+                API
               </p>
               <span class="reference-ruler" />
               <p>
-                DATA
+                {t('SAMPLES', '样本')}
                 <br />
-                MODELS
+                {t('SCORES', '评分')}
                 <br />
-                PERFORMANCE
-                <br />
-                REAL PROGRESS
+                {t('REPORTS', '报告')}
               </p>
-              <i class="reference-cross reference-cross--bottom" />
-              <small>
-                EVALUATION
-                <br />
-                FOR A BRIGHTER
-                <br />
-                AI TOMORROW
-              </small>
+              <i class="reference-cross" />
+              <p>{t('OPEN SOURCE', '开源')}</p>
             </aside>
           </>
         </div>
       </section>
       <div class="container">
         <div class="hero-measurement-band" aria-hidden="true">
-          <p>
-            A CLEARER PICTURE
-            <br />
-            FOR HIGHER CAPABILITY
-          </p>
+          <p>{t('AI EVALUATION', 'AI 评测')}</p>
           <i />
           <div class="hero-measurement-band__ruler">
-            <>
-              <span>0</span>
-              <span>50</span>
-              <span>100</span>
-              <span>200</span>
-              <span>300</span>
-              <span>400</span>
-            </>
+            <span>0</span>
+            <span>50</span>
+            <span>100</span>
+            <span>200</span>
+            <span>300</span>
+            <span>400</span>
           </div>
           <strong>EVALSCOPE</strong>
         </div>
@@ -207,11 +188,14 @@ const perfCommand = `evalscope perf \\
       <section class="section">
         <div class="container">
           <>
-            <p class="eyebrow">{t('ONE SYSTEM, THREE MEASUREMENT SURFACES', '一个系统，三种测量视角')}</p>
-            <h2 class="section-title">{t('Make every AI release legible.', '让每一次 AI 发布都有据可查。')}</h2>
+            <p class="eyebrow">{t('WHAT YOU CAN EVALUATE', '评测场景')}</p>
+            <h2 class="section-title">
+              {t('Model quality, agent behavior, and API performance', '模型效果、Agent 行为与 API 性能')}
+            </h2>
             <div class="card-grid">
               <>
-                <article class="card">
+                <a class="card card-link" href={getStartedCliUrl(locale)}>
+                  <Icon class="card-link-arrow" name="tabler:arrow-up-right" size="18" />
                   <>
                     <div class="surface-mark">
                       <>
@@ -221,16 +205,17 @@ const perfCommand = `evalscope perf \\
                         </span>
                       </>
                     </div>
-                    <h3>{t('Evaluation', '模型评测')}</h3>
+                    <h3>{t('Model evaluation', '模型评测')}</h3>
                     <p>
                       {t(
-                        'LLM, VLM, AIGC and RAG tasks with sample reviews, judge contracts, versioned semantics, and portable artifacts.',
-                        'LLM、VLM、AIGC、RAG 任务，具备样本 review、Judge 契约、语义版本与可携带产物。'
+                        'Evaluate language models, multimodal models, image generation, and RAG. Check model outputs and scores for individual samples.',
+                        '评测语言模型、多模态模型、图像生成和 RAG，逐条查看模型输出与评分。'
                       )}
                     </p>
                   </>
-                </article>
-                <article class="card">
+                </a>
+                <a class="card card-link" href={to('/agent')}>
+                  <Icon class="card-link-arrow" name="tabler:arrow-up-right" size="18" />
                   <>
                     <div class="surface-mark">
                       <>
@@ -243,13 +228,14 @@ const perfCommand = `evalscope perf \\
                     <h3>{t('Agent & Harness', 'Agent 与 Harness')}</h3>
                     <p>
                       {t(
-                        'Measure requests, tools, tokens and outcomes across native agent evaluations and external harness workflows.',
-                        '跨原生 Agent 评测和外部 Harness 工作流，测量请求、工具、token 与最终结果。'
+                        'Evaluate agents with EvalScope’s built-in loop or supported external agent CLIs. Inspect model requests, tool calls, and task outcomes.',
+                        '用内置 AgentLoop 或接入支持的第三方 Agent CLI，查看模型请求、工具调用和任务结果。'
                       )}
                     </p>
                   </>
-                </article>
-                <article class="card">
+                </a>
+                <a class="card card-link" href={to('/performance')}>
+                  <Icon class="card-link-arrow" name="tabler:arrow-up-right" size="18" />
                   <>
                     <div class="surface-mark">
                       <>
@@ -262,38 +248,14 @@ const perfCommand = `evalscope perf \\
                     <h3>{t('Performance', '性能压测')}</h3>
                     <p>
                       {t(
-                        'Turn concurrency, latency, RPS, TTFT and throughput into a repeatable service decision.',
-                        '将并发、延迟、RPS、TTFT 与吞吐转化为可复现的服务决策。'
+                        'Load-test inference APIs and compare latency, throughput, and success rates at different concurrency levels.',
+                        '对推理 API 压测，比较不同并发下的延迟、吞吐与请求成功率。'
                       )}
                     </p>
                   </>
-                </article>
+                </a>
               </>
             </div>
-          </>
-        </div>
-      </section>
-      <section id="evaluation" class="section evidence-section" data-product-section>
-        <div class="container">
-          <>
-            <div class="evidence-heading">
-              <>
-                <p class="eyebrow">{t('EVIDENCE, NOT A SCORECARD', '证据，而非单一分数')}</p>
-                <h2 class="section-title evidence-title">
-                  {t('One reproducible path from input to decision.', '从输入到决策，一条可复现的路径。')}
-                </h2>
-                <p class="lede">
-                  {t(
-                    'Inputs, predictions, reviews, reports, configuration, and versioned metadata remain connected so a result can be inspected instead of merely repeated.',
-                    '输入、预测、review、报告、配置和版本化 metadata 彼此关联，结果可被审查，而不只是重复运行。'
-                  )}
-                </p>
-              </>
-            </div>
-            <div class="stage-card architecture-stage" data-stage-card>
-              <ArchitectureDiagram locale={locale} />
-            </div>
-            <TerminalDemo locale={locale} />
           </>
         </div>
       </section>
@@ -303,29 +265,33 @@ const perfCommand = `evalscope perf \\
             <div>
               <p class="eyebrow">{t('AGENT & HARNESS', 'AGENT 与 HARNESS')}</p>
               <h2 class="section-title">
-                {t('Trace the work behind an agent answer.', '追踪 Agent 答案背后的执行过程。')}
+                {t('Trace an agent’s steps from prompt to answer.', '查看 Agent 如何完成任务。')}
               </h2>
               <p class="lede">
                 {t(
-                  'Keep model requests, tool calls, token use and the submitted outcome in one inspectable task record.',
-                  '将模型请求、工具调用、Token 用量和提交结果保留在同一份可审查的任务记录中。'
+                  'Review each tool call and its result. Start from a diagnosis finding and jump to the recorded step when the evidence identifies one.',
+                  '查看每次工具调用及其结果。从诊断问题打开相关样本，有明确记录时可跳到对应步骤。'
                 )}
               </p>
               <div class="tags">
                 <span class="pill">{t('Task context', '任务上下文')}</span>
-                <span class="pill">{t('Tool evidence', '工具证据')}</span>
+                <span class="pill">{t('Tool calls', '工具调用')}</span>
                 <span class="pill">{t('Final outcome', '最终结果')}</span>
               </div>
               <div class="button-row">
-                <a class="button alt" href={to('/agent')}>
-                  {t('Open Agent details', '查看 Agent 详情')} <Icon name="tabler:arrow-right" />
+                <a class="button alt" href={`${to('/agent')}#agent-trace-analysis`}>
+                  {t('See Agent Trace analysis', '查看 Agent Trace 分析')} <Icon name="tabler:arrow-right" />
                 </a>
               </div>
             </div>
             <div class="stage-card" data-stage-card>
               <ScreenshotFrame
-                src={agentTraceExistingLight}
-                alt="Light Agent Trace with model requests and tool calls"
+                src={agentStepShot}
+                alt={t(
+                  'Agent trace step showing a shipment lookup call and timeout',
+                  'Agent 轨迹中查询出库记录的参数和超时报错'
+                )}
+                caption={agentExampleCaption}
               />
             </div>
           </>
@@ -337,22 +303,29 @@ const perfCommand = `evalscope perf \\
             <div>
               <p class="eyebrow">{t('PERFORMANCE', '性能压测')}</p>
               <h2 class="section-title">
-                {t('Choose capacity with evidence, not a single number.', '用证据而非单个数字做容量决策。')}
+                {t('See how your inference API handles load.', '看清推理 API 的负载表现。')}
               </h2>
               <p class="lede">
                 {t(
-                  'Compare concurrency, latency, TTFT, throughput and success rate in one run record, then keep the charts with their configuration.',
-                  '在同一份运行记录中比较并发、延迟、TTFT、吞吐与成功率，并让图表始终与配置关联。'
+                  'Compare throughput, latency, time to first token, and success rates across load levels. Refer to the saved configuration when repeating a test.',
+                  '比较不同负载下的吞吐、响应延迟、首 Token 延迟和成功率。复测时可查看已保存的压测配置。'
                 )}
               </p>
               <div class="button-row">
                 <a class="button alt" href={to('/performance')}>
-                  {t('Open performance details', '查看性能细节')} <Icon name="tabler:arrow-right" />
+                  {t('Explore load testing', '了解性能压测')} <Icon name="tabler:arrow-right" />
                 </a>
               </div>
             </div>
             <div class="stage-card" data-stage-card>
-              <ScreenshotFrame src={performanceExistingLight} alt="Light performance charts and run comparison" />
+              <ScreenshotFrame
+                src={performanceThroughputShot}
+                alt={t(
+                  'WebUI charts comparing requests and output tokens per second',
+                  'WebUI 对比每秒请求数和每秒输出 Token 数的曲线'
+                )}
+                caption={performanceExampleCaption}
+              />
             </div>
           </>
         </div>
@@ -361,14 +334,14 @@ const perfCommand = `evalscope perf \\
         <div class="container split">
           <>
             <div>
-              <p class="eyebrow">{t('BENCHMARK CATALOG', 'BENCHMARK 目录')}</p>
+              <p class="eyebrow">{t('BENCHMARK CATALOG', '评测集目录')}</p>
               <h2 class="section-title">
-                {t('Find the benchmark that fits the question.', '找到真正匹配问题的评测集。')}
+                {t('Find a benchmark for the capability you want to test.', '按要测的能力挑选评测集。')}
               </h2>
               <p class="lede">
                 {t(
-                  'Browse task type, modality, metrics and evaluation version before you run. The catalog stays tied to generated documentation and runnable metadata.',
-                  '在运行前查看任务类型、模态、指标与评测版本；目录始终关联自动生成的文档与可运行 metadata。'
+                  'Check what each benchmark measures, how it scores responses, and which evaluation version you’ll be using.',
+                  '先了解评测集测什么、怎么评分，以及当前使用的评测版本。'
                 )}
               </p>
               <div class="button-row">
@@ -382,8 +355,8 @@ const perfCommand = `evalscope perf \\
               data-stage-card
               aria-label={t('Benchmark catalog overview', '评测集目录概览')}
             >
-              <strong>250+</strong>
-              <span>{t('benchmarks in the registry', '个评测集已收录')}</span>
+              <strong>{count}</strong>
+              <span>{t('benchmarks available', '个评测集')}</span>
               <div>
                 <>
                   <span>LLM</span>
@@ -398,68 +371,61 @@ const perfCommand = `evalscope perf \\
       </section>
       <section id="visualization" class="section product-chapter" data-product-section>
         <div class="container">
-          <p class="eyebrow">{t('EVIDENCE VIEWS', '证据视图')}</p>
-          <h2 class="section-title">{t('Follow every metric back to its evidence.', '从指标追溯到完整证据。')}</h2>
+          <h2 class="section-title">{t('Compare results in the local WebUI', '在 WebUI 对比结果')}</h2>
+          <p class="lede">
+            {t(
+              'Compare models or load tests against a baseline, then open a sample to check its response and score.',
+              '以一次评测或压测为基线对比结果，再打开具体样本核对回答和评分。'
+            )}
+          </p>
           <div class="button-row">
-            <a class="button alt" href={to('/visualization')}>
-              {t('Open Visualization details', '查看可视化详情')} <Icon name="tabler:arrow-right" />
+            <a class="button alt" href={to('/visualization') + '#webui-screenshots'}>
+              {t('See the WebUI examples', '查看 WebUI 实例')} <Icon name="tabler:arrow-right" />
             </a>
-          </div>
-          <div class="four-view-grid home-evidence-views">
-            <div class="stage-card" data-stage-card>
-              <ScreenshotFrame src={dashboardExistingLight} alt="Light Dashboard overview" />
-            </div>
-            <div class="stage-card" data-stage-card>
-              <ScreenshotFrame src={evaluationOverviewExistingLight} alt="Light evaluation overview" />
-            </div>
-            <div class="stage-card" data-stage-card>
-              <ScreenshotFrame src={performanceExistingLight} alt="Light performance overview" />
-            </div>
-            <div class="stage-card" data-stage-card>
-              <ScreenshotFrame src={agentTraceExistingLight} alt="Light Agent Trace overview" />
-            </div>
           </div>
         </div>
       </section>
       <section id="get-started" class="section dark" data-product-section>
         <div class="container">
-          <div class="home-get-started-intro">
-            <div data-stage-card>
-              <p class="eyebrow">{t('GET STARTED', '开始使用')}</p>
-              <h2 class="section-title">
-                {t('Start with an agent or one command.', '让 AI 帮你用，或一条命令开始。')}
-              </h2>
-              <p class="lede">
-                {t(
-                  'Start a small API-backed evaluation with a coding agent or from the terminal. Both paths keep the same evidence.',
-                  '通过 AI 编程助手或终端启动一次小型 API 评测；两条路径都会保留同一套证据。'
-                )}
-              </p>
-            </div>
-            <div data-stage-card>
-              <p class="get-started-guide-copy">
-                {t(
-                  'Need endpoint setup, task prompts or troubleshooting? Continue with the complete guide.',
-                  '需要 API 端点配置、任务提示词或排错说明？请继续阅读完整指南。'
-                )}
-              </p>
-              <div class="button-row">
-                <a class="button alt" href={to('/get-started')}>
-                  {t('Open full setup guide', '打开完整使用指南')} <Icon name="tabler:arrow-right" />
-                </a>
-              </div>
-            </div>
+          <h2 class="section-title">{t('Run your first evaluation', '跑一次模型评测')}</h2>
+          <p class="lede">
+            {t(
+              'Try five GSM8K samples with a coding agent or from the command line.',
+              '用 AI 编程助手或终端命令，先跑 5 条 GSM8K 样本。'
+            )}
+          </p>
+          <div class="button-row">
+            <a class="button" href={to('/get-started') + '#ai-quickstart'}>
+              {t('Use a coding agent', '用 AI 编程助手')} <Icon name="tabler:arrow-right" />
+            </a>
+            <a class="button alt" href={getStartedCliUrl(locale)}>
+              {t('Use the terminal', '用终端')} <Icon name="tabler:arrow-right" />
+            </a>
           </div>
-          <div class="get-started-paths">
-            <div class="stage-card" data-stage-card>
-              <p class="eyebrow">{t('USE WITH AI', '让 AI 帮你用')}</p>
-              <PromptCard title={t('AI evaluation handoff', '交给 AI 的评测说明')} prompt={prompt} locale={locale} />
+        </div>
+      </section>
+      <section id="evaluation" class="section evidence-section" data-product-section>
+        <div class="container">
+          <>
+            <div class="evidence-heading">
+              <>
+                <p class="eyebrow">{t('HOW EVALSCOPE WORKS', 'EvalScope 如何工作')}</p>
+                <h2 class="section-title evidence-title">
+                  {t('From evaluation inputs to reports', '从评测输入到结果报告')}
+                </h2>
+                <p class="lede">
+                  {t(
+                    'EvalScope saves model outputs, sample scores, reports, and configuration together so you can check how a result was produced.',
+                    'EvalScope 会保存模型输出、逐条评分、报告和配置，方便查清每项结果是怎么得出的。'
+                  )}
+                </p>
+              </>
             </div>
-            <div class="stage-card command-path" data-stage-card>
-              <p class="eyebrow">{t('COMMAND LINE', '命令行')}</p>
-              <QuickstartPanel code={quickstartCommand} locale={locale} />
+            <div class="stage-card architecture-stage" data-stage-card>
+              <ArchitectureDiagram locale={locale} />
             </div>
-          </div>
+            <TerminalDemo locale={locale} />
+          </>
         </div>
       </section>
       <ProductTourIndex locale={locale} />
@@ -468,388 +434,76 @@ const perfCommand = `evalscope perf \\
 }
 
 {
-  page === 'evaluation' && (
-    <>
-      <section class="hero">
-        <div class="container hero-grid">
-          <>
-            <div>
-              <>
-                <p class="eyebrow">{t('MODEL EVALUATION', '模型评测')}</p>
-                <h1 class="display">
-                  {t('Turn model output into defensible evidence.', '把模型输出转化为可辩护的证据。')}
-                </h1>
-                <p class="lede">
-                  {t(
-                    'Evaluate LLMs, VLMs, AIGC and RAG workloads with benchmark metadata, sample reviews, scoring contracts and reports that retain context.',
-                    '通过 benchmark metadata、样本 review、评分契约和保留上下文的报告，评测 LLM、VLM、AIGC 与 RAG 工作负载。'
-                  )}
-                </p>
-                <div class="tags">
-                  <>
-                    <span class="pill">LLM</span>
-                    <span class="pill">VLM</span>
-                    <span class="pill">AIGC</span>
-                    <span class="pill">RAG</span>
-                    <span class="pill">OpenAI-compatible API</span>
-                  </>
-                </div>
-              </>
-            </div>
-            <figure class="visual-frame hero-illustration-frame">
-              <img
-                class="hero-illustration"
-                src={evaluationEvidenceHero.src}
-                width={evaluationEvidenceHero.width}
-                height={evaluationEvidenceHero.height}
-                alt={t('Abstract evaluation evidence path', '抽象的评测证据路径')}
-              />
-            </figure>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container" data-evidence-board>
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <>
-                    <p class="eyebrow">{t('BROAD MODEL COVERAGE', '广泛模型覆盖')}</p>
-                    <h2 class="section-title tight">
-                      {t('One interface for every evaluation layer.', '一个接口覆盖每个评测层。')}
-                    </h2>
-                  </>
-                </div>
-                <p>{t('Models · tasks · datasets · metrics', '模型 · 任务 · 数据集 · 指标')}</p>
-              </>
-            </div>
-            <div class="instrument-strip">
-              <>
-                <div>
-                  <>
-                    <strong>LLM</strong>
-                    <span>{t('Language models and custom benchmarks', '语言模型与自定义 benchmark')}</span>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <strong>VLM</strong>
-                    <span>{t('Vision-language and multimodal tasks', '视觉语言与多模态任务')}</span>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <strong>AIGC</strong>
-                    <span>{t('Text-to-image and image editing', '文生图与图像编辑')}</span>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <strong>RAG</strong>
-                    <span>{t('Retrieval and generation quality', '检索与生成质量')}</span>
-                  </>
-                </div>
-              </>
-            </div>
-            <h2 class="section-title evidence-path-title" style="margin-top:64px">
-              {t('From a dataset row to the report you share.', '从一条数据到可分享的报告。')}
-            </h2>
-            <div class="evidence-path">
-              {evidence.map(([name, detail, context], index) => (
-                <button
-                  class:list={['evidence-step', { active: index === 0 }]}
-                  type="button"
-                  aria-pressed={index === 0 ? 'true' : 'false'}
-                  data-evidence-step
-                  data-evidence-name={name}
-                  data-evidence-detail={detail}
-                  data-evidence-context={context}
-                  data-evidence-index={String(index + 1).padStart(2, '0')}
-                >
-                  <strong>{name}</strong>
-                  <span>{detail}</span>
-                </button>
-              ))}
-            </div>
-            <div class="evidence-inspector evidence-inspector--inline" aria-live="polite">
-              <span data-evidence-output-index>01</span>
-              <strong data-evidence-output-name>Dataset</strong>
-              <p data-evidence-output-context>{evidence[0][2]}</p>
-            </div>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <div class="section-register">
-            <>
-              <div>
-                <h2 class="section-title tight">{t('Evaluation that survives scrutiny.', '经得起审查的评测。')}</h2>
-              </div>
-              <p>{t('Transparent · reproducible · extensible', '透明 · 可复现 · 可扩展')}</p>
-            </>
-          </div>
-          <div class="card-grid">
-            <>
-              <article class="card">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Versioned semantics', '语义版本化')}</h3>
-                  <p>
-                    {t(
-                      'Benchmark metadata publishes evaluation versions, so prompt, mapping, data or scoring changes can be visible.',
-                      'Benchmark metadata 发布评测版本，使 prompt、映射、数据或评分变化可见。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="card">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Judge contracts', 'Judge 契约')}</h3>
-                  <p>
-                    {t(
-                      'Structured judge outputs fail closed when invalid; malformed replies do not quietly become scores.',
-                      '结构化 Judge 输出在无效时 fail closed；格式错误的回复不会悄悄转成分数。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="card">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Portable artifacts', '可携带产物')}</h3>
-                  <p>
-                    {t(
-                      'Predictions, reviews, reports and configs remain together for local inspection and dashboard drill-down.',
-                      '预测、review、报告和配置一同保留，支持本地审查和 Dashboard 下钻。'
-                    )}
-                  </p>
-                </>
-              </article>
-            </>
-          </div>
-        </div>
-      </section>
-    </>
-  )
-}
-
-{
   page === 'agent' && (
     <>
-      <section class="hero">
+      <section class="hero agent-hero">
         <div class="container hero-grid">
           <>
             <div>
               <>
                 <p class="eyebrow">{t('AGENT & HARNESS', 'AGENT 与 HARNESS')}</p>
-                <h1 class="display">
-                  {t('Measure the loop, not just the last answer.', '度量完整循环，而非只看最终答案。')}
-                </h1>
+                <h1 class="display">{t('See how an agent completes a task.', '看清 Agent 是怎么完成任务的。')}</h1>
                 <p class="lede">
                   {t(
-                    'Capture model requests, tool calls, token usage and final outcomes for agent tasks — with a path for external replay scenarios too.',
-                    '记录 Agent 任务中的模型请求、工具调用、token 用量和最终结果，并支持外部回放场景。'
+                    'Evaluate agents with the built-in AgentLoop or connect a supported third-party agent CLI. Inspect requests, tool calls, token usage, and final results.',
+                    '用内置 AgentLoop 评测，或接入支持的第三方 Agent CLI。查看模型请求、工具调用、Token 用量和最终结果。'
                   )}
                 </p>
                 <div class="tags">
                   <>
-                    <span class="pill">Native agent evaluation</span>
-                    <span class="pill">External scenarios</span>
-                    <span class="pill">Function calling</span>
+                    <span class="pill">AgentLoop</span>
+                    <span class="pill">Agent Bridge</span>
+                    <span class="pill">{t('Function calling', '函数调用')}</span>
                   </>
+                </div>
+                <div class="button-row">
+                  <a class="button" href="#agent-trace-analysis">
+                    {t('Find a failed step', '从诊断定位报错步骤')} <Icon name="tabler:arrow-down" />
+                  </a>
+                  <a class="button alt" href="#agent-trace-example">
+                    {t('See a tool call trace', '看一条工具调用轨迹')} <Icon name="tabler:arrow-down" />
+                  </a>
                 </div>
               </>
             </div>
-            <figure class="visual-frame hero-illustration-frame">
-              <img
-                class="hero-illustration"
-                src={agentTraceHero.src}
-                width={agentTraceHero.width}
-                height={agentTraceHero.height}
-                alt={t('Abstract agent trace loop', '抽象的 Agent 轨迹闭环')}
-              />
-            </figure>
+            <ScreenshotFrame
+              src={agentTimeoutShot}
+              alt={t(
+                'EvalScope WebUI showing the lookup_shipments tool arguments and timeout error',
+                'EvalScope WebUI 显示 lookup_shipments 的调用参数和超时错误'
+              )}
+              caption={t(
+                'Inventory example · The shipment lookup timed out after 1.2 s',
+                '库存核对样例 · 出库查询在 1.2 秒后超时'
+              )}
+            />
           </>
         </div>
       </section>
       <section class="section">
         <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <>
-                    <p class="eyebrow">{t('MEASURE · TRACE · IMPROVE', '测量 · 追踪 · 改进')}</p>
-                    <h2 class="section-title tight">{t('A measured agent loop.', '可度量的 Agent 循环。')}</h2>
-                  </>
-                </div>
-                <p>{t('Every step counts', '每一步都有证据')}</p>
-              </>
-            </div>
-            <div class="step-timeline six-steps">
-              <>
-                <div>
-                  <>
-                    <b>1</b>
-                    <h3>{t('Prompt', '提示词')}</h3>
-                    <p>{t('Task and context', '任务与上下文')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>2</b>
-                    <h3>Model</h3>
-                    <p>qwen-plus</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>3</b>
-                    <h3>Tool call</h3>
-                    <p>python_exec</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>4</b>
-                    <h3>Tool result</h3>
-                    <p>{t('Evidence returned', '返回执行证据')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>5</b>
-                    <h3>Nudge</h3>
-                    <p>{t('Model continues', '模型继续')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>6</b>
-                    <h3>Submit</h3>
-                    <p>{t('Final answer: 18', '最终答案：18')}</p>
-                  </>
-                </div>
-              </>
-            </div>
-            <figure class="timeline-visual-frame agent-trace-visual">
-              <img
-                src={agentTraceExistingLight.src}
-                alt={t(
-                  'Existing EvalScope Agent trace with Python tool calls and submitted answer',
-                  '已有 EvalScope Agent 轨迹：Python 工具调用与提交答案'
-                )}
-              />
-              <figcaption>
-                {t(
-                  'Existing local Agent run · Python tool trace, submitted answer and verifiable result',
-                  '已有本地 Agent 运行 · Python 工具轨迹、提交答案与可核验结果'
-                )}
-              </figcaption>
-            </figure>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <div class="section-register">
-            <>
-              <div>
-                <h2 class="section-title tight">
-                  {t('Key measurements for agent evaluation.', 'Agent 评测的关键度量。')}
-                </h2>
-              </div>
-              <p>{t('Multi-dimensional evidence', '多维证据')}</p>
-            </>
-          </div>
-          <div class="metric-grid">
-            <>
-              <article class="panel">
-                <>
-                  <>
-                    <div class="metric">01</div>
-                    <div class="metric-label">{t('Outcome evidence', '结果证据')}</div>
-                  </>
-                  <h3>{t('Inputs and outcomes', '输入与结果')}</h3>
-                  <p>
-                    {t(
-                      'Keep the task, final response and completion state together so a result can be checked in context.',
-                      '将任务、最终响应与完成状态保留在一起，让结果可以在上下文中审查。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <>
-                    <div class="metric">02</div>
-                    <div class="metric-label">{t('Tool evidence', '工具证据')}</div>
-                  </>
-                  <h3>{t('Calls and results', '调用与返回')}</h3>
-                  <p>
-                    {t(
-                      'Record tool inputs, outputs and failure states instead of reducing a multi-step run to a single score.',
-                      '记录工具输入、输出与失败状态，而不是把多步运行压缩成一个分数。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <>
-                    <div class="metric">03</div>
-                    <div class="metric-label">{t('Trajectory health', '轨迹健康度')}</div>
-                  </>
-                  <h3>{t('Steps and recovery', '步骤与恢复')}</h3>
-                  <p>
-                    {t(
-                      'Inspect retries, intervention signals and step count to understand how the agent reached its answer.',
-                      '审查重试、干预信号和步骤数，了解 Agent 如何得到答案。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <>
-                    <div class="metric">04</div>
-                    <div class="metric-label">{t('Runtime profile', '运行画像')}</div>
-                  </>
-                  <h3>{t('Tokens, timing and cost', 'Token、时延与成本')}</h3>
-                  <p>
-                    {t(
-                      'Use runtime signals alongside correctness when choosing an agent design for a real workload.',
-                      '在为真实工作负载选择 Agent 设计时，将运行信号与正确性一起考量。'
-                    )}
-                  </p>
-                </>
-              </article>
-            </>
-          </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container two-col">
-          <>
+          <h2 class="section-title">{t('Choose how to run your agent', '选择 Agent 接入方式')}</h2>
+          <div class="two-col">
             <article class="panel">
               <>
                 <ClaimBadge status="today" locale={locale} />
                 <h3>{t('Native AgentLoop', '原生 AgentLoop')}</h3>
                 <p>
                   {t(
-                    'Use EvalScope’s native loop evaluation with configurable tools, environments and step limits.',
-                    '使用 EvalScope 原生循环评测，支持可配置工具、环境和步骤限制。'
+                    'Run the agent loop in EvalScope and configure its tools, environment, and step limit.',
+                    '在 EvalScope 内运行 AgentLoop，可配置工具、运行环境和最大步数。'
                   )}
                 </p>
                 <div class="tags">
                   <>
                     <span class="pill">function_calling</span>
-                    <span class="pill">react</span>
-                    <span class="pill">tool use</span>
+                    <span class="pill">ReAct</span>
                   </>
+                </div>
+                <div class="button-row">
+                  <a class="button alt" href={docsUrl(locale) + 'user_guides/agent/native.html'}>
+                    {t('Set up AgentLoop', '配置 AgentLoop')} <Icon name="tabler:arrow-right" />
+                  </a>
                 </div>
               </>
             </article>
@@ -859,91 +513,228 @@ const perfCommand = `evalscope perf \\
                 <h3>{t('External Agent Bridge', '外部 Agent Bridge')}</h3>
                 <p>
                   {t(
-                    'Bridge external harnesses and preserve their scenario provenance, trajectory artifacts and validity state.',
-                    '桥接外部 Harness，保留场景溯源、轨迹产物与有效性状态。'
+                    'Evaluate supported agent CLIs, such as Claude Code and Codex, using the model you configure in EvalScope.',
+                    '接入 Claude Code、Codex 等受支持的 Agent CLI，用 EvalScope 中配置的模型运行评测。'
                   )}
                 </p>
                 <div class="tags">
                   <>
-                    <span class="pill">AgentX</span>
-                    <span class="pill">AIPerf</span>
-                    <span class="pill">replay</span>
+                    <span class="pill">Claude Code</span>
+                    <span class="pill">Codex</span>
+                    <span class="pill">OpenCode</span>
                   </>
+                </div>
+                <div class="button-row">
+                  <a class="button alt" href={docsUrl(locale) + 'user_guides/agent/bridge.html'}>
+                    {t('Connect an external agent CLI', '接入第三方 Agent CLI')} <Icon name="tabler:arrow-right" />
+                  </a>
                 </div>
               </>
             </article>
-          </>
+          </div>
         </div>
       </section>
-      <section class="section">
-        <div class="container split">
+      <section id="agent-trace-example" class="section">
+        <div class="container">
           <>
-            <div>
+            <div class="section-register">
               <>
-                <p class="eyebrow">{t('AGENT BENCHMARKS & DRIFT', 'AGENT BENCHMARK 与漂移')}</p>
-                <h2 class="section-title">
-                  {t('Keep an evolving harness tied to its evidence.', '让演进中的 Harness 始终锚定证据。')}
-                </h2>
-                <p class="lede">
-                  {t(
-                    'Benchmark tasks make agent behavior comparable today. Freezing artifacts, auditing judges and testing held-out tasks are an exploring research protocol — not a shipped drift-prevention claim.',
-                    'Benchmark 任务今天即可让 Agent 行为具备可比性。冻结产物、审计 Judge、检查保留任务属于探索中的研究协议，而非已交付的漂移防护承诺。'
-                  )}
-                </p>
-                <div class="tags">
+                <div>
                   <>
-                    <span class="pill">SWE-bench</span>
-                    <span class="pill">GAIA</span>
-                    <span class="pill">AgentBench</span>
-                    <ClaimBadge status="exploring" locale={locale} />
+                    <p class="eyebrow">{t('AGENT TRACE', 'Agent 执行轨迹')}</p>
+                    <h2 class="section-title tight">
+                      {t('Follow one agent run step by step.', '逐步查看一次 Agent 运行。')}
+                    </h2>
+                  </>
+                </div>
+                <p>{t('Inventory example', '库存核对样例')}</p>
+              </>
+            </div>
+            <div class="step-timeline six-steps">
+              <>
+                <div>
+                  <>
+                    <b>1</b>
+                    <h3>{t('Task', '任务')}</h3>
+                    <p>{t('Check remaining stock', '核对剩余库存')}</p>
+                  </>
+                </div>
+                <div>
+                  <>
+                    <b>2</b>
+                    <h3>{t('Inventory lookup', '查在库量')}</h3>
+                    <p>{t('189 units in stock', '在库 189 件')}</p>
+                  </>
+                </div>
+                <div>
+                  <>
+                    <b>3</b>
+                    <h3>{t('Shipment lookup', '查出库记录')}</h3>
+                    <p>lookup_shipments</p>
+                  </>
+                </div>
+                <div>
+                  <>
+                    <b>4</b>
+                    <h3>{t('Tool timeout', '工具超时')}</h3>
+                    <p>{t('1.2 s', '1.2 秒')}</p>
+                  </>
+                </div>
+                <div>
+                  <>
+                    <b>5</b>
+                    <h3>{t('Calculation', '继续计算')}</h3>
+                    <p>{t('Uses 0 outgoing units', '按出库 0 件计算')}</p>
+                  </>
+                </div>
+                <div>
+                  <>
+                    <b>6</b>
+                    <h3>{t('Scoring', '评分')}</h3>
+                    <p>{t('189 submitted · 163 expected', '提交 189 件 · 标准答案 163 件')}</p>
                   </>
                 </div>
               </>
             </div>
-            <div class="guardrail-stack">
-              <article class="panel">
-                <>
-                  <span class="guardrail-index">01</span>
-                  <h3>{t('Freeze the run', '冻结运行')}</h3>
-                  <p>
-                    {t(
-                      'Keep task, environment, requests and raw artifacts together.',
-                      '将任务、环境、请求与原始产物一同保留。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <span class="guardrail-index">02</span>
-                  <h3>{t('Audit the judge', '审计 Judge')}</h3>
-                  <p>
-                    {t('Separate a scoring-contract change from a behavior change.', '区分评分契约变化与行为变化。')}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <span class="guardrail-index">03</span>
-                  <h3>{t('Check selection', '检查选择')}</h3>
-                  <p>
-                    {t(
-                      'Use held-out evidence before claiming an improved harness.',
-                      '在声称 Harness 改进前使用保留证据。'
-                    )}
-                  </p>
-                </>
-              </article>
-            </div>
+            <ScreenshotFrame
+              src={agentExecutionShot}
+              alt={t(
+                'EvalScope trace showing the tool calls, the submitted answer of 189, the expected answer of 163, and a score of 0%',
+                'EvalScope 执行轨迹显示工具调用、提交的答案 189、标准答案 163 和 0% 的得分'
+              )}
+              caption={t(
+                'The shipment lookup timed out. The agent treated the outgoing quantity as zero and submitted an incorrect answer.',
+                '出库查询超时后，Agent 按出库 0 件继续计算，导致答案错误。'
+              )}
+            />
           </>
+        </div>
+      </section>
+      <section id="agent-trace-analysis" class="section">
+        <div class="container">
+          <div class="section-register">
+            <div>
+              <p class="eyebrow">{t('AGENT TRACE ANALYSIS', 'AGENT TRACE 分析')}</p>
+              <h2 class="section-title tight">
+                {t('Go from a failed task to the tool call.', '从失败任务查到出错的工具调用。')}
+              </h2>
+            </div>
+            <p>{t('Example report · 120 inventory tasks', '库存核对样例 · 120 条任务')}</p>
+          </div>
+          <p class="lede">
+            {t(
+              'Open Diagnosis to group failed tasks by observed issues. Select a sample and use the step selector to inspect the matching tool call, its arguments, and its output. Open Samples for the full trace.',
+              '打开「结果诊断」，按记录中的问题查看未通过的任务。选中样本后，用步骤菜单查看相关工具调用、参数和返回结果，也可以进入「样本详情」回看完整轨迹。'
+            )}
+          </p>
+          <ScreenshotFrame
+            src={agentDiagnosisShot}
+            alt={t(
+              'Agent diagnosis with step 1 selected and the shipment lookup timeout visible',
+              'Agent 诊断中已选中步骤 1，显示查询出库记录超时'
+            )}
+            caption={t(
+              'In this example report, 28 of 120 tasks did not pass. The selected task shows a timeout in lookup_shipments at step 1.',
+              '这份样例报告中，120 条任务有 28 条未通过。选中的任务在步骤 1 查询出库记录时超时。'
+            )}
+          />
+          <p class="evidence-screen-caption">
+            {t(
+              'Basic analysis reads saved scores, predictions, and traces without calling a model. It links only to steps with recorded tool-call IDs. Optional model analysis can suggest explanations for review.',
+              '基础分析读取已保存的评分、模型输出和轨迹，无需调用模型。有明确工具调用 ID 才能定位到步骤。也可以配置分析模型，生成待复核的解释。'
+            )}
+          </p>
+          <div class="button-row">
+            <a class="button alt" href={`${docsUrl(locale)}user_guides/diagnosis.html`}>
+              {t('Read the diagnosis guide', '阅读评测诊断指南')} <Icon name="tabler:arrow-right" />
+            </a>
+          </div>
+        </div>
+      </section>
+      <section class="section">
+        <div class="container">
+          <div class="section-register">
+            <>
+              <div>
+                <h2 class="section-title tight">
+                  {t('What to look for in an agent trace', '从 Agent 轨迹里能看什么？')}
+                </h2>
+              </div>
+              <p>{t('Task results and execution details', '任务结果与执行明细')}</p>
+            </>
+          </div>
+          <div class="metric-grid">
+            <>
+              <article class="panel">
+                <>
+                  <>
+                    <div class="metric">01</div>
+                    <div class="metric-label">{t('Task outcome', '任务结果')}</div>
+                  </>
+                  <h3>{t('Inputs and outcomes', '输入与结果')}</h3>
+                  <p>
+                    {t(
+                      'Read the task, submitted answer, and completion status together.',
+                      '对照原始任务、提交的答案和完成状态。'
+                    )}
+                  </p>
+                </>
+              </article>
+              <article class="panel">
+                <>
+                  <>
+                    <div class="metric">02</div>
+                    <div class="metric-label">{t('Tool calls', '工具调用')}</div>
+                  </>
+                  <h3>{t('Tool inputs and outputs', '工具输入与输出')}</h3>
+                  <p>
+                    {t(
+                      'Check which tools were called, what they received, and what they returned.',
+                      '查看调用了哪些工具、传入了什么参数，以及工具返回了什么。'
+                    )}
+                  </p>
+                </>
+              </article>
+              <article class="panel">
+                <>
+                  <>
+                    <div class="metric">03</div>
+                    <div class="metric-label">{t('Execution trace', '执行轨迹')}</div>
+                  </>
+                  <h3>{t('Steps and errors', '执行步骤与错误')}</h3>
+                  <p>
+                    {t(
+                      'Follow the steps in order to see where the agent hit an error or needed a prompt to continue.',
+                      '按顺序回看每一步，定位执行出错或需要提示才能继续的位置。'
+                    )}
+                  </p>
+                </>
+              </article>
+              <article class="panel">
+                <>
+                  <>
+                    <div class="metric">04</div>
+                    <div class="metric-label">{t('Runtime metrics', '运行指标')}</div>
+                  </>
+                  <h3>{t('Token usage and latency', 'Token 用量与耗时')}</h3>
+                  <p>
+                    {t(
+                      'Compare token usage and elapsed time alongside task results.',
+                      '对比任务结果时，也可以查看各次运行的 Token 用量与耗时。'
+                    )}
+                  </p>
+                </>
+              </article>
+            </>
+          </div>
         </div>
       </section>
       <section class="section dark">
         <div class="container">
           <>
-            <h2 class="section-title">{t('Keep the research boundary visible.', '让研究边界始终清晰。')}</h2>
+            <h2 class="section-title">{t('Read more about evaluator drift.', '了解评测漂移。')}</h2>
             <a class="button" href={to('/research')}>
-              {t('Explore research protocol', '查看研究协议')}
+              {t('Explore the research', '查看研究方向')}
               <Icon name="tabler:arrow-right" />
             </a>
           </>
@@ -956,39 +747,93 @@ const perfCommand = `evalscope perf \\
 {
   page === 'performance' && (
     <>
-      <section class="hero">
+      <section class="hero performance-hero">
         <div class="container hero-grid">
           <>
             <div>
               <>
                 <p class="eyebrow">{t('PERFORMANCE', '性能压测')}</p>
-                <h1 class="display">
-                  {t('Load tests that lead to an operational decision.', '让压测导向真实的运营决策。')}
-                </h1>
+                <h1 class="display">{t('Load-test your inference API.', '对推理 API 做性能压测。')}</h1>
                 <p class="lede">
                   {t(
-                    'Compare serving behavior with RPS, latency, TTFT, throughput, concurrency and success rate — then inspect charts and output artifacts.',
-                    '用 RPS、延迟、TTFT、吞吐、并发与成功率比较服务行为，再审查图表与输出产物。'
+                    'Vary concurrency or request rate to see where throughput levels off and how latency and success rates change.',
+                    '调整并发数或请求发送速率，看看吞吐什么时候趋于饱和、延迟和成功率会怎么变。'
                   )}
                 </p>
-                <div class="tags">
-                  <>
-                    <span class="pill">Closed loop</span>
-                    <span class="pill">Open loop</span>
-                    <span class="pill">API-first</span>
-                  </>
+                <div class="button-row">
+                  <a class="button" href="#performance-comparison">
+                    {t('See a baseline comparison', '查看基线对比')} <Icon name="tabler:arrow-down" />
+                  </a>
+                  <a class="button alt" href="#performance-quickstart">
+                    {t('Run a load test', '跑一次压测')} <Icon name="tabler:arrow-down" />
+                  </a>
                 </div>
               </>
             </div>
-            <figure class="visual-frame hero-illustration-frame">
-              <img
-                class="hero-illustration"
-                src={performanceDecisionHero.src}
-                width={performanceDecisionHero.width}
-                height={performanceDecisionHero.height}
-                alt={t('Abstract performance decision path', '抽象的性能决策路径')}
-              />
-            </figure>
+            <ScreenshotFrame
+              src={performanceOutputShot}
+              alt={t(
+                'EvalScope WebUI showing output tokens per second for R1 and R2 across six concurrency levels. R2 begins to level off between concurrency 8 and 12.',
+                'EvalScope WebUI 显示 R1 和 R2 在六档并发下的输出吞吐。并发从 8 提到 12 时，R2 的吞吐增长趋缓。'
+              )}
+              caption={t(
+                'Load test example · Output throughput across six concurrency levels',
+                '压测样例 · 六档并发下的输出吞吐'
+              )}
+            />
+          </>
+        </div>
+      </section>
+      <section id="performance-comparison" class="section">
+        <div class="container">
+          <>
+            <div class="section-register">
+              <>
+                <div>
+                  <h2 class="section-title tight">
+                    {t('Compare two load tests in the WebUI', '在 WebUI 对比两次压测结果')}
+                  </h2>
+                </div>
+                <p>
+                  {t(
+                    'Load test example · 240 requests per concurrency level in each run',
+                    '压测样例 · 每次压测每档并发发出 240 个请求'
+                  )}
+                </p>
+              </>
+            </div>
+            <p class="lede">
+              {t(
+                'Select two runs and switch to Vs Baseline. EvalScope matches comparable workloads so you can check changes in throughput, latency, and success rate.',
+                '选中两次压测并切换到「对比基线」。EvalScope 会按工作负载对齐结果，方便比较吞吐、延迟和成功率。'
+              )}
+            </p>
+            <div class="performance-comparison-charts">
+              <>
+                <ScreenshotFrame
+                  src={performanceRelativeShot}
+                  alt={t(
+                    'EvalScope WebUI set to Vs Baseline, with R2 as the baseline and R1 showing absolute values and deltas for concurrency 1',
+                    'EvalScope WebUI 在对比基线模式下以 R2 为基线，显示并发为 1 时 R1 的各项指标及相对变化'
+                  )}
+                  caption={t(
+                    'At concurrency 1, R1 has 10.26% higher output throughput and 9.4% lower P99 response latency than R2.',
+                    '并发为 1 时，R1 的输出吞吐比基线 R2 高 10.26%，P99 响应延迟低 9.4%。'
+                  )}
+                />
+                <ScreenshotFrame
+                  src={performanceLatencyShot}
+                  alt={t(
+                    'Latency and time to first token compared across six load levels',
+                    '六档并发下响应延迟和首 Token 延迟对比'
+                  )}
+                  caption={t(
+                    'From concurrency 8 to 12, R2’s average time to first token rises from 691 ms to 1,130 ms.',
+                    '并发从 8 提到 12 时，R2 的平均首 Token 延迟从 691 毫秒升至 1,130 毫秒。'
+                  )}
+                />
+              </>
+            </div>
           </>
         </div>
       </section>
@@ -998,47 +843,8 @@ const perfCommand = `evalscope perf \\
             <div class="section-register">
               <>
                 <div>
-                  <>
-                    <p class="eyebrow">{t('LOAD CURVE', '负载曲线')}</p>
-                    <h2 class="section-title tight">{t('Throughput rises with concurrency.', '吞吐随并发而提升。')}</h2>
-                  </>
+                  <h2 class="section-title tight">{t('What to check in a load test', '压测报告里有哪些指标？')}</h2>
                 </div>
-                <p>{t('Keep testing until the bottleneck is reached', '持续测试直至出现瓶颈')}</p>
-              </>
-            </div>
-            <div class="load-curve">
-              <>
-                <svg class="load-curve-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <polyline points="15,83 50,63 92,16" />
-                </svg>
-                <div class="curve-point p1">
-                  <>
-                    <b>36.35</b>
-                    <span>1</span>
-                  </>
-                </div>
-                <div class="curve-point p2">
-                  <>
-                    <b>68.87</b>
-                    <span>2</span>
-                  </>
-                </div>
-                <div class="curve-point p3">
-                  <>
-                    <b>133.22</b>
-                    <span>4</span>
-                  </>
-                </div>
-              </>
-            </div>
-            <div class="section-register" style="margin-top:44px">
-              <>
-                <div>
-                  <h2 class="section-title tight">
-                    {t('Six metrics. A complete performance picture.', '六项指标，一幅完整性能图景。')}
-                  </h2>
-                </div>
-                <p>{t('Beyond a single throughput number', '不止一个吞吐数字')}</p>
               </>
             </div>
             <div class="instrument-strip six-metrics">
@@ -1058,26 +864,26 @@ const perfCommand = `evalscope perf \\
                   </div>
                   <div>
                     <>
-                      <strong>Latency</strong>
-                      <span>{t('Average / P99', '平均 / P99')}</span>
+                      <strong>{t('Latency', '延迟')}</strong>
+                      <span>{t('Average and P99', '平均延迟与 P99 延迟')}</span>
                     </>
                   </div>
                   <div>
                     <>
                       <strong>TTFT</strong>
-                      <span>{t('Time to first token', '首 token 时间')}</span>
+                      <span>{t('Time to first token', '首 Token 延迟')}</span>
                     </>
                   </div>
                   <div>
                     <>
                       <strong>{t('Concurrency', '并发')}</strong>
-                      <span>{t('Sweep range', '扫描范围')}</span>
+                      <span>{t('Maximum in-flight requests', '同时进行的请求数上限')}</span>
                     </>
                   </div>
                   <div>
                     <>
-                      <strong>{t('Success', '成功率')}</strong>
-                      <span>{t('Completed requests', '完成请求')}</span>
+                      <strong>{t('Success rate', '成功率')}</strong>
+                      <span>{t('Share of successful requests', '成功请求占比')}</span>
                     </>
                   </div>
                 </>
@@ -1087,33 +893,31 @@ const perfCommand = `evalscope perf \\
         </div>
       </section>
       <section class="section">
-        <div class="container split">
+        <div class="container">
           <>
             <div>
               <>
-                <h2 class="section-title">
-                  {t('Choose the arrival model before you interpret the curve.', '解读曲线之前，先选择到达模型。')}
-                </h2>
+                <h2 class="section-title">{t('Choose how requests are sent.', '选择请求发送方式。')}</h2>
                 <div class="two-col">
                   <>
                     <article class="panel">
                       <>
-                        <h3>Closed loop</h3>
+                        <h3>{t('Closed loop', '闭环压测')}</h3>
                         <p>
                           {t(
-                            'Each virtual user sends its next request after the previous response. Useful for interactive capacity behavior.',
-                            '每位虚拟用户在上一个响应后再发下一请求，适合交互式容量行为。'
+                            'Limit how many requests can be in flight. When a request finishes, the next one can take its slot.',
+                            '并发数达到上限时，等一个请求结束，再发下一个。'
                           )}
                         </p>
                       </>
                     </article>
                     <article class="panel">
                       <>
-                        <h3>Open loop</h3>
+                        <h3>{t('Open loop', '开环压测')}</h3>
                         <p>
                           {t(
-                            'Requests arrive at a target rate, independent of completion. Useful for arrival-pressure experiments.',
-                            '请求按目标速率到达，不依赖完成，适合到达压力实验。'
+                            'Send requests at a configured rate without waiting for earlier responses.',
+                            '按设定速率发送请求，无需等前面的请求返回。'
                           )}
                         </p>
                       </>
@@ -1122,63 +926,23 @@ const perfCommand = `evalscope perf \\
                 </div>
               </>
             </div>
-            <ScreenshotFrame src={perfCharts} alt="Real EvalScope qwen-plus performance charts" />
           </>
         </div>
       </section>
-      <section class="section">
-        <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <h2 class="section-title tight">{t('Real results from real runs.', '真实运行的真实结果。')}</h2>
-                </div>
-                <p>{t('Same data · better insights', '同一数据 · 更好洞察')}</p>
-              </>
-            </div>
-            <div class="evidence-screens">
-              <>
-                <ScreenshotFrame src={perfShot} alt="Real performance overview" />
-                <ScreenshotFrame src={perfCharts} alt="Real performance charts" />
-                <article class="panel performance-summary">
-                  <>
-                    <p class="eyebrow">{t('Decision-ready evidence', '可决策的证据')}</p>
-                    <h3>{t('Read the curve, then decide.', '先读曲线，再做决策。')}</h3>
-                    <p>
-                      {t(
-                        'A performance run should explain service behavior across load, not promote one isolated number.',
-                        '性能运行应解释服务在不同负载下的表现，而不是宣传一个孤立数字。'
-                      )}
-                    </p>
-                    <ul class="performance-checklist">
-                      <li>{t('Throughput as concurrency changes', '并发变化下的吞吐')}</li>
-                      <li>{t('Latency and time to first token', '延迟与首 Token 时间')}</li>
-                      <li>{t('Success state and run artifacts', '成功状态与运行产物')}</li>
-                    </ul>
-                  </>
-                </article>
-              </>
-            </div>
-          </>
-        </div>
-      </section>
-      <section class="section dark">
+      <section id="performance-quickstart" class="section dark">
         <div class="container split">
           <>
             <div>
               <>
-                <h2 class="section-title">
-                  {t('Bound the first run. Keep artifacts.', '限制首次运行规模，保留产物。')}
-                </h2>
+                <h2 class="section-title">{t('Start with a small API load test.', '先跑一次小规模 API 压测。')}</h2>
                 <p class="lede">
                   {t(
-                    'No model weights or GPU are required when testing a compatible API.',
-                    '测试兼容 API 时，无需模型权重或 GPU。'
+                    'Install the performance tools and set your model name, API endpoint, and key. This example sends 24 requests at each of three concurrency levels.',
+                    '安装压测工具，填写模型名、API 地址和密钥。示例按三档并发各发送 24 个请求。'
                   )}
                 </p>
-                <a class="button" href={to('/get-started')}>
-                  {t('Run an API test', '运行 API 压测')}
+                <a class="button" href={`${docsUrl(locale)}user_guides/stress_test/quick_start.html`}>
+                  {t('Read the load-testing quickstart', '阅读压测快速入门')}
                   <Icon name="tabler:arrow-right" />
                 </a>
               </>
@@ -1191,426 +955,186 @@ const perfCommand = `evalscope perf \\
   )
 }
 
-{
-  page === 'benchmarks' && (
-    <>
-      <section class="hero">
-        <div class="container hero-grid">
-          <>
-            <div>
-              <>
-                <p class="eyebrow">{t('BENCHMARK CATALOG', 'BENCHMARK 目录')}</p>
-              </>
-              <h1 class="display">
-                {t('Find benchmark fit, not benchmark fame.', '寻找合适的 benchmark，而非追逐名气。')}
-              </h1>
-              <p class="lede">
-                {t(
-                  'Search a living registry across reasoning, coding, multimodal, agents and generative media. Inspect tasks, metrics, versions and runnable examples before you evaluate.',
-                  '搜索覆盖推理、代码、多模态、Agent 和生成式媒体的动态目录。在评测前检查任务、指标、版本与可运行示例。'
-                )}
-              </p>
-              <div class="button-row">
-                <>
-                  <a class="button" href="#catalog">
-                    {t('Explore the catalog', '浏览目录')}
-                    <Icon name="tabler:arrow-right" />
-                  </a>
-                  <a class="button alt" href={to('/get-started')}>
-                    {t('Add a benchmark', '新增 benchmark')}
-                    <Icon name="tabler:plus" />
-                  </a>
-                </>
-              </div>
-            </div>
-            <div class="catalog-orbit">
-              <>
-                <strong>{count}</strong>
-                <span class="orbit-label">{t('benchmarks in registry', '条 registry benchmark')}</span>
-                <span class="orbit-axis horizontal" aria-hidden="true" />
-                <span class="orbit-axis vertical" aria-hidden="true" />
-                <span class="orbit-node top" aria-hidden="true" />
-                <span class="orbit-node right" aria-hidden="true" />
-                <span class="orbit-node bottom" aria-hidden="true" />
-                <span class="orbit-node left" aria-hidden="true" />
-                <i class="llm">
-                  143
-                  <>
-                    <br />
-                    <small>LLM</small>
-                  </>
-                </i>
-                <i class="vlm">
-                  75
-                  <>
-                    <br />
-                    <small>VLM</small>
-                  </>
-                </i>
-                <i class="agent">
-                  32
-                  <>
-                    <br />
-                    <small>Agent</small>
-                  </>
-                </i>
-                <i class="aigc">
-                  6
-                  <>
-                    <br />
-                    <small>AIGC</small>
-                  </>
-                </i>
-              </>
-            </div>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container" id="catalog">
-          <div class="section-register">
-            <>
-              <div>
-                <h2 class="section-title tight">{t('Search the benchmark catalog.', '搜索 benchmark 目录。')}</h2>
-              </div>
-              <p>{t('Find · filter · compare · evaluate', '检索 · 筛选 · 对比 · 评测')}</p>
-            </>
-          </div>
-          <BenchmarkCatalog locale={locale} />
-        </div>
-      </section>
-      <section class="section">
-        <div class="container two-col">
-          <>
-            <article class="panel">
-              <>
-                <h3>{t('Metadata is evidence', 'Metadata 即证据')}</h3>
-                <p>
-                  {t(
-                    'Each catalog entry routes to generated documentation and carries task type, modality and metrics. Missing metadata causes the site check to fail.',
-                    '每条目录项链接到生成的文档，包含任务类型、模态和指标。缺少元数据文件会使网站检查失败。'
-                  )}
-                </p>
-              </>
-            </article>
-            <article class="panel">
-              <>
-                <h3>{t('Contribute without ceremony', '简洁地参与贡献')}</h3>
-                <p>
-                  {t(
-                    'Add an adapter, declare BenchmarkMeta, run its narrow smoke test, then generate docs. Ask an AI agent to follow the project skill for the surrounding workflow.',
-                    '新增适配器，声明 BenchmarkMeta，运行小范围冒烟测试，再生成文档。也可以让 AI 编程助手按项目 Skill 完成周边流程。'
-                  )}
-                </p>
-                <a class="button alt" href={to('/get-started')}>
-                  {t('Open full setup guide', '打开完整使用指南')}
-                  <Icon name="tabler:arrow-right" />
-                </a>
-              </>
-            </article>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <h2 class="section-title tight">
-                    {t('Built to grow without losing trust.', '持续扩展，也不丢失可信度。')}
-                  </h2>
-                </div>
-                <p>{t('Open contributions · quality first', '开放贡献 · 质量优先')}</p>
-              </>
-            </div>
-            <div class="step-timeline five-steps">
-              <>
-                <div>
-                  <>
-                    <b>1</b>
-                    <h3>Adapter</h3>
-                    <p>{t('Implement a standard interface.', '实现标准接口。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>2</b>
-                    <h3>Smoke test</h3>
-                    <p>{t('Verify a narrow runnable path.', '验证小范围可运行路径。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>3</b>
-                    <h3>Metadata</h3>
-                    <p>{t('Declare version and metrics.', '声明版本与指标。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>4</b>
-                    <h3>Docs</h3>
-                    <p>{t('Generate bilingual details.', '生成双语详情。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>5</b>
-                    <h3>Catalog</h3>
-                    <p>{t('Make it discoverable.', '使其可发现。')}</p>
-                  </>
-                </div>
-              </>
-            </div>
-            <figure class="timeline-visual-frame contribution-visual">
-              <img
-                src={dashboardExistingLight.src}
-                alt={t(
-                  'Light EvalScope Dashboard with model, benchmark and metric history',
-                  '浅色 EvalScope Dashboard：模型、基准与指标历史'
-                )}
-              />
-              <figcaption>
-                {t(
-                  'A contribution becomes useful when model, benchmark and metric history stay inspectable.',
-                  '当模型、基准与指标历史持续可审查时，贡献才真正产生价值。'
-                )}
-              </figcaption>
-            </figure>
-          </>
-        </div>
-      </section>
-    </>
-  )
-}
+{page === 'benchmarks' && <BenchmarkCatalog locale={locale} />}
 
 {
   page === 'visualization' && (
     <>
-      <section class="hero">
+      <section class="hero visualization-hero">
         <div class="container hero-grid">
-          <>
-            <div>
-              <>
-                <p class="eyebrow">{t('VISUALIZATION', '可视化')}</p>
-                <h1 class="display">{t('Inspect the evidence behind a metric.', '审查指标背后的证据。')}</h1>
-                <p class="lede">
-                  {t(
-                    'EvalScope reports connect aggregate results with sample reviews, agent details and serving charts. Run locally; no hosted customer data is required.',
-                    'EvalScope 报告把聚合结果与样本 review、Agent Details、服务图表关联。可在本地运行；无需托管客户数据。'
-                  )}
-                </p>
-              </>
-            </div>
-            <figure class="visual-frame hero-illustration-frame">
-              <img
-                class="hero-illustration"
-                src={visualizationEvidenceHero.src}
-                width={visualizationEvidenceHero.width}
-                height={visualizationEvidenceHero.height}
-                alt={t('Abstract visualization evidence path', '抽象的可视化证据路径')}
-              />
-            </figure>
-          </>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <>
-                    <p class="eyebrow">{t('FROM OUTPUTS TO INSIGHTS', '从输出到洞察')}</p>
-                    <h2 class="section-title tight">
-                      {t('One local dashboard, one evidence trail.', '一个本地 Dashboard，一条证据链。')}
-                    </h2>
-                  </>
-                </div>
-                <p>{t('Same reports · better stays with you', '同一报告 · 数据留在本地')}</p>
-              </>
-            </div>
-            <div class="step-timeline five-steps">
-              <>
-                <div>
-                  <>
-                    <b>1</b>
-                    <h3>{t('Outputs directory', '输出目录')}</h3>
-                    <p>outputs/</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>2</b>
-                    <h3>{t('Scan runs', '扫描运行')}</h3>
-                    <p>{t('Discover evaluations.', '发现评测。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>3</b>
-                    <h3>{t('Compare', '对比')}</h3>
-                    <p>{t('Contrast results.', '对比结果。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>4</b>
-                    <h3>{t('Inspect samples', '审查样本')}</h3>
-                    <p>{t('Open reviews.', '打开 review。')}</p>
-                  </>
-                </div>
-                <div>
-                  <>
-                    <b>5</b>
-                    <h3>{t('Share report', '分享报告')}</h3>
-                    <p>HTML / JSON</p>
-                  </>
-                </div>
-              </>
-            </div>
-            <p class="eyebrow" style="margin-top:56px">
-              {t('FOUR EVIDENCE VIEWS', '四种证据视图')}
+          <div>
+            <p class="eyebrow">{t('LOCAL WEBUI', '本地 WebUI')}</p>
+            <h1 class="display">
+              {zh ? (
+                <>
+                  <span>对比结果，</span>
+                  <span>定位报错。</span>
+                </>
+              ) : (
+                'Compare results and trace failures.'
+              )}
+            </h1>
+            <p class="lede">
+              {t(
+                'Open saved runs in the WebUI to compare evaluation scores and API performance, then inspect a sample’s response and score.',
+                '在 WebUI 打开已保存的运行记录，对比评测得分和 API 性能，再查看单条样本的回答和得分。'
+              )}
             </p>
-            <div class="card-grid four-view-grid">
-              <>
-                <article class="card">
-                  <>
-                    <Icon name="tabler:chart-bar" size="30" />
-                    <h3>{t('Evaluation', '评测')}</h3>
-                    <p>{t('Aggregates, comparisons and benchmark reports.', '聚合、对比与 benchmark 报告。')}</p>
-                  </>
-                </article>
-                <article class="card">
-                  <>
-                    <Icon name="tabler:route" size="30" />
-                    <h3>{t('Agent', 'Agent')}</h3>
-                    <p>
-                      {t('Task details, model requests and tool event evidence.', '任务详情、模型请求与工具事件证据。')}
-                    </p>
-                  </>
-                </article>
-                <article class="card">
-                  <>
-                    <Icon name="tabler:chart-line" size="30" />
-                    <h3>{t('Performance', '性能')}</h3>
-                    <p>{t('Load curves, latency, TTFT and throughput charts.', '负载曲线、延迟、TTFT 与吞吐图表。')}</p>
-                  </>
-                </article>
-                <article class="card">
-                  <>
-                    <Icon name="tabler:folder-code" size="30" />
-                    <h3>{t('Run artifacts', '运行产物')}</h3>
-                    <p>
-                      {t(
-                        'Configuration, raw outputs and shareable HTML reports.',
-                        '配置、原始输出与可分享的 HTML 报告。'
-                      )}
-                    </p>
-                  </>
-                </article>
-              </>
+            <div class="button-row">
+              <a class="button" href="#webui-screenshots">
+                {t('See baseline comparisons', '看基线对比')} <Icon name="tabler:arrow-down" />
+              </a>
+              <a class="button alt" href="#webui-agent-trace">
+                {t('See Agent Trace analysis', '看 Agent Trace 分析')} <Icon name="tabler:arrow-down" />
+              </a>
             </div>
-          </>
+          </div>
+          <ScreenshotFrame
+            src={diagnosisShot}
+            alt={t(
+              'The WebUI Diagnosis tab with a failed GPQA-Diamond sample selected',
+              'WebUI 的结果诊断页中已选中一条未通过的 GPQA-Diamond 样本'
+            )}
+            caption={t(
+              'GPQA-Diamond example · Open a failed sample to inspect the question, response, and score',
+              'GPQA-Diamond 样例 · 打开未通过的样本，查看题目、回答和评分'
+            )}
+          />
         </div>
       </section>
-      <section class="section">
+      <section id="webui-screenshots" class="section">
         <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <h2 class="section-title tight">{t('Four views, one evidence trail.', '四个视图，一条证据链。')}</h2>
-                </div>
-                <p>{t('Real Dashboard screenshots', '真实 Dashboard 截图')}</p>
-              </>
+          <div class="section-register">
+            <div>
+              <h2 class="section-title tight">{t('Compare against a baseline', '基线对比')}</h2>
             </div>
-            <div class="evidence-screens evidence-screens--dossier">
-              <>
-                <ScreenshotFrame src={dashboardExistingLight} alt="Light Dashboard overview and trend screenshot" />
-                <ScreenshotFrame src={performanceExistingLight} alt="Light Performance runs screenshot" />
-                <ScreenshotFrame src={evaluationOverviewExistingLight} alt="Light evaluation summary screenshot" />
-                <ScreenshotFrame src={agentTraceExistingLight} alt="Light Agent Trace screenshot" />
-              </>
-            </div>
-          </>
+          </div>
+          <article class="webui-case">
+            <h3>{t('Model evaluation · Model A is the baseline', '模型评测 · 以 Model A 为基线')}</h3>
+            <p>
+              {t(
+                'In this example, Model B scores 89% on GPQA-Diamond versus 54% for Model A, an increase of 35 percentage points.',
+                '在 GPQA-Diamond 样例中，Model B 的准确率为 89%，比 Model A 的 54% 高 35 个百分点。'
+              )}
+            </p>
+            <ScreenshotFrame
+              src={modelBaselineShot}
+              alt={t(
+                'Model comparison scores for Model A, Model B, and Model C on six benchmarks, with Model A selected as the baseline',
+                '模型基线表展示 Model A、Model B 和 Model C 在六个评测集上的得分，基线为 Model A'
+              )}
+              caption={t(
+                'Evaluation example · The table shows accuracy and the difference from the baseline in percentage points (pp)',
+                '评测样例 · 表内显示准确率及相对基线的差值，pp 表示百分点'
+              )}
+            />
+          </article>
+          <article class="webui-case">
+            <h3>{t('API load testing · R2 is the baseline', 'API 压测 · 以 R2 为基线')}</h3>
+            <p>
+              {t(
+                'At concurrency 1, R1 has 10.26% higher output throughput and 9.4% lower P99 response latency than R2.',
+                '在并发数为 1 的样例中，R1 的输出吞吐比 R2 高 10.26%，P99 响应延迟低 9.4%。'
+              )}
+            </p>
+            <ScreenshotFrame
+              src={performanceRelativeShot}
+              alt={t(
+                'Load test comparison with R2 as the baseline, showing deltas in request rate, latency, output throughput, and success rate',
+                '压测基线表以 R2 为基线，显示请求速率、延迟、输出吞吐和成功率的变化'
+              )}
+              caption={t(
+                'Load test example · The table compares the same workload at concurrency 1',
+                '压测样例 · 表中对比的是两次运行在并发数为 1 时的同负载结果'
+              )}
+            />
+          </article>
+        </div>
+      </section>
+      <section id="webui-agent-trace" class="section">
+        <div class="container split">
+          <div>
+            <h2 class="section-title">{t('Trace a failed Agent task', '用 Agent Trace 定位报错')}</h2>
+            <p class="lede">
+              {t(
+                'Open a failed sample from Diagnosis, then inspect the recorded tool call, its arguments, and the error.',
+                '从「结果诊断」打开失败样本，再查看对应的工具调用、参数和报错。'
+              )}
+            </p>
+          </div>
+          <article class="panel">
+            <h3>{t('Inventory example', '库存核对样例')}</h3>
+            <p>
+              {t(
+                'In step 1, the shipment lookup timed out after 1.2 seconds. The full example shows how that error affected the final answer.',
+                '步骤 1 的出库查询在 1.2 秒后超时。完整案例展示了这次报错如何影响最终答案。'
+              )}
+            </p>
+            <a class="button alt" href={to('/agent') + '#agent-trace-analysis'}>
+              {t('Follow the Agent Trace example', '查看 Agent Trace 诊断案例')}
+              <Icon name="tabler:arrow-right" />
+            </a>
+          </article>
         </div>
       </section>
       <section class="section">
         <div class="container split">
-          <>
-            <div>
-              <>
-                <h2 class="section-title artifact-path-title">
-                  {t('Aggregate → sample → artifact.', '聚合 → 样本 → 产物。')}
-                </h2>
-                <p class="lede">
-                  {t(
-                    'Use the report to locate the sample, then its prediction and review. The same output folder preserves configs and raw artifacts for a local audit.',
-                    '使用报告定位样本，再查看它的预测与 review。同一输出目录保存配置和原始产物，支持本地审查。'
-                  )}
-                </p>
-                <div class="tags">
-                  <>
-                    <span class="pill">reports/</span>
-                    <span class="pill">predictions/</span>
-                    <span class="pill">reviews/</span>
-                    <span class="pill">configs/</span>
-                  </>
-                </div>
-              </>
-            </div>
-            <CodeSnippet code={serviceCommand} label="open-local-dashboard.sh" locale={locale} />
-          </>
+          <div>
+            <h2 class="section-title">{t('Open your results in the local WebUI', '在本地 WebUI 打开结果')}</h2>
+            <p class="lede">
+              {t(
+                'Start the WebUI with your outputs directory, then open a saved evaluation or load test.',
+                '启动 WebUI 并指定输出目录，即可打开已保存的评测或压测记录。'
+              )}
+            </p>
+          </div>
+          <CodeSnippet code={serviceCommand} label="open-local-dashboard.sh" locale={locale} />
         </div>
       </section>
       <section class="section dark">
         <div class="container decision-board">
           <>
             <div>
-              <p class="eyebrow">{t('LOCAL EVIDENCE, NOT A DETACHED CHART', '本地证据，而非孤立图表')}</p>
-              <h2 class="section-title">
-                {t('Keep the chart tied to the run that produced it.', '让图表始终关联产生它的那次运行。')}
-              </h2>
+              <p class="eyebrow">{t('OUTPUT DIRECTORY', '输出目录')}</p>
+              <h2 class="section-title">{t('Where EvalScope saves your results', 'EvalScope 把结果存在哪里？')}</h2>
               <p class="lede">
                 {t(
-                  'A report is useful when you can move from a number to its samples, config and raw artifacts without losing the thread.',
-                  '当你能从一个数字追到其样本、配置和原始产物时，报告才真正有用。'
+                  'EvalScope groups reports, sample scores, model responses, and configuration under each run in the output directory.',
+                  '每次运行都有自己的输出目录，其中包含汇总报告、逐条评分、模型回答和本次配置。'
                 )}
               </p>
-              <a class="button" href={to('/evaluation')}>
-                {t('See the evaluation path', '查看评测路径')}
+              <a class="button" href={getStartedCliUrl(locale)}>
+                {t('Run an evaluation', '跑一次评测')}
                 <Icon name="tabler:arrow-right" />
               </a>
             </div>
-            <div class="artifact-rack" aria-label={t('Evidence artifact structure', '证据产物结构')}>
+            <div class="artifact-rack" aria-label={t('Evaluation output folders', '评测输出目录结构')}>
               <div>
                 <>
                   <span>01</span>
                   <strong>reports/</strong>
-                  <small>{t('Aggregate decisions', '聚合决策')}</small>
+                  <small>{t('Aggregate scores', '汇总得分')}</small>
                 </>
               </div>
               <div>
                 <>
                   <span>02</span>
                   <strong>reviews/</strong>
-                  <small>{t('Sample evidence', '样本证据')}</small>
+                  <small>{t('Sample scores', '逐条评分')}</small>
                 </>
               </div>
               <div>
                 <>
                   <span>03</span>
                   <strong>configs/</strong>
-                  <small>{t('Runnable context', '可运行上下文')}</small>
+                  <small>{t('Run configuration', '本次运行配置')}</small>
                 </>
               </div>
               <div>
                 <>
                   <span>04</span>
-                  <strong>outputs/</strong>
-                  <small>{t('Raw record', '原始记录')}</small>
+                  <strong>predictions/</strong>
+                  <small>{t('Model responses', '模型原始回答')}</small>
                 </>
               </div>
             </div>
@@ -1632,14 +1156,14 @@ const perfCommand = `evalscope perf \\
                 <ClaimBadge status="exploring" locale={locale} />
                 <h1 class="display">
                   {t(
-                    'How do we know an evaluator improved — rather than drifted?',
-                    '如何证明 evaluator 真的改进了，而不是发生漂移？'
+                    'How can we tell if an evaluation change improves decisions?',
+                    '评测方法改了，如何判断它是否更有用？'
                   )}
                 </h1>
                 <p class="lede">
                   {t(
-                    'EvalScope keeps evaluation inputs, reviews, and outputs connected. This page explores how to tell a real evaluator improvement from a change in data, prompts, or scoring.',
-                    'EvalScope 会保留评测输入、评审和结果之间的关联。本页进一步探索：当 Evaluator 更新后，怎样确认它真的更好，而不只是数据、提示词或评分规则变了。'
+                    'Changing the data, prompts, or scoring rules can change the results and the decisions based on them. We are exploring ways to check whether those decisions improve.',
+                    '数据、提示词或评分规则一变，评测结果和选型也可能随之变化。我们正在探索如何验证这些变化是否带来了更好的决策。'
                   )}
                 </p>
               </>
@@ -1650,7 +1174,7 @@ const perfCommand = `evalscope perf \\
                 src={researchSpiral.src}
                 width={researchSpiral.width}
                 height={researchSpiral.height}
-                alt="Abstract research spiral illustration"
+                alt=""
               />
             </figure>
           </>
@@ -1659,19 +1183,17 @@ const perfCommand = `evalscope perf \\
       <section class="section">
         <div class="container">
           <>
-            <p class="eyebrow">
-              {t('THREE QUESTIONS EVERY EVALUATOR CHANGE SHOULD ANSWER', '每次 Evaluator 变更都该回答的三个问题')}
-            </p>
+            <p class="eyebrow">{t('QUESTIONS TO ASK AFTER AN EVALUATION CHANGE', '评测方法更新后，要问的三个问题')}</p>
             <div class="card-grid">
               <>
                 <article class="card">
                   <>
                     <span class="claim exploring">01</span>
-                    <h3>{t('What actually changed?', '到底变了什么？')}</h3>
+                    <h3>{t('What changed?', '哪些环节变了？')}</h3>
                     <p>
                       {t(
-                        'Separate task behavior from prompt, rubric, data and scoring-scale changes.',
-                        '区分任务行为变化与 prompt、rubric、数据和评分尺度变化。'
+                        'Check whether the change came from the system under test, the inputs, or the scoring rules.',
+                        '检查变化来自被测系统、评测输入，还是评分规则。'
                       )}
                     </p>
                   </>
@@ -1679,11 +1201,11 @@ const perfCommand = `evalscope perf \\
                 <article class="card">
                   <>
                     <span class="claim exploring">02</span>
-                    <h3>{t('Who judged it?', '谁在判断？')}</h3>
+                    <h3>{t('How consistent is the judge?', '裁判评分稳定吗？')}</h3>
                     <p>
                       {t(
-                        'Audit judge consistency and failure modes instead of treating a score as an oracle.',
-                        '审计 Judge 一致性与失败模式，而不是把分数当成神谕。'
+                        'Check how often judges agree and where their decisions differ.',
+                        '检查模型裁判的评分一致性，找出容易出现分歧的样本。'
                       )}
                     </p>
                   </>
@@ -1691,11 +1213,11 @@ const perfCommand = `evalscope perf \\
                 <article class="card">
                   <>
                     <span class="claim exploring">03</span>
-                    <h3>{t('Would the choice still hold?', '这次选择还可靠吗？')}</h3>
+                    <h3>{t('Does the new ranking lead to a better choice?', '按新排名选出来的方案更好吗？')}</h3>
                     <p>
                       {t(
-                        'Measure the consequence when an update changes a ranking or recommendation.',
-                        '若更新改变了排名或推荐，量化这次变化带来的选择代价。'
+                        'If the ranking changes, compare the selected systems on tasks kept out of development.',
+                        '如果排名变了，用开发时未使用的任务检验新旧排名选出的系统。'
                       )}
                     </p>
                   </>
@@ -1710,14 +1232,12 @@ const perfCommand = `evalscope perf \\
           <>
             <div class="research-protocol-copy">
               <>
-                <p class="eyebrow">{t('A REPRODUCIBLE VALIDATION PATH', '一条可复现的验证路径')}</p>
-                <h2 class="section-title">
-                  {t('How to validate an evaluator change.', '如何验证一次 Evaluator 变更。')}
-                </h2>
+                <p class="eyebrow">{t('PROPOSED VALIDATION WORKFLOW', '拟议的验证流程')}</p>
+                <h2 class="section-title">{t('How to test an evaluation change', '怎样验证评测方法的改动？')}</h2>
                 <p class="lede">
                   {t(
-                    'Freeze a baseline, introduce one controlled change, test it on held-out tasks, inspect the evidence, and record the decision with its artifacts. Preserved raw outputs and explicit claims keep any apparent improvement reviewable.',
-                    '冻结基线、一次只引入一个受控变化、在保留任务上验证、审查证据，并连同产物记录决策。保留原始输出和明确结论，才能让每一次看似改进都可被复核。'
+                    'Compare one change at a time against a fixed baseline. Use tasks kept out of development to check the result, and save the outputs used to make the decision.',
+                    '固定基线，每次只改一项。用开发时未使用的任务检验结果，并保存得出结论所依据的输出。'
                   )}
                 </p>
               </>
@@ -1727,36 +1247,36 @@ const perfCommand = `evalscope perf \\
                 <article class="panel">
                   <>
                     <div class="index">01</div>
-                    <h3>{t('Freeze a baseline', '冻结基线')}</h3>
-                    <p>{t('Tasks, environments and raw artifacts.', '任务、环境与原始产物。')}</p>
+                    <h3>{t('Fix the baseline', '固定基线')}</h3>
+                    <p>{t('Save the tasks, environment, and raw outputs.', '保存任务、运行环境和原始输出。')}</p>
                   </>
                 </article>
                 <article class="panel">
                   <>
                     <div class="index">02</div>
-                    <h3>{t('Create variants', '构造变体')}</h3>
-                    <p>{t('One controlled change at a time.', '一次只引入一个受控变化。')}</p>
+                    <h3>{t('Test one change at a time', '每次验证一项改动')}</h3>
+                    <p>{t('Keep the other settings fixed.', '固定其他设置。')}</p>
                   </>
                 </article>
                 <article class="panel">
                   <>
                     <div class="index">03</div>
-                    <h3>{t('Test held-out tasks', '验证保留任务')}</h3>
-                    <p>{t('Held-out tasks and declared metrics.', '保留任务与已声明指标。')}</p>
+                    <h3>{t('Test on held-out tasks', '在留出的任务上测试')}</h3>
+                    <p>{t('Use metrics defined before the test.', '使用测试前确定的指标。')}</p>
                   </>
                 </article>
                 <article class="panel">
                   <>
                     <div class="index">04</div>
-                    <h3>{t('Inspect the evidence', '审查证据')}</h3>
-                    <p>{t('Review evidence before accepting a score.', '先审查证据，再接受分数。')}</p>
+                    <h3>{t('Review the scoring details', '核对评分明细')}</h3>
+                    <p>{t('Check the relevant outputs and per-sample scores.', '核对相关原始输出和逐条评分。')}</p>
                   </>
                 </article>
                 <article class="panel">
                   <>
                     <div class="index">05</div>
                     <h3>{t('Record the decision', '记录决策')}</h3>
-                    <p>{t('Keep the selection and its rationale.', '保留选择及其理由。')}</p>
+                    <p>{t('Save the selected option and why you chose it.', '记录选了哪个方案以及选择理由。')}</p>
                   </>
                 </article>
               </>
@@ -1766,82 +1286,23 @@ const perfCommand = `evalscope perf \\
       </section>
       <section class="section">
         <div class="container">
-          <div class="section-register">
-            <>
-              <div>
-                <h2 class="section-title tight">{t('What supports this work today.', '哪些现有能力支撑这项工作。')}</h2>
-              </div>
-              <p>
-                {t(
-                  'Labels separate available capabilities, external evidence, and open research directions.',
-                  '标签明确区分当前可用能力、外部研究证据与尚在探索的方向。'
-                )}
-              </p>
-            </>
-          </div>
-          <div class="workflow-cards">
-            <>
-              <article class="panel">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Built into EvalScope', 'EvalScope 已具备')}</h3>
-                  <p>
-                    {t(
-                      'Versioned benchmark metadata, structured judge contracts, output artifacts, local reports and API-first evaluation workflows.',
-                      '版本化 benchmark metadata、结构化 Judge 契约、输出产物、本地报告与 API-first 评测工作流。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <ClaimBadge status="exploring" locale={locale} />
-                  <h3>{t('Research directions', '研究方向')}</h3>
-                  <p>
-                    {t(
-                      'Self-evolving harness evaluation, evaluator drift guardrails and selection-regret protocols. These are research directions, not product claims.',
-                      '自我演进 Harness 的评测、Evaluator 漂移护栏与选择遗憾协议。这些是研究方向，不是产品承诺。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Traceable agent records', '可追溯的 Agent 记录')}</h3>
-                  <p>
-                    {t(
-                      'Preserve requests, tool calls and outcomes alongside the task result.',
-                      '将请求、工具调用和结果与任务结果一同保留。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Versioned benchmark catalog', '版本化 Benchmark 目录')}</h3>
-                  <p>
-                    {t(
-                      'Browse benchmark metadata and evaluation versions across modalities.',
-                      '跨模态浏览 benchmark metadata 与评测版本。'
-                    )}
-                  </p>
-                </>
-              </article>
-              <article class="panel">
-                <>
-                  <ClaimBadge status="today" locale={locale} />
-                  <h3>{t('Linked run artifacts', '关联的运行产物')}</h3>
-                  <p>
-                    {t(
-                      'Reports, predictions, reviews and configs remain linked.',
-                      '报告、预测、review 与配置保持关联。'
-                    )}
-                  </p>
-                </>
-              </article>
-            </>
+          <h2 class="section-title">{t('Review the evidence from a run', '复核评测记录')}</h2>
+          <p class="lede">
+            {t(
+              'Check the benchmark version, compare saved results, and trace the tool calls behind an Agent outcome.',
+              '核对所用评测版本、比较已保存的结果，再回看 Agent 结果对应的工具调用。'
+            )}
+          </p>
+          <div class="button-row">
+            <a class="button alt" href={to('/benchmarks')}>
+              {t('Benchmark versions', '评测集与版本')}
+            </a>
+            <a class="button alt" href={to('/visualization')}>
+              {t('Samples and reports', '样本与报告')}
+            </a>
+            <a class="button alt" href={to('/agent') + '#agent-trace-analysis'}>
+              Agent Trace
+            </a>
           </div>
         </div>
       </section>
@@ -1849,20 +1310,19 @@ const perfCommand = `evalscope perf \\
         <div class="container">
           <>
             <ClaimBadge status="external" locale={locale} />
-            <h2 class="section-title">{t('External research references', '外部研究参考')}</h2>
+            <h2 class="section-title">{t('Related research', '相关研究论文')}</h2>
             <div class="button-row">
               <>
                 <a class="button alt" href="https://arxiv.org/abs/2609.01437">
-                  {t('HarnessDev — harness evolution', 'HarnessDev — Harness 演进')}{' '}
+                  {t('HarnessDev — harness evolution', 'HarnessDev · Agent 运行框架演进')}{' '}
                   <Icon name="tabler:arrow-up-right" />
                 </a>
                 <a class="button alt" href="https://arxiv.org/abs/2606.13685">
-                  {t('The Coin Flip Judge? — judge reliability', 'The Coin Flip Judge? — Judge 可靠性')}{' '}
+                  {t('The Coin Flip Judge? — judge reliability', 'The Coin Flip Judge? · 裁判可靠性')}{' '}
                   <Icon name="tabler:arrow-up-right" />
                 </a>
                 <a class="button alt" href="https://arxiv.org/abs/2606.15474">
-                  {t('Who Drifted? — evaluator drift', 'Who Drifted? — Evaluator 漂移')}{' '}
-                  <Icon name="tabler:arrow-up-right" />
+                  {t('Who Drifted? — evaluator drift', 'Who Drifted? · 评测漂移')} <Icon name="tabler:arrow-up-right" />
                 </a>
               </>
             </div>
@@ -1876,83 +1336,69 @@ const perfCommand = `evalscope perf \\
 {
   page === 'get-started' && (
     <>
-      <section class="hero">
-        <div class="container hero-grid get-started-hero">
-          <>
-            <div>
-              <p class="eyebrow">{t('GET STARTED', '开始使用')}</p>
-              <h1 class="display">{t('Start with your coding agent, safely.', '让你的编码 Agent 安全地开始。')}</h1>
-              <p class="lede">
+      <section class="hero start-hero">
+        <div class="container">
+          <h1 class="display">{t('Run your first evaluation', '开始第一次评测')}</h1>
+          <p class="lede">
+            {t(
+              'Try five GSM8K samples with an OpenAI-compatible API. Have your model name, API base URL, and key ready.',
+              '准备模型名、OpenAI 兼容 API 的基础地址和密钥，先跑 5 条 GSM8K 样本。'
+            )}
+          </p>
+          <div class="two-col start-choices">
+            <article class="panel">
+              <h2>{t('Use a coding agent', '用 AI 编程助手')}</h2>
+              <p>
                 {t(
-                  'Install the EvalScope project skill, then describe the task you want to complete. Your agent will clarify the model, endpoint, and other context it needs before running it.',
-                  '安装 EvalScope 项目 Skill 后，直接描述你希望完成的任务。Agent 会在运行前确认所需的模型、端点和其他上下文。'
+                  'Install the EvalScope skill, then send an example task to your agent.',
+                  '让编程助手安装 EvalScope Skill，再发送一条评测任务。'
                 )}
               </p>
-              <PromptCard
-                title={t('Ask your agent to install the Skill', '让 Agent 安装 Skill')}
-                prompt={skillInstallPrompt}
-                locale={locale}
-              />
-            </div>
-            <aside class="start-route-card" aria-label={t('AI-assisted starting path', 'AI 辅助开始路径')}>
-              <p class="eyebrow">{t('ONE ACCOUNTABLE PATH', '一条可审计路径')}</p>
-              <div class="start-route">
-                <span>01</span>
-                <div>
-                  <strong>{t('Install the EvalScope project skill', '安装 EvalScope 项目 Skill')}</strong>
-                  <p>{t('Copy the installation prompt to your agent.', '复制安装提示词，让 Agent 完成安装。')}</p>
-                </div>
-              </div>
-              <div class="start-route connector">
-                <span>02</span>
-                <div>
-                  <strong>{t('Choose a bounded task', '选择一个有边界的任务')}</strong>
-                  <p>{t('Start with a question your agent can clarify.', '从一个 Agent 可以澄清的任务开始。')}</p>
-                </div>
-              </div>
-              <div class="start-route connector">
-                <span>03</span>
-                <div>
-                  <strong>{t('Agent reads the project skill', 'Agent 读取项目 Skill')}</strong>
-                  <p>{t('It follows the project conventions as it proceeds.', '它会在执行过程中遵循项目约定。')}</p>
-                </div>
-              </div>
-              <p class="start-route-note">
-                {t('SKILL INSTALLED · TASK CHOSEN · RESULTS EXPLAINED', '安装 SKILL · 选择任务 · 解释结果')}
+              <a class="button" href="#ai-quickstart">
+                {t('Get the installation prompt', '获取安装提示词')} <Icon name="tabler:arrow-down" />
+              </a>
+            </article>
+            <article class="panel">
+              <h2>{t('Use the terminal', '用终端')}</h2>
+              <p>
+                {t(
+                  'Run the evaluation command and open the results in the local WebUI.',
+                  '运行评测命令，在本地 WebUI 打开结果。'
+                )}
               </p>
-            </aside>
-          </>
+              <a class="button" href="#cli-quickstart">
+                {t('Get the terminal command', '获取终端命令')} <Icon name="tabler:arrow-down" />
+              </a>
+            </article>
+          </div>
         </div>
       </section>
-      <section class="section">
+      <section id="ai-quickstart" class="section">
         <div class="container">
-          <>
-            <div class="section-register">
-              <>
-                <div>
-                  <>
-                    <p class="eyebrow">{t('CHOOSE YOUR TASK', '选择你的任务')}</p>
-                    <h2 class="section-title tight">
-                      {t('Give your coding agent a bounded job.', '给编码 Agent 一个边界清晰的任务。')}
-                    </h2>
-                  </>
-                </div>
-                <p>{t('Same principle · more possibilities', '同一原则 · 更多可能')}</p>
-              </>
+          <div class="section-register">
+            <div>
+              <h2 class="section-title tight">{t('Evaluate with a coding agent', '用 AI 编程助手评测')}</h2>
             </div>
+          </div>
+          <div class="ai-quickstart-content">
+            <PromptCard
+              title={t('Installation prompt for your coding agent', '编程助手安装提示词')}
+              prompt={skillInstallPrompt}
+              locale={locale}
+            />
             <TaskTabs locale={locale} />
-          </>
+          </div>
         </div>
       </section>
-      <section class="section dark">
+      <section id="cli-quickstart" class="section dark">
         <div class="container split">
           <div>
             <p class="eyebrow">{t('COMMAND LINE', '命令行')}</p>
-            <h2 class="section-title">{t('Run a small evaluation from the terminal.', '从终端运行一次小型评测。')}</h2>
+            <h2 class="section-title">{t('Run a small evaluation from the terminal.', '从终端跑一次小规模评测。')}</h2>
             <p class="lede">
               {t(
-                'Install the service tools, run five samples against an OpenAI-compatible endpoint, or select the matching eval type for another supported protocol; then open the saved outputs locally.',
-                '安装服务工具，通过兼容 OpenAI 的端点运行五条样本；如使用其他已支持协议，请选择对应的评测类型，然后在本地打开已保存的产物。'
+                'Set your model name, OpenAI-compatible API base URL, and API key. Run five GSM8K samples, then open the saved results in the local WebUI.',
+                '设置模型名、OpenAI 兼容 API 的基础地址和密钥，运行 5 条 GSM8K 样本，再用本地 WebUI 查看结果。'
               )}
             </p>
           </div>
@@ -1962,29 +1408,27 @@ const perfCommand = `evalscope perf \\
       <section class="section">
         <div class="container">
           <>
-            <h2 class="section-title">{t('Troubleshoot only what changed.', '只排查真正变化的部分。')}</h2>
+            <h2 class="section-title">{t('Common quickstart questions', '快速入门常见问题')}</h2>
             <div class="accordion">
               <>
                 <details>
                   <>
-                    <summary>
-                      {t('My API endpoint uses the OpenAI protocol.', '我的 API 端点采用 OpenAI 协议。')}
-                    </summary>
+                    <summary>{t('How do I configure my API?', '如何配置 API？')}</summary>
                     <p>
                       {t(
-                        'Use the API-first route: set the URL, model name, and credential environment variable from your service. For another protocol, select its matching eval type.',
-                        '使用 API 路径：将 URL、模型名和凭据环境变量替换为服务商提供的值。若使用其他协议，请选择对应的评测类型。'
+                        'Set the API base URL and model name from your provider. Put the key in MODEL_API_KEY. For another supported protocol, use the corresponding --eval-type.',
+                        '填写服务商提供的 API 基础地址和模型名，将 API 密钥设为 MODEL_API_KEY。其他已支持的协议请使用对应的 --eval-type。'
                       )}
                     </p>
                   </>
                 </details>
                 <details>
                   <>
-                    <summary>{t('I do not have a GPU.', '我没有 GPU。')}</summary>
+                    <summary>{t('Do I need a GPU?', '需要 GPU 吗？')}</summary>
                     <p>
                       {t(
-                        'Nothing on this page requires one. Use a remote compatible API and avoid local checkpoint model types.',
-                        '本页没有任何步骤需要 GPU。使用远端兼容 API，避免本地 checkpoint 模型类型。'
+                        'For the remote API example, inference runs on the provider’s server. You can run EvalScope on a CPU-only machine.',
+                        '这个示例通过远程 API 调用模型，推理在服务商侧执行，本机用 CPU 就能运行 EvalScope。'
                       )}
                     </p>
                   </>
@@ -1994,8 +1438,8 @@ const perfCommand = `evalscope perf \\
                     <summary>{t('Where are my results?', '我的结果在哪里？')}</summary>
                     <p>
                       {t(
-                        'EvalScope prints an output directory. Preserve it; reports, predictions, reviews and configs are organized under that run.',
-                        'EvalScope 会输出结果目录。请保留它；报告、预测、review 和配置都在该运行目录下。'
+                        'The CLI prints the run’s output path. By default, it is under ./outputs and contains reports, model responses, sample scores, and configuration.',
+                        '命令行会显示本次运行的结果路径，默认位于 ./outputs 下，其中包含报告、模型回答、逐条评分和配置。'
                       )}
                     </p>
                   </>
@@ -2004,7 +1448,7 @@ const perfCommand = `evalscope perf \\
             </div>
             <div class="button-row">
               <a class="button alt" href={docsFaqUrl} target="_blank" rel="noreferrer">
-                {t('Open documentation FAQ', '打开文档 FAQ')} <Icon name="tabler:arrow-up-right" />
+                {t('Read the full FAQ', '查看全部常见问题')} <Icon name="tabler:arrow-up-right" />
               </a>
             </div>
           </>

@@ -12,7 +12,7 @@ const t = (en: string, cn: string) => (zh ? cn : en);
 
 const inputs = [
   ['tabler:file-settings', t('TaskConfig', 'TaskConfig')],
-  ['tabler:api', t('Model APIs', 'API 模型')],
+  ['tabler:api', t('Model APIs', '模型 API')],
   ['tabler:device-laptop', t('Local Models', '本地模型')],
   ['tabler:database', t('Benchmarks', '评测集')],
   ['tabler:file-plus', t('Custom Data', '自定义数据')],
@@ -21,17 +21,17 @@ const inputs = [
 const artifacts = [
   ['tabler:file-text', t('Logs', '日志')],
   ['tabler:settings', t('Configs', '配置')],
-  ['tabler:file-description', t('Predictions', '预测')],
-  ['tabler:message-circle', t('Reviews', '审查')],
+  ['tabler:file-description', t('Model Outputs', '模型输出')],
+  ['tabler:message-circle', t('Sample Scores', '逐条评分')],
   ['tabler:chart-bar', t('Reports', '报告')],
-  ['tabler:device-desktop-analytics', t('Dashboard', '仪表盘')],
+  ['tabler:device-desktop-analytics', 'WebUI'],
 ];
 
 const agentFlow = [
   ['tabler:route-2', t('Agent Loop', 'Agent 循环')],
   ['tabler:tool', t('Tools & Environment', '工具与环境')],
   ['tabler:timeline-event', t('Trace & Outcome', '轨迹与结果')],
-  ['tabler:scale', t('Review / Judge', '审查 / 裁判')],
+  ['tabler:scale', t('Scoring', '评分')],
 ];
 
 const perfFlow = [
@@ -51,8 +51,8 @@ const perfFlow = [
     <figcaption class="sr-only">
       {
         t(
-          'EvalScope architecture from inputs through native evaluation, agent and serving workflows, to inspectable artifacts.',
-          'EvalScope 从输入到原生评测、Agent 和性能工作流，再到可审查产物的架构。'
+          'EvalScope architecture showing the inputs, model and agent evaluation, load testing, and saved results.',
+          'EvalScope 架构图，展示输入配置、模型与 Agent 评测、性能压测及结果输出。'
         )
       }
     </figcaption>
@@ -104,12 +104,12 @@ const perfFlow = [
           <Icon class="architecture-arrow" name="tabler:arrow-right" size="18" aria-hidden="true" />
           <div class="architecture-card architecture-card--core">
             <Icon name="tabler:file-description" size="19" aria-hidden="true" />
-            <span>{t('Prediction', '预测')}</span>
+            <span>{t('Model Output', '模型输出')}</span>
           </div>
           <Icon class="architecture-arrow" name="tabler:arrow-right" size="18" aria-hidden="true" />
           <div class="architecture-card architecture-card--core">
             <Icon name="tabler:scale" size="19" aria-hidden="true" />
-            <span>{t('Review / Judge', '审查 / 裁判')}</span>
+            <span>{t('Scoring', '评分')}</span>
           </div>
           <Icon class="architecture-arrow" name="tabler:arrow-right" size="18" aria-hidden="true" />
           <div class="architecture-card architecture-card--core architecture-card--metric">
@@ -133,7 +133,7 @@ const perfFlow = [
       <section class="architecture-panel architecture-panel--artifacts" aria-labelledby="architecture-artifacts-title">
         <div class="architecture-panel-heading">
           <span>3</span>
-          <h4 id="architecture-artifacts-title">{t('Inspectable Artifacts', '可审查产物')}</h4>
+          <h4 id="architecture-artifacts-title">{t('Saved Results', '结果输出')}</h4>
         </div>
         <div class="architecture-artifact-list">
           {
@@ -522,13 +522,19 @@ const perfFlow = [
 
   @media (max-width: 760px) {
     .architecture-viewport {
-      margin-right: -20px;
-      margin-left: -20px;
+      margin-inline: -20px;
       padding: 0 20px 12px;
     }
 
     .architecture-board {
       padding: 20px;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .architecture-viewport {
+      margin-inline: -14px;
+      padding-inline: 14px;
     }
   }
 </style>

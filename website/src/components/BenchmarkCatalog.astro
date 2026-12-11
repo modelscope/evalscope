@@ -1,167 +1,408 @@
 ---
 import { Icon } from 'astro-icon/components';
+import { docsUrl } from '../data/site';
 import { getBenchmarkCatalog } from '../lib/benchmarks';
 import type { Locale } from '../types';
 const { locale } = Astro.props as { locale: Locale };
-const catalog = getBenchmarkCatalog();
-const categories = ['All', 'LLM', 'VLM', 'Agent', 'AIGC'];
-const tags = ['Reasoning', 'Coding', 'Math', 'MultiModal', 'FunctionCalling', 'LongContext'];
+const catalog = getBenchmarkCatalog(locale);
+const categories = ['LLM', 'VLM', 'Agent', 'AIGC'];
+const pageSize = 24;
+const tags = [
+  { id: 'Reasoning', en: 'Reasoning', zh: '推理' },
+  { id: 'Coding', en: 'Coding', zh: '编程' },
+  { id: 'Math', en: 'Math', zh: '数学' },
+  { id: 'MultiModal', en: 'Multimodal', zh: '多模态' },
+  { id: 'FunctionCalling', en: 'Function calling', zh: '函数调用' },
+  { id: 'LongContext', en: 'Long context', zh: '长上下文' },
+];
 const labels =
   locale === 'zh'
     ? {
+        eyebrow: '评测集目录',
+        title: '查找评测集',
+        intro: '按名称、ID、能力或指标搜索。展开条目可查看简介、评测版本和文档。',
         search: '搜索评测集、能力或指标',
+        placeholder: '例如 GSM8K、mmlu_pro、长上下文',
+        contribute: '贡献评测集',
+        found: '找到',
         more: '显示更多',
         shown: '已显示',
-        total: '个评测集',
+        total: ' 个评测集',
+        shownUnit: ' 个',
+        empty: '没有找到符合条件的评测集。',
+        tryFilters: '可以移除个别条件，或清除筛选后保留关键词继续查找。',
+        tryQuery: '试试更短的关键词，或输入评测集名称或 ID。',
+        clear: '清除筛选',
+        clearQuery: '清除关键词',
+        selected: '已选条件',
+        version: '评测版本',
+        benchmarkId: '评测集 ID',
+        copyId: '复制 ID',
+        copied: '已复制',
         documentation: '查看文档',
+        all: '全部',
+        categories: '类别',
+        tags: '能力',
+        tagsHint: '多选时需同时满足',
       }
     : {
+        eyebrow: 'Benchmark catalog',
+        title: 'Find a benchmark',
+        intro:
+          'Search by name, ID, capability, or metric. Open a result for its overview, evaluation version, and documentation.',
         search: 'Search benchmarks, capabilities, or metrics',
+        placeholder: 'Try GSM8K, mmlu_pro, or long context',
+        contribute: 'Contribute a benchmark',
+        found: 'Matches',
         more: 'Show more',
         shown: 'Showing',
-        total: 'benchmarks',
-        documentation: 'Open documentation',
+        total: '',
+        shownUnit: '',
+        empty: 'No benchmarks match your search and filters.',
+        tryFilters: 'Remove individual filters or clear all filters to keep searching with the same keywords.',
+        tryQuery: 'Try a shorter query or enter a benchmark name or ID.',
+        clear: 'Clear filters',
+        clearQuery: 'Clear search',
+        selected: 'Selected filters',
+        version: 'Evaluation version',
+        benchmarkId: 'Benchmark ID',
+        copyId: 'Copy ID',
+        copied: 'Copied',
+        documentation: 'Read the documentation',
+        all: 'All',
+        categories: 'Category',
+        tags: 'Capabilities',
+        tagsHint: 'Matches all selected capabilities',
       };
 ---
 
-<section class="catalog" data-catalog data-total={catalog.length}>
-  <div class="catalog-controls">
-    <input class="catalog-search" type="search" placeholder={labels.search} aria-label={labels.search} data-search />
-    <div class="filter-row" aria-label="Category filters">
-      {
-        categories.map((category) => (
-          <button
-            class="filter"
-            type="button"
-            data-category={category}
-            aria-pressed={category === 'All' ? 'true' : 'false'}
-          >
-            {category}
-          </button>
-        ))
-      }
-    </div>
-    <div class="filter-row" aria-label="Tag filters">
-      {
-        tags.map((tag) => (
-          <button class="filter" type="button" data-tag={tag} aria-pressed="false">
-            {tag}
-          </button>
-        ))
-      }
+<section class="catalog" data-catalog data-page-size={pageSize}>
+  <div class="hero catalog-hero">
+    <div class="container catalog-hero-grid">
+      <div>
+        <p class="eyebrow">{labels.eyebrow}</p>
+        <h1 class="display">{labels.title}</h1>
+        <p class="lede">{labels.intro}</p>
+        <div class="catalog-search-field" id="catalog">
+          <Icon name="tabler:search" />
+          <input
+            class="catalog-search"
+            type="search"
+            placeholder={labels.placeholder}
+            aria-label={labels.search}
+            data-search
+          />
+        </div>
+        <div class="catalog-hero-links">
+          <span>{catalog.length}{locale === 'zh' ? ' 个评测集' : ' benchmarks'}</span>
+          <a href={`${docsUrl(locale)}advanced_guides/add_benchmark.html`}>
+            {labels.contribute}
+            <Icon name="tabler:arrow-up-right" />
+          </a>
+        </div>
+      </div>
+      <div class="catalog-orbit">
+        <strong>{catalog.length}</strong>
+        <span class="orbit-label">{locale === 'zh' ? '个评测集' : 'benchmarks available'}</span>
+        <span class="orbit-axis horizontal" aria-hidden="true"></span>
+        <span class="orbit-axis vertical" aria-hidden="true"></span>
+        <span class="orbit-node top" aria-hidden="true"></span>
+        <span class="orbit-node right" aria-hidden="true"></span>
+        <span class="orbit-node bottom" aria-hidden="true"></span>
+        <span class="orbit-node left" aria-hidden="true"></span>
+        {
+          categories.map((category) => (
+            <i class={category.toLowerCase()}>
+              {catalog.filter((benchmark) => benchmark.category === category).length}
+              <br />
+              <small>{category}</small>
+            </i>
+          ))
+        }
+      </div>
     </div>
   </div>
-  <p class="catalog-result-count" data-result-count>
-    <span>{labels.shown}</span>
-    <strong data-result-value>{Math.min(24, catalog.length)}</strong>
-    <span>/ <span data-result-total>{catalog.length}</span> {labels.total}</span>
-  </p>
-  <div class="catalog-list">
-    {
-      catalog.map((item, index) => (
-        <details
-          class="catalog-item"
-          data-item
-          data-index={index}
-          data-category={item.category}
-          data-tags={item.tags.join('|')}
-          data-search={`${item.name} ${item.slug} ${item.category} ${item.metrics.join(' ')} ${item.metricSummary} ${item.taskType} ${item.modalities} ${item.summary} ${item.tags.join(' ')}`.toLowerCase()}
-          hidden={index >= 24}
-        >
-          <summary>
-            <strong>{item.name}</strong>
-            <span class="catalog-item__task">
-              {item.category} · {item.taskType}
-            </span>
-            <span class="catalog-item__metric">{item.metricSummary}</span>
-            <Icon name="tabler:chevron-down" />
-          </summary>
-          <div class="catalog-item__detail">
-            <p>{item.summary || item.taskType}</p>
-            <a
-              href={`https://evalscope.readthedocs.io/${locale === 'zh' ? 'zh-cn' : 'en'}/latest/benchmarks/${item.slug}.html`}
-              target="_blank"
-              rel="noreferrer"
+  <div class="container catalog-results">
+    <div class="catalog-controls">
+      <div class="filter-row" role="group" aria-label={labels.categories}>
+        <span class="filter-heading">{labels.categories}</span>
+        {
+          ['All', ...categories].map((category) => (
+            <button
+              class="filter"
+              type="button"
+              data-category={category}
+              aria-pressed={category === 'All' ? 'true' : 'false'}
             >
-              {labels.documentation} <Icon name="tabler:arrow-up-right" />
-            </a>
-          </div>
-        </details>
-      ))
-    }
+              {category === 'All' ? labels.all : category}
+            </button>
+          ))
+        }
+      </div>
+      <div class="filter-row" role="group" aria-label={labels.tags}>
+        <span class="filter-heading">{labels.tags}</span>
+        {
+          tags.map((tag) => (
+            <button class="filter" type="button" data-tag={tag.id} aria-pressed="false">
+              {tag[locale]}
+            </button>
+          ))
+        }
+        <span class="filter-hint">{labels.tagsHint}</span>
+      </div>
+      <div class="filter-row catalog-selected" data-selected hidden>
+        <span class="filter-heading">{labels.selected}</span>
+        {
+          categories.map((category) => (
+            <button class="filter" type="button" data-remove-category={category} hidden>
+              {category} <span aria-hidden="true">×</span>
+            </button>
+          ))
+        }
+        {
+          tags.map((tag) => (
+            <button class="filter" type="button" data-remove-tag={tag.id} hidden>
+              {tag[locale]} <span aria-hidden="true">×</span>
+            </button>
+          ))
+        }
+        <button class="catalog-reset" type="button" data-clear>{labels.clear}</button>
+      </div>
+    </div>
+    <p class="catalog-result-count" data-count-label role="status">
+      <span>{labels.found} <strong data-result-total>{catalog.length}</strong>{labels.total}</span>
+      <span aria-hidden="true">·</span>
+      <span>{labels.shown} <span data-result-value>{Math.min(pageSize, catalog.length)}</span>{labels.shownUnit}</span>
+    </p>
+    <div class="panel catalog-empty" data-no-results hidden>
+      <p><strong>{labels.empty}</strong></p>
+      <p data-filter-hint hidden>{labels.tryFilters}</p>
+      <p data-query-hint>{labels.tryQuery}</p>
+      <button class="button alt" type="button" data-clear-query>{labels.clearQuery}</button>
+    </div>
+    <div class="catalog-list" data-list>
+      {
+        catalog.map((item, index) => (
+          <details
+            class="catalog-item"
+            data-item
+            data-name={item.name}
+            data-slug={item.slug}
+            data-category={item.category}
+            data-tags={item.tags.join('|')}
+            data-search={`${item.searchText} ${tags
+              .filter((tag) => item.tags.includes(tag.id))
+              .flatMap((tag) => [tag.en, tag.zh])
+              .join(' ')}`
+              .trim()
+              .toLowerCase()}
+            hidden={index >= pageSize}
+          >
+            <summary>
+              <strong>{item.name}</strong>
+              <span class="catalog-item__task">
+                {item.category}
+                {item.taskType && ` · ${item.taskType}`}
+              </span>
+              <span class="catalog-item__metric">{item.metricSummary}</span>
+              <Icon name="tabler:chevron-down" />
+            </summary>
+            <div class="catalog-item__detail">
+              <p>
+                <span lang={item.summaryLang}>{item.summary || item.taskType}</span>
+                <span class="catalog-item__version">
+                  {labels.benchmarkId} <code>{item.slug}</code>
+                </span>
+                {item.evaluationVersion && (
+                  <span class="catalog-item__version">
+                    {labels.version} <strong>{item.evaluationVersion}</strong>
+                  </span>
+                )}
+              </p>
+              <div class="catalog-item__actions">
+                <button type="button" data-copy={item.slug} data-copied-label={labels.copied}>
+                  <Icon name="tabler:copy" /> <span>{labels.copyId}</span>
+                </button>
+                <a href={`${docsUrl(locale)}benchmarks/${item.slug}.html`} target="_blank" rel="noreferrer">
+                  {labels.documentation} <Icon name="tabler:arrow-up-right" />
+                </a>
+              </div>
+            </div>
+          </details>
+        ))
+      }
+    </div>
+    <button class="button alt catalog-more" type="button" data-more>{labels.more}</button>
   </div>
-  <button class="button alt catalog-more" type="button" data-more>{labels.more}</button>
 </section>
 <script>
+  function normalize(text: string): string {
+    return text
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s_\p{Pd}]+/gu, ' ')
+      .trim();
+  }
+
   const root = document.querySelector<HTMLElement>('[data-catalog]');
-  if (root) {
+  const list = root?.querySelector<HTMLElement>('[data-list]');
+  const search = root?.querySelector<HTMLInputElement>('[data-search]');
+  if (root && list && search) {
     const params = new URLSearchParams(location.search);
-    let category = params.get('category') ?? 'All';
-    const tags = new Set((params.get('tags') ?? '').split(',').filter(Boolean));
+    const categoryButtons = [...root.querySelectorAll<HTMLButtonElement>('button[data-category]')];
+    const tagButtons = [...root.querySelectorAll<HTMLButtonElement>('button[data-tag]')];
+    const validCategories = new Set(categoryButtons.map((button) => button.dataset.category));
+    const validTags = new Set(tagButtons.map((button) => button.dataset.tag));
+    const requestedCategory = params.get('category') ?? 'All';
+    let category = validCategories.has(requestedCategory) ? requestedCategory : 'All';
+    const tags = new Set((params.get('tags') ?? '').split(',').filter((tag) => validTags.has(tag)));
     let term = params.get('q') ?? '';
-    let shown = 24;
-    const items = [...root.querySelectorAll<HTMLElement>('[data-item]')];
-    const search = root.querySelector<HTMLInputElement>('[data-search]');
-    if (search) search.value = term;
+    const pageSize = Number(root.dataset.pageSize);
+    let shown = pageSize;
+    const entries = [...list.querySelectorAll<HTMLElement>('[data-item]')].map((element) => ({
+      element,
+      category: element.dataset.category,
+      tags: new Set(element.dataset.tags?.split('|')),
+      keys: [element.dataset.name ?? '', element.dataset.slug ?? ''].map((text) => normalize(text).replaceAll(' ', '')),
+      text: normalize(element.dataset.search ?? ''),
+    }));
+    const selected = root.querySelector<HTMLElement>('[data-selected]');
+    const removeCategories = root.querySelectorAll<HTMLButtonElement>('button[data-remove-category]');
+    const removeTags = root.querySelectorAll<HTMLButtonElement>('button[data-remove-tag]');
+    const countLabel = root.querySelector<HTMLElement>('[data-count-label]');
+    const count = root.querySelector<HTMLElement>('[data-result-value]');
+    const total = root.querySelector<HTMLElement>('[data-result-total]');
+    const noResults = root.querySelector<HTMLElement>('[data-no-results]');
+    const filterHint = root.querySelector<HTMLElement>('[data-filter-hint]');
+    const queryHint = root.querySelector<HTMLElement>('[data-query-hint]');
+    const more = root.querySelector<HTMLButtonElement>('[data-more]');
+    const clear = root.querySelector<HTMLButtonElement>('[data-clear]');
+    const clearQuery = root.querySelector<HTMLButtonElement>('[data-clear-query]');
+    const language = document.querySelector<HTMLAnchorElement>('[data-catalog-language]');
+    search.value = term;
+
     const update = () => {
-      const matches = items.filter((item) => {
-        const itemTags = new Set((item.dataset.tags ?? '').split('|').filter(Boolean));
-        return (
-          (category === 'All' || item.dataset.category === category) &&
-          [...tags].every((tag) => itemTags.has(tag)) &&
-          (item.dataset.search ?? '').includes(term.toLowerCase())
-        );
-      });
-      items.forEach((item) => {
-        item.hidden = !matches.includes(item) || matches.indexOf(item) >= shown;
-      });
-      const count = root.querySelector<HTMLElement>('[data-result-value]');
+      const query = normalize(term);
+      const queryKey = query.replaceAll(' ', '');
+      const words = query.split(' ').filter(Boolean);
+      const activeTags = [...tags];
+      const matches: { element: HTMLElement; rank: number }[] = [];
+      for (const entry of entries) {
+        if (category !== 'All' && entry.category !== category) continue;
+        if (!activeTags.every((tag) => entry.tags.has(tag))) continue;
+        if (!queryKey || entry.keys.includes(queryKey)) matches.push({ element: entry.element, rank: 0 });
+        else if (entry.keys.some((key) => key.startsWith(queryKey))) matches.push({ element: entry.element, rank: 1 });
+        else if (entry.keys.some((key) => key.includes(queryKey))) matches.push({ element: entry.element, rank: 2 });
+        else if (words.every((word) => entry.text.includes(word))) matches.push({ element: entry.element, rank: 3 });
+      }
+      matches.sort((a, b) => a.rank - b.rank);
+      const visibleItems = matches.slice(0, shown).map(({ element }) => element);
+      const visibleSet = new Set(visibleItems);
+      entries.forEach(({ element }) => (element.hidden = !visibleSet.has(element)));
+      list.append(...visibleItems);
+
+      const isEmpty = matches.length === 0;
+      const hasFilters = category !== 'All' || tags.size > 0;
+      list.hidden = isEmpty;
+      if (countLabel) countLabel.hidden = isEmpty;
+      if (noResults) noResults.hidden = !isEmpty;
+      if (filterHint) filterHint.hidden = !hasFilters;
+      if (queryHint) queryHint.hidden = hasFilters;
+      if (clearQuery) clearQuery.hidden = !queryKey;
+      if (selected) selected.hidden = !hasFilters;
       if (count) count.textContent = String(Math.min(shown, matches.length));
-      const total = root.querySelector<HTMLElement>('[data-result-total]');
       if (total) total.textContent = String(matches.length);
-      const more = root.querySelector<HTMLButtonElement>('[data-more]');
       if (more) more.hidden = shown >= matches.length;
-      const next = new URLSearchParams();
-      if (term) next.set('q', term);
-      if (category !== 'All') next.set('category', category);
-      if (tags.size) next.set('tags', [...tags].join(','));
-      history.replaceState(null, '', `${location.pathname}${next.size ? `?${next}` : ''}`);
+      categoryButtons.forEach((button) =>
+        button.setAttribute('aria-pressed', String(button.dataset.category === category))
+      );
+      tagButtons.forEach((button) => button.setAttribute('aria-pressed', String(tags.has(button.dataset.tag ?? ''))));
+      removeCategories.forEach((button) => (button.hidden = button.dataset.removeCategory !== category));
+      removeTags.forEach((button) => (button.hidden = !tags.has(button.dataset.removeTag ?? '')));
+      const next = new URL(location.href);
+      if (queryKey) next.searchParams.set('q', term.trim());
+      else next.searchParams.delete('q');
+      if (category !== 'All') next.searchParams.set('category', category);
+      else next.searchParams.delete('category');
+      if (tags.size) next.searchParams.set('tags', activeTags.join(','));
+      else next.searchParams.delete('tags');
+      if (next.href !== location.href) history.replaceState(history.state, '', next);
+      if (language) {
+        const alternate = new URL(language.href);
+        alternate.search = next.search;
+        alternate.hash = next.hash;
+        language.href = alternate.href;
+      }
     };
-    root.querySelectorAll<HTMLButtonElement>('[data-category]').forEach((button) =>
+    const refresh = () => {
+      shown = pageSize;
+      update();
+    };
+    categoryButtons.forEach((button) =>
       button.addEventListener('click', () => {
         category = button.dataset.category ?? 'All';
-        shown = 24;
-        root
-          .querySelectorAll('[data-category]')
-          .forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
-        update();
+        refresh();
       })
     );
-    root.querySelectorAll<HTMLButtonElement>('[data-tag]').forEach((button) => {
-      if (tags.has(button.dataset.tag ?? '')) button.setAttribute('aria-pressed', 'true');
+    tagButtons.forEach((button) =>
       button.addEventListener('click', () => {
         const tag = button.dataset.tag ?? '';
-        if (tags.has(tag)) tags.delete(tag);
-        else tags.add(tag);
-        button.setAttribute('aria-pressed', String(tags.has(tag)));
-        shown = 24;
-        update();
-      });
-    });
-    search?.addEventListener('input', () => {
+        if (!tags.delete(tag)) tags.add(tag);
+        refresh();
+      })
+    );
+    removeCategories.forEach((button) =>
+      button.addEventListener('click', () => {
+        category = 'All';
+        refresh();
+      })
+    );
+    removeTags.forEach((button) =>
+      button.addEventListener('click', () => {
+        tags.delete(button.dataset.removeTag ?? '');
+        refresh();
+      })
+    );
+    const syncSearch = () => {
+      if (term === search.value) return;
       term = search.value;
-      shown = 24;
+      refresh();
+    };
+    search.addEventListener('input', (event) => {
+      if (!(event instanceof InputEvent && event.isComposing)) syncSearch();
+    });
+    search.addEventListener('compositionend', syncSearch);
+    more?.addEventListener('click', () => {
+      shown += pageSize;
       update();
     });
-    root.querySelector<HTMLButtonElement>('[data-more]')?.addEventListener('click', () => {
-      shown += 24;
-      update();
+    clear?.addEventListener('click', () => {
+      category = 'All';
+      tags.clear();
+      refresh();
     });
-    root
-      .querySelectorAll('[data-category]')
-      .forEach((button) =>
-        button.setAttribute('aria-pressed', String(button.getAttribute('data-category') === category))
-      );
+    clearQuery?.addEventListener('click', () => {
+      search.value = '';
+      syncSearch();
+      search.focus();
+    });
     update();
   }
 </script>
+
+<style>
+  [data-no-results] {
+    font:
+      14px/1.5 var(--font-inter),
+      Inter,
+      sans-serif;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .catalog-item__version {
+    display: block;
+    margin-top: 9px;
+    font-size: 13px;
+  }
+</style>

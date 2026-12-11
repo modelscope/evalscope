@@ -7,11 +7,16 @@ import { defineConfig, fontProviders } from 'astro/config';
 import icon from 'astro-icon';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const base = '/evalscope';
 
 export default defineConfig({
   output: 'static',
   site: 'https://modelscope.github.io',
-  base: '/evalscope',
+  base,
+  redirects: {
+    '/evaluation': `${base}/get-started#cli-quickstart`,
+    '/zh/evaluation': `${base}/zh/get-started#cli-quickstart`,
+  },
   fonts: [
     {
       provider: fontProviders.fontsource(),

@@ -113,6 +113,19 @@ const copiedLabel = locale === 'zh' ? '已复制' : 'Copied';
     white-space: pre;
   }
   @media (max-width: 620px) {
+    .code-toolbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+    .code-label {
+      overflow: hidden;
+      text-align: center;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .code-copy {
+      white-space: nowrap;
+    }
     pre {
       padding: 15px;
       font-size: 12px;

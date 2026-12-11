@@ -1,5 +1,6 @@
 ---
 import { Icon } from 'astro-icon/components';
+import { evaluationPrompt } from '../data/site';
 import type { Locale } from '../types';
 
 const { locale } = Astro.props as { locale: Locale };
@@ -9,46 +10,51 @@ const tasks = [
   {
     icon: 'tabler:chart-bar',
     label: t('Evaluate a model', '评测模型能力'),
-    title: t('Run a bounded evaluation.', '运行有边界的评测。'),
+    title: t('Try five GSM8K samples.', '先试跑 5 条 GSM8K 样本。'),
     detail: t(
-      'Choose the model and evaluation context with the agent, then review the saved results.',
-      '与 Agent 确认模型和评测上下文，再查看已保存的结果。'
+      'Give your coding agent the model name and API endpoint, then review the saved results.',
+      '向编程助手提供模型名和 API 地址，评测完成后查看保存的结果。'
     ),
-    prompt:
-      'Use the EvalScope project skill to evaluate a model served through an OpenAI-compatible API on five GSM8K samples. Ask me for the model name, endpoint, and credentials configuration you need before running it, then report the results and where the outputs were saved.',
+    prompt: evaluationPrompt[locale],
   },
   {
     icon: 'tabler:bolt',
-    label: t('Stress-test an API', '压测 API 服务'),
+    label: t('Load-test an API', '压测 API 服务'),
     title: t('Measure a service under load.', '测量服务在负载下的表现。'),
     detail: t(
-      'Choose a small concurrency sweep and ask for latency, TTFT, RPS and throughput evidence.',
-      '选择一个小范围并发扫描，要求返回延迟、TTFT、RPS 和吞吐证据。'
+      'Try a few concurrency levels and compare latency, time to first token, requests per second, and output throughput.',
+      '选几档并发数，对比响应延迟、首 Token 延迟、每秒请求数和输出吞吐。'
     ),
-    prompt:
-      'Use the EvalScope project skill to run a small performance test. Ask me for the endpoint, model, and traffic settings you need, then report the key performance results and where the outputs were saved.',
+    prompt: t(
+      'Use the EvalScope skill to run a small API load test. Confirm the endpoint, model, concurrency levels, and request count with me first. Report latency, time to first token, requests per second, output throughput, and the path to the saved results.',
+      '请用 EvalScope Skill 做一次小规模 API 压测。先向我确认 API 地址、模型、并发档位和请求数。完成后报告响应延迟、首 Token 延迟、每秒请求数、输出吞吐和结果保存路径。'
+    ),
   },
   {
     icon: 'tabler:database-search',
     label: t('Find a benchmark', '寻找评测集'),
     title: t('Match a benchmark to the job.', '为任务匹配合适的评测集。'),
     detail: t(
-      'Search available tasks and explain fit, metrics and runnable constraints before evaluating.',
-      '先检索可用任务，再解释适配性、指标和可运行约束。'
+      'Check what a benchmark measures, how it scores, and what you need to run it.',
+      '了解评测集测什么、怎么评分，以及运行需要哪些条件。'
     ),
-    prompt:
-      'Use the EvalScope project skill to help me choose benchmarks. Ask what capability, modality, and constraints I need to evaluate, then recommend suitable benchmarks and explain why.',
+    prompt: t(
+      'Use the EvalScope skill to help me choose benchmarks. Ask what I want to test, which modalities I need, and what I can run. Recommend suitable benchmarks and explain what they measure and how they score.',
+      '请用 EvalScope Skill 帮我挑选评测集。先确认我要测的能力、模态和运行条件，再推荐合适的评测集，说明各自测什么、怎么评分。'
+    ),
   },
   {
     icon: 'tabler:folders',
-    label: t('Inspect existing results', '审查既有结果'),
-    title: t('Open an evidence trail.', '打开一条证据链。'),
+    label: t('Inspect saved results', '查看已有结果'),
+    title: t('Review a completed evaluation.', '复查一次已完成的评测。'),
     detail: t(
-      'Review reports, predictions, reviews and configs without rerunning the model.',
-      '无需重新运行模型，即可审查报告、预测、review 与配置。'
+      'Open the saved run to see the reports, model responses, sample scores, and configuration.',
+      '打开已保存的评测结果，查看报告、模型回答、逐条评分和配置。'
     ),
-    prompt:
-      'Use the EvalScope project skill to inspect my existing evaluation outputs. Ask where the output directory is if needed, then summarize the available reports and explain how to open them.',
+    prompt: t(
+      'Use the EvalScope skill to inspect the results of a completed evaluation. Ask me for the output path if needed. Summarize the reports and tell me how to open them in the WebUI.',
+      '请用 EvalScope Skill 查看一次已完成的评测。需要时向我确认结果路径，概括已有报告，并告诉我如何在 WebUI 中打开。'
+    ),
   },
 ];
 ---

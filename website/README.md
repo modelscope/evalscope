@@ -19,8 +19,9 @@ The site is static. It does not run models, request model APIs, download dataset
 git fetch origin
 git switch website
 git merge origin/main
+PYTHONPATH="$PWD" python website/scripts/export-benchmark-versions.py
 cd website && npm run verify
 git push origin website
 ```
 
-Resolve only website-adjacent conflicts. The benchmark catalog is regenerated from the current branch's benchmark metadata at build time, making each sync auditable.
+Resolve only website-adjacent conflicts. The benchmark catalog is regenerated from the current branch's benchmark metadata at build time. Export evaluation versions using the same EvalScope source revision that supplied the metadata.

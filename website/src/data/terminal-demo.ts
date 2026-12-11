@@ -1,3 +1,5 @@
+import type { Locale } from '../types';
+
 export type TerminalTone = 'command' | 'status' | 'result' | 'path' | 'muted' | 'progress' | 'warning';
 
 export interface TerminalReplayLine {
@@ -13,7 +15,7 @@ export interface TerminalReplayScene {
   label: string;
   command: string;
   lines: TerminalReplayLine[];
-  summary: string;
+  summary: Record<Locale, string>;
   recordedAt: string;
   outputPath: string;
 }
@@ -215,7 +217,7 @@ qwen-plus  ARC           10  0.496 s    400.8 ms    31.8 ms     8.06 tok/s      
         tone: 'path',
       },
     ],
-    summary: 'GSM8K + ARC · 15 samples · streaming enabled',
+    summary: { en: 'GSM8K and ARC · 15 samples · streaming', zh: 'GSM8K 与 ARC · 15 条样本 · 流式响应' },
     recordedAt: '2026-09-11 10:32:19 +08:00',
     outputPath: 'outputs/website-terminal-demo/20260911_103219',
   },
@@ -275,7 +277,10 @@ qwen-plus  ARC           10  0.496 s    400.8 ms    31.8 ms     8.06 tok/s      
         tone: 'path',
       },
     ],
-    summary: 'Random workload · 3 concurrency tiers · 72 streamed requests',
+    summary: {
+      en: 'Synthetic workload · 3 concurrency levels · 72 measured requests',
+      zh: '随机生成的负载 · 3 档并发 · 72 次正式请求',
+    },
     recordedAt: '2026-09-11 10:32:41 +08:00',
     outputPath: 'outputs/website-terminal-demo/20260911_103241/qwen-plus',
   },
@@ -325,7 +330,7 @@ qwen-plus  ARC           10  0.496 s    400.8 ms    31.8 ms     8.06 tok/s      
         tone: 'status',
       },
     ],
-    summary: 'Dashboard available · /health returned 200 OK',
+    summary: { en: 'WebUI started · /health returned 200 OK', zh: 'WebUI 已启动 · /health 返回 200 OK' },
     recordedAt: '2026-09-11 10:12:02 +08:00',
     outputPath: 'outputs/website-terminal-demo',
   },

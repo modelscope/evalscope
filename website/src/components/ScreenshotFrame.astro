@@ -3,10 +3,21 @@ import type { ImageMetadata } from 'astro';
 interface Props {
   src: ImageMetadata;
   alt: string;
+  caption?: string;
 }
-const { src, alt } = Astro.props;
+const { src, alt, caption } = Astro.props;
 ---
 
 <figure class="visual-frame">
   <img src={src.src} width={src.width} height={src.height} alt={alt} loading="lazy" />
+  {caption && <figcaption>{caption}</figcaption>}
 </figure>
+
+<style>
+  figcaption {
+    padding: 8px 12px;
+    border-top: 1px solid var(--rule);
+    color: #475569;
+    font-size: 12px;
+  }
+</style>

@@ -16,23 +16,9 @@ const copiedLabel = locale === 'zh' ? '已复制' : 'Copied';
     class="button alt"
     type="button"
     data-copy={prompt}
-    data-copy-label={copyLabel}
     data-copied-label={copiedLabel}><Icon name="tabler:copy" /><span>{copyLabel}</span></button
   >
 </article>
-<script>
-  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(button.dataset.copy ?? '');
-      const label = button.querySelector('span');
-      if (!label) return;
-      label.textContent = button.dataset.copiedLabel ?? 'Copied';
-      window.setTimeout(() => {
-        label.textContent = button.dataset.copyLabel ?? 'Copy prompt';
-      }, 1400);
-    });
-  });
-</script>
 <style>
   .prompt-card {
     display: flex;
@@ -46,6 +32,7 @@ const copiedLabel = locale === 'zh' ? '已复制' : 'Copied';
     flex: 1;
     margin: 0;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: var(--muted);
     font: 12px/1.55 var(--mono);
   }

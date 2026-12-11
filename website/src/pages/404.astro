@@ -1,5 +1,6 @@
 ---
 import PageShell from '../layouts/PageShell.astro';
+import { localizePath } from '../data/site';
 ---
 
 <PageShell
@@ -9,9 +10,12 @@ import PageShell from '../layouts/PageShell.astro';
   path="/404"
   ><section class="hero">
     <div class="container">
-      <p class="eyebrow">404</p><h1 class="display">Page not found.</h1><a class="button" href="/evalscope/"
-        >Back home</a
-      >
+      <p class="eyebrow">404</p>
+      <h1 class="display">Page not found <span lang="zh-CN">／页面未找到</span></h1>
+      <div class="button-row">
+        <a class="button" href={localizePath('/', 'en')}>Go to the English homepage</a>
+        <a class="button alt" href={localizePath('/', 'zh')} lang="zh-CN">返回中文首页</a>
+      </div>
     </div>
   </section></PageShell
 >

@@ -1,7 +1,7 @@
 ---
 import { Icon } from 'astro-icon/components';
 import logo from '../assets/brand/evalscope-icon.png';
-import { copy, docsUrl, localizePath, otherLocalePath, productLinks } from '../data/site';
+import { copy, docsUrl, getStartedCliUrl, localizePath, otherLocalePath, productLinks } from '../data/site';
 import type { Locale, PageSlug } from '../types';
 
 interface Props {
@@ -10,62 +10,79 @@ interface Props {
 }
 const { locale, page } = Astro.props;
 const text = copy[locale];
+const zh = locale === 'zh';
 const currentPath = page ? (`/${page}` as const) : '/';
+const links = productLinks.map((item) => ({
+  ...item,
+  href: item.slug === 'get-started' ? getStartedCliUrl(locale) : localizePath(`/${item.slug}`, locale),
+}));
 ---
 
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main">{zh ? '跳到主要内容' : 'Skip to content'}</a>
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href={localizePath('/', locale)} aria-label="EvalScope home"
+    <a class="brand" href={localizePath('/', locale)} aria-label={zh ? 'EvalScope 首页' : 'EvalScope home'}
       ><img src={logo.src} alt="" /><span>EvalScope</span></a
     >
-    <nav class="desktop-nav" aria-label="Primary navigation">
-      <div class="product-menu">
-        <a class:list={['product-home', { active: !page }]} href={localizePath('/', locale)}>
-          {locale === 'zh' ? '首页' : 'Home'}<Icon name="tabler:chevron-down" />
-        </a>
+    <nav class="desktop-nav" aria-label={zh ? '主导航' : 'Primary navigation'}>
+      <details class="product-menu" data-product-menu>
+        <summary class="product-trigger">
+          {text.product}<Icon name="tabler:chevron-down" />
+        </summary>
         <div class="product-popover">
           {
-            productLinks.map((item) => (
-              <a href={localizePath(`/${item.slug}`, locale)} class:list={{ active: page === item.slug }}>
-                {locale === 'zh' ? item.zh : item.en}
+            links.map((item) => (
+              <a href={item.href} class:list={{ active: page === item.slug }}>
+                {item[locale]}
               </a>
             ))
           }
         </div>
-      </div>
+      </details>
       <a class:list={{ active: page === 'benchmarks' }} href={localizePath('/benchmarks', locale)}>{text.benchmarks}</a>
-      <a class:list={{ active: page === 'research' }} href={localizePath('/research', locale)}>{text.research}</a>
       <a href={docsUrl(locale)} target="_blank" rel="noreferrer">{text.docs}<Icon name="tabler:arrow-up-right" /></a>
       <a href="https://github.com/modelscope/evalscope" target="_blank" rel="noreferrer"
         >{text.github}<Icon name="tabler:brand-github" /></a
       >
     </nav>
     <div class="header-actions">
-      <a class="language" href={otherLocalePath(currentPath, locale)} aria-label="Switch language"
-        >{locale === 'zh' ? 'EN' : '中文'}</a
+      <a
+        class="language"
+        href={otherLocalePath(currentPath, locale)}
+        data-catalog-language={page === 'benchmarks' ? true : undefined}
+        aria-label={zh ? '切换到英文' : 'Switch to Chinese'}>{zh ? 'EN' : '中文'}</a
       >
-      <a class="header-cta" href={localizePath('/get-started', locale)}>{text.ai}<Icon name="tabler:sparkles" /></a>
-      <button class="menu-button" type="button" aria-label="Open menu" aria-expanded="false" data-menu-toggle
-        ><Icon name="tabler:menu-2" /></button
+      <a class="header-cta" href={localizePath('/get-started', locale)}>{text.getStarted}</a>
+      <button
+        class="menu-button"
+        type="button"
+        aria-label={zh ? '导航菜单' : 'Navigation menu'}
+        aria-expanded="false"
+        data-menu-toggle><Icon name="tabler:menu-2" /></button
       >
     </div>
   </div>
-  <nav class="mobile-nav" aria-label="Mobile navigation" data-mobile-menu hidden>
-    <a href={localizePath('/', locale)}>{locale === 'zh' ? '首页' : 'Home'}</a>
-    {
-      productLinks.map((item) => (
-        <a href={localizePath(`/${item.slug}`, locale)}>{locale === 'zh' ? item.zh : item.en}</a>
-      ))
-    }
-    <a href={localizePath('/benchmarks', locale)}>{text.benchmarks}</a><a href={localizePath('/research', locale)}
-      >{text.research}</a
-    ><a href={docsUrl(locale)}>{text.docs}</a>
+  <nav class="mobile-nav" aria-label={zh ? '移动端导航' : 'Mobile navigation'} data-mobile-menu hidden>
+    <a href={localizePath('/', locale)}>{text.home}</a>
+    <a href={localizePath('/get-started', locale)}>{text.getStarted}</a>
+    <a href={localizePath('/benchmarks', locale)}>{text.benchmarks}</a>
+    {links.map((item) => <a href={item.href}>{item[locale]}</a>)}
+    <a href={docsUrl(locale)}>{text.docs}</a>
   </nav>
 </header>
 <script>
   const toggle = document.querySelector<HTMLButtonElement>('[data-menu-toggle]');
   const menu = document.querySelector<HTMLElement>('[data-mobile-menu]');
+  const productMenu = document.querySelector<HTMLDetailsElement>('[data-product-menu]');
+  document.addEventListener('click', (event) => {
+    if (
+      productMenu?.open &&
+      event.target instanceof Element &&
+      (!productMenu.contains(event.target) || event.target.closest('.product-popover a'))
+    ) {
+      productMenu.open = false;
+    }
+  });
   toggle?.addEventListener('click', () => {
     const open = toggle.getAttribute('aria-expanded') === 'true';
     toggle.setAttribute('aria-expanded', String(!open));
@@ -92,7 +109,7 @@ const currentPath = page ? (`/${page}` as const) : '/';
   .desktop-nav,
   .header-actions,
   .desktop-nav a,
-  .product-home,
+  .product-trigger,
   .header-cta {
     display: flex;
     align-items: center;
@@ -116,7 +133,7 @@ const currentPath = page ? (`/${page}` as const) : '/';
     font-weight: 700;
   }
   .desktop-nav a,
-  .product-home {
+  .product-trigger {
     gap: 4px;
     cursor: pointer;
   }
@@ -125,6 +142,12 @@ const currentPath = page ? (`/${page}` as const) : '/';
   }
   .product-menu {
     position: relative;
+  }
+  .product-trigger {
+    list-style: none;
+  }
+  .product-trigger::-webkit-details-marker {
+    display: none;
   }
   .product-popover {
     position: absolute;
@@ -138,16 +161,7 @@ const currentPath = page ? (`/${page}` as const) : '/';
     background: #fff;
     box-shadow: 6px 6px 0 var(--gold);
   }
-  .product-popover::before {
-    position: absolute;
-    top: -12px;
-    right: 0;
-    left: 0;
-    height: 12px;
-    content: '';
-  }
-  .product-menu:hover .product-popover,
-  .product-menu:focus-within .product-popover {
+  .product-menu[open] .product-popover {
     display: grid;
   }
   .product-popover a {

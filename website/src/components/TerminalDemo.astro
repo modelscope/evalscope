@@ -104,12 +104,12 @@ const formatTerminalText = (text: string, table = false) => {
 
 <section id="recorded-runs" class="terminal-demo" data-terminal-demo aria-labelledby="terminal-demo-title">
   <div class="terminal-demo__heading">
-    <p class="eyebrow">{t('RECORDED CLI RUNS', '已录制的 CLI 运行')}</p>
-    <h3 id="terminal-demo-title">{t('A CLI demo, with real output.', '真实输出的 CLI Demo。')}</h3>
+    <p class="eyebrow">{t('COMMAND-LINE DEMO', '命令行演示')}</p>
+    <h3 id="terminal-demo-title">{t('What the CLI returns', '命令行会输出什么？')}</h3>
   </div>
 
   <div class="terminal-demo__shell">
-    <div class="terminal-demo__tabs" role="tablist" aria-label={t('Recorded run scenarios', '已录制的运行场景')}>
+    <div class="terminal-demo__tabs" role="tablist" aria-label={t('Recorded commands', '命令回放')}>
       {
         terminalReplayScenes.map((scene, index) => (
           <button
@@ -129,7 +129,7 @@ const formatTerminalText = (text: string, table = false) => {
       }
       <span class="terminal-demo__badge">
         <Icon name="tabler:circle-filled" size="10" aria-hidden="true" />
-        {t('recorded replay', '录制回放')}
+        {t('Recorded output', '实际输出回放')}
       </span>
     </div>
 
@@ -153,7 +153,10 @@ const formatTerminalText = (text: string, table = false) => {
               </>
             </span>
             <span class="terminal-demo__label">
-              {scene.label} · {t('recorded qwen-plus / OpenAI-compatible', '已录制 qwen-plus / OpenAI-compatible')}
+              {scene.label} ·{' '}
+              {scene.id === 'service'
+                ? t('Local WebUI', '本地 WebUI')
+                : t('qwen-plus via an OpenAI-compatible API', 'qwen-plus · OpenAI 兼容 API')}
             </span>
             <button
               class="terminal-demo__copy"
@@ -190,7 +193,7 @@ const formatTerminalText = (text: string, table = false) => {
             )}
           </div>
           <footer class="terminal-demo__footer">
-            <span>{scene.summary}</span>
+            <span>{scene.summary[locale]}</span>
             <span>{scene.recordedAt}</span>
             <code>{scene.outputPath}</code>
           </footer>

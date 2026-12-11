@@ -4,7 +4,7 @@ import { copy, docsUrl, localizePath } from '../data/site';
 import type { Locale } from '../types';
 const { locale } = Astro.props as { locale: Locale };
 const text = copy[locale];
-const footerText = locale === 'zh' ? { measure: '评测 · 测量 · 改进' } : { measure: 'Evaluate · Measure · Improve' };
+const zh = locale === 'zh';
 ---
 
 <footer>
@@ -12,17 +12,18 @@ const footerText = locale === 'zh' ? { measure: '评测 · 测量 · 改进' } :
     <div class="footer-intro">
       <a class="footer-brand" href={localizePath('/', locale)}><img src={logo.src} alt="" /><span>EvalScope</span></a><p
       >
-        {text.allRights}
+        {text.footer}
       </p>
     </div>
-    <nav class="footer-nav" aria-label="Footer navigation">
-      <a href={docsUrl(locale)}>Documentation</a>
+    <nav class="footer-nav" aria-label={zh ? '页脚导航' : 'Footer navigation'}>
+      <a href={docsUrl(locale)}>{zh ? '项目文档' : 'Documentation'}</a>
+      <a href={localizePath('/research', locale)}>{text.research}</a>
       <a href="https://github.com/modelscope/evalscope">GitHub</a>
       <a href={localizePath('/get-started', locale)}>{text.getStarted}</a>
     </nav>
   </div>
   <div class="container footer-meta">
-    <span>© {new Date().getFullYear()} ModelScope Community</span><span>{footerText.measure}</span>
+    <span>© {new Date().getFullYear()} {zh ? '魔搭社区' : 'ModelScope Community'}</span>
   </div>
 </footer>
 <style>

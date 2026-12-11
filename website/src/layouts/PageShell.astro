@@ -44,22 +44,22 @@ const { title, description, locale, path, page } = Astro.props;
         surface.addEventListener('pointerleave', reset);
       });
 
-      document.querySelectorAll<HTMLElement>('[data-evidence-board]').forEach((board) => {
-        const steps = [...board.querySelectorAll<HTMLButtonElement>('[data-evidence-step]')];
-        steps.forEach((step) => {
-          step.addEventListener('click', () => {
-            steps.forEach((item) => {
-              const active = item === step;
-              item.classList.toggle('active', active);
-              item.setAttribute('aria-pressed', String(active));
-            });
-            const index = board.querySelector<HTMLElement>('[data-evidence-output-index]');
-            const name = board.querySelector<HTMLElement>('[data-evidence-output-name]');
-            const context = board.querySelector<HTMLElement>('[data-evidence-output-context]');
-            if (index) index.textContent = step.dataset.evidenceIndex ?? '';
-            if (name) name.textContent = step.dataset.evidenceName ?? '';
-            if (context) context.textContent = step.dataset.evidenceContext ?? '';
-          });
+      document.querySelectorAll<HTMLButtonElement>('button[data-copy]').forEach((button) => {
+        const label = button.querySelector('span');
+        if (!label) return;
+        const initialLabel = label.textContent;
+        let resetTimer: number | undefined;
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy ?? '');
+            label.textContent = button.dataset.copiedLabel ?? 'Copied';
+          } catch {
+            label.textContent = document.documentElement.lang === 'zh-CN' ? '复制失败' : 'Copy failed';
+          }
+          window.clearTimeout(resetTimer);
+          resetTimer = window.setTimeout(() => {
+            label.textContent = initialLabel;
+          }, 1400);
         });
       });
 
