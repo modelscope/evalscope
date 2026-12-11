@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from evalscope.api.agent import AgentTrace
-from evalscope.api.dataset import Dataset
+from evalscope.api.dataset import Dataset, Sample
 from evalscope.api.messages import ChatMessage, messages_pretty_str, messages_to_markdown
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
@@ -95,6 +95,7 @@ class CacheManager:
         cached_by_sample_id = {}
         duplicate_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
+        samples_by_id = {sample.id: sample for sample in dataset}
 
         # Process each cached item
         for cache_item in cache_items:
@@ -106,7 +107,7 @@ class CacheManager:
                 continue
             # Convert to task state for further processing
             try:
-                cached_state = cached_model_result.to_task_state(dataset=dataset)
+                cached_state = cached_model_result._restore_task_state(samples_by_id.get(cached_model_result.index))
             except ValidationError as e:
                 logger.warning(f'Skipping invalid prediction cache row in {cache_file}: {e}')
                 continue
@@ -329,7 +330,7 @@ class ModelResult(BaseModel):
     """
 
     index: int
-    """Index of the sample in the dataset that was processed."""
+    """ID of the sample that was processed, stored as `index` in cache files."""
 
     model: str = ''
     """Name of the model that generated this prediction."""
@@ -382,7 +383,7 @@ class ModelResult(BaseModel):
             metadata=task_state.metadata if save_metadata else {},
         )
 
-    def to_task_state(self, dataset: Dataset) -> TaskState:
+    def to_task_state(self, dataset: Dataset) -> Optional[TaskState]:
         """
         Restore a TaskState from cached ModelResult.
 
@@ -390,15 +391,14 @@ class ModelResult(BaseModel):
             dataset: The dataset to retrieve the original sample from
 
         Returns:
-            Reconstructed TaskState with cached results
-
-        Raises:
-            ValueError: If the sample index is not found in the dataset
+            Reconstructed TaskState with cached results, or None if the sample ID is missing.
         """
-        try:
-            sample = dataset[self.index]
-        except IndexError:
-            logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
+        sample = next((sample for sample in dataset if sample.id == self.index), None)
+        return self._restore_task_state(sample)
+
+    def _restore_task_state(self, sample: Optional[Sample]) -> Optional[TaskState]:
+        if sample is None:
+            logger.warning(f'Sample ID {self.index} not found in dataset during cache restoration.')
             return None
 
         # update metadata if exists
