@@ -81,10 +81,15 @@ def test_inference_end_saves_audio_output(tmp_path: Any) -> None:
         assert f.read() == b'fake-audio'
 
 
-@pytest.mark.parametrize('transcript,expected_score', [('hello', 0.0), ('', 1.0)])
-def test_match_score_uses_generated_audio_path(monkeypatch: Any, transcript: str, expected_score: float) -> None:
+@pytest.mark.parametrize(
+    'reference,transcript,expected_score',
+    [('hello', 'hello', 0.0), ('hello', '', 1.0), ('...', '', 0.0), ('uh', 'extra words', 2.0)],
+)
+def test_match_score_uses_generated_audio_path(
+    monkeypatch: Any, reference: str, transcript: str, expected_score: float
+) -> None:
     adapter = make_adapter(metric_list=[{'audio_wer': {'api_key': 'test-key', 'api_base': 'https://asr.test/v1'}}])
-    sample = Sample(input=[ChatMessageUser(content='hello')], target='hello', metadata={'wer_language': 'en'})
+    sample = Sample(input=[ChatMessageUser(content='hello')], target=reference, metadata={'wer_language': 'en'})
     state = TaskState(model='mock', sample=sample, completed=True)
     state.metadata['generated_audio_path'] = 'data:audio/wav;base64,' + base64.b64encode(b'audio').decode('utf-8')
 
@@ -113,7 +118,7 @@ def test_match_score_uses_generated_audio_path(monkeypatch: Any, transcript: str
         return Response()
 
     monkeypatch.setattr('requests.Session.post', mock_post)
-    score = adapter.match_score('', '', 'hello', state)
+    score = adapter.match_score('', '', reference, state)
 
     assert score.value['audio_wer'] == expected_score
     assert score.metadata['transcription'] == transcript
