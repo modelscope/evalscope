@@ -60,6 +60,17 @@ NON_RETRYABLE_OPENAI_ERRORS: Tuple[Type[Exception], ...] = (
 _NON_RETRYABLE_COMPLETION_ERRORS = (*NON_RETRYABLE_OPENAI_ERRORS, _NonRetryableEmptyCompletionError)
 
 
+def _require_requested_stream_choices(completion: ChatCompletion, request: Dict[str, Any]) -> None:
+    expected = request.get('extra_body', {}).get('n', request.get('n'))
+    if not isinstance(expected, int) or expected < 1:
+        return
+    received = {choice.index for choice in completion.choices if 0 <= choice.index < expected}
+    if len(received) != expected:
+        raise RuntimeError(
+            f'Stream ended before sending all {expected} requested choices (received indices {sorted(received)})'
+        )
+
+
 class OpenAICompatibleAPI(ModelAPI):
     def __init__(
         self,
@@ -159,7 +170,9 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return collect_stream_response(raw_completion, request_start=t_start)
+                completion, ttft = collect_stream_response(raw_completion, request_start=t_start)
+                _require_requested_stream_choices(completion, request)
+                return completion, ttft
 
             completion, ttft = retry_call(
                 _create_and_collect,
@@ -245,7 +258,9 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return await async_collect_stream_response(raw_completion, request_start=t_start)
+                completion, ttft = await async_collect_stream_response(raw_completion, request_start=t_start)
+                _require_requested_stream_choices(completion, request)
+                return completion, ttft
 
             completion, ttft = await async_retry_call(
                 _create_and_collect,
