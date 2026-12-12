@@ -21,6 +21,7 @@ from evalscope.utils.uri_utils import sanitize_endpoint
 _CONFIG_COLUMNS = [
     ('concurrency', 'Conc.', None),
     ('request_rate', 'Rate', None),
+    ('prompt_length', 'Prompt Length', None),
 ]
 _COMMON_METRIC_COLUMNS = [
     ('time_taken', 'Test Duration (s)', Metrics.TIME_TAKEN_FOR_TESTS),
@@ -56,7 +57,7 @@ _GENERATION_METRIC_COLUMNS = [
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Columns kept when at least one run recorded a value; runs without it render '—'.
-_PRESENCE_GATED_KEYS = ('time_taken', *_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
+_PRESENCE_GATED_KEYS = ('prompt_length', 'time_taken', *_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
 # Optional generation metrics a run reports only when measured: summary attribute
 # -> the column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
@@ -173,12 +174,29 @@ def _summary_specs(is_embedding_flag: bool) -> list:
     return specs
 
 
-def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[float]]:
+def _run_prompt_length(run: Any, show_prompt_length: bool) -> Optional[int]:
+    """Return the configured prompt length when runs vary across prompt lengths."""
+    if not show_prompt_length:
+        return None
+    args = getattr(run, 'args', None) or {}
+    val = args.get('max_prompt_length')
+    if isinstance(val, int) and val >= 0:
+        return val
+    dir_name = getattr(run, 'dir_name', '') or ''
+    if '_prompt_' in dir_name:
+        suffix = dir_name.split('_prompt_', 1)[1].split('_')[-1]
+        if suffix.isdigit():
+            return int(suffix)
+    return None
+
+
+def _summary_values(run: Any, is_embedding_flag: bool, show_prompt_length: bool = False) -> Dict[str, Optional[float]]:
     """Return unformatted summary values keyed by stable API field names."""
     summary = run.summary
     values = {
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
+        'prompt_length': _run_prompt_length(run, show_prompt_length),
         'time_taken': summary.measured_average('time_taken'),
         'request_throughput': summary.request_throughput,
         'avg_latency': summary.measured_average('avg_latency'),
@@ -251,14 +269,25 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
     }
 
 
+def _has_prompt_length_sweep(runs: list) -> bool:
+    """Return True when runs represent a prompt-length sweep."""
+    prompt_vals = {
+        (getattr(r, 'args', None) or {}).get('max_prompt_length')
+        for r in runs
+        if isinstance((getattr(r, 'args', None) or {}).get('max_prompt_length'), int)
+    }
+    return len(prompt_vals) > 1 or any('_prompt_' in (getattr(r, 'dir_name', '') or '') for r in runs)
+
+
 def build_summary_table(
     runs: list,
     is_embedding_flag: bool,
     request_counts: Optional[List[Optional[Dict[str, int]]]] = None,
 ) -> tuple:
     """Build a structured, unformatted cross-run summary table."""
+    show_prompt_length = _has_prompt_length_sweep(runs)
     specs = _summary_specs(is_embedding_flag)
-    values_by_run = [_summary_values(run, is_embedding_flag) for run in runs]
+    values_by_run = [_summary_values(run, is_embedding_flag, show_prompt_length=show_prompt_length) for run in runs]
     specs = [
         spec
         for spec in specs

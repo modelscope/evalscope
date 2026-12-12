@@ -759,6 +759,7 @@ export interface PerfRunItem {
   percentile_columns: string[];
   percentile_rows: (string | number | null)[][];
   rate: number | null;
+  spec_acceptance_rates?: (number | null)[] | null;
   succeed_requests: number;
   success_rate: number;
   total_requests: number;

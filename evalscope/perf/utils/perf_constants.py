@@ -64,6 +64,7 @@ class Metrics:
     # Speculative decoding specific
     AVERAGE_DECODED_TOKENS_PER_ITER = 'Avg Decoded Tok/Iter'
     APPROX_SPECULATIVE_ACCEPTANCE_RATE = 'Spec. Accept Rate'
+    SPECULATIVE_ACCEPTANCE_RATES_PER_POSITION = 'Spec. Accept Rate by Position'
 
     @staticmethod
     def is_embedding_or_rerank(api_name: str) -> bool:
