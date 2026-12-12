@@ -5,10 +5,12 @@ import json
 from types import SimpleNamespace
 from typing import Optional
 
+import httpx
 import pytest
 from openai.types.chat import ChatCompletion
 
-from evalscope.api.model import GenerateConfig
+from evalscope.api.messages import ChatMessageUser
+from evalscope.api.model import GenerateConfig, ModelOutput
 from evalscope.models.openai_compatible import EmptyCompletionError, OpenAICompatibleAPI
 
 # Captured verbatim from an OpenRouter free-tier request that failed 13s after
@@ -198,3 +200,46 @@ def test_valid_completion_is_not_retried(monkeypatch) -> None:
 
     assert attempts == 1
     assert result.content == 'first response'
+
+
+@pytest.mark.parametrize('asynchronous', [False, True], ids=['sync', 'async'])
+@pytest.mark.parametrize('outcome', ['recovery', 'exhausted', 'client-error'])
+def test_empty_choice_list_in_json_response(asynchronous: bool, outcome: str) -> None:
+    requests = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        payload = _valid_completion().model_dump()
+        if len(requests) == 1 or outcome == 'exhausted':
+            payload['choices'] = []
+        if outcome == 'client-error':
+            payload['error'] = {'code': 402, 'message': 'insufficient balance'}
+        return httpx.Response(200, json=payload)
+
+    transport = httpx.MockTransport(handle)
+    with httpx.Client(transport=transport) as http_client:
+        api = OpenAICompatibleAPI(
+            model_name='fixture', base_url='https://provider.invalid/v1', api_key='test', http_client=http_client,
+        )
+        messages = [ChatMessageUser(content='answer')]
+        config = GenerateConfig(stream=False, retries=2, retry_interval=0)
+
+        async def generate_async() -> ModelOutput:
+            async with httpx.AsyncClient(transport=transport) as async_http_client:
+                api._async_client_kwargs['http_client'] = async_http_client
+                try:
+                    return await api.generate_async(messages, [], 'none', config)
+                finally:
+                    await api.aclose()
+
+        def generate() -> ModelOutput:
+            return asyncio.run(generate_async()) if asynchronous else api.generate(messages, [], 'none', config)
+
+        if outcome == 'recovery':
+            assert generate().message.text == 'complete response'
+        else:
+            message = 'insufficient balance' if outcome == 'client-error' else 'no choices'
+            with pytest.raises(EmptyCompletionError, match=message):
+                generate()
+
+    assert len(requests) == (1 if outcome == 'client-error' else 2)
