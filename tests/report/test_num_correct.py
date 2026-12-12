@@ -71,3 +71,20 @@ def test_report_saved_before_the_field_still_loads():
 
     assert report.metrics[0].num_correct is None
     assert 'Correct' not in gen_table(report_list=[report])
+
+
+def test_binary_accuracy_uses_exact_counts_for_rollups() -> None:
+    report = make_report(
+        {
+            'Art': [{'accuracy': 0.0}] * 2,
+            'Math': [{'accuracy': 1.0}] * 3 + [{'accuracy': 0.0}] * 4,
+        },
+        'accuracy',
+    )
+
+    metric = report.metrics[0]
+    category = metric.categories[0]
+    assert (category.num_correct, category.num, category.score) == (3, 9, 0.3333)
+    assert (metric.num_correct, metric.num, metric.score) == (3, 9, 0.3333)
+    assert report.score == 0.3333
+    assert Report.from_dict(report.to_dict()).score == 0.3333
