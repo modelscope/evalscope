@@ -38,7 +38,7 @@ Multi-IF is a benchmark designed to evaluate LLM capabilities in multi-turn inst
 | **Dataset ID** | [facebook/Multi-IF](https://modelscope.cn/datasets/facebook/Multi-IF/summary) |
 | **Paper** | N/A |
 | **Tags** | `InstructionFollowing`, `MultiLingual`, `MultiTurn` |
-| **Metrics** | `prompt_level_strict`, `inst_level_strict`, `prompt_level_loose`, `inst_level_loose` |
+| **Metrics** | `prompt_level_strict`, `inst_level_strict`, `prompt_level_loose`, `inst_level_loose`, `turn_1_prompt_level_strict`, `turn_1_inst_level_strict`, `turn_1_prompt_level_loose`, `turn_1_inst_level_loose`, `turn_2_prompt_level_strict`, `turn_2_inst_level_strict`, `turn_2_prompt_level_loose`, `turn_2_inst_level_loose`, `turn_3_prompt_level_strict`, `turn_3_inst_level_strict`, `turn_3_prompt_level_loose`, `turn_3_inst_level_loose` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `train` |
 | **Aggregation** | `weighted_mean` |
