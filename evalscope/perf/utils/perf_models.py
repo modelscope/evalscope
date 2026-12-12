@@ -82,6 +82,17 @@ class BenchmarkSummary(BaseModel):
     # --- Speculative decoding (optional) ---
     avg_decoded_tokens_per_iter: Optional[float] = Field(None, alias=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER)
     approx_spec_acceptance_rate: Optional[float] = Field(None, alias=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE)
+    spec_acceptance_rates: Optional[List[float]] = Field(None, alias=Metrics.SPECULATIVE_ACCEPTANCE_RATES_PER_POSITION)
+
+    @field_validator('spec_acceptance_rates', mode='before')
+    @classmethod
+    def _normalize_spec_acceptance_rates(cls, v: Any) -> Optional[List[float]]:
+        if v is None:
+            return None
+        if isinstance(v, (list, tuple)):
+            cleaned = [float(x) for x in v if isinstance(x, (int, float)) and math.isfinite(float(x))]
+            return cleaned or None
+        return None
 
     def measured_average(self, field: str) -> Optional[float]:
         """Read a recorded non-negative average, excluding defaults and unavailable values."""
@@ -554,10 +565,15 @@ class RunData(BaseModel):
         * open-loop with no fixed rate (rate=-1)    → "Open-loop / Number M"
         """
         if not self.is_open_loop:
-            return f'Parallel {self.parallel} / Number {self.number}'
-        if self.rate is not None and self.rate < 0:
-            return f'Open-loop / Number {self.number}'
-        return f'Rate {self.rate} rps / Number {self.number}'
+            label = f'Parallel {self.parallel} / Number {self.number}'
+        elif self.rate is not None and self.rate < 0:
+            label = f'Open-loop / Number {self.number}'
+        else:
+            label = f'Rate {self.rate} rps / Number {self.number}'
+        if '_prompt_' in self.dir_name:
+            prompt_suffix = self.dir_name.split('_prompt_', 1)[1].replace('_', '-')
+            return f'{label} / Prompt {prompt_suffix}'
+        return label
 
     @property
     def success_rate(self) -> float:

@@ -86,6 +86,7 @@ class PerfRunItem(ApiResponseModel):
     has_requests: bool
     percentile_columns: List[str]
     percentile_rows: List[List[TableCell]]
+    spec_acceptance_rates: Optional[List[MetricValue]] = None
 
 
 class PerfRunsListResponse(ApiResponseModel):

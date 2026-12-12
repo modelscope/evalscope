@@ -113,32 +113,51 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
         run_name_fmt = 'parallel_{sweep}_number_{number}'
         desc = 'Running[perf]'
 
-    total = len(number_list)
+    prompt_pairs = args.prompt_length_pairs()
+    orig_min_pl = args.min_prompt_length
+    orig_max_pl = args.max_prompt_length
+    has_prompt_sweep = len(prompt_pairs) > 1
+
+    sweep_configs = [
+        (number, sweep_val, min_pl, max_pl)
+        for number, sweep_val in zip(number_list, sweep_list)
+        for min_pl, max_pl in prompt_pairs
+    ]
+    total = len(sweep_configs)
     pbar = tqdm(
-        enumerate(zip(number_list, sweep_list)),
+        enumerate(sweep_configs),
         total=total,
         desc=desc,
         logger=logger,
         log_interval=HEARTBEAT_INTERVAL_SEC,
     )
-    for i, (number, sweep_val) in pbar:
-        args.number = number
-        setattr(args, sweep_attr, sweep_val)
+    try:
+        for i, (number, sweep_val, min_pl, max_pl) in pbar:
+            args.number = number
+            setattr(args, sweep_attr, sweep_val)
+            args.min_prompt_length = min_pl
+            args.max_prompt_length = max_pl
 
-        cur_run_name = run_name_fmt.format(sweep=sweep_val, number=number)
-        cur_output_path = os.path.join(output_path, cur_run_name)
-        os.makedirs(cur_output_path, exist_ok=True)
+            cur_run_name = run_name_fmt.format(sweep=sweep_val, number=number)
+            if has_prompt_sweep:
+                prompt_tag = f'{min_pl}_{max_pl}' if min_pl > 0 and min_pl != max_pl else f'{max_pl}'
+                cur_run_name = f'{cur_run_name}_prompt_{prompt_tag}'
+            cur_output_path = os.path.join(output_path, cur_run_name)
+            os.makedirs(cur_output_path, exist_ok=True)
 
-        benchmark_result = run_one_benchmark(args, output_path=cur_output_path)
-        results.update(benchmark_result)
+            benchmark_result = run_one_benchmark(args, output_path=cur_output_path)
+            results.update(benchmark_result)
 
-        # Auto-advance dataset_offset so the next run starts at a different position
-        # in the token vocabulary, preventing KV-cache hits from identical prompts.
-        args.dataset_offset += number
+            # Auto-advance dataset_offset so the next run starts at a different position
+            # in the token vocabulary, preventing KV-cache hits from identical prompts.
+            args.dataset_offset += number
 
-        if i < total - 1:
-            logger.info(f'Sleeping for {args.sleep_interval} seconds before the next run...')
-            time.sleep(args.sleep_interval)
+            if i < total - 1:
+                logger.info(f'Sleeping for {args.sleep_interval} seconds before the next run...')
+                time.sleep(args.sleep_interval)
+    finally:
+        args.min_prompt_length = orig_min_pl
+        args.max_prompt_length = orig_max_pl
 
     print_summary(results, args)
 

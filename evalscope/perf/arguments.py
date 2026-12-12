@@ -51,6 +51,36 @@ def _as_list_if_scalar(value: Any) -> Any:
     return [value]
 
 
+def _parse_prompt_length_value(value: Any) -> Union[int, List[int]]:
+    """Accept an int, comma-separated string, or list of non-negative ints."""
+    if isinstance(value, bool):
+        raise ValueError(f'Prompt length must be an integer or list of integers, got {value!r}')
+    if isinstance(value, int):
+        if value < 0:
+            raise ValueError(f'Prompt length must be >= 0, got {value}')
+        return value
+    if isinstance(value, str):
+        parts = [part.strip() for part in value.split(',') if part.strip()]
+        if not parts:
+            raise ValueError('Prompt length list cannot be empty.')
+        items = [int(part) for part in parts]
+    elif isinstance(value, (list, tuple)):
+        if not value:
+            raise ValueError('Prompt length list cannot be empty.')
+        items = []
+        for item in value:
+            if isinstance(item, bool):
+                raise ValueError(f'Prompt length must be an integer, got {item!r}')
+            items.append(int(item))
+    else:
+        raise ValueError(f'Unsupported prompt length value: {value!r}')
+
+    for item in items:
+        if item < 0:
+            raise ValueError(f'Prompt length must be >= 0, got {item}')
+    return items[0] if len(items) == 1 else items
+
+
 def _at_least_one(value: int) -> int:
     return max(value, 1) if value <= 0 else value
 
@@ -287,10 +317,10 @@ class Arguments(BaseArgument):
     """Whether to disable timestamp in output directory."""
 
     # Prompt settings
-    max_prompt_length: int = 131072
+    max_prompt_length: Union[int, List[int]] = 131072
     """Maximum length of the prompt (in tokens if --tokenizer-path is set, otherwise in characters)."""
 
-    min_prompt_length: int = 0
+    min_prompt_length: Union[int, List[int]] = 0
     """Minimum length of the prompt."""
 
     prefix_length: int = 0
@@ -506,6 +536,13 @@ class Arguments(BaseArgument):
     @classmethod
     def _validate_parallel(cls, v: Any) -> Any:
         return _as_list_if_scalar(v)
+
+    @field_validator('max_prompt_length', 'min_prompt_length', mode='before')
+    @classmethod
+    def _validate_prompt_lengths(cls, v: Any) -> Any:
+        if v is None:
+            return v
+        return _parse_prompt_length_value(v)
 
     @field_validator('db_commit_interval', mode='after')
     @classmethod
@@ -770,11 +807,32 @@ class Arguments(BaseArgument):
             self.url = parsed._replace(path=stripped_url[: -len('chat/completions')] + 'completions').geturl()
             logger.warning(f'{reason}: URL auto-adjusted to completions endpoint')
 
+    def prompt_length_pairs(self) -> List[tuple[int, int]]:
+        """Return ``(min_prompt_length, max_prompt_length)`` pairs for sweep execution."""
+        min_list = [self.min_prompt_length] if isinstance(self.min_prompt_length, int) else list(self.min_prompt_length)
+        max_list = [self.max_prompt_length] if isinstance(self.max_prompt_length, int) else list(self.max_prompt_length)
+        if len(min_list) > 1 and len(max_list) > 1 and len(min_list) != len(max_list):
+            raise ValueError(
+                f'The length of min_prompt_length and max_prompt_length must match when both are lists, '
+                f'got {min_list} and {max_list}'
+            )
+        n = max(len(min_list), len(max_list))
+        if len(min_list) == 1 and n > 1:
+            min_list = min_list * n
+        if len(max_list) == 1 and n > 1:
+            max_list = max_list * n
+        pairs = list(zip(min_list, max_list))
+        for min_pl, max_pl in pairs:
+            if min_pl > max_pl:
+                raise ValueError(f'min_prompt_length ({min_pl}) cannot exceed max_prompt_length ({max_pl})')
+        return pairs
+
     def _validate_sweep_params(self) -> None:
         """Validate number/parallel/rate consistency after normalization."""
         if self.scenario is not None:
             validate_agentx_arguments(self)
             return
+        self.prompt_length_pairs()
         if self.multi_turn and self.open_loop:
             raise ValueError(
                 '--multi-turn is not supported in open-loop mode: turn N cannot be dispatched before the '

@@ -30,6 +30,14 @@ interface Props {
   mode: PerfRunMode
 }
 
+/** Format per-position speculative acceptance rates, or `N/A` when absent. */
+function formatSpecAcceptanceRates(rates?: (number | null)[] | null): string {
+  if (!rates || rates.length === 0) return 'N/A'
+  const valid = rates.filter((r): r is number => typeof r === 'number' && Number.isFinite(r))
+  if (valid.length === 0) return 'N/A'
+  return valid.map((r, idx) => `Pos ${idx + 1}: ${(r * 100).toFixed(1)}%`).join(' · ')
+}
+
 /** Convert a columns + row-arrays table into the record list DataTable expects. */
 function toRecords(columns: string[], rows: (string | number | null)[][]): Record<string, unknown>[] {
   return rows.map((row) => Object.fromEntries(columns.map((c, i) => [c, row[i] ?? '—'])))
@@ -160,6 +168,13 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
           <LabelledField label={t('perf.archive.concurrency')} value={workload.concurrency} numeric />
           <LabelledField label={t('perf.archive.numberOfRequests')} value={workload.numberOfRequests} numeric />
           <LabelledField label={t('perf.archive.requestRate')} value={workload.rateLabel} numeric />
+          {!hideGeneration && (
+            <LabelledField
+              label={t('perf.archive.specAcceptanceRates')}
+              value={formatSpecAcceptanceRates(run?.spec_acceptance_rates)}
+              numeric
+            />
+          )}
         </div>
       )}
 
