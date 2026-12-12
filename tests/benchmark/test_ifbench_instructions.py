@@ -33,7 +33,7 @@ def test_ifbench_evaluation_version_reflects_scoring_change() -> None:
     metadata = BENCHMARK_REGISTRY['ifbench']
 
     assert metadata.data_adapter is IFBenchAdapter
-    assert metadata.evaluation_version == 'v1.6'
+    assert metadata.evaluation_version == 'v1.7'
 
 
 @pytest.mark.parametrize(
