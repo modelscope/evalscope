@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 from evalscope.api.dataset import Sample
+from evalscope.api.dataset.loader import DictDataLoader
 from evalscope.api.evaluator import TaskState
+from evalscope.api.messages import ChatMessageSystem, ContentAudio
 from evalscope.api.metric import Score
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
@@ -48,6 +50,47 @@ def test_unlabeled_test_split_is_not_scored() -> None:
     assert adapter.record_to_sample(_record('Cow')).target == 'C'
 
 
+@pytest.mark.parametrize('shuffle', [False, True])
+@pytest.mark.parametrize(
+    ('choices', 'answer'),
+    [
+        (CHOICES[:2], 'dog'),
+        (CHOICES, 'dog'),
+        # A test_mini question lists the same correct chord duration twice.
+        (['1.63 seconds', '2.74 seconds', '1.53 seconds', '1.63 seconds'], '1.63 seconds'),
+    ],
+)
+def test_visible_choices_match_scoring_after_loading(shuffle: bool, choices: list[str], answer: str) -> None:
+    config = TaskConfig(
+        datasets=['mmau'], dataset_args={'mmau': {'shuffle_choices': shuffle, 'system_prompt': 'Listen.'}}, seed=3
+    )
+    adapter = get_benchmark('mmau', config)
+    record = _record(answer)
+    record['choices'] = choices
+    sample = DictDataLoader(
+        [record], sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=config.seed
+    ).load()[0]
+    original_text, original_audio = sample.input[0].content
+    sample.input = adapter.process_sample_messages_input(sample, 'test_mini')
+    system, user = sample.input
+    assert isinstance(system, ChatMessageSystem) and system.content == 'Listen.'
+    text, audio = user.content
+    assert isinstance(audio, ContentAudio) and audio == original_audio
+    assert record['question'] in text.text
+    if shuffle:
+        assert sample.choices != choices
+    else:
+        assert text == original_text
+    visible = text.text.splitlines()[-len(choices):]
+    assert visible == [f'{letter}. {choice}' for letter, choice in zip('ABCD', sample.choices)]
+    for line in visible:
+        letter, choice = line.split('. ', 1)
+        state = TaskState(
+            model='mock', sample=sample, output=ModelOutput.from_content('mock', f'ANSWER: {letter}'), completed=True
+        )
+        assert adapter.calculate_metrics(state).score.main_value == float(choice == answer)
+
+
 @pytest.mark.parametrize('prediction', ['The sound is a dog barking.', 'I cannot tell from this audio.'])
 def test_unparsed_answer_is_not_credited_as_a(prediction: str) -> None:
     score = _score(prediction, 'A')
@@ -79,7 +122,7 @@ def test_answer_line_reads_only_a_choice_letter(prediction: str, expected: str) 
 
 
 def test_evaluation_version_bumped_for_scoring_change() -> None:
-    assert _adapter()._benchmark_meta.evaluation_version == 'v1.1'
+    assert _adapter()._benchmark_meta.evaluation_version == 'v1.2'
 
 
 def test_natural_language_does_not_earn_credit_for_a() -> None:
