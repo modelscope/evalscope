@@ -11,7 +11,12 @@ from evalscope.report import Report
 from evalscope.report.data_frames import get_acc_report_df, get_quality_report_df
 
 
-def _report(tmp_path: Path, turns: int, primary: str | None = None) -> Report:
+def _report(
+    tmp_path: Path,
+    turns: int,
+    primary: str | None = None,
+    conversations: tuple[tuple[int, ...], ...] = ((1, 1, 0), (1, 0, 0)),
+) -> Report:
     args = {'extra_params': {'max_turns': turns}}
     if primary is not None:
         args['primary_metric'] = primary
@@ -21,7 +26,7 @@ def _report(tmp_path: Path, turns: int, primary: str | None = None) -> Report:
         adapter = get_benchmark('multi_if', config)
 
     scores = []
-    for index, strict_scores in enumerate([(1, 1, 0), (1, 0, 0)]):
+    for index, strict_scores in enumerate(conversations):
         values = {}
         weights = {}
         for turn, passed in enumerate(strict_scores[:turns], 1):
@@ -37,11 +42,11 @@ def _report(tmp_path: Path, turns: int, primary: str | None = None) -> Report:
 
 
 @pytest.mark.parametrize(('turns', 'expected'), [(1, 1.0), (2, 0.5), (3, 0.0)])
-def test_comparison_uses_last_configured_turn(tmp_path: Path, turns: int, expected: float) -> None:
+def test_comparison_uses_last_completed_turn(tmp_path: Path, turns: int, expected: float) -> None:
     report = _report(tmp_path, turns)
     assert report.score == expected
-    assert report.primary_metric_identity.name == f'turn_{turns}_prompt_level_strict'
-    assert len(report.metrics) == 4 * turns
+    assert report.primary_metric_identity.name == 'prompt_level_strict'
+    assert len(report.metrics) == 4 * turns + 1
     assert all(metric.semantics.semantic_id == 'quality.accuracy.ratio' for metric in report.metrics)
     for frame in (get_acc_report_df([report]), get_quality_report_df([report])):
         assert frame.iloc[0][['Score', 'Num']].to_dict() == {'Score': expected, 'Num': 2}
@@ -55,7 +60,20 @@ def test_explicit_turn_and_instruction_count_survive_reload(tmp_path: Path) -> N
     assert report.num == 4
 
 
-def test_unqualified_instruction_metric_uses_configured_turn(tmp_path: Path) -> None:
-    report = _report(tmp_path, 2, 'inst_level_strict')
-    assert report.primary_metric_identity.name == 'turn_2_inst_level_strict'
-    assert report.num == 4
+@pytest.mark.parametrize('second', [(1, 0), (1, 1, 0)])
+def test_short_conversations_count_once_in_the_comparison(tmp_path: Path, second: tuple[int, ...]) -> None:
+    report = _report(tmp_path, 3, conversations=((0, 1), second))
+    assert get_acc_report_df([report]).iloc[0][['Score', 'Num']].to_dict() == {'Score': 0.5, 'Num': 2}
+    assert get_quality_report_df([report]).iloc[0]['Score'] == 0.5
+
+
+def test_mixed_lengths_preserve_instruction_weights_and_explicit_turns(tmp_path: Path) -> None:
+    conversations = ((0, 1), (1, 1, 0))
+    report = _report(tmp_path, 3, 'inst_level_strict', conversations)
+    assert report.primary_metric_identity.aggregation == 'weighted_mean'
+    assert report.score == 2 / 5
+    assert report.num == 5
+
+    third = _report(tmp_path, 3, 'turn_3_prompt_level_strict', conversations)
+    assert third.score == 0.0
+    assert third.num == 1

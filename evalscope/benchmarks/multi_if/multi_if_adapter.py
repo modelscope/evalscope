@@ -5,7 +5,7 @@ from evalscope.api.benchmark import BenchmarkMeta, MultiTurnAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, messages_pretty_str
-from evalscope.api.metric import MetricSelector, Score
+from evalscope.api.metric import AggScore, SampleScore, Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -102,13 +102,31 @@ class MultiIFAdapter(MultiTurnAdapter):
         self.reformat_subset = True
         self.max_turns = self.extra_params.get('max_turns', 3)
 
-    @property
-    def primary_metric(self) -> Optional[MetricSelector]:
-        """Resolve unqualified metrics against the configured final turn."""
-        selector = super().primary_metric
+    def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
+        """Include each conversation's last completed turn in the unqualified primary metric."""
+        selector = self.primary_metric
         if selector is None or selector.name not in TURN_METRICS:
-            return selector
-        return selector.model_copy(update={'name': f'turn_{self.max_turns}_{selector.name}'})
+            return super().aggregate_scores(sample_scores)
+
+        # Derive the summary from the stored turn scores so cached reviews work too.
+        name = selector.name
+        keys = [f'turn_{turn}_{name}' for turn in range(self.max_turns, 0, -1)]
+        enriched = []
+        for review in sample_scores:
+            score = review.score
+            last = next((key for key in keys if key in score.value), None)
+            if last is None:
+                enriched.append(review)
+                continue
+
+            metadata = dict(score.metadata or {})
+            weights = metadata.get(METRIC_WEIGHTS_KEY, {})
+            if last in weights:
+                metadata[METRIC_WEIGHTS_KEY] = {**weights, name: weights[last]}
+            values = {**score.value, name: score.value[last]}
+            summary = score.model_copy(update={'value': values, 'metadata': metadata})
+            enriched.append(review.model_copy(update={'score': summary}))
+        return super().aggregate_scores(enriched)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         return Sample(
