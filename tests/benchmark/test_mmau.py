@@ -8,11 +8,12 @@ from evalscope.api.dataset import Sample
 from evalscope.api.dataset.loader import DictDataLoader
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageSystem, ContentAudio
-from evalscope.api.metric import Score
+from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.mmau.mmau_adapter import MMAUAdapter
 from evalscope.config import TaskConfig
+from evalscope.constants import ScoreStatus
 
 CHOICES = ['dog', 'cat', 'cow', 'horse']
 
@@ -88,7 +89,45 @@ def test_visible_choices_match_scoring_after_loading(shuffle: bool, choices: lis
         state = TaskState(
             model='mock', sample=sample, output=ModelOutput.from_content('mock', f'ANSWER: {letter}'), completed=True
         )
-        assert adapter.calculate_metrics(state).score.main_value == float(choice == answer)
+        score = adapter.calculate_metrics(state).score
+        assert score.extracted_prediction == letter
+        assert score.main_value == float(choice == answer)
+
+
+@pytest.mark.parametrize('metric', ['acc', {'acc': {'allow_inclusion': False}}])
+def test_strict_accuracy_accepts_duplicate_gold_labels(metric: str | dict) -> None:
+    config = TaskConfig(datasets=['mmau'], dataset_args={'mmau': {'metric_list': [metric]}})
+    adapter = get_benchmark('mmau', config)
+    sample = adapter.record_to_sample({**_record('cow'), 'choices': ['cow', 'cat', 'dog', 'cow']})
+    reviews = []
+    for letter, expected in [('A', 1), ('D', 1), ('B', 0), ('', 0)]:
+        state = TaskState(
+            model='mock', sample=sample, output=ModelOutput.from_content('mock', f'ANSWER: {letter}'), completed=True
+        )
+        review = adapter.calculate_metrics(state)
+        assert review.score.status is ScoreStatus.SUCCESS
+        assert review.score.main_value == expected
+        assert review.score.extracted_prediction == letter
+        assert state.target_values == ['A', 'D']
+        reviews.append(review)
+    overall = adapter.aggregate_scores(reviews)[0]
+    assert (overall.score, overall.num) == (0.5, 4)
+
+
+def test_unavailable_scores_do_not_enter_overall_or_task_accuracy() -> None:
+    adapter = _adapter()
+    missing = [
+        SampleScore(score=Score(status=ScoreStatus.EXCLUDED), sample_metadata={'task': 'music'}),
+        SampleScore(score=Score(), sample_metadata={'task': 'sound'}),
+    ]
+    assert adapter.aggregate_scores(missing) == []
+    scores = [
+        SampleScore(score=_score('ANSWER: B', 'B'), sample_metadata={'task': 'sound'}),
+        SampleScore(score=_score('ANSWER: A', 'B'), sample_metadata={'task': 'sound'}),
+    ]
+    overall, sound = adapter.aggregate_scores(scores + missing)
+    assert (overall.score, overall.num) == (0.5, 2)
+    assert (sound.dimensions, sound.score, sound.num) == ({'task': 'sound'}, 0.5, 2)
 
 
 @pytest.mark.parametrize('prediction', ['The sound is a dog barking.', 'I cannot tell from this audio.'])
@@ -162,8 +201,6 @@ def test_generated_metadata_matches_runtime() -> None:
 
 
 def test_report_uses_overall_accuracy(tmp_path: Path) -> None:
-    from evalscope.api.metric import SampleScore
-
     adapter = _adapter()
     scores = [
         SampleScore(score=_score('ANSWER: B', 'B'), sample_metadata={'task': 'sound'}),

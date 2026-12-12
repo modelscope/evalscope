@@ -2,13 +2,14 @@
 
 import json
 from collections import defaultdict
+from copy import copy
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import AudioLanguageAdapter, BenchmarkMeta, MultiChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, Content, ContentAudio, ContentText
-from evalscope.api.metric import MetricSelector
+from evalscope.api.metric import MetricSelector, Score
 from evalscope.api.metric.scorer import AggScore, SampleScore
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -139,11 +140,28 @@ class MMAUAdapter(AudioLanguageAdapter, MultiChoiceAdapter):
         letter = prediction.strip().strip(' *().[]').upper()
         return letter if letter in LETTERS else ''
 
+    def match_score(
+        self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
+    ) -> Score:
+        """Score equivalent letters as a single choice, including with strict accuracy."""
+        labels = task_state.target_values
+        if len(labels) < 2:
+            return super().match_score(original_prediction, filtered_prediction, reference, task_state)
+
+        # Strict metrics read a single reference from the state. Keep the actual labels in the review.
+        state = copy(task_state)
+        state.target = labels[0]
+        prediction = labels[0] if filtered_prediction in labels else filtered_prediction
+        score = super().match_score(original_prediction, prediction, labels[0], state)
+        score.extracted_prediction = filtered_prediction
+        return score
+
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Aggregate scores with overall and per-task category accuracy."""
+        sample_scores = [ss for ss in sample_scores if ss.score.status.is_usable and ss.score.main_value is not None]
         total = len(sample_scores)
         if total == 0:
-            return [AggScore(metric_name='accuracy', dimensions={'scope': 'overall'}, score=0.0, num=0)]
+            return []
 
         total_correct = sum(ss.score.main_value for ss in sample_scores)
         overall_acc = total_correct / total
