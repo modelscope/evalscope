@@ -25,6 +25,16 @@ if TYPE_CHECKING:
     from evalscope.api.metric.semantics import MetricSemantics
 
 
+def _binary_mean_fields(rows: DataFrame) -> dict[str, int | float]:
+    """Pool exact success counts before rounding the published score."""
+    scored = rows.loc[rows['num'] > 0]
+    total = int(scored['num'].sum())
+    if not total:
+        return {}
+    correct = int(scored['num_correct'].sum())
+    return {'score': correct / total, 'num_correct': correct}
+
+
 class ReportGenerator:
     @staticmethod
     def gen_collection_report(
@@ -171,11 +181,13 @@ class ReportGenerator:
         metrics_list = []
         for identity_key, group_metric in df.groupby('identity_key', sort=False):
             semantics = semantics_by_identity[identity_key]
+            identity = group_metric.iloc[0]['identity']
             # A count of 1s reads as "correct" only when higher values are better, and a graded metric
             # that happens to hit only 0 and 1 in some subsets must not get counts on those rows alone.
             counts_correct = (
                 semantics.direction == MetricDirection.HIGHER_IS_BETTER and group_metric['num_correct'].notna().all()
             )
+            binary_mean = counts_correct and identity.aggregation == 'mean'
             categories = []
             for category_name, group_category in group_metric.groupby('categories'):
                 subsets = []
@@ -191,13 +203,15 @@ class ReportGenerator:
                         )
                     )
 
-                categories.append(Category(name=category_name, subsets=subsets))
+                mean_fields = _binary_mean_fields(group_category) if binary_mean else {}
+                categories.append(Category(name=category_name, subsets=subsets, **mean_fields))
 
-            identity = group_metric.iloc[0]['identity']
+            mean_fields = _binary_mean_fields(group_metric) if binary_mean else {}
             metric = Metric(
                 identity=identity,
                 categories=categories,
                 semantics=semantics,
+                **mean_fields,
             )
             metrics_list.append(metric)
 
