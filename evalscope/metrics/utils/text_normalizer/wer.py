@@ -27,6 +27,10 @@ basic_normalizer = BasicTextNormalizer()
 
 PUNCS = '!,.?;:'
 
+# Languages written without spaces between words. Their error rate is computed over characters, since splitting
+# on whitespace would only separate clauses at the spaces left where punctuation was removed.
+CHARACTER_LEVEL_LANGUAGES = ('cmn_hans', 'yue_hant', 'ja')
+
 
 def remove_sp(text, language):
     gt = re.sub(r'<\|.*?\|>', ' ', text)
@@ -157,7 +161,7 @@ def word_errors(refs: list[str], hyps: list[str], language: str) -> tuple[int, i
         pred = hyps[i]
         ref_items = tokenizer.tokenize(ref).split()
         pred_items = tokenizer.tokenize(pred).split()
-        if language in ['cmn_hans', 'yue_hant']:
+        if language in CHARACTER_LEVEL_LANGUAGES:
             ref_items = [x for x in ''.join(ref_items)]
             pred_items = [x for x in ''.join(pred_items)]
         distance += editdistance.eval(ref_items, pred_items)
