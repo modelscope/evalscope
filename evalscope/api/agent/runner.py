@@ -118,7 +118,7 @@ def run_agent_loop(
                         if tool_name in merged_handlers:
                             logger.warning(f'MCP tool {tool_name!r} shadows existing handler; last-write-wins')
                         merged_handlers[tool_name] = handler
-                    merged_tools.extend(mcp_tool_infos)
+                    merged_tools = list({tool.name: tool for tool in (*merged_tools, *mcp_tool_infos)}.values())
 
                 ctx = AgentContext(
                     sample_id=sample_id,
