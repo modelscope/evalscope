@@ -5,7 +5,7 @@ from evalscope.api.benchmark import BenchmarkMeta, MultiTurnAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, messages_pretty_str
-from evalscope.api.metric import AggScore, SampleScore, Score
+from evalscope.api.metric import AggScore, MetricSelector, SampleScore, Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -101,6 +101,16 @@ class MultiIFAdapter(MultiTurnAdapter):
 
         self.reformat_subset = True
         self.max_turns = self.extra_params.get('max_turns', 3)
+
+    @property
+    def primary_metric(self) -> Optional[MetricSelector]:
+        """Use the ordinary mean when a name alone also matches per-k scores."""
+        selector = super().primary_metric
+        if selector is None or selector.aggregation is not None or selector.dimensions:
+            return selector
+        if self.aggregation in {'mean_and_pass_at_k', 'mean_and_vote_at_k', 'mean_and_pass_hat_k'}:
+            return selector.model_copy(update={'aggregation': 'mean'})
+        return selector
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Include each conversation's last completed turn in the unqualified primary metric."""
