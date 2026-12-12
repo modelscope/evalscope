@@ -2,13 +2,14 @@
 
 import json
 from collections import defaultdict
+from copy import copy
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import AudioLanguageAdapter, BenchmarkMeta, MultiChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
-from evalscope.api.messages import ChatMessageUser, Content, ContentAudio, ContentText
-from evalscope.api.metric import MetricSelector
+from evalscope.api.messages import ChatMessage, ChatMessageUser, Content, ContentAudio, ContentText
+from evalscope.api.metric import MetricSelector, Score
 from evalscope.api.metric.scorer import AggScore, SampleScore
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -67,10 +68,10 @@ MMAU (Massive Multitask Audio Understanding) is a comprehensive benchmark for ev
 """,
         subset_list=['test_mini'],
         eval_split='test_mini',
-        metric_list=['acc'],
+        metric_list=[{'acc': {'allow_inclusion': True}}],
         primary_metric=MetricSelector(name='accuracy', dimensions={'scope': 'overall'}),
         prompt_template=MMAU_PROMPT,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class MMAUAdapter(AudioLanguageAdapter, MultiChoiceAdapter):
@@ -78,26 +79,27 @@ class MMAUAdapter(AudioLanguageAdapter, MultiChoiceAdapter):
         super().__init__(**kwargs)
         self.split_as_subset = True
 
+    @staticmethod
+    def _format_prompt(question: str, choices: List[str]) -> str:
+        return MMAU_PROMPT.format(
+            letters=', '.join(LETTERS[: len(choices)]),
+            question=question,
+            choices='\n'.join(f'{LETTERS[i]}. {choice}' for i, choice in enumerate(choices)),
+        )
+
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question = record['question']
         choices = json.loads(record['choices']) if isinstance(record['choices'], str) else record['choices']
         answer_text = record['answer']
 
-        # Map answer text to letter
-        matches = [i for i, choice in enumerate(choices) if choice.strip().lower() == answer_text.strip().lower()]
+        # Some test_mini questions repeat the correct answer at multiple positions.
+        matches = [
+            LETTERS[i] for i, choice in enumerate(choices) if choice.strip().lower() == answer_text.strip().lower()
+        ]
         if not matches:
             raise ValueError(f'MMAU answer {answer_text!r} is not one of the choices {choices}.')
-        answer_char = LETTERS[matches[0]]
 
-        # Format choices string
-        letters_str = ', '.join(LETTERS[: len(choices)])
-        choices_str = '\n'.join([f'{LETTERS[i]}. {c}' for i, c in enumerate(choices)])
-        input_text = MMAU_PROMPT.format(
-            letters=letters_str,
-            question=question,
-            choices=choices_str,
-        )
-
+        input_text = self._format_prompt(question, choices)
         content_list: List[Content] = [ContentText(text=input_text)]
 
         # Add audio
@@ -107,13 +109,25 @@ class MMAUAdapter(AudioLanguageAdapter, MultiChoiceAdapter):
         return Sample(
             input=[ChatMessageUser(content=content_list)],
             choices=choices,
-            target=answer_char,
+            target=matches[0] if len(matches) == 1 else matches,
             metadata={
+                'question': question,
                 'task': record.get('task', ''),
                 'answer': answer_text,
                 'audio_id': record.get('audio_id', ''),
             },
         )
+
+    def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
+        """Render the final choice order after the loader remaps the target."""
+        messages = super().process_sample_messages_input(sample, subset)
+        if self.shuffle_choices is False or self.shuffle_choices is None:
+            return messages
+
+        user = messages[-1]
+        text = self._format_prompt(sample.metadata['question'], sample.choices)
+        messages[-1] = user.model_copy(update={'content': [ContentText(text=text), *user.content[1:]]})
+        return messages
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         """Read the last explicit single-choice answer without guessing from prose."""
@@ -126,11 +140,28 @@ class MMAUAdapter(AudioLanguageAdapter, MultiChoiceAdapter):
         letter = prediction.strip().strip(' *().[]').upper()
         return letter if letter in LETTERS else ''
 
+    def match_score(
+        self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
+    ) -> Score:
+        """Score equivalent letters as a single choice, including with strict accuracy."""
+        labels = task_state.target_values
+        if len(labels) < 2:
+            return super().match_score(original_prediction, filtered_prediction, reference, task_state)
+
+        # Strict metrics read a single reference from the state. Keep the actual labels in the review.
+        state = copy(task_state)
+        state.target = labels[0]
+        prediction = labels[0] if filtered_prediction in labels else filtered_prediction
+        score = super().match_score(original_prediction, prediction, labels[0], state)
+        score.extracted_prediction = filtered_prediction
+        return score
+
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Aggregate scores with overall and per-task category accuracy."""
+        sample_scores = [ss for ss in sample_scores if ss.score.status.is_usable and ss.score.main_value is not None]
         total = len(sample_scores)
         if total == 0:
-            return [AggScore(metric_name='accuracy', dimensions={'scope': 'overall'}, score=0.0, num=0)]
+            return []
 
         total_correct = sum(ss.score.main_value for ss in sample_scores)
         overall_acc = total_correct / total
