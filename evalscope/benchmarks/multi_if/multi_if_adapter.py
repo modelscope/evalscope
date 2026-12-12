@@ -5,7 +5,7 @@ from evalscope.api.benchmark import BenchmarkMeta, MultiTurnAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, messages_pretty_str
-from evalscope.api.metric import Score
+from evalscope.api.metric import MetricSelector, Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -14,6 +14,8 @@ from evalscope.utils.import_utils import check_import
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
+
+TURN_METRICS = ('prompt_level_strict', 'inst_level_strict', 'prompt_level_loose', 'inst_level_loose')
 
 SUBSET_LIST = [
     'Chinese',
@@ -67,15 +69,11 @@ Multi-IF is a benchmark designed to evaluate LLM capabilities in multi-turn inst
         dataset_id='facebook/Multi-IF',
         hf_dataset_id='facebook/Multi-IF',
         subset_list=SUBSET_LIST,
-        metric_list=[
-            'prompt_level_strict',
-            'inst_level_strict',
-            'prompt_level_loose',
-            'inst_level_loose',
-        ],
+        # Keep unqualified selectors for existing configs and allow selecting a specific turn.
+        metric_list=[*TURN_METRICS, *(f'turn_{turn}_{name}' for turn in (1, 2, 3) for name in TURN_METRICS)],
         primary_metric='prompt_level_strict',
         aggregation='weighted_mean',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         few_shot_num=0,
         train_split=None,
         eval_split='train',
@@ -103,6 +101,14 @@ class MultiIFAdapter(MultiTurnAdapter):
 
         self.reformat_subset = True
         self.max_turns = self.extra_params.get('max_turns', 3)
+
+    @property
+    def primary_metric(self) -> Optional[MetricSelector]:
+        """Resolve unqualified metrics against the configured final turn."""
+        selector = super().primary_metric
+        if selector is None or selector.name not in TURN_METRICS:
+            return selector
+        return selector.model_copy(update={'name': f'turn_{self.max_turns}_{selector.name}'})
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         return Sample(
