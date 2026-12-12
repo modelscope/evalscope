@@ -29,7 +29,7 @@ Per-point fields:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, List, Optional
 
 from pydantic import BaseModel, Field
@@ -180,8 +180,8 @@ class WorkloadTimeline:
         Falls back to ``overall_rates`` when the timeline is too short to
         meaningfully discard a warmup region.
         """
-        if not self._points:
-            return [0.0, 0.0, 0.0, 0.0]
+        if len(self._points) < 2:
+            return self.overall_rates()
         wall = self.wall_time
         if wall <= 0 or warmup_frac <= 0:
             return self.overall_rates()
@@ -193,11 +193,11 @@ class WorkloadTimeline:
         return self._rates_from(anchor)
 
     def _find_anchor(self, t_target: float) -> _Point:
-        """Return the latest point at or before the cutoff, or the zero-count origin."""
+        """Use the latest point at or before the cutoff, or zero counts at the cutoff."""
         # Linear forward scan: points are append-only sorted by t (wall_start is
         # locked on first feed), so we can break at the first point past t_target.
         # Timelines are at most a few thousand entries so bisect isn't worth importing.
-        chosen = _ORIGIN
+        chosen = replace(_ORIGIN, t=t_target)
         for p in self._points:
             if p.t <= t_target:
                 chosen = p
