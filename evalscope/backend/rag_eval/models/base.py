@@ -121,7 +121,7 @@ class BaseEncoder(ABC):
             Embedding as float list.
         """
         result = self.encode(text)
-        return result.tolist()
+        return result[0].tolist()
 
     def get_prompt(self, task_name: str) -> Optional[str]:
         """Get prompt for the given task name.
