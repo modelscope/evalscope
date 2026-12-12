@@ -8,10 +8,12 @@ from sacrebleu.metrics import BLEU
 
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore, Score
+from evalscope.api.metric.semantics import KNOWN_AGGREGATIONS
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.constants import ScoreStatus
+from evalscope.report import Report
 
 BLEU_ARGS = {'metric_list': ['bleu'], 'primary_metric': {'name': 'bleu', 'dimensions': {'ngram': 4}}}
 
@@ -57,7 +59,12 @@ def test_language_pair_corpus_bleu(
     assert set(corpus) == {1, 2, 3, 4}
     assert next(a for a in aggregates if a.metric_name == 'bert_score').score == 0.5
     report = adapter.generate_report({'en-de_de': aggregates}, 'mock', str(tmp_path))
-    reported = next(m for m in report.metrics if m.identity.name == 'bleu' and m.identity.dimensions['ngram'] == 4)
+    path = str(tmp_path / 'wmt24pp.json')
+    report.to_json(path)
+    loaded = Report.from_json(path)
+    reported = next(m for m in loaded.metrics if m.identity.name == 'bleu' and m.identity.dimensions['ngram'] == 4)
+    assert reported.identity.aggregation == 'corpus'
+    assert reported.identity.aggregation in KNOWN_AGGREGATIONS
     assert reported.score == pytest.approx(bleu4, abs=0.00005)
 
 
