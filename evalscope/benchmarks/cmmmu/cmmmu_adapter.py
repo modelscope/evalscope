@@ -102,7 +102,7 @@ CMMU (Chinese Massive Multi-discipline Multimodal Understanding) includes manual
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
         eval_split='val',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class CMMMUAdapter(VisionLanguageAdapter):
