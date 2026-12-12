@@ -193,13 +193,11 @@ class WorkloadTimeline:
         return self._rates_from(anchor)
 
     def _find_anchor(self, t_target: float) -> _Point:
-        """Return the latest point with ``t <= t_target`` (or the first point)."""
-        if not self._points or t_target <= self._points[0].t:
-            return self._points[0]
+        """Return the latest point at or before the cutoff, or the zero-count origin."""
         # Linear forward scan: points are append-only sorted by t (wall_start is
         # locked on first feed), so we can break at the first point past t_target.
         # Timelines are at most a few thousand entries so bisect isn't worth importing.
-        chosen = self._points[0]
+        chosen = _ORIGIN
         for p in self._points:
             if p.t <= t_target:
                 chosen = p
