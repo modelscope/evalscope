@@ -1,10 +1,12 @@
 from typing import Any, List
 
 import pytest
+import torch
 from PIL import Image
 
 from evalscope.api.messages import ChatMessageUser, ContentImage, ContentText
-from evalscope.api.model import GenerateConfig
+from evalscope.api.model import GenerateConfig, get_model
+from evalscope.constants import EvalType
 from evalscope.models.image_edit_model import ImageEditAPI
 from evalscope.models.text2image_model import Text2ImageAPI
 from evalscope.models.utils.openai import openai_chat_completion_part
@@ -22,11 +24,14 @@ def _install_fake_pipeline(
     attr_name: str,
     image: Image.Image,
     on_call: Any = None,
+    load_kwargs: dict[str, Any] | None = None,
 ) -> None:
     class FakePipeline:
 
         @classmethod
         def from_pretrained(cls, *args: Any, **kwargs: Any) -> 'FakePipeline':
+            if load_kwargs is not None:
+                load_kwargs.update(kwargs)
             return cls()
 
         def to(self, device: Any) -> 'FakePipeline':
@@ -42,6 +47,7 @@ def _install_fake_pipeline(
     monkeypatch.setattr(modelscope, attr_name, FakePipeline, raising=False)
     # The fake pipeline does not need the local aigc dependencies checked at construction time.
     monkeypatch.setattr('evalscope.models.text2image_model.check_import', lambda *args, **kwargs: None)
+    monkeypatch.setattr('evalscope.models.model_apis.check_import', lambda *args, **kwargs: None)
 
 
 def _generated_image_content(output: Any) -> ContentImage:
@@ -138,3 +144,32 @@ def test_image_edit_time_is_elapsed_seconds(monkeypatch: Any) -> None:
 
     # elapsed seconds since generate() started, not a wall-clock epoch timestamp
     assert output.time == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    'eval_type,pipeline',
+    [(EvalType.TEXT2IMAGE, 'DiffusionPipeline'), (EvalType.IMAGE_EDITING, 'QwenImageEditPipeline')],
+)
+@pytest.mark.parametrize(
+    'options,expected_dtype',
+    [
+        ({'precision': 'float16', 'torch_dtype': 'float32'}, torch.float16),
+        ({'precision': None, 'torch_dtype': 'float32'}, torch.float32),
+        ({'torch_dtype': None, 'model_path': None, 'device_map': None}, None),
+        ({'precision': 'float16'}, torch.float16),
+    ],
+)
+def test_local_image_pipeline_resolves_precision_aliases(
+    monkeypatch: pytest.MonkeyPatch, eval_type: str, pipeline: str, options: dict[str, Any], expected_dtype: torch.dtype | None
+) -> None:
+    load_kwargs: dict[str, Any] = {}
+    _install_fake_pipeline(monkeypatch, pipeline, Image.new('RGB', (8, 8)), load_kwargs=load_kwargs)
+
+    get_model(
+        model='Qwen-Image-test',
+        eval_type=eval_type,
+        model_args={'revision': 'local-test', **options},
+        memoize=False,
+    )
+
+    assert load_kwargs == {'torch_dtype': expected_dtype, 'revision': 'local-test'}

@@ -48,17 +48,11 @@ class ImageEditAPI(ModelAPI):
             config=config,
         )
 
-        # collect known model_args (then delete them so we can pass the rest on)
-        def collect_model_arg(name: str) -> Optional[Any]:
-            nonlocal model_args
-            value = model_args.get(name, None)
-            if value is not None:
-                model_args.pop(name)
-            return value
-
-        model_path = collect_model_arg('model_path')
-        torch_dtype = collect_model_arg('precision') or collect_model_arg('torch_dtype')
-        device_map = collect_model_arg('device_map')
+        model_path = model_args.pop('model_path', None)
+        precision = model_args.pop('precision', None)
+        torch_dtype = model_args.pop('torch_dtype', None)
+        torch_dtype = precision or torch_dtype
+        device_map = model_args.pop('device_map', None)
         # torch dtype
         DTYPE_MAP = {'float16': torch.float16, 'float32': torch.float32, 'bfloat16': torch.bfloat16, 'auto': 'auto'}
 
@@ -67,7 +61,7 @@ class ImageEditAPI(ModelAPI):
         self.torch_dtype = torch_dtype
         self.device = device_map or get_device()
 
-        self.pipeline_cls = collect_model_arg('pipeline_cls')
+        self.pipeline_cls = model_args.pop('pipeline_cls', None)
         # default to DiffusionPipeline if not specified
         if self.pipeline_cls is None:
             if 'qwen' in model_name.lower():

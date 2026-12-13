@@ -63,7 +63,9 @@ class Text2ImageAPI(ModelAPI):
         import torch
 
         model_path = model_args.pop('model_path', None)
-        torch_dtype = model_args.pop('precision', None) or model_args.pop('torch_dtype', None)
+        precision = model_args.pop('precision', None)
+        torch_dtype = model_args.pop('torch_dtype', None)
+        torch_dtype = precision or torch_dtype
         device_map = model_args.pop('device_map', None)
         # torch dtype
         DTYPE_MAP = {'float16': torch.float16, 'float32': torch.float32, 'bfloat16': torch.bfloat16, 'auto': 'auto'}
