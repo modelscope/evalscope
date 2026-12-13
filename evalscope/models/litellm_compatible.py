@@ -166,7 +166,7 @@ class LiteLLMAPI(ModelAPI):
             # and start a fresh request if reading the response fails.
             def _create_and_collect() -> Tuple[Any, Optional[float], bool]:
                 response = litellm.completion(**request)
-                if config.stream and not isinstance(response, ChatCompletion):
+                if config.stream and not isinstance(response, (ChatCompletion, litellm.ModelResponse)):
                     finish_chunks = _track_provider_finish_reasons(response)
                     completion, ttft = collect_stream_response(
                         response, request_start=t_start, finish_reason_chunks=finish_chunks
@@ -248,7 +248,7 @@ class LiteLLMAPI(ModelAPI):
 
             async def _create_and_collect() -> Tuple[Any, Optional[float], bool]:
                 response = await litellm.acompletion(**request)
-                if config.stream and not isinstance(response, ChatCompletion):
+                if config.stream and not isinstance(response, (ChatCompletion, litellm.ModelResponse)):
                     finish_chunks = _track_provider_finish_reasons(response)
                     completion, ttft = await async_collect_stream_response(
                         response, request_start=t_start, finish_reason_chunks=finish_chunks

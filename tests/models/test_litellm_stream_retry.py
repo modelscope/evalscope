@@ -221,3 +221,37 @@ def test_async_stream_cancellation_is_not_retried(monkeypatch: pytest.MonkeyPatc
     asyncio.run(run())
 
     assert calls == 1
+
+
+@pytest.mark.parametrize('async_mode', [False, True], ids=['sync', 'async'])
+def test_native_litellm_complete_response_to_stream_request(
+    monkeypatch: pytest.MonkeyPatch, async_mode: bool
+) -> None:
+    payload = {
+        'id': 'completion-id',
+        'created': 1,
+        'model': 'test-model',
+        'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': 'answer'}}],
+        'usage': {'prompt_tokens': 3, 'completion_tokens': 2, 'total_tokens': 5},
+    }
+    requests = []
+    completion = litellm.completion
+    acompletion = litellm.acompletion
+
+    def provider(**request: Any) -> Any:
+        requests.append(request)
+        return completion(**request, mock_response=payload)
+
+    async def async_provider(**request: Any) -> Any:
+        requests.append(request)
+        return await acompletion(**request, mock_response=payload)
+
+    monkeypatch.setattr(litellm, 'completion', provider)
+    monkeypatch.setattr(litellm, 'acompletion', async_provider)
+
+    output = _generate(async_mode, GenerateConfig(retries=1, stream=True))
+
+    assert len(requests) == 1 and requests[0]['stream'] is True
+    assert output.completion == 'answer'
+    assert output.usage is not None and output.usage.total_tokens == 5
+    assert output.perf_metrics is not None and output.perf_metrics.ttft is None
