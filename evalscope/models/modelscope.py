@@ -447,7 +447,6 @@ def process_batches() -> None:
             tokenizer = first_input.tokenizer
             generator = first_input.generator
             decoder = first_input.decoder
-            num_return_sequences = generator.keywords.get('num_return_sequences', 1)
             max_new_tokens = generator.keywords.get('max_new_tokens', None)
             # In case some callers use max_length, honor it as a fallback:
             max_length = generator.keywords.get('max_length', None)
@@ -467,6 +466,15 @@ def process_batches() -> None:
                 )
                 generate_ids = generation_outputs.sequences
                 logits = generation_outputs.logits
+
+            # A checkpoint can set num_return_sequences even when the caller does not.
+            prompt_count = input_ids.size(0)
+            num_return_sequences, remainder = divmod(generate_ids.size(0), prompt_count)
+            if num_return_sequences == 0 or remainder:
+                raise ValueError(
+                    f'Expected an equal number of completions for each of {prompt_count} prompts, '
+                    f'but the checkpoint returned {generate_ids.size(0)} sequences.'
+                )
 
             # get logprobs from logits
             logprobs = None
