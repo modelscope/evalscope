@@ -677,6 +677,8 @@ class Arguments(BaseArgument):
         """Reject SLA settings that cannot describe a meaningful search."""
         if not self.sla_auto_tune:
             return
+        if isinstance(self.max_prompt_length, list) or isinstance(self.min_prompt_length, list):
+            raise ValueError('Prompt-length sweeps are not supported with --sla-auto-tune')
         if self.sla_variable not in ('parallel', 'rate'):
             raise ValueError('--sla-variable must be parallel or rate')
         if not self.sla_params:
@@ -1040,8 +1042,8 @@ def _add_logging_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_prompt_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('--max-prompt-length', type=int, default=131072, help='Maximum input prompt length')
-    parser.add_argument('--min-prompt-length', type=int, default=0, help='Minimum input prompt length')
+    parser.add_argument('--max-prompt-length', type=str, default='131072', help='Maximum input prompt length (comma-separated for sweeps)')
+    parser.add_argument('--min-prompt-length', type=str, default='0', help='Minimum input prompt length (comma-separated for sweeps)')
     parser.add_argument('--prefix-length', type=int, default=0, help='The prefix length')
     parser.add_argument(
         '--prefix-count',
