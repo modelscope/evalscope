@@ -351,6 +351,21 @@ def test_repeat_majority_tie_uses_first_valid_observation_and_degrades(responses
     assert review.metadata['repeat_tie_broken_by_first_observation'] == {'scripted-judge': ['acc']}
 
 
+def test_repeat_majority_tie_uses_first_observation_among_leading_values() -> None:
+    class Rating(BaseModel):
+        score: int
+
+    responses = [f'{{"score": {score}}}' for score in [0, 1, 2, 1, 2]]
+    executor, _ = make_executor(responses, repeats=len(responses), aggregation='majority_vote')
+    definition = JudgeDefinition.numeric(prompt='Rate the answer.', schema_model=Rating, metric_name='rating')
+
+    review = executor.execute(definition, {})
+
+    assert review.value == {'rating': 1.0}
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.metadata['repeat_tie_broken_by_first_observation'] == {'scripted-judge': ['rating']}
+
+
 def test_pairwise_cross_judge_tie_uses_primary_semantic_result():
     class PairVerdict(BaseModel):
         verdict: Literal['win', 'loss']

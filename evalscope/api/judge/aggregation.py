@@ -16,7 +16,7 @@ from .types import JudgeObservation, PairwiseOutcome, PairwisePlacementOutcome
 
 
 def aggregate_repeat_values(values: Sequence[Dict[str, float]], method: str) -> tuple[Dict[str, float], List[str]]:
-    """Reduce one judge's repeats and return metrics that needed a first-observation tie-break."""
+    """Reduce one judge's repeats, breaking ties by first occurrence among the leaders."""
     buckets = _metric_buckets(values)
     if method == 'median':
         return {name: float(statistics.median(items)) for name, items in buckets.items()}, []
@@ -26,9 +26,6 @@ def aggregate_repeat_values(values: Sequence[Dict[str, float]], method: str) -> 
         for name, items in buckets.items():
             winner, tied = _majority(items)
             if tied:
-                # Repeats have no independent primary judge. The first valid observation is
-                # deterministic; callers mark the review degraded and retain this diagnostic.
-                winner = items[0]
                 ties.append(name)
             result[name] = winner
         return result, ties
