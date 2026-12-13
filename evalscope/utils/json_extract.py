@@ -13,11 +13,21 @@ def extract_last_json_object(text: str) -> Optional[dict[str, Any]]:
     ``\\{.*\\}`` regex). Both break as soon as the model shows an example object before its
     answer, because the span then covers more than one object.
 
-    Candidate ``{`` positions are decoded from the end; the candidate whose object reaches
+    A complete JSON object is decoded once. Otherwise, candidate ``{`` positions are decoded from the end; the candidate whose object reaches
     furthest into the text wins, so a nested object cannot shadow the outer payload that
     contains it. Callers that need a hard failure keep raising on ``None`` themselves.
     """
     decoder = json.JSONDecoder()
+    stripped = text.strip()
+    if stripped.startswith('{') and stripped.endswith('}'):
+        try:
+            value, end = decoder.raw_decode(stripped)
+        except json.JSONDecodeError:
+            pass
+        else:
+            if end == len(stripped):
+                return value
+
     best: Optional[dict[str, Any]] = None
     best_end = -1
     position = len(text)
