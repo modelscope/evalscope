@@ -263,6 +263,7 @@ class Text2SpeechAPI(ModelAPI):
             'log_id': response.headers.get('X-Tt-Logid') or response.headers.get('x-tt-logid'),
         }
 
+        completed = False
         for event in self._decode_volcengine_events(response):
             code = event.get('code')
             if code not in (None, 0, 20000000):
@@ -271,10 +272,13 @@ class Text2SpeechAPI(ModelAPI):
             if isinstance(data, str) and data:
                 audio_chunks.append(base64.b64decode(data))
             if code == 20000000:
+                completed = True
                 metadata['usage'] = event.get('usage')
 
         if not audio_chunks:
             raise ValueError('No audio data found in Volcengine TTS response.')
+        if not completed:
+            raise RuntimeError('Volcengine TTS response ended before synthesis completed (code 20000000).')
         return b''.join(audio_chunks), metadata
 
     @staticmethod
