@@ -68,6 +68,64 @@ def test_api_reranker_predict(monkeypatch):
     }]
 
 
+@pytest.mark.parametrize(
+    'results',
+    [
+        [],
+        [{'index': 1, 'score': 0.9}],
+        [{'score': 1}, {'score': 2}, {'score': 3}],
+        [{'index': 0, 'score': 0.9}, {'index': '0', 'score': 0.1}],
+        [{'index': 1, 'score': 0.9}, {'score': 0.1}],
+        [{'index': 0, 'score': 0.9}, {'index': 2, 'score': 0.1}],
+        [{'index': -1, 'score': 0.9}, {'index': 1, 'score': 0.1}],
+        [{'index': 0.5, 'score': 0.9}, {'index': 1, 'score': 0.1}],
+        [{'index': False, 'score': 0.9}, {'index': 1, 'score': 0.1}],
+        [{'index': 'bad', 'score': 0.9}, {'index': 1, 'score': 0.1}],
+        [None, {'score': 0.1}],
+    ],
+)
+def test_api_reranker_requires_one_result_per_document(monkeypatch: pytest.MonkeyPatch, results: list) -> None:
+    model = APIReranker(model_name='reranker', api_base='https://example.com/v1')
+    monkeypatch.setattr(model.session, 'post', lambda *a, **kw: MockResponse({'results': results}))
+
+    with pytest.raises(ValueError, match='rerank'):
+        model.predict([['query', 'first'], ['query', 'second']])
+
+
+@pytest.mark.parametrize(
+    'result',
+    [
+        {},
+        {'score': True},
+        {'score': 'bad'},
+        {'score': float('nan')},
+        {'relevance_score': float('inf')},
+        {'score': 1e100},
+        {'relevance_score': None, 'score': 0.5},
+    ],
+)
+def test_api_reranker_rejects_invalid_scores(monkeypatch: pytest.MonkeyPatch, result: dict) -> None:
+    model = APIReranker(model_name='reranker', api_base='https://example.com/v1')
+    monkeypatch.setattr(model.session, 'post', lambda *a, **kw: MockResponse({'results': [result]}))
+
+    with pytest.raises(ValueError, match='rerank'):
+        model.predict([['query', 'document']])
+
+
+def test_api_reranker_restores_batch_local_indices_across_queries(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = APIReranker(model_name='reranker', api_base='https://example.com/v1', batch_size=2)
+    batches = iter([
+        [{'index': '1', 'relevance_score': -0.5}, {'index': 0, 'score': 0}],
+        [{'index': 0, 'score': 1.5}],
+        [{'score': 0.25}, {'index': None, 'score': 0.75}],
+    ])
+    monkeypatch.setattr(model.session, 'post', lambda *a, **kw: MockResponse({'results': next(batches)}))
+
+    scores = model.predict([['a', 'd1'], ['b', 'd2'], ['a', 'd3'], ['b', 'd4'], ['a', 'd5']])
+
+    assert torch.equal(scores, torch.tensor([0.0, 0.25, -0.5, 0.75, 1.5]))
+
+
 def test_api_reranker_keeps_explicit_endpoint(monkeypatch):
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
 

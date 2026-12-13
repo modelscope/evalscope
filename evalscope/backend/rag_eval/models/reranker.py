@@ -311,25 +311,39 @@ class APIReranker(BaseReranker):
                         )
                         time.sleep(wait_time)
                 response.raise_for_status()
-                data = response.json()
-                results = data.get('results')
-                if results is None:
-                    raise ValueError(f'Invalid rerank response: {data}')
-
-                for result_idx, result in enumerate(results):
-                    doc_idx = result.get('index')
-                    if doc_idx is None:
-                        doc_idx = result_idx
-                    else:
-                        try:
-                            doc_idx = int(doc_idx)
-                        except (TypeError, ValueError):
-                            logger.warning(f'Rerank result has non-integer index: {result.get("index")}, skipping.')
-                            continue
-                    if doc_idx < 0 or doc_idx >= len(batch_pairs):
-                        logger.warning(f'Rerank result index {doc_idx} out of range [0, {len(batch_pairs)}), skipping.')
-                        continue
-                    score = result.get('relevance_score', result.get('score', 0.0))
+                batch_scores = self._parse_results(response.json(), len(batch_pairs))
+                for doc_idx, score in batch_scores.items():
                     scores[batch_pairs[doc_idx][0]] = score
 
         return torch.tensor(scores)
+
+    @staticmethod
+    def _parse_results(data: Any, batch_size: int) -> Dict[int, float]:
+        """Require one finite score per document because top_n covers the entire batch."""
+        results = data.get('results') if isinstance(data, dict) else None
+        if not isinstance(results, list) or len(results) != batch_size:
+            raise ValueError(f'Invalid rerank response: expected {batch_size} results.')
+
+        scores: Dict[int, float] = {}
+        max_score = torch.finfo(torch.get_default_dtype()).max
+        for position, result in enumerate(results):
+            if not isinstance(result, dict):
+                raise ValueError(f'Invalid rerank result at position {position}: expected an object.')
+            index = result.get('index')
+            if index is None:
+                index = position
+            elif isinstance(index, str) and index.isdecimal():
+                index = int(index)
+            if type(index) is not int or not 0 <= index < batch_size:
+                raise ValueError(
+                    f'Invalid rerank index at position {position}: expected an integer in [0, {batch_size}).'
+                )
+            if index in scores:
+                raise ValueError(f'Duplicate rerank index {index}.')
+
+            score = result.get('relevance_score', result.get('score'))
+            # A finite JSON number can still overflow the output tensor.
+            if type(score) not in (int, float) or not -max_score <= score <= max_score:
+                raise ValueError(f'Invalid rerank score for document {index}: expected a finite number.')
+            scores[index] = float(score)
+        return scores
