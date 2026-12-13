@@ -115,7 +115,7 @@ def test_api_reranker_rejects_invalid_scores(monkeypatch: pytest.MonkeyPatch, re
 def test_api_reranker_restores_batch_local_indices_across_queries(monkeypatch: pytest.MonkeyPatch) -> None:
     model = APIReranker(model_name='reranker', api_base='https://example.com/v1', batch_size=2)
     batches = iter([
-        [{'index': '1', 'relevance_score': -0.5}, {'index': 0, 'score': 0}],
+        [{'index': '1', 'relevance_score': -0.5}, {'index': 0.0, 'score': 0}],
         [{'index': 0, 'score': 1.5}],
         [{'score': 0.25}, {'index': None, 'score': 0.75}],
     ])

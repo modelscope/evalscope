@@ -332,7 +332,7 @@ class APIReranker(BaseReranker):
             index = result.get('index')
             if index is None:
                 index = position
-            elif isinstance(index, str) and index.isdecimal():
+            elif (isinstance(index, str) and index.isdecimal()) or (isinstance(index, float) and index.is_integer()):
                 index = int(index)
             if type(index) is not int or not 0 <= index < batch_size:
                 raise ValueError(
