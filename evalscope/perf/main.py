@@ -83,7 +83,10 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
     # is None for single-turn runs; workload_throughput is None for runs with
     # no successful requests.  Downstream rendering (rich_display) checks for
     # None before drawing the extra tables.
-    if args.open_loop:
+    run_dir_name = os.path.basename(os.path.normpath(output_path)) if output_path else ''
+    if '_prompt_' in run_dir_name:
+        key = run_dir_name
+    elif args.open_loop:
         key = f'rate_{args.rate}_number_{args.number}'
     else:
         key = f'parallel_{args.parallel}_number_{args.number}'
