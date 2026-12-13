@@ -88,11 +88,7 @@ class Text2SpeechAPI(ModelAPI):
         )
 
     def _init_volcengine(self, model_name: str, api_key: Optional[str], model_args: Dict[str, Any]) -> None:
-        self.url = self._resolve_endpoint(
-            base_url=self.base_url,
-            default_base=self.VOLCENGINE_TTS_API_BASE,
-            endpoint='unidirectional',
-        )
+        self.url = self._build_volcengine_tts_url(self.base_url or self.VOLCENGINE_TTS_API_BASE)
         self.api_key = self._resolve_volcengine_api_key(api_key)
         self.resource_id = model_args.pop('resource_id', model_name)
         self.speaker = model_args.pop('speaker', None)
@@ -140,12 +136,11 @@ class Text2SpeechAPI(ModelAPI):
         return f'{base}/audio/speech'
 
     @staticmethod
-    def _resolve_endpoint(base_url: str, default_base: str, endpoint: str) -> str:
-        base = (base_url or default_base).rstrip('/')
-        suffix = endpoint.strip('/')
-        if base.endswith(f'/{suffix}'):
+    def _build_volcengine_tts_url(base_url: str) -> str:
+        base = base_url.rstrip('/')
+        if base.endswith(('/unidirectional', '/unidirectional/sse')):
             return base
-        return f'{base}/{endpoint}'
+        return f'{base}/unidirectional'
 
     @staticmethod
     def _resolve_openai_api_key(api_key: Optional[str]) -> Optional[str]:
