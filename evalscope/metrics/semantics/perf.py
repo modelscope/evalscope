@@ -176,6 +176,10 @@ PERF_SEMANTICS: Dict[str, MetricEntry] = {
         baseline='diagnostic.parse_status.ratio',
         metric_name=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE,
     ),
+    Metrics.SPECULATIVE_ACCEPTANCE_RATES_PER_POSITION: MetricEntry(
+        baseline='diagnostic.parse_status.ratio',
+        metric_name=Metrics.SPECULATIVE_ACCEPTANCE_RATES_PER_POSITION,
+    ),
     # --- percentile table: same directions as their summary counterparts ------------------
     PercentileMetrics.TTFT: MetricEntry(
         baseline='perf.latency.milliseconds',
