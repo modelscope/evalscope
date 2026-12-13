@@ -2647,6 +2647,27 @@
             }
           ]
         },
+        "spec_acceptance_rates": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "succeed_requests": {
           "type": "integer"
         },
