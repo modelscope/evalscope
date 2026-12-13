@@ -7,8 +7,8 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from logging import getLogger
 from queue import Empty, Queue
-from threading import Thread
-from typing import Any, Dict, List, Literal, Optional, Protocol, Tuple, Union, cast
+from threading import Lock, Thread
+from typing import Any, Dict, List, Literal, Optional, Protocol, Union, cast
 
 import torch  # type: ignore
 from modelscope import AutoModelForCausalLM, AutoTokenizer
@@ -207,6 +207,7 @@ class ModelScopeAPI(ModelAPI):
                 generator=generator,
                 decoder=decoder,
                 batch_size=config.batch_size or self.max_connections(),
+                config=config,
             )
         )
 
@@ -378,10 +379,25 @@ class Decoder(Protocol):
 class GenerateInput:
     input: str
     device: str
-    tokenizer: Tokenizer
-    generator: Generator
+    tokenizer: functools.partial[Dict[Literal['input_ids', 'attention_mask'], torch.Tensor]]
+    generator: functools.partial[ModelGenerateOutput]
     decoder: Decoder
     batch_size: int
+    config: GenerateConfig
+
+    def can_batch_with(self, other: GenerateInput) -> bool:
+        try:
+            return (
+                self.generator.func == other.generator.func
+                and self.tokenizer.func is other.tokenizer.func
+                and self.device == other.device
+                and self.batch_size == other.batch_size
+                and self.tokenizer.keywords == other.tokenizer.keywords
+                and self.config == other.config
+            )
+        except (TypeError, ValueError, RuntimeError):
+            # Extra generation options can contain tensors or other objects without boolean equality.
+            return False
 
 
 @dataclass
@@ -398,51 +414,47 @@ class GenerateOutput:
 @dataclass
 class _QueueItem:
     input: GenerateInput
-    future: Future[GenerateOutput]
+    future: Future[List[GenerateOutput]]
 
 
 batch_thread: Optional[Thread] = None
-
+batch_thread_lock = Lock()
 batch_queue: 'Queue[_QueueItem]' = Queue()
 
 
 def batched_generate(input: GenerateInput) -> List[GenerateOutput]:
-    # start the background thread if necessary
     global batch_thread
-    if batch_thread is None:
-        batch_thread = Thread(target=process_batches, daemon=True)
-        batch_thread.start()
+    with batch_thread_lock:
+        if batch_thread is None:
+            batch_thread = Thread(target=process_batches, args=(batch_queue,), daemon=True)
+            batch_thread.start()
 
-    # enqueue the job
-    future = Future[GenerateOutput]()
+    future = Future[List[GenerateOutput]]()
     batch_queue.put(_QueueItem(input=input, future=future))
-
     return future.result()
 
 
-def process_batches() -> None:
+def process_batches(queue: Queue[_QueueItem]) -> None:
+    pending: Optional[_QueueItem] = None
     while True:
-        # drain the queue (wait until no new messages have shown up for 2 seconds)
-        inputs: List[Tuple[GenerateInput, Future[GenerateOutput]]] = []
-        while True:
+        first = pending if pending is not None else queue.get()
+        pending = None
+        items = [first]
+        while len(items) < first.input.batch_size:
             try:
-                input = batch_queue.get(timeout=2)
-                inputs.append((input.input, input.future))
-                if len(inputs) == input.input.batch_size:
-                    # max batch size reached
-                    break
+                item = queue.get(timeout=2)
             except Empty:
-                # we have exhausted the queue
                 break
-
-        # see if we have any work to do
-        if len(inputs) == 0:
-            continue
+            if not first.input.can_batch_with(item.input):
+                # The next request must start its own batch. Keep queue order.
+                pending = item
+                break
+            items.append(item)
 
         try:
             # capture the generator and decoder functions
             start_time = time.monotonic()
-            first_input = inputs[0][0]
+            first_input = first.input
             device = first_input.device
             tokenizer = first_input.tokenizer
             generator = first_input.generator
@@ -453,7 +465,7 @@ def process_batches() -> None:
             max_length = generator.keywords.get('max_length', None)
 
             # tokenize and move to device
-            tokenized_inputs = tokenizer([item[0].input for item in inputs])
+            tokenized_inputs = tokenizer([item.input.input for item in items])
             input_ids = tokenized_inputs['input_ids']
             attention_mask = tokenized_inputs['attention_mask']
             input_ids = input_ids.to(device)
@@ -482,10 +494,10 @@ def process_batches() -> None:
 
             # call back futures
             total_time = time.monotonic() - start_time
-            for input_index in range(len(inputs)):
+            for input_index, item in enumerate(items):
                 choices: List[GenerateOutput] = []
                 # handle input
-                future = inputs[input_index][1]
+                future = item.future
                 input_tokens = input_ids[input_index].shape[-1]
                 # handle choices
                 for choice_index in range(num_return_sequences):
@@ -523,15 +535,12 @@ def process_batches() -> None:
                         )
                     )
 
-                # asyncio futures are not thread safe, so we need to pass the event loop
-                # down to this point, so we can mark the future as done in a thread safe manner.
-                # see: https://docs.python.org/3/library/asyncio-dev.html#concurrency-and-multithreading
                 future.set_result(choices)
 
         except Exception as ex:
-            for inp in inputs:
-                future = inp[1]
-                future.set_exception(ex)
+            for item in items:
+                if not item.future.done():
+                    item.future.set_exception(ex)
 
 
 def extract_logprobs(
