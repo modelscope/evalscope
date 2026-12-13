@@ -1,5 +1,11 @@
 import base64
+from io import BytesIO
 from typing import Any
+from unittest.mock import Mock
+
+import pytest
+import requests
+from urllib3.exceptions import ProtocolError
 
 from evalscope.api.messages import ChatMessageUser, ContentAudio, ContentText
 from evalscope.api.model import GenerateConfig, get_model
@@ -8,28 +14,35 @@ from evalscope.constants import EvalType
 from evalscope.utils.uri_utils import data_uri_to_base64
 
 
+@pytest.mark.parametrize(
+    ('status', 'exception'),
+    [(503, requests.HTTPError), (200, requests.exceptions.ChunkedEncodingError)],
+)
+def test_text2speech_volcengine_releases_failed_stream(
+    monkeypatch: pytest.MonkeyPatch, status: int, exception: type[Exception]
+) -> None:
+    response = requests.Response()
+    response.status_code = status
+    response.raw = Mock()
+    response.raw.stream.side_effect = ProtocolError('audio stream was interrupted')
+    monkeypatch.setattr(requests.Session, 'post', Mock(return_value=response))
+
+    model = get_model(
+        model='seed-tts-2.0',
+        eval_type=EvalType.TEXT2SPEECH,
+        api_key='test-key',
+        model_args={'speaker': 'test-speaker'},
+        memoize=False,
+    )
+    with pytest.raises(exception):
+        model.generate([ChatMessageUser(content='Please synthesize this sentence.')])
+
+    response.raw.close.assert_called_once_with()
+    response.raw.release_conn.assert_called_once_with()
+
+
 def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None:
     calls: dict[str, Any] = {}
-
-    class MockRequest:
-
-        headers = {'X-Api-Request-Id': 'request-1'}
-
-    class MockResponse:
-
-        headers = {'X-Tt-Logid': 'log-1'}
-        request = MockRequest()
-        text = ''
-
-        def __init__(self, body: str):
-            self.body = body
-            self.text = body
-
-        def raise_for_status(self) -> None:
-            pass
-
-        def iter_content(self, chunk_size: int, decode_unicode: bool) -> list[str]:
-            return [self.body]
 
     def mock_post(
         self: Any,
@@ -38,7 +51,7 @@ def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None
         json: dict[str, Any],
         stream: bool,
         timeout: float,
-    ) -> MockResponse:
+    ) -> requests.Response:
         calls['url'] = url
         calls['headers'] = headers
         calls['json'] = json
@@ -51,7 +64,12 @@ def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None
             '"}',
             '{"code":20000000,"message":"OK","data":null,"usage":{"text_words":5}}',
         ])
-        return MockResponse(body)
+        response = requests.Response()
+        response.status_code = 200
+        response.headers['X-Tt-Logid'] = 'log-1'
+        response.request = requests.Request('POST', url, headers={'X-Api-Request-Id': 'request-1'}).prepare()
+        response.raw = BytesIO(body.encode('utf-8'))
+        return response
 
     monkeypatch.setattr('requests.Session.post', mock_post)
     model = get_model(

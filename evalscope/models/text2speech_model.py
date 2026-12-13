@@ -161,15 +161,15 @@ class Text2SpeechAPI(ModelAPI):
 
     def _generate_volcengine_audio(self, input: List[ChatMessage], timeout: float) -> tuple[bytes, Dict[str, Any]]:
         payload = self._volcengine_payload(input)
-        response = self.session.post(
+        with self.session.post(
             self.url,
             headers=self._volcengine_headers(),
             json=payload,
             stream=True,
             timeout=timeout,
-        )
-        response.raise_for_status()
-        return self._collect_volcengine_audio(response)
+        ) as response:
+            response.raise_for_status()
+            return self._collect_volcengine_audio(response)
 
     def _generate_openai_audio(
         self,
