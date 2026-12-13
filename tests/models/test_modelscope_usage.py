@@ -1,9 +1,12 @@
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any, List
 
 import pytest
+import torch
 
 from evalscope.api.messages import ChatMessageUser
-from evalscope.api.model import GenerateConfig
+from evalscope.api.model import GenerateConfig, ModelOutput
 from evalscope.models import modelscope as modelscope_module
 from evalscope.models.modelscope import GenerateOutput, ModelScopeAPI
 
@@ -77,3 +80,39 @@ def test_generate_aggregates_usage_across_choices(monkeypatch: Any) -> None:
     assert output.time == pytest.approx(1.5)
     assert output.message.perf_metrics.input_tokens == 20
     assert output.message.perf_metrics.output_tokens == 10
+
+
+def test_batched_prompt_usage_excludes_left_padding() -> None:
+    class PaddedTokenizer(_FakeTokenizer):
+        def __call__(self, inputs: list[str], **kwargs: Any) -> dict:
+            lengths = [len(prompt.split()) for prompt in inputs]
+            width = max(lengths)
+            attention_mask = torch.tensor([[0] * (width - length) + [1] * length for length in lengths])
+            return {'input_ids': attention_mask.clone(), 'attention_mask': attention_mask}
+
+        def batch_decode(self, sequences: torch.Tensor, **kwargs: Any) -> list[str]:
+            return [' '.join(map(str, sequence.tolist())) for sequence in sequences]
+
+    class LocalModel(_FakeModel):
+        def generate(self, input_ids: torch.Tensor, **kwargs: Any) -> SimpleNamespace:
+            assert input_ids.shape == (2, 5)
+            completions = torch.tensor([[2, 3], [2, 3]])
+            return SimpleNamespace(sequences=torch.cat((input_ids, completions), dim=1), logits=None)
+
+    api = _make_api()
+    api.tokenizer = PaddedTokenizer()
+    api.model = LocalModel()
+    config = GenerateConfig(batch_size=2, extra_body={'max_length': 7})
+
+    def generate(text: str) -> ModelOutput:
+        return api.generate([ChatMessageUser(content=text)], [], 'none', config)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outputs = list(executor.map(generate, ('short', 'a longer test message')))
+
+    assert [output.completion for output in outputs] == ['2 3', '2 3']
+    assert [output.stop_reason for output in outputs] == ['max_tokens', 'max_tokens']
+    assert [output.usage.input_tokens for output in outputs] == [2, 5]
+    assert [output.usage.output_tokens for output in outputs] == [2, 2]
+    assert [output.usage.total_tokens for output in outputs] == [4, 7]
+    assert [output.perf_metrics.input_tokens for output in outputs] == [2, 5]

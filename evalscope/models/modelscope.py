@@ -456,6 +456,8 @@ def process_batches() -> None:
             tokenized_inputs = tokenizer([item[0].input for item in inputs])
             input_ids = tokenized_inputs['input_ids']
             attention_mask = tokenized_inputs['attention_mask']
+            # Generation uses the padded width; usage excludes tokens masked as padding.
+            prompt_token_counts = attention_mask.sum(dim=-1).tolist()
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
 
@@ -511,12 +513,13 @@ def process_batches() -> None:
                         finish_reason = 'stop'  # covers EOS or stop string criteria
 
                     # create the output
+                    prompt_tokens = prompt_token_counts[input_index]
                     choices.append(
                         GenerateOutput(
                             output=output,
-                            input_tokens=input_tokens,
+                            input_tokens=prompt_tokens,
                             output_tokens=output_tokens,
-                            total_tokens=input_tokens + output_tokens,
+                            total_tokens=prompt_tokens + output_tokens,
                             logprobs=logprobs_tensor,
                             time=total_time,
                             stop_reason=finish_reason,
