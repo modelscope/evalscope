@@ -166,6 +166,37 @@ def test_tool_span_arguments_are_merged_when_recorded(tmp_path: Path, model_args
     assert message.tool_calls[0].function.arguments == event.payload['arguments'] == {'city': 'Paris'}
 
 
+@pytest.mark.parametrize('reuse_id', [True, False])
+@pytest.mark.parametrize('span_args', [True, False])
+def test_separate_tool_executions_need_distinct_call_ids(tmp_path: Path, reuse_id: bool, span_args: bool) -> None:
+    run = _runs()[0]
+    spans = _spans(run)
+    first = next(s for s in spans if s['name'].startswith('execute_tool'))
+    _remove(first, 'gen_ai.tool.call.arguments')
+    if span_args:
+        first['attributes'].append({'key': 'gen_ai.tool.call.arguments', 'value': {'stringValue': '{"city":"Paris"}'}})
+    second = deepcopy(first)
+    second['spanId'] = '0123456789abcdef'
+    second['startTimeUnixNano'] = first['endTimeUnixNano']
+    second['endTimeUnixNano'] = next(s for s in reversed(spans) if s['name'] == 'chat')['startTimeUnixNano']
+    if not reuse_id:
+        _attr(second, 'gen_ai.tool.call.id')['stringValue'] = 'call_weather_2'
+    # Export order need not be execution order.
+    spans.insert(0, second)
+    trace = _file(tmp_path, [run])
+
+    if reuse_id:
+        with pytest.raises(ValueError, match='Multiple execute_tool spans for call'):
+            read_recordings(trace, 'm')
+        return
+
+    result = read_recordings(trace, 'm')[('default', '0')]
+    calls = [e.payload for e in result.trace.events if e.type == EventType.TOOL_CALL]
+    assert calls[0]['arguments'] == {'city': 'Paris'}
+    observations = [e.payload['id'] for e in result.trace.events if e.type == EventType.TOOL_RESULT]
+    assert [call['id'] for call in calls] == observations == ['call_weather_1', 'call_weather_2']
+
+
 def test_prompt_and_current_run_cannot_reuse_a_call_id(tmp_path: Path) -> None:
     run = _runs()[0]
     chat = next(s for s in _spans(run) if s['name'] == 'chat')

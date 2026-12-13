@@ -288,11 +288,16 @@ def _recording(spans: list[dict], model: str) -> tuple[tuple[str, str], Inferenc
         raise ValueError(f'{key}: incomplete agent invocation')
     question = _text_message(root_attrs.get(_INPUT, []), 'user')
     answer = _text_message(root_attrs.get(_OUTPUT, []), 'assistant')
-    tool_arguments = {
-        _text(data['gen_ai.tool.call.id']): data['gen_ai.tool.call.arguments']
-        for data in attrs.values()
-        if data.get(_OPERATION) == 'execute_tool' and 'gen_ai.tool.call.arguments' in data
-    }
+    # A model call and its execution share an ID, but two executions would
+    # silently collapse into one observation if their results were identical.
+    tool_arguments = {}
+    for data in attrs.values():
+        if data.get(_OPERATION) != 'execute_tool':
+            continue
+        call_id = _text(data['gen_ai.tool.call.id'])
+        if call_id in tool_arguments:
+            raise ValueError(f'Multiple execute_tool spans for call {call_id!r}')
+        tool_arguments[call_id] = data.get('gen_ai.tool.call.arguments', {})
     transcript = _Transcript(root['traceId'], question, tool_arguments)
     transcript.event(EventType.RUN_START, start, payload={'sample_id': key[1], 'subset': key[0], 'question': question})
     previous_end = start
