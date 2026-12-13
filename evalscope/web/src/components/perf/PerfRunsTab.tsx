@@ -13,6 +13,7 @@ import EmptyState from '@/components/common/EmptyState'
 import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import PlotlyChart from '@/components/charts/PlotlyChart'
+import { formatProportion } from '@/domain/metric'
 import { normalizeWorkload } from '@/domain/perf/perfWorkload'
 import { Database } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -35,7 +36,7 @@ function formatSpecAcceptanceRates(rates?: (number | null)[] | null): string {
   if (!rates || rates.length === 0) return 'N/A'
   const valid = rates.filter((r): r is number => typeof r === 'number' && Number.isFinite(r))
   if (valid.length === 0) return 'N/A'
-  return valid.map((r, idx) => `Pos ${idx + 1}: ${(r * 100).toFixed(1)}%`).join(' · ')
+  return valid.map((r, idx) => `Pos ${idx + 1}: ${formatProportion(r).primary}`).join(' · ')
 }
 
 /** Convert a columns + row-arrays table into the record list DataTable expects. */
