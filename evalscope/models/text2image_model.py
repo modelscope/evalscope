@@ -10,6 +10,7 @@ from logging import getLogger
 from typing import Any, Dict, List, Optional
 
 from openai import OpenAI
+from openai.types import Image as OpenAIImage
 from openai.types import ImagesResponse
 from PIL import Image, UnidentifiedImageError
 
@@ -183,11 +184,11 @@ class Text2ImageAPI(ModelAPI):
             no_retry_exceptions=NON_RETRYABLE_OPENAI_ERRORS,
             **request,
         )
-        image_base64, metadata = self._parse_service_response(response)
+        choices, metadata = self._parse_service_response(response)
 
         return ModelOutput(
             model=self.model_name,
-            choices=[ChatCompletionChoice.from_content(content=[ContentImage(image=image_base64)])],
+            choices=choices,
             time=time.monotonic() - start_time,
             metadata=metadata,
         )
@@ -227,11 +228,28 @@ class Text2ImageAPI(ModelAPI):
             request['timeout'] = config.timeout
         return request
 
-    def _parse_service_response(self, response: ImagesResponse) -> tuple[str, Dict[str, Any]]:
+    def _parse_service_response(self, response: ImagesResponse) -> tuple[List[ChatCompletionChoice], Dict[str, Any]]:
         if not response.data:
             raise ValueError('Image generation service response must contain a non-empty data list.')
 
-        image = response.data[0]
+        choices = []
+        for image in response.data:
+            image_base64 = self._parse_service_image(image)
+            choice = ChatCompletionChoice.from_content(content=[ContentImage(image=image_base64)])
+            if image.revised_prompt is not None:
+                choice.message.metadata = {'revised_prompt': image.revised_prompt}
+            choices.append(choice)
+
+        response_payload = response.model_dump(exclude_none=True)
+        metadata = {key: value for key, value in response_payload.items() if key != 'data'}
+        request_id = getattr(response, '_request_id', None)
+        if request_id:
+            metadata['request_id'] = request_id
+        if choices[0].message.metadata is not None:
+            metadata.update(choices[0].message.metadata)
+        return choices, metadata
+
+    def _parse_service_image(self, image: OpenAIImage) -> str:
         image_b64_json = image.b64_json
         image_url = image.url
         if isinstance(image_b64_json, str) and image_b64_json:
@@ -249,16 +267,7 @@ class Text2ImageAPI(ModelAPI):
             raise ValueError('Image generation service response must include b64_json or url.')
         self._validate_image_bytes(image_bytes, source=source)
         # Emit a data URI, matching the local pipeline output.
-        image_base64 = bytes_to_base64(image_bytes, add_header=True, guess_mimetype=True)
-
-        response_payload = response.model_dump(exclude_none=True)
-        metadata = {key: value for key, value in response_payload.items() if key != 'data'}
-        request_id = getattr(response, '_request_id', None)
-        if request_id:
-            metadata['request_id'] = request_id
-        if image.revised_prompt is not None:
-            metadata['revised_prompt'] = image.revised_prompt
-        return image_base64, metadata
+        return bytes_to_base64(image_bytes, add_header=True, guess_mimetype=True)
 
     @staticmethod
     def _validate_image_bytes(image_bytes: bytes, source: str) -> None:

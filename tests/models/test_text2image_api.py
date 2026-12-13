@@ -5,11 +5,14 @@ import os
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Iterator
 
+import httpx
 import pytest
 from openai import APIStatusError, BadRequestError, RateLimitError
+from PIL import Image
 
 from evalscope.api.benchmark import BenchmarkMeta, Text2ImageAdapter
 from evalscope.api.dataset import Sample
@@ -126,6 +129,46 @@ def _image_bytes(content: Any) -> bytes:
     assert isinstance(content, ContentImage)
     assert content.image.startswith('data:image/png;base64,')
     return base64.b64decode(data_uri_to_base64(content.image))
+
+
+@pytest.mark.parametrize('empty_index', [None, 0, 1])
+def test_remote_text2image_preserves_response_positions(empty_index: int | None) -> None:
+    images = []
+    for color in ('red', 'blue'):
+        buffer = BytesIO()
+        Image.new('RGB', (2, 2), color=color).save(buffer, format='PNG')
+        images.append(buffer.getvalue())
+    data = [
+        {'b64_json': base64.b64encode(image).decode('ascii'), 'revised_prompt': f'prompt {index}'}
+        for index, image in enumerate(images)
+    ]
+    if empty_index is not None:
+        data[empty_index] = {}
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == '/v1/images/generations'
+        assert json.loads(request.content)['n'] == 2
+        return httpx.Response(200, json={'created': 123, 'data': data})
+
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        model = get_model(
+            model='test-image-model',
+            eval_type=EvalType.TEXT2IMAGE,
+            base_url='https://images.test/v1',
+            api_key='test-key',
+            config=GenerateConfig(n=2),
+            model_args={'http_client': client},
+            memoize=False,
+        )
+        if empty_index is not None:
+            with pytest.raises(ValueError, match='must include b64_json or url'):
+                model.generate('Draw two squares.')
+            return
+
+        output = model.generate('Draw two squares.')
+    assert [_image_bytes(choice.message.content[0]) for choice in output.choices] == images
+    assert [choice.message.metadata['revised_prompt'] for choice in output.choices] == ['prompt 0', 'prompt 1']
+    assert output.metadata['revised_prompt'] == 'prompt 0'
 
 
 class _StubModel:
