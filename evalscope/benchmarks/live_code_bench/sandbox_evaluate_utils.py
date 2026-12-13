@@ -1,5 +1,6 @@
 import json
-from typing import TYPE_CHECKING, Dict, List, Tuple
+import secrets
+from typing import TYPE_CHECKING, Dict, Optional, Tuple
 
 from evalscope.utils.logger import get_logger
 
@@ -54,6 +55,26 @@ def evaluate_in_sandbox(
         return False, {'error': str(e), 'total_tests': 0, 'passed_tests': 0}
 
 
+def _parse_expected_output(expected_output):
+    if isinstance(expected_output, str):
+        try:
+            return json.loads(expected_output)
+        except Exception:
+            return expected_output
+    return expected_output
+
+
+def _extract_sandbox_payload(output: str, sentinel: str) -> Optional[Dict]:
+    for line in reversed(output.splitlines()):
+        if line.startswith(sentinel):
+            try:
+                payload = json.loads(line[len(sentinel) :])
+            except ValueError:
+                return None
+            return payload if isinstance(payload, dict) else None
+    return None
+
+
 def _evaluate_call_based_in_sandbox(
     adapter: 'CodeExecutionSandboxMixin',
     code: str,
@@ -70,12 +91,21 @@ def _evaluate_call_based_in_sandbox(
         failed_cases = []
 
         for i, (test_input, expected_output) in enumerate(zip(inputs, outputs)):
-            # Prepare individual test code for each test case
+            sentinel = f'__EVALSCOPE_LCB_RESULT_{secrets.token_hex(16)}__:'
+            parsed_expected = _parse_expected_output(expected_output)
+
+            # Prepare individual test code for each test case.
+            # Keep expected_output on the host and frame the return value with a
+            # per-call sentinel so candidate code cannot spoof TEST_PASSED or __eq__.
             test_code = f"""
 import json
 import sys
 from typing import TYPE_CHECKING, Dict, List, Tuple, Set, Sequence, Mapping
 import ast
+
+_lcb_stdout = sys.stdout
+_lcb_json_dumps = json.dumps
+_lcb_json_loads = json.loads
 
 #Convert multi-type string to list with original data type
 def parse_mixed_data(data_string):
@@ -85,7 +115,7 @@ def parse_mixed_data(data_string):
     for line in lines:
         if line.strip():  # skip empty line
             try:
-                parsed_value = json.loads(line.strip())
+                parsed_value = _lcb_json_loads(line.strip())
                 result.append(parsed_value)
             except (ValueError, SyntaxError):
                 result.append(line.strip()) # Keep as string if parse failed
@@ -98,7 +128,6 @@ def parse_mixed_data(data_string):
 # Test execution for single test case
 try:
     test_input = {repr(test_input)}
-    expected_output = {repr(expected_output)}
 
     if 'class Solution' in {code!r}:
         # LeetCode style
@@ -116,7 +145,7 @@ try:
                 test_input = parse_mixed_data(test_input)
                 parse_multi_type = True
             else:
-                test_input = json.loads(test_input)
+                test_input = _lcb_json_loads(test_input)
         except:
             pass  # Keep as string if not valid JSON
 
@@ -126,24 +155,21 @@ try:
     else:
         result = method(test_input)
 
-    # Parse expected output if it's JSON string
-    if isinstance(expected_output, str):
-        try:
-            expected_output = json.loads(expected_output)
-        except:
-            pass  # Keep as string if not valid JSON
-
     # Convert tuple to list for comparison
     if isinstance(result, tuple):
         result = list(result)
 
-    if result == expected_output:
-        print("TEST_PASSED")
-    else:
-        print(f"TEST_FAILED: expected {{expected_output}}, got {{result}}")
+    try:
+        _lcb_payload = _lcb_json_dumps({{'status': 'ok', 'result': result}})
+    except TypeError:
+        _lcb_payload = _lcb_json_dumps({{'status': 'unserializable', 'repr': repr(result)}})
+    _lcb_stdout.write('\\n' + {sentinel!r} + _lcb_payload + '\\n')
+    _lcb_stdout.flush()
 
 except Exception as e:
-    print(f"EXECUTION_ERROR: {{str(e)}}")
+    _lcb_payload = _lcb_json_dumps({{'status': 'error', 'error': str(e)}})
+    _lcb_stdout.write('\\n' + {sentinel!r} + _lcb_payload + '\\n')
+    _lcb_stdout.flush()
     import traceback
     traceback.print_exc()
 """
@@ -157,22 +183,27 @@ except Exception as e:
             # Check if execution was successful and test passed
             if result.get('status') == 'success':
                 output = result.get('output', '')
-                if 'TEST_PASSED' in output:
-                    passed_count += 1
-                elif 'TEST_FAILED:' in output:
-                    # Extract failure details from output
-                    for line in output.split('\n'):
-                        if line.startswith('TEST_FAILED:'):
-                            failed_cases.append(f'Test {i}: {line.replace("TEST_FAILED: ", "")}')
-                            break
+                payload = _extract_sandbox_payload(output, sentinel)
+                if payload is None:
+                    failed_cases.append(f'Test {i}: Missing evaluation result in output. Result: {result}')
                     all_passed = False
                     break
-                elif 'EXECUTION_ERROR:' in output:
-                    # Extract error details
-                    for line in output.split('\n'):
-                        if line.startswith('EXECUTION_ERROR:'):
-                            failed_cases.append(f'Test {i}: {line}')
-                            break
+
+                status = payload.get('status')
+                if status == 'ok':
+                    actual_result = payload.get('result')
+                    if actual_result == parsed_expected:
+                        passed_count += 1
+                    else:
+                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {actual_result}')
+                        all_passed = False
+                        break
+                elif status == 'unserializable':
+                    failed_cases.append(f'Test {i}: expected {parsed_expected}, got {payload.get("repr")}')
+                    all_passed = False
+                    break
+                elif status == 'error':
+                    failed_cases.append(f'Test {i}: EXECUTION_ERROR: {payload.get("error", "")}')
                     all_passed = False
                     break
                 else:
