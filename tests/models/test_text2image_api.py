@@ -131,23 +131,33 @@ def _image_bytes(content: Any) -> bytes:
     return base64.b64decode(data_uri_to_base64(content.image))
 
 
-@pytest.mark.parametrize('empty_index', [None, 0, 1])
-def test_remote_text2image_preserves_response_positions(empty_index: int | None) -> None:
+@pytest.mark.parametrize(
+    'invalid_index,invalid_item',
+    [(None, None), (0, {}), (1, {}), (1, None), (1, {'b64_json': '@@'}), (1, {'url': 'https://images.test/failed.png'})],
+)
+def test_remote_text2image_keeps_valid_images_in_response_order(
+    monkeypatch: pytest.MonkeyPatch, invalid_index: int | None, invalid_item: dict[str, str] | None
+) -> None:
     images = []
-    for color in ('red', 'blue'):
+    for color in ('red', 'blue', 'green'):
         buffer = BytesIO()
         Image.new('RGB', (2, 2), color=color).save(buffer, format='PNG')
         images.append(buffer.getvalue())
-    data = [
+    data: list[dict[str, str] | None] = [
         {'b64_json': base64.b64encode(image).decode('ascii'), 'revised_prompt': f'prompt {index}'}
         for index, image in enumerate(images)
     ]
-    if empty_index is not None:
-        data[empty_index] = {}
+    if invalid_index is not None:
+        data[invalid_index] = invalid_item
+
+    def unavailable_image(url: str) -> None:
+        raise ConnectionError('image server unavailable')
+
+    monkeypatch.setattr('evalscope.models.text2image_model.file_as_data', unavailable_image)
 
     def reply(request: httpx.Request) -> httpx.Response:
         assert request.url.path == '/v1/images/generations'
-        assert json.loads(request.content)['n'] == 2
+        assert json.loads(request.content)['n'] == 3
         return httpx.Response(200, json={'created': 123, 'data': data})
 
     with httpx.Client(transport=httpx.MockTransport(reply)) as client:
@@ -156,19 +166,26 @@ def test_remote_text2image_preserves_response_positions(empty_index: int | None)
             eval_type=EvalType.TEXT2IMAGE,
             base_url='https://images.test/v1',
             api_key='test-key',
-            config=GenerateConfig(n=2),
+            config=GenerateConfig(n=3),
             model_args={'http_client': client},
             memoize=False,
         )
-        if empty_index is not None:
+        if invalid_index == 0:
             with pytest.raises(ValueError, match='must include b64_json or url'):
-                model.generate('Draw two squares.')
+                model.generate('Draw three squares.')
             return
 
-        output = model.generate('Draw two squares.')
-    assert [_image_bytes(choice.message.content[0]) for choice in output.choices] == images
-    assert [choice.message.metadata['revised_prompt'] for choice in output.choices] == ['prompt 0', 'prompt 1']
+        output = model.generate('Draw three squares.')
+
+    valid_indices = [index for index in range(len(images)) if index != invalid_index]
+    assert [_image_bytes(choice.message.content[0]) for choice in output.choices] == [
+        images[index] for index in valid_indices
+    ]
+    assert [choice.message.metadata['revised_prompt'] for choice in output.choices] == [
+        f'prompt {index}' for index in valid_indices
+    ]
     assert output.metadata['revised_prompt'] == 'prompt 0'
+    assert _image_bytes(output.message.content[0]) == images[0]
 
 
 class _StubModel:

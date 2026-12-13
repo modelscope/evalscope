@@ -233,8 +233,15 @@ class Text2ImageAPI(ModelAPI):
             raise ValueError('Image generation service response must contain a non-empty data list.')
 
         choices = []
-        for image in response.data:
-            image_base64 = self._parse_service_image(image)
+        for index, image in enumerate(response.data):
+            try:
+                image_base64 = self._parse_service_image(image)
+            except (ValueError, OSError) as ex:
+                if index == 0:
+                    raise
+                # Evaluation consumes the first image. An unavailable extra image must not fail it.
+                logger.warning('Skipping image %d from the generation service (%s).', index + 1, type(ex).__name__)
+                continue
             choice = ChatCompletionChoice.from_content(content=[ContentImage(image=image_base64)])
             if image.revised_prompt is not None:
                 choice.message.metadata = {'revised_prompt': image.revised_prompt}
@@ -250,6 +257,8 @@ class Text2ImageAPI(ModelAPI):
         return choices, metadata
 
     def _parse_service_image(self, image: OpenAIImage) -> str:
+        if not isinstance(image, OpenAIImage):
+            raise ValueError('Image generation service must return an object for each image.')
         image_b64_json = image.b64_json
         image_url = image.url
         if isinstance(image_b64_json, str) and image_b64_json:
