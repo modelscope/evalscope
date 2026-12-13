@@ -214,7 +214,7 @@ class ModelScopeAPI(ModelAPI):
         for response in responses:
             # gather logprobs
             final_logprobs = None
-            if config.logprobs is not None:
+            if config.logprobs:
                 final_logprobs = extract_logprobs(
                     response=response,
                     top=config.top_logprobs,
@@ -393,6 +393,7 @@ class GenerateOutput:
     logprobs: Optional[torch.Tensor]
     time: float
     stop_reason: Optional[str] = None
+    token_ids: Optional[torch.Tensor] = None
 
 
 @dataclass
@@ -520,6 +521,7 @@ def process_batches() -> None:
                             logprobs=logprobs_tensor,
                             time=total_time,
                             stop_reason=finish_reason,
+                            token_ids=generated_tokens[output_index] if logprobs_tensor is not None else None,
                         )
                     )
 
@@ -539,11 +541,13 @@ def extract_logprobs(
     top: Optional[int],
     tokenizer,
 ) -> List[Logprob]:
-    assert response.logprobs is not None
-    k = top or 1
+    assert response.logprobs is not None and response.token_ids is not None
+    k = top if top is not None else 1
     topk_values, topk_inds = response.logprobs.topk(k=k, dim=-1)
     final_logprobs = []
-    for toks, vals in zip(topk_inds, topk_values):
+    for token_id, logprobs, toks, vals in zip(response.token_ids, response.logprobs, topk_inds, topk_values):
+        sampled_id = token_id.item()
+        sampled_token = tokenizer.convert_ids_to_tokens(sampled_id)
         top_logprobs: List[TopLogprob] = []
         for tok, val in zip(toks, vals):
             # TODO: you get byte artifacts converting single ids to tokens like this...
@@ -558,9 +562,9 @@ def extract_logprobs(
             )
         final_logprobs.append(
             Logprob(
-                token=top_logprobs[0].token,
-                logprob=top_logprobs[0].logprob,
-                bytes=top_logprobs[0].bytes,
+                token=sampled_token,
+                logprob=logprobs[sampled_id].item(),
+                bytes=list(map(ord, sampled_token)),
                 top_logprobs=top_logprobs,
             )
         )
