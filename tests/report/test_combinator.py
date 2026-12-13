@@ -115,6 +115,20 @@ def test_display_data_frame_uses_the_same_semantics_as_the_cli_table() -> None:
     assert report.to_dataframe()['Score'].tolist() == [0.8567]
 
 
+def test_display_data_frame_preserves_each_runs_metric_semantics() -> None:
+    first = _report('gsm8k', [AggScore(score=0.8567, metric_name='accuracy', aggregation='mean', num=100)])
+    second = first.model_copy(deep=True)
+    second.dataset_pretty_name = 'GSM8K rerun'
+    metric = second.metrics[0]
+    metric.semantics = metric.semantics.model_copy(update={'metric_name': 'Exact match', 'display_precision': 2})
+
+    combined = get_display_data_frame([first, second])
+
+    assert combined['Score'].tolist() == ['85.7%', '85.67%']
+    assert combined['Metric'].tolist() == ['Accuracy ↑', 'Exact match ↑']
+    assert combined['Dataset'].tolist() == ['gsm8k', 'GSM8K rerun']
+
+
 def test_gen_table_disambiguates_repeated_metric_display_names() -> None:
     report = _report(
         'plawbench',

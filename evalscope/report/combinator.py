@@ -130,40 +130,37 @@ def get_display_data_frame(
     analysis. Renderers should use this helper so the CLI and service tables share one display
     path without changing the report payload.
     """
-    display_table = get_data_frame(
-        report_list,
-        flatten_metrics=flatten_metrics,
-        flatten_categories=flatten_categories,
-        add_overall_metric=add_overall_metric,
-    ).copy()
-    semantics_by_metric = {}
-    labels_by_metric = {}
-    dataset_labels = {}
+    # Different runs can share model, dataset and metric names but store different display semantics.
+    tables = []
     for report in report_list:
-        dataset_labels[(report.model_name, report.dataset_name)] = report.dataset_pretty_name or report.dataset_name
+        table = report.to_dataframe(
+            flatten_metrics=flatten_metrics,
+            flatten_categories=flatten_categories,
+            add_overall_metric=add_overall_metric,
+        )
+        tables.append(table)
+        if table.empty:
+            continue
+
         labels = format_metric_labels((metric.identity, metric.semantics) for metric in report.metrics)
+        labels_by_metric = {}
+        semantics_by_metric = {}
         for metric in report.metrics:
-            key = (report.model_name, report.dataset_name, metric.name)
-            semantics_by_metric[key] = metric.semantics
-            labels_by_metric[key] = (
+            semantics_by_metric[metric.name] = metric.semantics
+            labels_by_metric[metric.name] = (
                 format_metric_label(metric.identity, metric.semantics, metric.legacy_name)
                 if metric.legacy_name
                 else labels[metric.identity.key]
             )
 
-    if {'Model', 'Dataset', 'Metric', 'Score'}.issubset(display_table.columns):
-        metric_labels = []
-        display_scores = []
-        for _, row in display_table.iterrows():
-            key = (row['Model'], row['Dataset'], row['Metric'])
-            metric_labels.append(labels_by_metric.get(key, row['Metric']))
-            display_scores.append(format_metric_value(float(row['Score']), semantics_by_metric.get(key)))
-        display_table['Metric'] = metric_labels
-        display_table['Score'] = display_scores
-        display_table['Dataset'] = [
-            dataset_labels.get((row['Model'], row['Dataset']), row['Dataset']) for _, row in display_table.iterrows()
+        table['Score'] = [
+            format_metric_value(float(score), semantics_by_metric[name])
+            for name, score in zip(table['Metric'], table['Score'])
         ]
+        table['Metric'] = table['Metric'].map(labels_by_metric)
+        table['Dataset'] = report.dataset_pretty_name or report.dataset_name
 
+    display_table = pd.concat(tables, ignore_index=True)
     format_num_correct_for_display(display_table)
     _format_category_columns_for_display(display_table)
     return display_table
