@@ -1,5 +1,9 @@
 import base64
 from typing import Any
+from unittest.mock import Mock
+
+import pytest
+import requests
 
 from evalscope.api.messages import ChatMessageUser, ContentAudio, ContentText
 from evalscope.api.model import GenerateConfig, get_model
@@ -12,11 +16,9 @@ def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None
     calls: dict[str, Any] = {}
 
     class MockRequest:
-
         headers = {'X-Api-Request-Id': 'request-1'}
 
     class MockResponse:
-
         headers = {'X-Tt-Logid': 'log-1'}
         request = MockRequest()
         text = ''
@@ -45,12 +47,14 @@ def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None
         calls['stream'] = stream
         calls['timeout'] = timeout
         audio = base64.b64encode(b'audio-bytes').decode('utf-8')
-        body = ''.join([
-            '{"code":0,"message":"","data":"',
-            audio,
-            '"}',
-            '{"code":20000000,"message":"OK","data":null,"usage":{"text_words":5}}',
-        ])
+        body = ''.join(
+            [
+                '{"code":0,"message":"","data":"',
+                audio,
+                '"}',
+                '{"code":20000000,"message":"OK","data":null,"usage":{"text_words":5}}',
+            ]
+        )
         return MockResponse(body)
 
     monkeypatch.setattr('requests.Session.post', mock_post)
@@ -67,19 +71,21 @@ def test_text2speech_volcengine_provider_returns_audio(monkeypatch: Any) -> None
         },
         memoize=False,
     )
-    output = model.generate([
-        ChatMessageUser(
-            content=[
-                ContentAudio(audio='data:audio/wav;base64,YXVkaW8=', format='wav'),
-                ContentText(
-                    text=PROMPT_TEMPLATE.format(
-                        prompt_text='reference speech',
-                        text='Please synthesize this sentence.',
-                    )
-                ),
-            ]
-        )
-    ])
+    output = model.generate(
+        [
+            ChatMessageUser(
+                content=[
+                    ContentAudio(audio='data:audio/wav;base64,YXVkaW8=', format='wav'),
+                    ContentText(
+                        text=PROMPT_TEMPLATE.format(
+                            prompt_text='reference speech',
+                            text='Please synthesize this sentence.',
+                        )
+                    ),
+                ]
+            )
+        ]
+    )
 
     assert calls['url'] == 'https://openspeech.test/api/v3/tts/unidirectional'
     assert calls['headers']['X-Api-Key'] == 'test-key'
@@ -102,7 +108,6 @@ def test_text2speech_openai_provider_returns_audio(monkeypatch: Any) -> None:
     calls: dict[str, Any] = {}
 
     class MockResponse:
-
         headers = {'x-request-id': 'request-2', 'Content-Type': 'audio/mpeg'}
         content = b'audio-bytes'
 
@@ -136,19 +141,21 @@ def test_text2speech_openai_provider_returns_audio(monkeypatch: Any) -> None:
         },
         memoize=False,
     )
-    output = model.generate([
-        ChatMessageUser(
-            content=[
-                ContentAudio(audio='data:audio/wav;base64,YXVkaW8=', format='wav'),
-                ContentText(
-                    text=PROMPT_TEMPLATE.format(
-                        prompt_text='reference speech',
-                        text='Please synthesize this sentence.',
-                    )
-                ),
-            ]
-        )
-    ])
+    output = model.generate(
+        [
+            ChatMessageUser(
+                content=[
+                    ContentAudio(audio='data:audio/wav;base64,YXVkaW8=', format='wav'),
+                    ContentText(
+                        text=PROMPT_TEMPLATE.format(
+                            prompt_text='reference speech',
+                            text='Please synthesize this sentence.',
+                        )
+                    ),
+                ]
+            )
+        ]
+    )
 
     assert calls['url'] == 'https://api.openai.com/v1/audio/speech'
     assert calls['headers']['Authorization'] == 'Bearer openai-test-key'
@@ -169,7 +176,6 @@ def test_text2speech_openai_provider_forwards_extra_headers_and_query(monkeypatc
     calls: dict[str, Any] = {}
 
     class MockResponse:
-
         headers = {'x-request-id': 'request-3', 'Content-Type': 'audio/mpeg'}
         content = b'audio-bytes'
 
@@ -199,3 +205,35 @@ def test_text2speech_openai_provider_forwards_extra_headers_and_query(monkeypatc
     assert calls['headers']['X-Gateway-Token'] == 'abc'
     assert calls['headers']['Authorization'] == 'Bearer openai-test-key'
     assert calls['params'] == {'api-version': '2024-01'}
+
+
+@pytest.mark.parametrize(
+    ('base_url', 'expected'),
+    [
+        (
+            'https://tts.test/v1/?api-version=2025-01-01&route=a%2Fb',
+            'https://tts.test/v1/audio/speech?api-version=2025-01-01&route=a%2Fb',
+        ),
+        ('https://tts.test/v1/audio/speech?route=a/', 'https://tts.test/v1/audio/speech?route=a/'),
+        ('https://tts.test/v1/audio/speech/', 'https://tts.test/v1/audio/speech'),
+    ],
+)
+def test_text2speech_preserves_query_in_configured_endpoint(monkeypatch, base_url, expected):
+    response = requests.Response()
+    response.status_code = 200
+    response.headers['Content-Type'] = 'audio/mpeg'
+    response._content = b'audio-bytes'
+    post = Mock(return_value=response)
+    monkeypatch.setattr(requests.Session, 'post', post)
+    model = get_model(
+        model='tts-1',
+        eval_type=EvalType.TEXT2SPEECH,
+        base_url=base_url,
+        api_key='test-key',
+        model_args={'provider': 'openai'},
+        memoize=False,
+    )
+
+    model.generate('Please synthesize this sentence.')
+
+    assert post.call_args.args[0] == expected

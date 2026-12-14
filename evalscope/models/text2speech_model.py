@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -40,7 +41,7 @@ class Text2SpeechAPI(ModelAPI):
         )
 
         self.provider = (model_args.pop('provider', 'volcengine') or 'volcengine').lower()
-        self.base_url = (base_url or '').rstrip('/')
+        self.base_url = base_url or ''
         self.timeout = model_args.pop('timeout', 60)
         self.audio_format = model_args.pop('format', 'mp3')
         self.session = requests.Session()
@@ -111,7 +112,11 @@ class Text2SpeechAPI(ModelAPI):
             raise ValueError('text2speech output format must be "mp3" or "wav" for Volcengine.')
 
     def _init_openai(self, model_name: str, api_key: Optional[str], model_args: Dict[str, Any]) -> None:
-        self.url = self._build_openai_tts_url(self.base_url or self.OPENAI_TTS_API_BASE)
+        self.url = self._resolve_endpoint(
+            base_url=self.base_url,
+            default_base=self.OPENAI_TTS_API_BASE,
+            endpoint='audio/speech',
+        )
         self.api_key = self._resolve_openai_api_key(api_key)
         self.voice = model_args.pop('voice', 'alloy')
         self.speed = model_args.pop('speed', None)
@@ -133,19 +138,13 @@ class Text2SpeechAPI(ModelAPI):
                 raise ValueError('model_args.speed must be in [0.25, 4.0] for OpenAI TTS.')
 
     @staticmethod
-    def _build_openai_tts_url(base_url: str) -> str:
-        base = base_url.rstrip('/')
-        if base.endswith('/audio/speech'):
-            return base
-        return f'{base}/audio/speech'
-
-    @staticmethod
     def _resolve_endpoint(base_url: str, default_base: str, endpoint: str) -> str:
-        base = (base_url or default_base).rstrip('/')
-        suffix = endpoint.strip('/')
-        if base.endswith(f'/{suffix}'):
-            return base
-        return f'{base}/{endpoint}'
+        url = urlsplit(base_url or default_base)
+        path = url.path.rstrip('/')
+        suffix = f'/{endpoint.strip("/")}'
+        if not path.endswith(suffix):
+            path += suffix
+        return url._replace(path=path).geturl()
 
     @staticmethod
     def _resolve_openai_api_key(api_key: Optional[str]) -> Optional[str]:
