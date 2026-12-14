@@ -285,5 +285,7 @@ class APIEncoder(BaseEncoder):
                 batch_texts = [prompt + text for text in batch_texts]
             batch_texts = self._truncate_texts(batch_texts)
             response = self._client.embed_documents(batch_texts, chunk_size=self.batch_size, **encode_kwargs)
+            if len(response) != len(batch_texts):
+                raise ValueError(f'Embedding API returned {len(response)} embeddings for {len(batch_texts)} texts.')
             embeddings.extend(response)
         return torch.tensor(embeddings)
