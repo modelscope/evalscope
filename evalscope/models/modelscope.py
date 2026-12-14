@@ -172,10 +172,11 @@ class ModelScopeAPI(ModelAPI):
             kwargs['output_logits'] = config.logprobs
         if 'return_dict_in_generate' in kwargs:
             assert kwargs['return_dict_in_generate']
-        if config.stop_seqs is not None:
+        stop_strings = [stop for stop in config.stop_seqs or [] if stop]
+        if stop_strings:
             from transformers.generation import StopStringCriteria  # type: ignore
 
-            stopping_criteria = [StopStringCriteria(self.tokenizer, config.stop_seqs)]
+            stopping_criteria = [StopStringCriteria(self.tokenizer, stop_strings)]
             kwargs['stopping_criteria'] = stopping_criteria
 
         # Handle extra_body parameters
