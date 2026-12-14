@@ -7,7 +7,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from logging import getLogger
 from queue import Empty, Queue
-from threading import Thread
+from threading import Lock, Thread
 from typing import Any, Dict, List, Literal, Optional, Protocol, Tuple, Union, cast
 
 import torch  # type: ignore
@@ -402,6 +402,7 @@ class _QueueItem:
 
 
 batch_thread: Optional[Thread] = None
+_batch_thread_lock = Lock()
 
 batch_queue: 'Queue[_QueueItem]' = Queue()
 
@@ -409,9 +410,11 @@ batch_queue: 'Queue[_QueueItem]' = Queue()
 def batched_generate(input: GenerateInput) -> List[GenerateOutput]:
     # start the background thread if necessary
     global batch_thread
-    if batch_thread is None:
-        batch_thread = Thread(target=process_batches, daemon=True)
-        batch_thread.start()
+    with _batch_thread_lock:
+        if batch_thread is None:
+            worker = Thread(target=process_batches, daemon=True)
+            worker.start()
+            batch_thread = worker
 
     # enqueue the job
     future = Future[GenerateOutput]()
