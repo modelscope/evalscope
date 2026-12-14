@@ -1,8 +1,10 @@
 import asyncio
 from types import SimpleNamespace
 from typing import Iterator, List, Optional
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from anthropic import AsyncStream, Stream
 from anthropic.types import (
     ContentBlockDeltaEvent,
     ContentBlockStartEvent,
@@ -182,3 +184,56 @@ def test_empty_stream_is_not_a_completed_reply(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(RuntimeError, match='without a stop reason'):
         api.generate([], [], None, GenerateConfig(retries=1, retry_interval=0, stream=True))
+
+
+@pytest.mark.parametrize('asynchronous', [False, True])
+@pytest.mark.asyncio
+async def test_stream_closes_before_retry_when_collector_fails(monkeypatch, asynchronous):
+    api = _prepare_api(monkeypatch)
+    streams = []
+
+    def events(attempt):
+        events = _events('discard' if attempt == 0 else 'complete response')
+        if attempt == 0:
+            # The collector requires text. A malformed delta raises before the iterator is exhausted.
+            events[2].delta.text = 123
+        return events
+
+    async def async_events(attempt):
+        for event in events(attempt):
+            yield event
+
+    for attempt in range(2):
+        stream = object.__new__(AsyncStream if asynchronous else Stream)
+        stream.response = SimpleNamespace(close=Mock(), aclose=AsyncMock())
+        stream._iterator = async_events(attempt) if asynchronous else iter(events(attempt))
+        streams.append(stream)
+
+    def assert_closed(stream):
+        if asynchronous:
+            stream.response.aclose.assert_awaited_once()
+        else:
+            stream.response.close.assert_called_once()
+
+    attempt = 0
+
+    def create(**kwargs):
+        nonlocal attempt
+        if attempt:
+            assert_closed(streams[0])
+        stream = streams[attempt]
+        attempt += 1
+        return stream
+
+    config = GenerateConfig(retries=2, retry_interval=0, stream=True)
+    if asynchronous:
+        client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=create)))
+        monkeypatch.setattr(AnthropicCompatibleAPI, 'async_client', property(lambda self: client))
+        result = await api.generate_async([], [], None, config)
+    else:
+        api.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+        result = api.generate([], [], None, config)
+
+    assert result.content == 'complete response'
+    assert attempt == 2
+    assert_closed(streams[1])
