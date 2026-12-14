@@ -214,7 +214,7 @@ class GenerateConfig(BaseModel):
         for key in other.model_fields_set & set(self.__class__.model_fields):
             value = getattr(other, key, None)
             if value is not None:
-                setattr(config, key, value)
+                setattr(config, key, deepcopy(value))
         if other.model_extra:
-            config.model_extra.update(other.model_extra)
+            config.model_extra.update(deepcopy(other.model_extra))
         return config
