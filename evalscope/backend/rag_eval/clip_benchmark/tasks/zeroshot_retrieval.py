@@ -51,6 +51,8 @@ def evaluate(
     # for each text, we collect the corresponding image index, as each image can have multiple corresponding texts
     texts_image_index = []
     for batch_images, batch_texts, inds in tqdm(dataloader_with_indices(dataloader, limit)):
+        if any(not group for group in batch_texts):
+            raise ValueError('Each selected retrieval image must have a non-empty caption group')
 
         # store the index of image for each text
         batch_texts_image_index = [ind for ind, texts in zip(inds, batch_texts) for text in texts]
@@ -89,16 +91,25 @@ def evaluate(
         # so we can easily compute that using the actual recall, by checking whether there is at least one true positive,
         # which would be the case if the recall is greater than 0. One we compute the recal for each image (or text), we average
         # it over the dataset.
-        metrics[f'image_retrieval_recall@{recall_k}'] = ((batchify(
-            recall_at_k, scores, positive_pairs, batch_size, device, k=recall_k) > 0).float().mean().item())
-        metrics[f'text_retrieval_recall@{recall_k}'] = ((batchify(
-            recall_at_k,
-            scores.T,
-            positive_pairs.T,
-            batch_size,
-            device,
-            k=recall_k,
-        ) > 0).float().mean().item())
+        metrics[f'image_retrieval_recall@{recall_k}'] = (
+            (batchify(recall_at_k, scores, positive_pairs, batch_size, device, k=recall_k) > 0).float().mean().item()
+        )
+        metrics[f'text_retrieval_recall@{recall_k}'] = (
+            (
+                batchify(
+                    recall_at_k,
+                    scores.T,
+                    positive_pairs.T,
+                    batch_size,
+                    device,
+                    k=recall_k,
+                )
+                > 0
+            )
+            .float()
+            .mean()
+            .item()
+        )
 
     return metrics
 
@@ -115,6 +126,8 @@ def dataloader_with_indices(dataloader: Iterable, limit: int | None = None) -> I
             images = images[:remaining]
             captions = captions[:remaining]
             end = limit
+        if len(images) != len(captions):
+            raise ValueError(f'Expected one caption group per image, got {len(captions)} for {len(images)} images')
         yield images, captions, torch.arange(start, end)
         if end == limit:
             return

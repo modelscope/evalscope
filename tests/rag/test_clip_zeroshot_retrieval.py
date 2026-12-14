@@ -58,12 +58,14 @@ def test_recall_caps_k_separately_for_images_and_captions() -> None:
 
     assert model.encoded_images == [0, 1, 2]
     assert model.encoded_captions == list(range(7))
-    assert metrics == pytest.approx({
-        'image_retrieval_recall@1': 2 / 7,
-        'text_retrieval_recall@1': 1 / 3,
-        'image_retrieval_recall@5': 1.0,
-        'text_retrieval_recall@5': 2 / 3,
-    })
+    assert metrics == pytest.approx(
+        {
+            'image_retrieval_recall@1': 2 / 7,
+            'text_retrieval_recall@1': 1 / 3,
+            'image_retrieval_recall@5': 1.0,
+            'text_retrieval_recall@5': 2 / 3,
+        }
+    )
 
 
 @pytest.mark.parametrize('size,limit', [(8, 0), (0, None)])
@@ -73,3 +75,21 @@ def test_no_selected_images_produces_no_recall(size: int, limit: int | None) -> 
 
     assert zeroshot_retrieval.evaluate(model, loader, device='cpu', limit=limit) == {}
     assert model.encoded_images == model.encoded_captions == []
+
+
+@pytest.mark.parametrize('groups', [[[0]], [[0], [1], [1]], [[0], []]])
+def test_retrieval_rejects_missing_or_unmatched_caption_groups(groups):
+    model = _EmbeddingModel(torch.eye(2), torch.eye(2))
+
+    with pytest.raises(ValueError, match='caption group'):
+        zeroshot_retrieval.evaluate(model, [([0, 1], groups)], device='cpu')
+
+    assert model.encoded_images == model.encoded_captions == []
+
+
+def test_retrieval_checks_only_selected_caption_groups():
+    model = _EmbeddingModel(torch.eye(2), torch.eye(2))
+
+    metrics = zeroshot_retrieval.evaluate(model, [([0, 1], [[0], []])], device='cpu', limit=1)
+
+    assert metrics == {'image_retrieval_recall@5': 1.0, 'text_retrieval_recall@5': 1.0}
