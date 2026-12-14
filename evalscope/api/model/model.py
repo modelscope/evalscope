@@ -1,9 +1,10 @@
 import abc
 import asyncio
 from functools import partial
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Dict, Generator, List, Literal, Optional, Sequence, Tuple, Union
 
-from pydantic_core import PydanticSerializationError, to_jsonable_python
+from pydantic_core import PydanticSerializationError, to_json
 
 from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageSystem, ChatMessageUser
 from evalscope.api.registry import get_model_api
@@ -294,7 +295,7 @@ class Model:
         return input, tools_info, tool_choice, config
 
 
-ModelCacheKey = Tuple[str, str, Optional[str], str, Optional[str], Optional[str], str]
+ModelCacheKey = Tuple[str, str, Optional[str], bytes, Optional[str], Optional[str], bytes]
 
 
 class ModelCache:
@@ -368,7 +369,10 @@ def get_model(
     model_cache_key = None
     if memoize and not eval_type.startswith('mock_llm'):
         try:
-            serialized_args = str(to_jsonable_python(model_args))
+            # Display serialization masks different credentials with the same string.
+            config_data = get_secret_value(config.model_dump(exclude_none=True))
+            config_digest = sha256(to_json(config_data)).digest()
+            args_digest = sha256(to_json(get_secret_value(model_args))).digest()
         except PydanticSerializationError:
             # Opaque arguments such as custom transports cannot be compared by value.
             pass
@@ -377,10 +381,10 @@ def get_model(
                 model,
                 eval_type,
                 role,
-                config.model_dump_json(exclude_none=True),
+                config_digest,
                 base_url,
                 api_key,
-                serialized_args,
+                args_digest,
             )
     if model_cache_key is not None:
         cached = ModelCache.get(model_cache_key)

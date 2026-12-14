@@ -81,3 +81,19 @@ def test_model_cache_does_not_alias_opaque_backend_arguments(fake_backends, monk
     assert first is not second
     assert first.api.transport is first_transport
     assert second.api.transport is second_transport
+
+
+def test_model_cache_keeps_secret_generation_headers_distinct(fake_backends):
+    def get_fixture(token):
+        return get_model(
+            'shared',
+            eval_type='fake_openai_backend',
+            config=GenerateConfig(extra_headers={'Authorization': f'Bearer {token}'}),
+        )
+
+    first = get_fixture('fixture-a')
+    second = get_fixture('fixture-b')
+    assert first is not second
+    assert first.config.extra_headers['Authorization'].get_secret_value() == 'Bearer fixture-a'
+    assert second.config.extra_headers['Authorization'].get_secret_value() == 'Bearer fixture-b'
+    assert get_fixture('fixture-a') is first
