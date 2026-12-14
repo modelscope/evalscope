@@ -169,6 +169,12 @@ class BatchReviewer:
                         raise ValueError(
                             f'Batch review returned {len(updated_scores)} scores for {len(batch_states)} task states.'
                         )
+                    for task_state, updated_score in zip(batch_states, updated_scores):
+                        if updated_score.sample_id is not None and updated_score.sample_id != task_state.sample_id:
+                            raise ValueError(
+                                f'Batch review returned sample ID {updated_score.sample_id!r} '
+                                f'for task state {task_state.sample_id!r}.'
+                            )
                 except Exception as exc:
                     if on_error is None:
                         raise

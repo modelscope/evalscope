@@ -1,10 +1,12 @@
 """Pass 2 of batch review returns only refined scores: when every preliminary review failed it
 returns an empty list (the subset is then skipped), not a list of ``None`` for aggregation."""
+
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from evalscope.api.metric import SampleScore, Score
 from evalscope.evaluator.batch_reviewer import BatchReviewer
 
 
@@ -20,14 +22,16 @@ def test_all_reviews_failed_returns_no_scores():
 
 def test_failed_reviews_are_left_out():
     reviewer = _reviewer(lambda task_states, sample_scores: list(sample_scores))
-    scores = reviewer._review_task_states(['s0', 's1'], [None, 'score1'], on_result=lambda *_: None, on_error=None)
-    assert scores == ['score1']
+    score = SampleScore(score=Score())
+    scores = reviewer._review_task_states(['s0', 's1'], [None, score], on_result=lambda *_: None, on_error=None)
+    assert scores == [score]
 
 
 @pytest.mark.parametrize('bad_count', [0, 1, 3])
 def test_review_subset_skips_batches_with_wrong_score_count(bad_count):
+    valid_scores = [SampleScore(score=Score()) for _ in range(2)]
     benchmark = SimpleNamespace(
-        batch_calculate_metrics=Mock(side_effect=[['wrong'] * bad_count, ['score2', 'score3']]),
+        batch_calculate_metrics=Mock(side_effect=[['wrong'] * bad_count, valid_scores]),
         save_metadata=False,
     )
     cache = Mock()
@@ -36,9 +40,11 @@ def test_review_subset_skips_batches_with_wrong_score_count(bad_count):
 
     scores = reviewer.review_subset('subset', ['s0', 's1', 's2', 's3'], lambda _: 'preliminary', on_error)
 
-    assert scores == ['score2', 'score3']
+    assert scores == valid_scores
     assert [call.args[0] for call in on_error.call_args_list] == ['s0', 's1']
-    assert all(f'returned {bad_count} scores for 2 task states' in str(call.args[1]) for call in on_error.call_args_list)
+    assert all(
+        f'returned {bad_count} scores for 2 task states' in str(call.args[1]) for call in on_error.call_args_list
+    )
     assert [call.kwargs['task_state'] for call in cache.save_review_cache.call_args_list] == ['s2', 's3']
     assert [call.kwargs['sample_score'] for call in cache.save_review_cache.call_args_list] == scores
 
