@@ -10,7 +10,6 @@ from evalscope.api.tool import ToolChoice, ToolInfo
 
 
 class FakeOpenAIBackend(ModelAPI):
-
     def generate(
         self,
         input: List[ChatMessage],
@@ -22,7 +21,6 @@ class FakeOpenAIBackend(ModelAPI):
 
 
 class FakeLiteLLMBackend(ModelAPI):
-
     def generate(
         self,
         input: List[ChatMessage],
@@ -58,3 +56,28 @@ def test_same_eval_type_returns_memoized_model(fake_backends) -> None:
     again = get_model(model='shared-model', eval_type='fake_openai_backend', api_key='key')
 
     assert again is first
+
+
+def test_model_cache_separates_fields_that_share_a_string_prefix(fake_backends):
+    first = get_model(model='shared', eval_type='fake_openai_backend', base_url='https://a.test/v1', api_key='key')
+    second = get_model(model='shared', eval_type='fake_openai_backend', base_url='https://a.test/v1k', api_key='ey')
+
+    assert first is not second
+    assert first.api.base_url == 'https://a.test/v1'
+    assert second.api.base_url == 'https://a.test/v1k'
+
+
+def test_model_cache_does_not_alias_opaque_backend_arguments(fake_backends, monkeypatch):
+    def initialize(self, *, model_name, transport, **kwargs):
+        ModelAPI.__init__(self, model_name=model_name, **kwargs)
+        self.transport = transport
+
+    monkeypatch.setattr(FakeOpenAIBackend, '__init__', initialize)
+    first_transport = object()
+    second_transport = object()
+    first = get_model(model='shared', eval_type='fake_openai_backend', model_args={'transport': first_transport})
+    second = get_model(model='shared', eval_type='fake_openai_backend', model_args={'transport': second_transport})
+
+    assert first is not second
+    assert first.api.transport is first_transport
+    assert second.api.transport is second_transport

@@ -1,9 +1,9 @@
 import abc
 import asyncio
 from functools import partial
-from typing import TYPE_CHECKING, Any, Dict, Generator, List, Literal, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Dict, Generator, List, Literal, Optional, Sequence, Tuple, Union
 
-from pydantic_core import to_jsonable_python
+from pydantic_core import PydanticSerializationError, to_jsonable_python
 
 from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageSystem, ChatMessageUser
 from evalscope.api.registry import get_model_api
@@ -294,15 +294,18 @@ class Model:
         return input, tools_info, tool_choice, config
 
 
+ModelCacheKey = Tuple[str, str, Optional[str], str, Optional[str], Optional[str], str]
+
+
 class ModelCache:
-    _models: Dict[str, 'Model'] = {}
+    _models: Dict[ModelCacheKey, 'Model'] = {}
 
     @classmethod
-    def get(cls, key: str) -> Optional['Model']:
+    def get(cls, key: ModelCacheKey) -> Optional['Model']:
         return cls._models.get(key, None)
 
     @classmethod
-    def set(cls, key: str, model: 'Model') -> None:
+    def set(cls, key: ModelCacheKey, model: 'Model') -> None:
         cls._models[key] = model
 
 
@@ -362,19 +365,24 @@ def get_model(
 
     # see if we can return a memoized model instance
     # (exclude mockllm since custom_outputs is an infinite generator)
-    model_cache_key: str = ''
-    if eval_type.startswith('mock_llm'):
-        memoize = False
-    if memoize:
-        model_cache_key = (
-            model
-            + str(eval_type)
-            + str(role)
-            + config.model_dump_json(exclude_none=True)
-            + str(base_url)
-            + str(api_key)
-            + str(to_jsonable_python(model_args, fallback=lambda _: None))
-        )
+    model_cache_key = None
+    if memoize and not eval_type.startswith('mock_llm'):
+        try:
+            serialized_args = str(to_jsonable_python(model_args))
+        except PydanticSerializationError:
+            # Opaque arguments such as custom transports cannot be compared by value.
+            pass
+        else:
+            model_cache_key = (
+                model,
+                eval_type,
+                role,
+                config.model_dump_json(exclude_none=True),
+                base_url,
+                api_key,
+                serialized_args,
+            )
+    if model_cache_key is not None:
         cached = ModelCache.get(model_cache_key)
         if cached is not None:
             return cached
@@ -397,6 +405,6 @@ def get_model(
     m = Model(modelapi_instance, config, model_args)
     if role is not None:
         m.role = role
-    if memoize:
+    if model_cache_key is not None:
         ModelCache.set(model_cache_key, m)
     return m
