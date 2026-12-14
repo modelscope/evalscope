@@ -285,6 +285,8 @@ class Model:
 
         if isinstance(tool_choice, ToolFunction):
             tools_info = [tool for tool in tools_info if tool.name == tool_choice.name]
+            if not tools_info:
+                raise ValueError(f'The explicit tool choice {tool_choice.name!r} does not match any supplied tool.')
 
         if tool_choice == 'none' or len(tools_info) == 0:
             if not self.api.tools_required():
