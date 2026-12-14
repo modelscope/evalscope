@@ -190,6 +190,10 @@ class ModelScopeAPI(ModelAPI):
 
         kwargs['return_dict_in_generate'] = True
         generator = functools.partial(self.model.generate, **kwargs)
+        generation_config = kwargs.get('generation_config')
+        if generation_config is None:
+            generation_config = getattr(self.model, 'generation_config', None)
+        eos_token_id = kwargs.get('eos_token_id', getattr(generation_config, 'eos_token_id', None))
 
         # prepare decoder
         decoder = functools.partial(
@@ -207,6 +211,7 @@ class ModelScopeAPI(ModelAPI):
                 generator=generator,
                 decoder=decoder,
                 batch_size=config.batch_size or self.max_connections(),
+                eos_token_id=eos_token_id,
             )
         )
 
@@ -382,6 +387,7 @@ class GenerateInput:
     generator: Generator
     decoder: Decoder
     batch_size: int
+    eos_token_id: Optional[Union[int, List[int]]] = None
 
 
 @dataclass
@@ -479,6 +485,7 @@ def process_batches() -> None:
             if logprobs is not None:
                 assert logprobs.shape[1] == generated_tokens.shape[1]
             outputs = decoder(sequences=generated_tokens)
+            output_lengths = _generated_sequence_lengths(generated_tokens, first_input.eos_token_id)
 
             # call back futures
             total_time = time.monotonic() - start_time
@@ -492,8 +499,8 @@ def process_batches() -> None:
                     output_index = input_index * num_return_sequences + choice_index
                     # handle out of
                     output = outputs[output_index]
-                    output_tokens = generate_ids[output_index].shape[-1] - input_tokens
-                    logprobs_tensor = logprobs[output_index] if logprobs is not None else None
+                    output_tokens = output_lengths[output_index]
+                    logprobs_tensor = logprobs[output_index, :output_tokens] if logprobs is not None else None
 
                     # Determine stop reason:
                     # 1) If the configured token limit was reached, treat as max_tokens.
@@ -532,6 +539,19 @@ def process_batches() -> None:
             for inp in inputs:
                 future = inp[1]
                 future.set_exception(ex)
+
+
+def _generated_sequence_lengths(
+    generated_tokens: torch.Tensor, eos_token_id: Optional[Union[int, List[int]]]
+) -> List[int]:
+    """Count each sequence through its first generated EOS token, including EOS."""
+    width = generated_tokens.size(1)
+    if width == 0 or eos_token_id is None:
+        return [width] * generated_tokens.size(0)
+    eos = torch.as_tensor(eos_token_id, device=generated_tokens.device).reshape(-1)
+    final_tokens = torch.isin(generated_tokens, eos)
+    first_eos = final_tokens.to(torch.int32).argmax(dim=1) + 1
+    return torch.where(final_tokens.any(dim=1), first_eos, width).tolist()
 
 
 def extract_logprobs(
