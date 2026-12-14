@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 from openai import AsyncStream, Stream
 
@@ -25,7 +26,7 @@ async def test_failed_openai_stream_closes_before_retry(monkeypatch, eval_type, 
     for _ in range(2):
         stream = object.__new__(AsyncStream if asynchronous else Stream)
         stream._iterator = interrupted_async() if asynchronous else interrupted()
-        stream.response = SimpleNamespace(close=Mock(), aclose=AsyncMock())
+        stream.response = httpx.Response(200, stream=httpx.ByteStream(b''))
         streams.append(stream)
 
     model = get_model(
@@ -43,10 +44,7 @@ async def test_failed_openai_stream_closes_before_retry(monkeypatch, eval_type, 
     def create(**kwargs):
         nonlocal attempt
         if attempt:
-            if asynchronous:
-                streams[0].response.aclose.assert_awaited_once()
-            else:
-                streams[0].response.close.assert_called_once()
+            assert streams[0].response.is_closed
         stream = streams[attempt]
         attempt += 1
         return stream
@@ -61,8 +59,4 @@ async def test_failed_openai_stream_closes_before_retry(monkeypatch, eval_type, 
             model.generate('test')
 
     assert dispatch.call_count == 2
-    for stream in streams:
-        if asynchronous:
-            stream.response.aclose.assert_awaited_once()
-        else:
-            stream.response.close.assert_called_once()
+    assert all(stream.response.is_closed for stream in streams)
