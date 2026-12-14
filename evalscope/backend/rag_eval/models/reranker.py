@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
 import requests
@@ -22,6 +22,16 @@ from evalscope.utils.argument_utils import get_supported_params
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
+
+
+def _collect_dataloader_pairs(queries, documents) -> List[Tuple[str, str]]:
+    query_texts = [text for batch in queries for text in batch['text']]
+    document_texts = [text for batch in documents for text in batch['text']]
+    if len(query_texts) != len(document_texts):
+        raise ValueError(
+            f'Rerankers require one document per query, got {len(query_texts)} queries and {len(document_texts)} documents.'
+        )
+    return list(zip(query_texts, document_texts))
 
 
 class CrossEncoderReranker(BaseReranker):
@@ -113,9 +123,7 @@ class CrossEncoderReranker(BaseReranker):
 
         # Handle MTEB 2.x DataLoader input
         if isinstance(inputs1, DataLoader):
-            queries = [text for batch in inputs1 for text in batch['text']]
-            docs = [text for batch in inputs2 for text in batch['text']]
-            sentences = list(zip(queries, docs))
+            sentences = _collect_dataloader_pairs(inputs1, inputs2)
         else:
             # Legacy: inputs1 is already List[List[str]]
             sentences = inputs1
@@ -236,9 +244,7 @@ class APIReranker(BaseReranker):
                     'APIReranker.predict: when inputs1 is a DataLoader (MTEB 2.x), '
                     'inputs2 must also be a DataLoader of documents.'
                 )
-            queries = [text for batch in inputs1 for text in batch['text']]
-            docs = [text for batch in inputs2 for text in batch['text']]
-            sentences = list(zip(queries, docs))
+            sentences = _collect_dataloader_pairs(inputs1, inputs2)
         else:
             sentences = inputs1
 
