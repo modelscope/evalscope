@@ -1,16 +1,19 @@
 import asyncio
 import os
 import time
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 from openai import (
     APIStatusError,
     AsyncOpenAI,
+    AsyncStream,
     AuthenticationError,
     BadRequestError,
     NotFoundError,
     OpenAI,
     PermissionDeniedError,
+    Stream,
     UnprocessableEntityError,
 )
 from openai._types import NOT_GIVEN
@@ -159,7 +162,8 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return collect_stream_response(raw_completion, request_start=t_start)
+                with raw_completion if isinstance(raw_completion, Stream) else nullcontext():
+                    return collect_stream_response(raw_completion, request_start=t_start)
 
             completion, ttft = retry_call(
                 _create_and_collect,
@@ -245,7 +249,8 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return await async_collect_stream_response(raw_completion, request_start=t_start)
+                async with raw_completion if isinstance(raw_completion, AsyncStream) else nullcontext():
+                    return await async_collect_stream_response(raw_completion, request_start=t_start)
 
             completion, ttft = await async_retry_call(
                 _create_and_collect,
