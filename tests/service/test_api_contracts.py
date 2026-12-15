@@ -51,6 +51,8 @@ ROOT = Path(__file__).parents[2]
 # and every corresponding Flask success path must validate that model.
 CONTRACT_REGISTRY = (
     ('ConfigResponse', 'evalscope/web/src/contexts/ReportsContext.tsx', 'evalscope/service/app.py'),
+    ('EvalOptionsResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
+    ('EvalPreviewResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
     ('BenchmarksResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
     ('EvalInvokeResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('LogResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),

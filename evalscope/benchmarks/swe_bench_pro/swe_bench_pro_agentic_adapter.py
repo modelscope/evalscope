@@ -198,6 +198,7 @@ _EXTRA_PARAMS: Dict[str, Any] = {
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_pro',
+        execution_environments=('docker', 'e2b'),
         evaluation_version='v1.1',
         pretty_name='SWE-bench_Pro',
         tags=[Tags.CODING],

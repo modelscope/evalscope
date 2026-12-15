@@ -12,7 +12,7 @@ interface TaskFormOptions {
    */
   moreParamsIds?: string[]
   /** Hide errors from an earlier draft after loading or resetting field values. */
-  values?: Record<string, string | boolean>
+  values?: Record<string, unknown>
 }
 
 export interface TaskForm {
@@ -23,6 +23,7 @@ export interface TaskForm {
   /** Whether the collapsible section is open. */
   showMore: boolean
   toggleMore: () => void
+  setShowMore: (open: boolean) => void
   /**
    * Build the form's submit handler.
    *
@@ -51,7 +52,7 @@ export interface TaskForm {
  */
 export function useTaskForm({ domOrder, moreParamsIds = [], values }: TaskFormOptions): TaskForm {
   const { setErrors, errorFor: storedErrorFor, clearError } = useFormErrors()
-  const [validatedValues, setValidatedValues] = useState<Record<string, string | boolean>>({})
+  const [validatedValues, setValidatedValues] = useState<Record<string, unknown>>({})
   const [showMore, setShowMore] = useState(false)
   const errorFor = (id: string) => {
     if (values && values[id] !== validatedValues[id]) return undefined
@@ -72,7 +73,7 @@ export function useTaskForm({ domOrder, moreParamsIds = [], values }: TaskFormOp
         if (firstInvalid) {
           if (moreParamsIds.includes(firstInvalid)) setShowMore(true)
           // Defer focus so a newly-expanded section is mounted first.
-          requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus())
+          requestAnimationFrame(() => focusField(firstInvalid))
         }
         return
       }
@@ -83,5 +84,15 @@ export function useTaskForm({ domOrder, moreParamsIds = [], values }: TaskFormOp
     [setErrors, domOrder, moreParamsIds, values],
   )
 
-  return { errorFor, clearError, showMore, toggleMore, submitHandler }
+  return { errorFor, clearError, showMore, setShowMore, toggleMore, submitHandler }
+}
+
+/** Keep a focused control clear of the sticky toolbar and page header. */
+export function focusField(id: string) {
+  const field = document.getElementById(id)
+  if (!field) return
+  const details = field.closest('details')
+  if (details) details.open = true
+  field.focus({ preventScroll: true })
+  field.scrollIntoView?.({ block: 'center' })
 }

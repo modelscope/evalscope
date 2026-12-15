@@ -1,124 +1,211 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Field from '@/components/ui/Field'
-import Switch from '@/components/ui/Switch'
 import { inputClass } from '@/components/ui/formStyles'
-import { hasSandboxOverride, isSandboxEngine, SANDBOX_ENGINES, type EvalDraft } from '@/components/tasks/taskConfig'
-
-const INPUTS = {
-  sandboxUrl: 'eval.sandboxUrl',
-  sandboxImage: 'eval.sandboxImage',
-  sandboxPool: 'eval.sandboxPool',
-  sandboxE2BUrl: 'eval.sandboxE2BUrl',
-  sandboxE2BDomain: 'eval.sandboxE2BDomain',
-  sandboxE2BKey: 'eval.sandboxE2BKey',
-  sandboxE2BTemplate: 'eval.sandboxE2BTemplate',
-  sandboxE2BImage: 'eval.sandboxE2BImage',
-  sandboxE2BTimeout: 'eval.sandboxE2BTimeout',
-  sandboxE2BMax: 'eval.sandboxE2BMax',
-} as const
-
-type SandboxInput = keyof typeof INPUTS
-const ADVANCED_FIELDS = ['sandboxPool', 'sandboxE2BImage', 'sandboxE2BTimeout', 'sandboxE2BMax'] as const
+import {
+  datasetNames,
+  environment,
+  objectField,
+  patchField,
+  requirements,
+  SANDBOX_ENGINES,
+  updateGroup,
+  type EvalDraft,
+  type Fields,
+} from '@/components/tasks/evalConfig'
+import type { EvalOptionsResponse } from '@/api/types'
+import EvalGroup from './EvalGroup'
 
 interface Props {
   draft: EvalDraft
-  change: <K extends keyof EvalDraft>(key: K, value: EvalDraft[K]) => void
+  options?: EvalOptionsResponse
+  lookupFailed: boolean
+  onChange: (draft: EvalDraft) => void
   errorFor: (id: string) => string | undefined
 }
 
-export default function EvalSandboxFields({ draft, change, errorFor }: Props) {
+export default function EvalSandboxFields({ draft, options, onChange, errorFor, lookupFailed }: Props) {
   const { t } = useLocale()
-  const overridden = hasSandboxOverride(draft.extraConfig)
-  const e2b = draft.sandboxEngine === 'e2b'
-  const environment = useRef<HTMLDetailsElement>(null)
+  const { sandbox } = draft
+  const selected = environment(sandbox)
+  const { choices, required, unknown } = requirements(datasetNames(draft.datasets), options)
+  const e2b = selected === 'e2b'
+  const container = useRef<HTMLDetailsElement>(null)
   const advanced = useRef<HTMLDetailsElement>(null)
-  const invalid = Object.keys(INPUTS).some((key) => Boolean(errorFor(`eval-${key}`)))
-  const advancedInvalid = ADVANCED_FIELDS.some((key) => Boolean(errorFor(`eval-${key}`)))
-
-  // Reveal invalid fields before the form moves focus. Leave the disclosures
-  // open as errors clear so the user can finish configuring the environment.
+  const missing = required.length > 0 && !choices.includes(selected)
+  const warning = !choices.length
+    ? 'eval.splitTasks'
+    : choices.length === 1 && choices[0] === 'host'
+      ? 'eval.hostOnly'
+      : 'eval.executionRequired'
+  const error = errorFor('eval-sandboxEngine')
+  const advancedInvalid = ['sandboxPool', 'sandboxE2BTimeout', 'sandboxE2BMax'].some((key) => errorFor('eval-' + key))
+  const invalid =
+    error ||
+    advancedInvalid ||
+    ['sandboxUrl', 'sandboxE2BUrl', 'sandboxE2BDomain', 'sandboxE2BKey'].some((key) => errorFor('eval-' + key))
   useLayoutEffect(() => {
-    if (invalid && environment.current) environment.current.open = true
+    if ((invalid || missing || draft.editor?.group === 'sandbox') && container.current) container.current.open = true
     if (advancedInvalid && advanced.current) advanced.current.open = true
   })
-
-  function input(field: SandboxInput, type = 'text', hintKey?: string) {
-    const id = `eval-${field}`
+  const update = (value: Fields) => onChange(updateGroup(draft, 'sandbox', value))
+  const label = (key: string) =>
+    key === 'host' ? t('eval.host') : SANDBOX_ENGINES[key as keyof typeof SANDBOX_ENGINES]
+  function input(field: string, section: string, key: string, numeric = false, hintKey?: string) {
+    const id = 'eval-' + field
+    const fields = section ? objectField(sandbox[section]) : sandbox
     const error = errorFor(id)
     return (
-      <Field id={id} name={field} labelKey={INPUTS[field]} error={error} hintKey={hintKey}>
+      <Field id={id} name={field} labelKey={`eval.${field}`} error={error} hintKey={hintKey}>
         {(aria) => (
           <input
             {...aria}
-            type={type}
-            min={type === 'number' ? 1 : undefined}
-            autoComplete={type === 'password' ? 'new-password' : undefined}
-            value={draft[field]}
-            onChange={(event) => change(field, event.target.value)}
+            type={numeric ? 'number' : 'text'}
+            min={numeric ? 1 : undefined}
+            value={String(fields[key] ?? '')}
             className={inputClass(error)}
+            onChange={({ target }) => {
+              const next = patchField(fields, key, numeric && target.value ? Number(target.value) : target.value)
+              update(section ? patchField(sandbox, section, next) : next)
+            }}
           />
         )}
       </Field>
     )
   }
-
   return (
-    <details ref={environment} className="rounded border border-[var(--border)] p-3 md:col-span-2">
-      <summary className="cursor-pointer text-sm">
-        {t('eval.sandbox')} <span className="text-[var(--text-muted)]">· {overridden
-          ? t('eval.sandboxOverride')
-          : draft.sandboxEnabled ? SANDBOX_ENGINES[draft.sandboxEngine] : t('eval.sandboxOff')}</span>
-      </summary>
-      {!overridden && (
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <Field id="eval-sandboxEnable" name="sandbox_enabled" labelKey="eval.sandboxEnable">
-            {(aria) => <Switch {...aria} checked={draft.sandboxEnabled} onCheckedChange={(value) => change('sandboxEnabled', value)} />}
+    <div className="min-w-0 space-y-2 md:col-span-2">
+      <details ref={container} className="rounded border border-[var(--border)] p-3">
+        <summary className="cursor-pointer text-sm">
+          {t('eval.sandbox')}{' '}
+          <span className="text-[var(--text-muted)]">
+            · {missing ? t('eval.chooseEnvironment') : selected ? label(selected) : t('eval.sandboxOff')}
+          </span>
+        </summary>
+        {required.length > 0 && (
+          <p className="my-2 break-all text-xs">
+            {required.join(', ')} · {t(warning)}
+          </p>
+        )}
+        <EvalGroup group="sandbox" issue={errorFor('eval-sandbox')} {...{ draft, options, onChange }}>
+          <Field
+            id="eval-sandboxEngine"
+            name="sandbox_engine"
+            labelKey="eval.sandboxEngine"
+            error={error}
+            required={required.length > 0}
+          >
+            {(aria) => (
+              <select
+                {...aria}
+                value={choices.includes(selected) ? selected : ''}
+                className={inputClass(error)}
+                onChange={({ target: { value } }) =>
+                  update(!value ? {} : value === 'host' ? { enabled: false } : { enabled: true, engine: value })
+                }
+              >
+                <option value="">{t(required.length ? 'eval.chooseEnvironment' : 'eval.sandboxOff')}</option>
+                {choices.map((key) => (
+                  <option key={key} value={key}>
+                    {label(key)}
+                  </option>
+                ))}
+              </select>
+            )}
           </Field>
-          {draft.sandboxEnabled && (
+          {selected === 'docker' && (
             <>
-              <Field id="eval-sandboxEngine" name="sandbox_engine" labelKey="eval.sandboxEngine">
+              {input('sandboxUrl', 'manager_config', 'base_url')}
+              {input('sandboxImage', 'default_config', 'image')}
+            </>
+          )}
+          {e2b && (
+            <>
+              <Field id="eval-e2bConnection" name="e2bConnection" labelKey="eval.e2bConnection">
                 {(aria) => (
                   <select
                     {...aria}
-                    value={draft.sandboxEngine}
                     className={inputClass()}
-                    onChange={(event) => {
-                      if (isSandboxEngine(event.target.value)) change('sandboxEngine', event.target.value)
+                    value={draft.customE2B ? 'custom' : 'default'}
+                    onChange={({ target }) => {
+                      const customE2B = target.value === 'custom'
+                      const manager = patchField(
+                        patchField(objectField(sandbox.manager_config), 'api_url', ''),
+                        'domain',
+                        '',
+                      )
+                      onChange({
+                        ...updateGroup(draft, 'sandbox', patchField(sandbox, 'manager_config', manager)),
+                        customE2B,
+                        sandboxE2BKey: '',
+                      })
                     }}
                   >
-                    {Object.entries(SANDBOX_ENGINES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    <option value="default">{t('eval.serviceConnection')}</option>
+                    <option value="custom">{t('eval.customConnection')}</option>
                   </select>
                 )}
               </Field>
-              {draft.sandboxEngine === 'docker' && (
-                <>{input('sandboxUrl')}{input('sandboxImage')}</>
-              )}
-              {e2b && (
+              {draft.customE2B && (
                 <>
-                  {input('sandboxE2BUrl', 'text', 'eval.sandboxE2BUrlHint')}
-                  {input('sandboxE2BDomain')}
-                  {input('sandboxE2BKey', 'password', 'eval.sandboxE2BKeyHint')}
-                  {input('sandboxE2BTemplate', 'text', 'eval.sandboxE2BTemplateHint')}
+                  {input('sandboxE2BUrl', 'manager_config', 'api_url', false, 'eval.sandboxE2BUrlHint')}
+                  {input('sandboxE2BDomain', 'manager_config', 'domain')}
                 </>
               )}
-              <details ref={advanced} className="md:col-span-2">
-                <summary className="cursor-pointer text-sm text-[var(--accent)]">{t('eval.sandboxAdvanced')}</summary>
-                <div className="mt-2 grid gap-3 md:grid-cols-2">
-                  {input('sandboxPool', 'number', 'eval.sandboxPoolHint')}
-                  {e2b && (
-                    <>
-                      {input('sandboxE2BImage')}
-                      {input('sandboxE2BTimeout', 'number')}
-                      {input('sandboxE2BMax', 'number')}
-                    </>
-                  )}
-                </div>
-              </details>
+              <Field
+                id="eval-sandboxE2BKey"
+                name="sandboxE2BKey"
+                labelKey="eval.sandboxE2BKey"
+                hintKey="eval.sandboxE2BKeyHint"
+                error={errorFor('eval-sandboxE2BKey')}
+              >
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="password"
+                    autoComplete="new-password"
+                    value={draft.sandboxE2BKey}
+                    className={inputClass()}
+                    onChange={({ target }) =>
+                      onChange({
+                        ...draft,
+                        sandboxE2BKey: target.value,
+                        omitted: draft.omitted.filter((key) => key !== 'sandboxE2BKey'),
+                      })
+                    }
+                  />
+                )}
+              </Field>
+              {input('sandboxE2BTemplate', 'default_config', 'template', false, 'eval.sandboxE2BTemplateHint')}
             </>
           )}
-        </div>
+          {sandbox.enabled === true && (
+            <details ref={advanced} className="md:col-span-2">
+              <summary className="cursor-pointer text-sm text-[var(--accent)]">{t('eval.sandboxAdvanced')}</summary>
+              <div className="mt-2 grid gap-3 md:grid-cols-2">
+                {input('sandboxPool', '', 'pool_size', true, 'eval.sandboxPoolHint')}
+                {e2b && (
+                  <>
+                    {input('sandboxE2BImage', 'default_config', 'image')}
+                    {input('sandboxE2BTimeout', 'default_config', 'sandbox_timeout', true)}
+                    {input('sandboxE2BMax', 'manager_config', 'max_sandboxes', true)}
+                  </>
+                )}
+              </div>
+            </details>
+          )}
+        </EvalGroup>
+      </details>
+      {selected === 'host' && (
+        <p role="status" className="text-sm text-[var(--danger)]">
+          {t('eval.hostWarning')}
+        </p>
       )}
-    </details>
+      {(options || lookupFailed) && unknown.length > 0 && (
+        <p className="break-words text-xs text-[var(--text-muted)]">
+          {t('eval.unknownExecution', { names: unknown.join(', ') })}
+        </p>
+      )}
+    </div>
   )
 }

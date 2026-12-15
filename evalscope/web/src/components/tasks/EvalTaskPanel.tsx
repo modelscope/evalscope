@@ -1,11 +1,13 @@
 import { useLocale } from '@/contexts/LocaleContext'
 import type { ReactNode } from 'react'
-import type { EvalDraft, FieldErrors } from './taskConfig'
+import type { EvalDraft, FieldErrors, ModelConnection } from './taskConfig'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
 import TaskRunnerShell from '@/components/tasks/TaskRunnerShell'
 
 interface Props {
   formId: string
+  connection: ModelConnection
+  rejection?: { rejection: string; field?: string }
   draft: EvalDraft
   onChange: (draft: EvalDraft) => void
   toolbar: ReactNode
@@ -15,6 +17,8 @@ interface Props {
 
 export default function EvalTaskPanel({
   formId,
+  connection,
+  rejection,
   draft,
   onChange,
   toolbar,
@@ -32,6 +36,8 @@ export default function EvalTaskPanel({
           onSubmit={submit}
           formId={formId}
           draft={draft}
+          connection={connection}
+          rejection={rejection}
           onChange={onChange}
           toolbar={toolbar}
           onValidateConnection={onValidateConnection}

@@ -45,8 +45,8 @@ export default function ConfigLibraryTools({ menuGroup, library, onImport, onCle
     try {
       if (file.size > MAX_IMPORT_BYTES) throw new Error('File too large')
       setIncoming(parseImport(await file.text()))
-    } catch {
-      setError(t('tasks.library.importError'))
+    } catch (error) {
+      setError(t(error instanceof Error && error.message === 'Unsupported version' ? 'eval.unsupportedVersion' : 'tasks.library.importError'))
     }
     if (fileRef.current) fileRef.current.value = ''
   }
@@ -76,7 +76,7 @@ export default function ConfigLibraryTools({ menuGroup, library, onImport, onCle
         {t('tasks.library.manage')}
       </summary>
       <div className="absolute right-0 top-full z-30 mt-2 max-h-[65dvh] w-full max-w-[23rem] space-y-3 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-[var(--shadow)]">
-        <div className="flex flex-wrap items-center gap-2">
+        {entries.length > 0 && <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label={t('tasks.library.savedPreset')}
             className={FORM_INPUT_CLASS}
@@ -98,7 +98,7 @@ export default function ConfigLibraryTools({ menuGroup, library, onImport, onCle
           <Button type="button" variant="ghost" size="sm" disabled={!preset} onClick={() => preset && setEditing({ name: preset.name, remove: true })}>
             {t('tasks.library.delete')}
           </Button>
-        </div>
+        </div>}
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileRef}

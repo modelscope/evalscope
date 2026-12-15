@@ -74,6 +74,8 @@ export interface WebApiContracts {
   diagnosis_response: DiagnosisResponse;
   diagnosis_run_request: DiagnosisRunRequest;
   eval_invoke_response: EvalInvokeResponse;
+  eval_options_response: EvalOptionsResponse;
+  eval_preview_response: EvalPreviewResponse;
   execution_summary: ExecutionSummary;
   judge_attempt: JudgeAttempt;
   judge_summary: JudgeSummary;
@@ -429,6 +431,31 @@ export interface EvalInvokeResponse {
   table?: string | null;
   task_id: string;
 }
+export interface EvalOptionsResponse {
+  datasets: string[];
+  environments: {
+    [k: string]: string[];
+  };
+  group_fields: {
+    [k: string]: string[];
+  };
+}
+export interface EvalPreviewResponse {
+  datasets: string[];
+  environment: string | null;
+  eval_batch_size: number;
+  eval_type: string;
+  generation_config: {
+    [k: string]: number | string | boolean;
+  };
+  limit: number | null;
+  model: string;
+  model_id: string;
+  repeats: number;
+  settings: {
+    [k: string]: number | string | boolean | null;
+  };
+}
 /**
  * Run completeness kept separate from aggregation-specific metric counts.
  */
@@ -593,7 +620,7 @@ export interface PrimaryMetricRef {
 export interface MetricIdentity {
   aggregation: string;
   dimensions: {
-    [k: string]: string | number | boolean;
+    [k: string]: number | string | boolean;
   };
   name: string;
 }

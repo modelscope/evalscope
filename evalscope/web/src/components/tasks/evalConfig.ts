@@ -1,0 +1,269 @@
+import { collectNumericErrors, FORM_MESSAGE_KEYS, validateApiUrl } from '@/domain/form/validation'
+import type { EvalOptionsResponse } from '@/api/types'
+import type { FieldErrors } from './taskConfig'
+
+export const SANDBOX_ENGINES = { docker: 'Docker', e2b: 'E2B', volcengine: 'Volcengine' }
+export const GROUPS = [
+  'settings',
+  'generation_config',
+  'dataset_args',
+  'model_args',
+  'judge',
+  'agent_config',
+  'sandbox',
+] as const
+export type Group = (typeof GROUPS)[number]
+export type Fields = Record<string, unknown>
+
+export interface EvalDraft extends Record<Group, Fields> {
+  datasets: string
+  limitMode: 'count' | 'percent' | 'all'
+  limit: string
+  customE2B: boolean
+  sandboxE2BKey: string
+  judgeKey: string
+  editor: { group: Group; text: string } | null
+  omitted: string[]
+}
+
+export const DEFAULT_EVAL: EvalDraft = {
+  datasets: '',
+  limitMode: 'count',
+  limit: '5',
+  customE2B: false,
+  sandboxE2BKey: '',
+  judgeKey: '',
+  editor: null,
+  omitted: [],
+  settings: {},
+  generation_config: {},
+  dataset_args: {},
+  model_args: {},
+  judge: {},
+  agent_config: {},
+  sandbox: {},
+}
+
+export function datasetNames(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(/[,，\n]/)
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ]
+}
+
+export function isObject(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function objectField(value: unknown): Fields {
+  return isObject(value) ? value : {}
+}
+
+/** An absent key delegates to TaskConfig. Explicit false, zero and null survive. */
+export function patchField(fields: Fields, key: string, value: unknown): Fields {
+  const next = { ...fields }
+  if (value === undefined || value === '' || (isObject(value) && !Object.keys(value).length)) delete next[key]
+  else next[key] = value
+  return next
+}
+
+export function environment(sandbox: Fields): string {
+  if (sandbox.enabled === false) return 'host'
+  return sandbox.enabled === true ? String(sandbox.engine ?? '') : ''
+}
+
+export function requirements(names: string[], options?: EvalOptionsResponse) {
+  const known = options?.environments ?? {}
+  const required = names.filter((name) => Object.hasOwn(known, name) && known[name].length)
+  const choices = [...Object.keys(SANDBOX_ENGINES), 'host'].filter((key) =>
+    required.every((name) => known[name].includes(key)),
+  )
+  return { required, choices, unknown: names.filter((name) => !Object.hasOwn(known, name)) }
+}
+
+export const settingsKeys = [
+  'model_id',
+  'dataset_hub',
+  'eval_batch_size',
+  'repeats',
+  'seed',
+  'ignore_errors',
+  'collect_perf',
+  'analysis_report',
+  'debug',
+]
+function containsSecret(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsSecret)
+  return (
+    isObject(value) &&
+    Object.entries(value).some(
+      ([key, child]) =>
+        /^(api[_-]?key|access[_-]?token|authorization|password|secret|__proto__|prototype|constructor)$/i.test(key) ||
+        containsSecret(child),
+    )
+  )
+}
+
+export function groupError(group: Group, fields: Fields, options?: EvalOptionsResponse): string | undefined {
+  if (containsSecret(fields)) return 'eval.useSecretField'
+  const schema = group === 'agent_config' ? (fields.mode === 'external' ? 'external' : 'native') : group
+  const keys = group === 'settings' ? settingsKeys : options?.group_fields[schema]
+  if (keys && Object.keys(fields).some((key) => !keys.includes(key))) return 'eval.unknownField'
+  if (group === 'agent_config' && 'mode' in fields && fields.mode !== 'native' && fields.mode !== 'external')
+    return 'eval.invalidGroup'
+  if (
+    group === 'dataset_args' &&
+    !Object.values(fields).every((entry) => isObject(entry) && !('execution_environments' in entry))
+  )
+    return FORM_MESSAGE_KEYS.datasetArgsInvalidStructure
+  if (group === 'sandbox' && Object.keys(fields).length) {
+    if (fields.enabled === false && Object.keys(fields).length !== 1) return 'eval.invalidGroup'
+    if (fields.enabled !== false && (fields.enabled !== true || !Object.hasOwn(SANDBOX_ENGINES, String(fields.engine))))
+      return 'eval.invalidGroup'
+    if (['manager_config', 'default_config'].some((key) => key in fields && !isObject(fields[key])))
+      return 'eval.invalidGroup'
+  }
+  if (group === 'judge' && 'models' in fields) {
+    if (
+      !Array.isArray(fields.models) ||
+      !fields.models.every((model) => isObject(model) && typeof model.model_id === 'string' && model.model_id.trim())
+    )
+      return 'eval.invalidGroup'
+  }
+  if (group === 'generation_config') {
+    if ('n' in fields || 'batch_size' in fields) return 'eval.unknownField'
+    if (fields.stream != null && typeof fields.stream !== 'boolean') return 'eval.invalidGroup'
+    if (fields.extra_body != null && !isObject(fields.extra_body)) return 'eval.invalidGroup'
+  }
+  if (
+    group === 'settings' &&
+    'dataset_hub' in fields &&
+    !['modelscope', 'huggingface', 'local'].includes(String(fields.dataset_hub))
+  )
+    return 'eval.invalidGroup'
+  if (
+    group === 'settings' &&
+    'analysis_report' in fields &&
+    typeof fields.analysis_report !== 'boolean' &&
+    !isObject(fields.analysis_report)
+  )
+    return 'eval.invalidGroup'
+}
+
+export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): EvalDraft {
+  const next = { ...draft, [group]: fields, omitted: draft.omitted.filter((name) => name !== group) }
+  if (group === 'sandbox') {
+    const before = objectField(draft.sandbox.manager_config)
+    const after = objectField(fields.manager_config)
+    if (fields.engine !== draft.sandbox.engine || before.api_url !== after.api_url || before.domain !== after.domain) {
+      next.sandboxE2BKey = ''
+    }
+    next.customE2B = fields.engine === 'e2b' && Boolean(after.api_url || after.domain || draft.customE2B)
+  }
+  if (group === 'judge' && fields.models !== draft.judge.models) next.judgeKey = ''
+  return next
+}
+
+export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsResponse): FieldErrors {
+  const { settings: s, generation_config: g, sandbox } = draft
+  const manager = objectField(sandbox.manager_config)
+  const defaults = objectField(sandbox.default_config)
+  const numeric = (id: string, raw: unknown, min?: number, max?: number, step = 1) => ({
+    id,
+    value: String(raw ?? ''),
+    min,
+    max,
+    step,
+  })
+  const errors = collectNumericErrors([
+    numeric('batchSize', s.eval_batch_size, 1),
+    numeric('repeats', s.repeats, 1),
+    numeric('seed', s.seed),
+    numeric('temperature', g.temperature, 0, 2, 0),
+    numeric('timeout', g.timeout, 0, undefined, 0),
+    numeric('topP', g.top_p, 0, 1, 0),
+    numeric('topK', g.top_k),
+    numeric('maxTokens', g.max_tokens, 1),
+    numeric('reasoningTokens', g.reasoning_tokens, 1),
+    numeric('retries', g.retries, 0),
+    numeric('maxSteps', draft.agent_config.max_steps, 1),
+    numeric('sandboxPool', sandbox.pool_size, 1),
+    numeric('sandboxE2BMax', manager.max_sandboxes, 1),
+    numeric('sandboxE2BTimeout', defaults.sandbox_timeout, 1),
+  ])
+  const names = datasetNames(draft.datasets)
+  if (!names.length) errors.datasets = FORM_MESSAGE_KEYS.required
+  const limit = Number(draft.limit)
+  if (
+    draft.limitMode !== 'all' &&
+    (!draft.limit.trim() ||
+      !Number.isFinite(limit) ||
+      limit < 0 ||
+      (draft.limitMode === 'count' ? !Number.isSafeInteger(limit) : limit > 100))
+  )
+    errors.limit = 'eval.invalidLimit'
+  if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
+  if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
+  const { choices, required } = requirements(names, options)
+  if (required.length && !choices.includes(environment(sandbox))) errors.sandboxEngine = 'eval.chooseEnvironment'
+  if (sandbox.engine === 'docker' && manager.base_url) {
+    const error = validateApiUrl(String(manager.base_url), false)
+    if (error) errors.sandboxUrl = error
+  }
+  if (sandbox.engine === 'e2b') {
+    const url = String(manager.api_url ?? '').trim()
+    const error = validateApiUrl(url, false)
+    if (error || /[?#]/.test(url)) errors.sandboxE2BUrl = error ?? 'eval.sandboxE2BInvalidUrl'
+    const domain = String(manager.domain ?? '').trim()
+    if (domain && (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(domain) || validateApiUrl('https://' + domain, true))) {
+      errors.sandboxE2BDomain = 'eval.sandboxE2BInvalidDomain'
+    }
+    if (draft.agent_config.mode === 'external') errors.sandboxEngine = 'eval.externalE2B'
+  }
+  for (const group of GROUPS) {
+    const error = groupError(group, draft[group], options)
+    if (error) errors[group] = error
+  }
+  if (Array.isArray(draft.judge.models) && draft.judge.models.length === 1) {
+    const judgeUrl = String(objectField(draft.judge.models[0]).api_url ?? '')
+    const error = validateApiUrl(judgeUrl, false)
+    if (error) errors.judgeUrl = error
+  }
+  if (draft.agent_config.mode === 'external' && !draft.agent_config.framework)
+    errors.framework = FORM_MESSAGE_KEYS.required
+  if (draft.editor) errors.editor = 'eval.finishEdit'
+  return errors
+}
+
+export function buildEvalPayload(draft: EvalDraft): Fields {
+  const payload: Fields = { ...draft.settings, datasets: datasetNames(draft.datasets) }
+  if (draft.limitMode === 'count') payload.limit = Number(draft.limit)
+  if (draft.limitMode === 'percent') {
+    // JSON serialization erases the distinction between 1 and 1.0.
+    payload.limit = Number(draft.limit) === 100 ? '1.0' : Number(draft.limit) / 100
+  }
+  for (const group of GROUPS) {
+    if (group !== 'settings' && Object.keys(draft[group]).length) payload[group] = draft[group]
+  }
+  if (typeof draft.generation_config.reasoning_effort === 'string') {
+    payload.generation_config = patchField(
+      draft.generation_config,
+      'reasoning_effort',
+      draft.generation_config.reasoning_effort.trim(),
+    )
+  }
+  if (draft.sandbox.engine === 'e2b' && draft.sandboxE2BKey.trim()) {
+    payload.sandbox = {
+      ...draft.sandbox,
+      manager_config: { ...objectField(draft.sandbox.manager_config), api_key: draft.sandboxE2BKey.trim() },
+    }
+  }
+  if (draft.judgeKey && Array.isArray(draft.judge.models) && draft.judge.models.length === 1) {
+    payload.judge = { ...draft.judge, models: [{ ...draft.judge.models[0], api_key: draft.judgeKey }] }
+  }
+  return payload
+}

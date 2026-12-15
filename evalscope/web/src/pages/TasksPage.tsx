@@ -29,7 +29,7 @@ import {
   type ModelConnection,
 } from '@/components/tasks/taskConfig'
 
-type Submission = 'pending' | 'unconfirmed' | { rejection: string }
+type Submission = 'pending' | 'unconfirmed' | { rejection: string; field?: string }
 
 /**
  * Keeps drafts and outstanding submissions alive across the creation and
@@ -117,13 +117,20 @@ export default function TasksPage() {
   }
 
   function saveEval(name: string, asNew: boolean): boolean {
+    if (workspace.eval.editor) {
+      setMessage('finishEdit')
+      document.getElementById('eval-editor')?.focus()
+      return false
+    }
     const template = persistableEvalDraft(workspace.eval)
-    if (Object.keys(validateEvalDraft(template)).length) {
+    if (Object.keys(validateEvalDraft(workspace.eval)).length || Object.keys(validateEvalDraft(template)).length) {
       setMessage('invalidTemplate')
       return false
     }
     const saved = savePreset(workspace.evalTemplates, workspace.selectedEval, name, template, asNew)
-    return commit({ ...workspace, evalTemplates: saved.entries, selectedEval: saved.selectedId })
+    const ok = commit({ ...workspace, evalTemplates: saved.entries, selectedEval: saved.selectedId })
+    if (ok && template.omitted.length) setMessage('partialSave')
+    return ok
   }
 
   function savePerf(name: string, asNew: boolean): boolean {
@@ -142,6 +149,7 @@ export default function TasksPage() {
       return
     }
     if (kind === 'eval') {
+      setMessage('')
       const entry = fresh.value.evalTemplates.find((item) => item.id === id)
       setWorkspace({
         ...workspace,
@@ -199,7 +207,10 @@ export default function TasksPage() {
       dirty={JSON.stringify(workspace.eval) !== JSON.stringify(selectedEval?.value ?? DEFAULT_EVAL)}
       onLoad={(id) => loadTemplate('eval', id)}
       onSave={saveEval}
-      onReset={() => setWorkspace({ ...workspace, selectedEval: '', eval: { ...DEFAULT_EVAL } })}
+      onReset={() => {
+        setMessage('')
+        setWorkspace({ ...workspace, selectedEval: '', eval: { ...DEFAULT_EVAL } })
+      }}
     />
   )
   const perfToolbar = (
@@ -236,7 +247,7 @@ export default function TasksPage() {
       const rejected = isDomainError(error) && (error.status === 400 || error.status === 422)
       setSubmissions((previous) => ({
         ...previous,
-        [id]: rejected ? { rejection: error.message } : 'unconfirmed',
+        [id]: rejected ? { rejection: error.message, field: error.field } : 'unconfirmed',
       }))
     }
   }
@@ -296,7 +307,9 @@ export default function TasksPage() {
               role={message === 'storageFailed' || message === 'invalidStorage' ? 'alert' : 'status'}
               className="text-sm text-[var(--text-muted)]"
             >
-              {t(`tasks.library.${message}`)}
+              {message === 'partialSave'
+                ? t('eval.savedWithout', { names: persistableEvalDraft(workspace.eval).omitted.join(', ') })
+                : message === 'finishEdit' ? t('eval.finishEdit') : t(`tasks.library.${message}`)}
             </p>
           )}
           <Tabs
@@ -331,9 +344,14 @@ export default function TasksPage() {
                 <EvalTaskPanel
                   formId={taskFormId}
                   draft={workspace.eval}
+                  connection={workspace.connection}
+                  rejection={location.state ?? undefined}
                   toolbar={evalToolbar}
                   onValidateConnection={checkConnection}
-                  onChange={(evalDraft) => setWorkspace({ ...workspace, eval: evalDraft })}
+                  onChange={(evalDraft) => {
+                    if ((message === 'finishEdit' && !evalDraft.editor) || message === 'partialSave') setMessage('')
+                    setWorkspace({ ...workspace, eval: evalDraft })
+                  }}
                   onSubmit={submit}
                 />
               ),
@@ -349,16 +367,18 @@ export default function TasksPage() {
               ),
             }}
           />
-          <div className="sticky bottom-0 z-20 flex justify-end border-t border-[var(--border)] bg-[var(--bg)] py-2">
+          <div className="sticky bottom-0 z-20 flex flex-row-reverse justify-start gap-2 border-t border-[var(--border)] bg-[var(--bg)] py-2">
             <Button
               type="submit"
               form={taskFormId}
               variant="primary"
               disabled={tab === 'eval' && workspace.connection.api === 'local'}
-              className="btn-glow w-full sm:w-auto"
+              className="btn-glow flex-1 sm:flex-none"
             >
               {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
             </Button>
+            {tab === 'eval' && <Button type="submit" value="preview" form={taskFormId} variant="outline"
+              disabled={workspace.connection.api === 'local'}>{t('eval.preview')}</Button>}
           </div>
         </>
       )}

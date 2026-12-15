@@ -12,7 +12,8 @@ import {
 import TasksPage from './TasksPage'
 
 vi.mock('@/api/eval', () => ({
-  listBenchmarks: vi.fn(() => new Promise(() => {})),
+  previewEval: vi.fn(),
+  evalOptions: vi.fn(() => new Promise(() => {})),
   submitEvalTask: vi.fn(() => new Promise(() => {})),
   stopEvalTask: vi.fn(),
   getEvalLog: vi.fn(() => new Promise(() => {})),
@@ -28,7 +29,8 @@ vi.mock('@/api/tasks', () => ({
   getTask: vi.fn(() => new Promise(() => {})),
 }))
 
-import { submitEvalTask } from '@/api/eval'
+import { DomainError } from '@/api/errors'
+import { submitEvalTask, previewEval } from '@/api/eval'
 import { submitPerfTask } from '@/api/perf'
 
 afterEach(async () => {
@@ -110,6 +112,9 @@ describe('Task workspace', () => {
 
   it('dismisses More actions on outside click or Escape', () => {
     mount()
+    expect(screen.queryByText('More actions')).not.toBeInTheDocument()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
     const title = screen.getByRole('heading', { name: 'New task' })
     const triggers = screen.getAllByText('More actions', { selector: 'summary' })
     expect(triggers.length).toBeGreaterThan(1)
@@ -182,11 +187,12 @@ describe('Task workspace', () => {
     const view = mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
-    change('eval-limit', '.25')
+    change('eval-limitMode', 'percent')
+    change('eval-limit', '25')
     tab('perf')
     change('perf-number', '16')
     tab('eval')
-    expect(document.getElementById('eval-limit')).toHaveValue(0.25)
+    expect(document.getElementById('eval-limit')).toHaveValue(25)
     await flushDraft()
     view.unmount()
     mount()
@@ -249,7 +255,8 @@ describe('Task workspace', () => {
     mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
-    change('eval-limit', '.25')
+    change('eval-limitMode', 'percent')
+    change('eval-limit', '25')
     save('QA', 'Evaluation template')
     const selected = readWorkspace()
     if (!selected.ok) throw new Error('Expected saved workspace')
@@ -265,7 +272,7 @@ describe('Task workspace', () => {
     fireEvent.click(controls.getByText('More actions', { selector: 'summary' }))
     fireEvent.click(controls.getByRole('button', { name: 'Restore saved version' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(document.getElementById('eval-limit')).toHaveValue(0.25)
+    expect(document.getElementById('eval-limit')).toHaveValue(25)
     expect(document.getElementById('connection-apiKey')).toHaveValue('fake-key-for-tests')
   })
   it('renames and deletes a saved preset from Manage configurations while retaining the draft', () => {
@@ -291,27 +298,20 @@ describe('Task workspace', () => {
     expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [], selectedEval: '' } })
     expect(document.getElementById('eval-datasets')).toHaveValue('gsm8k')
   })
-  it('submits Extra Config from the current page while keeping it out of evaluation templates', () => {
+  it('keeps arbitrary dataset extensions in memory only and blocks unfinished template edits', () => {
     mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
-    const datasetArgs = '{"gsm8k":{"few_shot_num":4}}'
-    const extraConfig = '{"agent_config":{"max_steps":20},"dataset_args":{"gsm8k":{"few_shot_num":9}}}'
-    change('eval-datasetArgs', datasetArgs)
-    change('eval-extraConfig', extraConfig)
-    save('Agent run', 'Evaluation template')
-    expect(document.getElementById('eval-extraConfig')).toHaveValue(extraConfig)
-    expect(readWorkspace()).toMatchObject({
-      ok: true,
-      value: { evalTemplates: [{ name: 'Agent run', value: { datasets: 'gsm8k', datasetArgs, extraConfig: '' } }] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /More Parameters.*Extra Config entered/ }))
+    fireEvent.click(document.getElementById('eval-dataset_args')!)
+    change('eval-editor', '{"gsm8k":{"few_shot_num":4}}')
+    save('Pending', 'Evaluation template')
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [] } })
+    fireEvent.click(screen.getByText('Apply'))
+    save('QA', 'Evaluation template')
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ value: { dataset_args: {}, omitted: ['dataset_args'] } }] } })
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
-    expect(submitEvalTask).toHaveBeenCalledWith(
-      expect.objectContaining({ agent_config: { max_steps: 20 }, dataset_args: { gsm8k: { few_shot_num: 4 } } }),
-      expect.any(String),
-    )
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ dataset_args: { gsm8k: { few_shot_num: 4 } } }), expect.any(String))
   })
   it('keeps Local performance settings from being used for Evaluation', () => {
     mount()
@@ -398,8 +398,8 @@ describe('Task workspace', () => {
     fillConnection()
     change('eval-datasets', 'humaneval')
     fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
-    fireEvent.click(screen.getByLabelText('Enable Sandbox'))
     change('eval-sandboxEngine', 'e2b')
+    change('eval-e2bConnection', 'custom')
     change('eval-sandboxE2BUrl', 'https://api.sandbox.example')
     change('eval-sandboxE2BDomain', 'sandbox.example')
     change('eval-sandboxE2BKey', 'temporary-e2b-fixture')
@@ -423,5 +423,61 @@ describe('Task workspace', () => {
     mount()
     expect(document.getElementById('eval-sandboxE2BKey')).toHaveValue('')
     expect(document.getElementById('eval-sandboxE2BDomain')).toHaveValue('next.sandbox.example')
+  })
+
+  it('uses the same sparse payload for optional preview and launch', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    vi.mocked(previewEval).mockResolvedValueOnce({
+      model: 'same-model', model_id: 'same-model', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: { temperature: 0 }, settings: {},
+    })
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    expect(screen.getByText('Effective settings')).toBeVisible()
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(document.getElementById('eval-preview')).toHaveFocus()
+    const more = screen.getByRole('button', { name: 'More Parameters' })
+    more.focus()
+    fireEvent.click(more)
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(more).toHaveFocus()
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0]).toEqual(vi.mocked(previewEval).mock.calls[0][0])
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0]).not.toHaveProperty('generation_config')
+  })
+  it('invalidates stale previews and still allows launch after a service outage', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    let finish!: (value: Awaited<ReturnType<typeof previewEval>>) => void
+    vi.mocked(previewEval).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    fireEvent.click(screen.getByText('Preview settings'))
+    change('eval-limit', '1')
+    await act(async () => { finish({
+      model: 'stale', model_id: 'm', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: {}, settings: {},
+    }) })
+    expect(screen.queryByText('Effective settings')).not.toBeInTheDocument()
+    vi.mocked(previewEval).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    expect(screen.getByText(/Preview unavailable/)).toBeVisible()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ limit: 1 }), expect.any(String))
+  })
+  it('blocks a rejected preview until the draft changes', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    vi.mocked(previewEval).mockRejectedValueOnce(new DomainError('http-4xx', 'Invalid field', 400, 'generation_config'))
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(document.getElementById('eval-generation_config')).toHaveFocus()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    change('eval-temperature', '0.2')
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).toHaveBeenCalledOnce()
   })
 })

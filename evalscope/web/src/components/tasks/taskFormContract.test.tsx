@@ -18,7 +18,7 @@ import { LocaleProvider } from '@/contexts/LocaleContext'
 
 vi.mock('@/api/eval', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/eval')>()
-  return { ...actual, listBenchmarks: vi.fn(() => new Promise(() => {})) }
+  return { ...actual, evalOptions: vi.fn(() => new Promise(() => {})) }
 })
 
 import { EvalFormHarness as EvalConfigForm, PerfFormHarness as PerfConfigForm } from '@/test/TaskFormHarness'

@@ -17,6 +17,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_verified',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Verified',
         tags=[Tags.CODING],
         description="""
@@ -222,6 +223,7 @@ class SWEBenchVerifiedAdapter(DefaultDataAdapter):
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_verified_mini',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Verified_mini',
         tags=[Tags.CODING],
         description="""
@@ -298,6 +300,7 @@ class SWEBenchVerifiedMiniAdapter(SWEBenchVerifiedAdapter): ...
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_lite',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Lite',
         tags=[Tags.CODING],
         description="""

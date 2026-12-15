@@ -268,3 +268,68 @@ def test_perf_token_range_survives_task_identity(client, monkeypatch: pytest.Mon
     assert execute.call_args.args[1].max_tokens == [16, 32]
     manifest = log.read_task_manifest(str(tmp_path / 'perf_range'))
     assert manifest['config']['max_tokens'] == [16, 32]
+
+
+@pytest.mark.parametrize('api', ['openai_api', 'openai_responses_api', 'anthropic_api'])
+@pytest.mark.parametrize('generation', [None, {'stream': False, 'temperature': 0}, {'max_tokens': 8}])
+def test_preview_resolves_same_defaults_without_side_effects(client, tmp_path: Path, api: str, generation: dict | None) -> None:
+    data = {
+        'model': 'acme/model', 'api_url': 'http://localhost/v1', 'datasets': ['gsm8k'], 'eval_type': api,
+        'api_key': 'private', 'model_args': {'payload': 'private'}, 'dataset_args': {'gsm8k': {'local_path': 'private'}},
+        'judge': {'models': [{'model_id': 'judge', 'api_key': 'private'}]},
+    }
+    if generation is not None:
+        data['generation_config'] = generation
+    expected = TaskConfig.from_dict(data)
+    preview = client.post('/api/v1/eval/preview', json={**data, 'alias': 'private'})
+    assert preview.status_code == 200
+    assert 'private' not in preview.text
+    assert preview.json['eval_batch_size'] == expected.eval_batch_size
+    assert preview.json['model_id'] == expected.model_id
+    for key in ('stream', 'timeout', 'max_tokens', 'temperature'):
+        assert preview.json['generation_config'].get(key) == getattr(expected.generation_config, key)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_options_use_registered_execution_choices(client) -> None:
+    result = client.get('/api/v1/eval/options?datasets=gsm8k,custom,humaneval,mbpp,programbench,gaia')
+    assert result.status_code == 200
+    choices = result.json['environments']
+    assert 'custom' not in choices and choices['gsm8k'] == []
+    assert 'host' in choices['humaneval'] and 'host' not in choices['mbpp']
+    assert choices['programbench'] == ['e2b'] and choices['gaia'] == ['docker']
+    assert 'temperature' in result.json['group_fields']['generation_config'] and 'n' not in result.json['group_fields']['generation_config']
+
+
+@pytest.mark.parametrize('endpoint', ['preview', 'invoke'])
+@pytest.mark.parametrize('overrides', [
+    {'datasets': ['humaneval']}, {'datasets': ['custom', 'humaneval'], 'sandbox': None},
+    {'datasets': ['humaneval'], 'sandbox': {}}, {'datasets': ['humaneval', 'mbpp'], 'sandbox': {'enabled': False}},
+    {'datasets': ['programbench', 'gaia'], 'sandbox': {'enabled': True, 'engine': 'docker'}},
+    {'generation_config': {'temperatur': .2}}, {'generation_config': {'batch_size': 2}},
+    {'model_id': '../outside'}, {'dataset_dir': '/tmp'}, {'work_dir': '/tmp'}, {'eval_config': 'config.json'},
+    {'judge': {'unknown': 'private'}},
+])
+def test_invalid_web_settings_never_start_a_run(client, tmp_path: Path, endpoint: str, overrides: dict) -> None:
+    response = client.post(f'/api/v1/eval/{endpoint}', json={
+        'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': ['gsm8k'], **overrides,
+    }, headers={'EvalScope-Task-Id': 'eval_unknown'})
+    assert response.status_code == 400
+    assert 'private' not in response.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_custom_does_not_remove_an_explicit_host_choice(client) -> None:
+    data = {'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': ['custom']}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 200
+    data.update(datasets=['humaneval', 'custom'], sandbox={'enabled': False})
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] == 'host'
+
+
+@pytest.mark.parametrize(('value', 'count'), [(0, 0), (1, 1), (0.1, 10), ('1.0', 100), (None, 100)])
+def test_web_limit_preserves_count_fraction_and_all(value: str | int | float | None, count: int) -> None:
+    from evalscope.api.dataset.dataset import resolve_dataset_limit
+
+    config = _build_task_config({'model': 'm', 'limit': value})
+    assert (100 if config.limit is None else resolve_dataset_limit(config.limit, 100)) == count

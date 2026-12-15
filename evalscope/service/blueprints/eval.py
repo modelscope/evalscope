@@ -4,10 +4,15 @@ import os
 from typing import Any, Dict, List
 from urllib.parse import urlsplit
 
-from flask import Blueprint, current_app, jsonify, request, send_file
+from flask import Blueprint, Response, current_app, jsonify, request, send_file
+from pydantic import ValidationError
 from tabulate import tabulate
 
-from evalscope.config import TaskConfig
+from evalscope.agent.external.config import ExternalAgentConfig
+from evalscope.api.agent import NativeAgentConfig
+from evalscope.api.model.generate_config import GenerateConfig
+from evalscope.api.registry import BENCHMARK_REGISTRY
+from evalscope.config import JudgeConfig, SandboxTaskConfig, TaskConfig
 from evalscope.constants import EvalType
 from evalscope.report import Report
 from evalscope.report.combinator import get_display_data_frame, get_report_list
@@ -15,6 +20,8 @@ from evalscope.service.api_models import (
     ActiveTaskInfo,
     BenchmarksResponse,
     EvalInvokeResponse,
+    EvalOptionsResponse,
+    EvalPreviewResponse,
     LogResponse,
     ProgressResponse,
     TaskStatusResponse,
@@ -94,7 +101,8 @@ _REQUIRED_FIELDS = ['model', 'datasets', 'api_url']
 class RequestValidationError(Exception):
     """Raised by _parse_request when the incoming request is invalid."""
 
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, *, field: str | None = None) -> None:
+        self.field = field
         super().__init__(message)
         self.message = message
         self.status_code = status_code
@@ -102,16 +110,10 @@ class RequestValidationError(Exception):
 
 @bp_eval.errorhandler(RequestValidationError)
 def _handle_validation_error(exc: RequestValidationError):
-    return jsonify({'error': exc.message}), exc.status_code
+    return jsonify({'error': exc.message, **({'field': exc.field} if exc.field else {})}), exc.status_code
 
 
-def _parse_request() -> tuple[dict, str]:
-    """Validate the request body and return (data, task_id).
-
-    Raises:
-        RequestValidationError: when the request is missing required fields or
-            the ``EvalScope-Task-Id`` header is absent or malformed.
-    """
+def _request_body() -> dict:
     data = request.get_json()
     if not isinstance(data, dict) or not data:
         raise RequestValidationError('Request body must be a JSON object')
@@ -120,6 +122,22 @@ def _parse_request() -> tuple[dict, str]:
         if field not in data:
             raise RequestValidationError(f'{field} is required')
 
+    if not isinstance(data['model'], str) or not data['model'].strip():
+        raise RequestValidationError('Model is required', field='model')
+    names = data['datasets']
+    if not isinstance(names, list) or not names or any(not isinstance(n, str) or not n.strip() for n in names):
+        raise RequestValidationError('Select one or more datasets', field='datasets')
+    data['datasets'] = [name.strip() for name in names]
+    try:
+        validate_http_endpoint(data.get('api_url'))
+    except ValueError as e:
+        raise RequestValidationError(str(e)) from e
+    data['api_url'] = data['api_url'].strip()
+    return data
+
+
+def _parse_request() -> tuple[dict, str]:
+    data = _request_body()
     task_id = request.headers.get('EvalScope-Task-Id')
     if not task_id:
         raise RequestValidationError('EvalScope-Task-Id header is required')
@@ -129,11 +147,6 @@ def _parse_request() -> tuple[dict, str]:
     except ValueError as e:
         raise RequestValidationError(str(e)) from e
 
-    try:
-        validate_http_endpoint(data.get('api_url'))
-    except ValueError as e:
-        raise RequestValidationError(str(e)) from e
-    data['api_url'] = data['api_url'].strip()
     return data, task_id
 
 
@@ -185,11 +198,96 @@ def _validate_e2b_connection(manager: dict) -> None:
     if requested.domain.lower() != default.domain.lower() or _e2b_api_address(requested.api_url) != _e2b_api_address(
         default.api_url
     ):
-        raise RequestValidationError('An E2B API key is required for a custom E2B connection')
+        raise RequestValidationError('An E2B API key is required for a custom E2B connection', field='sandboxE2BKey')
+
+
+_GENERATION_FIELDS = GenerateConfig.model_fields.keys() - {
+    'batch_size',
+    'n',
+    'height',
+    'width',
+    'num_inference_steps',
+    'guidance_scale',
+}
+
+
+def _execution_choices(names: list[str]) -> dict[str, tuple[str, ...]]:
+    # Unknown custom names must not force eager discovery of every adapter.
+    return {
+        name: BENCHMARK_REGISTRY[name].execution_environments or ()
+        for name in names
+        if BENCHMARK_REGISTRY.is_registered(name)
+    }
+
+
+@bp_eval.get('/options')
+def evaluation_options() -> Response:
+    """Return lightweight suggestions and constraints for the current selection."""
+    names = request.args.get('datasets', '').split(',')
+    return json_response(
+        EvalOptionsResponse,
+        {
+            'datasets': discover_all_benchmarks(),
+            'environments': _execution_choices(names),
+            'group_fields': {
+                'generation_config': sorted(_GENERATION_FIELDS),
+                'judge': list(JudgeConfig.model_fields),
+                'sandbox': list(SandboxTaskConfig.model_fields),
+                'native': list(NativeAgentConfig.model_fields),
+                'external': list(ExternalAgentConfig.model_fields),
+            },
+        },
+    )
+
+
+def _validate_web_fields(data: dict) -> None:
+    if data.keys() & {
+        'work_dir',
+        'dataset_dir',
+        'enable_progress_tracker',
+        'no_timestamp',
+        'evalscope_version',
+        'use_cache',
+        'rerun_review',
+        'dry_run',
+    }:
+        raise RequestValidationError('Output, cache and service settings cannot be supplied here')
+    if 'model_id' in data:
+        try:
+            validate_task_id(data['model_id'])
+        except (TypeError, ValueError):
+            raise RequestValidationError('Invalid model ID', field='model_id') from None
+    if data.keys() & {'use_sandbox', 'sandbox_type', 'sandbox_manager_config', 'stream', 'timeout'}:
+        raise RequestValidationError('Use sandbox and generation_config for execution and generation settings')
+    if isinstance(data.get('eval_config'), str):
+        raise RequestValidationError('Use an inline evaluation configuration')
+    generation = data.get('generation_config', {})
+    if not isinstance(generation, dict) or generation.keys() - _GENERATION_FIELDS:
+        raise RequestValidationError('Unsupported generation parameter', field='generation_config')
+    if data.get('eval_type') != EvalType.ANTHROPIC_API and generation.keys() & {
+        'anthropic_cache_control',
+        'anthropic_cache_strategy',
+    }:
+        raise RequestValidationError('Prompt caching requires Anthropic Messages', field='generation_config')
+    sandbox = data.get('sandbox')
+    if sandbox is not None and not isinstance(sandbox, dict):
+        raise RequestValidationError('Use a sandbox configuration object', field='sandbox')
+    selected = None
+    if isinstance(sandbox, dict):
+        if sandbox.get('enabled') is False:
+            selected = 'host'
+        elif sandbox.get('enabled') is True:
+            selected = sandbox.get('engine')
+    for name, choices in _execution_choices(data.get('datasets', [])).items():
+        if choices and selected not in choices:
+            raise RequestValidationError(
+                f'Select an execution environment for {name} ({", ".join(choices)})', field='sandbox'
+            )
 
 
 def _build_task_config(data: dict) -> TaskConfig:
     """Build a TaskConfig from request data with common defaults applied."""
+    _validate_web_fields(data)
     if not data.get('eval_type'):
         data['eval_type'] = EvalType.OPENAI_API
 
@@ -203,10 +301,19 @@ def _build_task_config(data: dict) -> TaskConfig:
         ) from None
     except SandboxConfigError:
         raise RequestValidationError(
-            'Invalid sandbox configuration. Check the engine, connection credentials and benchmark compatibility.'
+            'Invalid sandbox configuration. Check the engine, connection credentials and benchmark compatibility.',
+            field='sandbox',
         ) from None
-    except (ValueError, TypeError):
-        raise RequestValidationError('Invalid evaluation configuration; check field names and types') from None
+    except (ValueError, TypeError) as exc:
+        error = exc.__cause__ or exc
+        field = None
+        if isinstance(error, ValidationError):
+            location = error.errors(include_input=False)[0]['loc']
+            if location and location[0] in TaskConfig.model_fields:
+                field = location[0]
+        raise RequestValidationError(
+            'Invalid evaluation configuration; check field names and types', field=field
+        ) from None
     if task_config.eval_batch_size < 1 or task_config.repeats < 1:
         raise RequestValidationError('Batch size and repeats must be positive integers')
     generation = task_config.generation_config
@@ -230,15 +337,20 @@ def _build_task_config(data: dict) -> TaskConfig:
         if sandbox_engine is SandboxEngine.E2B:
             _validate_e2b_connection(task_config.sandbox.manager_config)
     if task_config.dataset_args:
-        if any(not isinstance(value, dict) for value in task_config.dataset_args.values()):
-            raise RequestValidationError('Dataset Args must map dataset names to configuration objects')
+        if any(
+            not isinstance(value, dict) or 'execution_environments' in value
+            for value in task_config.dataset_args.values()
+        ):
+            raise RequestValidationError(
+                'Check dataset options. Execution requirements are set by the benchmark.', field='dataset_args'
+            )
     task_config.no_timestamp = True
     task_config.enable_progress_tracker = True
     if 'analysis_report' not in data:
         task_config.analysis_report = True
     analysis = task_config.resolved_analysis_config()
     if analysis is not None and analysis.level == 'diagnose':
-        raise RequestValidationError('Start model analysis from the completed evaluation report.')
+        raise RequestValidationError('Start model analysis from the completed evaluation report.', field='settings')
     return task_config
 
 
@@ -303,6 +415,72 @@ def _execute_task(task_id: str, task_config: TaskConfig, label: str = 'Task', ta
         finish_task(task_id, 'error')
         logger.error(f'[{task_id}] {label} failed: {e}')
         return jsonify({'status': 'error', 'task_id': task_id, 'error': 'Task failed; check the task log'}), 500
+
+
+@bp_eval.post('/preview')
+def preview_evaluation() -> Response:
+    """Resolve the same defaults as invoke without scheduling a run or returning arbitrary extensions."""
+    data = _request_body()
+    _extract_alias(data)
+    config = _build_task_config(data)
+    sandbox = config.sandbox
+    environment = sandbox.engine if sandbox.enabled else None
+    if not sandbox.enabled and data.get('sandbox', {}) and data['sandbox'].get('enabled') is False:
+        environment = 'host'
+    generation = config.generation_config.model_dump(
+        include={
+            'timeout',
+            'stream',
+            'max_tokens',
+            'temperature',
+            'top_p',
+            'top_k',
+            'seed',
+            'retries',
+            'retry_interval',
+            'reasoning_tokens',
+            'frequency_penalty',
+            'presence_penalty',
+            'do_sample',
+            'logprobs',
+        },
+        exclude_none=True,
+    )
+    settings = {
+        'dataset_hub': config.dataset_hub,
+        'seed': config.seed,
+        'ignore_errors': config.ignore_errors,
+        'collect_perf': config.collect_perf,
+        'analysis_report': bool(config.analysis_report),
+        'debug': config.debug,
+        'judge.strategy': config.judge.strategy,
+        'judge.aggregation': config.judge.aggregation,
+        'judge.models': len(config.judge.models),
+    }
+    thinking = (config.generation_config.extra_body or {}).get('enable_thinking')
+    if isinstance(thinking, bool):
+        generation['extra_body.enable_thinking'] = thinking
+    if config.agent_config:
+        if isinstance(config.agent_config, NativeAgentConfig):
+            settings['agent.max_steps'] = config.agent_config.max_steps
+        settings['agent.mode'] = config.agent_config.mode
+    if sandbox.enabled:
+        settings['sandbox.pool_size'] = sandbox.pool_size
+    return json_response(
+        EvalPreviewResponse,
+        {
+            'model': config.model,
+            'model_id': config.model_id,
+            'eval_type': config.eval_type,
+            'datasets': config.datasets,
+            'limit': config.limit,
+            'eval_batch_size': config.eval_batch_size,
+            'repeats': config.repeats,
+            'environment': environment,
+            'generation_config': generation,
+            'settings': settings,
+        },
+    )
 
 
 @bp_eval.route('/invoke', methods=['POST'])

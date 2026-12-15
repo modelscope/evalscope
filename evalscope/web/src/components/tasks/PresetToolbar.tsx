@@ -32,6 +32,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
 
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+      {entries.length > 0 && <>
       <label htmlFor={id} className="sr-only">{label}</label>
       <select
         id={id}
@@ -45,6 +46,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
         <option value="" disabled>{label}</option>
         {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
+      </>}
       <Button
         type="button"
         variant="outline"
@@ -53,7 +55,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
       >
         <Save size={14} /> {saveLabel}
       </Button>
-      <DismissibleDetails className="relative">
+      {(dirty || selected) && <DismissibleDetails className="relative">
         <summary aria-label={`${label} · ${t('tasks.library.actions')}`} className="coarse-target cursor-pointer px-2 py-2 text-xs text-[var(--text-muted)]">
           {t('tasks.library.actions')}
         </summary>
@@ -66,7 +68,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
           )}
           <Button type="button" variant="ghost" size="sm" onClick={() => replace(onReset)}>{t('tasks.library.reset')}</Button>
         </div>
-      </DismissibleDetails>
+      </DismissibleDetails>}
       <ConfirmDialog
         open={Boolean(pending)}
         title={t('tasks.library.replace')}

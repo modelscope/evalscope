@@ -17,7 +17,7 @@ from .common import (
     TaskConfigSummary,
     TaskStatusResponse,
 )
-from .eval import BenchmarkEntry, BenchmarksResponse, EvalInvokeResponse
+from .eval import BenchmarkEntry, BenchmarksResponse, EvalInvokeResponse, EvalOptionsResponse, EvalPreviewResponse
 from .perf import (
     DeletePerfRunResponse,
     ListPerfRunsResponse,
@@ -63,6 +63,8 @@ class WebApiContracts(BaseModel):
     log_response: LogResponse
     task_status_response: TaskStatusResponse
     progress_response: ProgressResponse
+    eval_options_response: EvalOptionsResponse
+    eval_preview_response: EvalPreviewResponse
     eval_invoke_response: EvalInvokeResponse
     benchmark_entry: BenchmarkEntry
     benchmarks_response: BenchmarksResponse
@@ -113,6 +115,8 @@ __all__ = [
     'DeletePerfRunResponse',
     'DeleteReportResponse',
     'EvalInvokeResponse',
+    'EvalOptionsResponse',
+    'EvalPreviewResponse',
     'ListActiveTasksResponse',
     'ListRecentTasksResponse',
     'ListPerfRunsResponse',

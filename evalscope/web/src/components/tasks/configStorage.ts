@@ -4,7 +4,11 @@ import {
   DEFAULT_PERF,
   endpointOrigin,
   isConnectionApi,
-  isSandboxEngine,
+  GROUPS,
+  settingsKeys,
+  isObject,
+  objectField,
+  type Fields,
   validateConnection,
   validateEvalDraft,
   validatePerfDraft,
@@ -13,7 +17,7 @@ import {
   type PerfDraft,
 } from './taskConfig'
 
-export const CONFIG_STORAGE_KEY = 'evalscope-task-workspace-v1'
+export const CONFIG_STORAGE_KEY = 'evalscope-task-workspace-v2'
 export const MAX_IMPORT_BYTES = 1024 * 1024
 export interface Preset<T> {
   id: string
@@ -24,7 +28,7 @@ export interface ConnectionPreset extends Preset<ModelConnection> {
   rememberKey: boolean
 }
 export interface ConfigLibrary {
-  version: 1
+  version: 2
   connections: ConnectionPreset[]
   evalTemplates: Preset<EvalDraft>[]
   perfTemplates: Preset<PerfDraft>[]
@@ -42,7 +46,7 @@ export type StorageResult<T> = { ok: true; value: T } | { ok: false; error: 'inv
 
 export function emptyWorkspace(): Workspace {
   return {
-    version: 1,
+    version: 2,
     connections: [],
     evalTemplates: [],
     perfTemplates: [],
@@ -88,7 +92,12 @@ function parseConnection(value: unknown): ModelConnection {
 
 function parseEval(value: unknown): EvalDraft {
   const draft = parseDraft(value, DEFAULT_EVAL)
-  if (!isSandboxEngine(draft.sandboxEngine)) throw new Error('Invalid engine')
+  if (!['count', 'percent', 'all'].includes(draft.limitMode) || !GROUPS.every((group) => isObject(draft[group])) ||
+      !Array.isArray(draft.omitted) || !draft.omitted.every((name) => [...GROUPS, 'sandboxE2BKey', 'judgeKey'].includes(name))) {
+    throw new Error('Invalid evaluation draft')
+  }
+  const manager = objectField(draft.sandbox.manager_config)
+  if (draft.sandbox.engine === 'e2b' && (manager.api_url || manager.domain)) draft.customE2B = true
   return persistableEvalDraft(draft)
 }
 
@@ -106,7 +115,7 @@ function parsePresets<T>(value: unknown, parse: (value: unknown) => T, allowCred
 }
 
 function parseLibrary(raw: Record<string, unknown>): ConfigLibrary {
-  if (raw.version !== 1) throw new Error('Unsupported version')
+  if (raw.version !== 2) throw new Error('Unsupported version')
   const connections = parsePresets(raw.connections, parseConnection, true).map((entry, index) => {
     const source = object((raw.connections as unknown[])[index])
     if (typeof source.rememberKey !== 'boolean') throw new Error('Invalid credential choice')
@@ -117,7 +126,7 @@ function parseLibrary(raw: Record<string, unknown>): ConfigLibrary {
     }
   })
   return {
-    version: 1,
+    version: 2,
     connections,
     evalTemplates: parsePresets(raw.evalTemplates, parseEval),
     perfTemplates: parsePresets(raw.perfTemplates, (value) => parseDraft(value, DEFAULT_PERF)),
@@ -186,9 +195,44 @@ export function readWorkspace(): StorageResult<Workspace> {
   }
 }
 
-/** Extra Config and temporary E2B credentials are kept in memory only. */
+function sortedKeys(_key: string, value: unknown) {
+  return isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value
+}
+
+/** Only values represented by safe controls belong in storage or exports. */
+function pick(fields: Fields, keys: string[]): Fields {
+  return Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+    keys.includes(key) && (value === null || ['boolean', 'number', 'string'].includes(typeof value))))
+}
+
 export function persistableEvalDraft(draft: EvalDraft): EvalDraft {
-  return { ...draft, extraConfig: '', sandboxE2BKey: '' }
+  const { generation_config: generation, sandbox, agent_config: agent, judge } = draft
+  const saved: EvalDraft = {
+    ...draft, editor: null, sandboxE2BKey: '', judgeKey: '',
+    settings: pick(draft.settings, settingsKeys),
+    generation_config: pick(generation, ['timeout', 'stream', 'temperature', 'top_p', 'top_k', 'max_tokens', 'reasoning_effort', 'reasoning_tokens', 'retries']),
+    sandbox: pick(sandbox, ['enabled', 'engine', 'pool_size']),
+    judge: pick(judge, ['strategy', 'aggregation']),
+    agent_config: pick(agent, ['mode', 'strategy', 'framework', 'max_steps']),
+    model_args: {}, dataset_args: {},
+  }
+  if (Array.isArray(judge.models) && judge.models.length === 1) {
+    saved.judge.models = [pick(objectField(judge.models[0]), ['model_id', 'api_url'])]
+  }
+  const thinking = objectField(generation.extra_body).enable_thinking
+  if (typeof thinking === 'boolean') saved.generation_config.extra_body = { enable_thinking: thinking }
+  const manager = pick(objectField(sandbox.manager_config), ['api_url', 'domain', 'max_sandboxes', 'base_url'])
+  const defaults = pick(objectField(sandbox.default_config), ['template', 'image', 'sandbox_timeout'])
+  if (Object.keys(manager).length) saved.sandbox.manager_config = manager
+  if (Object.keys(defaults).length) saved.sandbox.default_config = defaults
+  const missing = new Set(draft.omitted)
+  for (const group of GROUPS) {
+    if (JSON.stringify(saved[group], sortedKeys) !== JSON.stringify(draft[group], sortedKeys)) missing.add(group)
+  }
+  if (draft.sandboxE2BKey) missing.add('sandboxE2BKey')
+  if (draft.judgeKey) missing.add('judgeKey')
+  saved.omitted = [...missing]
+  return saved
 }
 
 function exportableEvalTemplate(entry: Preset<EvalDraft>): Preset<EvalDraft> {
@@ -233,7 +277,7 @@ export function writeWorkspace(workspace: Workspace): StorageResult<null> {
 export function exportLibrary(workspace: ConfigLibrary, includeKeys: boolean): string {
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       connections: workspace.connections.map((entry) => ({
         ...entry,
         rememberKey: includeKeys && entry.rememberKey,

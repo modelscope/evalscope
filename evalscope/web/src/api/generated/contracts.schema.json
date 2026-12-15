@@ -1297,6 +1297,141 @@
       ],
       "type": "object"
     },
+    "EvalOptionsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "datasets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environments": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "group_fields": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "datasets",
+        "environments",
+        "group_fields"
+      ],
+      "type": "object"
+    },
+    "EvalPreviewResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "datasets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eval_batch_size": {
+          "type": "integer"
+        },
+        "eval_type": {
+          "type": "string"
+        },
+        "generation_config": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "repeats": {
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "model",
+        "model_id",
+        "eval_type",
+        "datasets",
+        "limit",
+        "repeats",
+        "eval_batch_size",
+        "environment",
+        "generation_config",
+        "settings"
+      ],
+      "type": "object"
+    },
     "EventType": {
       "description": "Canonical event kinds emitted by the AgentLoop or external-agent bridge.",
       "enum": [
@@ -2112,13 +2247,13 @@
           "additionalProperties": {
             "anyOf": [
               {
-                "type": "string"
-              },
-              {
                 "type": "integer"
               },
               {
                 "type": "number"
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "boolean"
@@ -4269,6 +4404,12 @@
     "eval_invoke_response": {
       "$ref": "#/$defs/EvalInvokeResponse"
     },
+    "eval_options_response": {
+      "$ref": "#/$defs/EvalOptionsResponse"
+    },
+    "eval_preview_response": {
+      "$ref": "#/$defs/EvalPreviewResponse"
+    },
     "execution_summary": {
       "$ref": "#/$defs/ExecutionSummary"
     },
@@ -4375,6 +4516,8 @@
     "log_response",
     "task_status_response",
     "progress_response",
+    "eval_options_response",
+    "eval_preview_response",
     "eval_invoke_response",
     "benchmark_entry",
     "benchmarks_response",
