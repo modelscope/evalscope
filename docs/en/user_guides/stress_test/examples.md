@@ -202,9 +202,7 @@ evalscope perf \
 
 ### Custom Request Body
 
-Use `--query-template` to define the complete request-body JSON, where `%m` and `%p` are replaced by the model name and the prompt:
-
-With `--api openai`, the last template message containing `%p` wraps every user message of the dataset (including later turns with `--multi-turn`), and the other template messages are sent once. If no template message contains `%p`, the dataset messages replace the template's `messages`.
+Use `--query-template` to include your application's system prompt in the test. EvalScope replaces `%m` with the model name and `%p` with the user's input from the dataset. The example asks for brief replies and prefixes each question with “Question: ”.
 
 ```bash
 evalscope perf \
@@ -218,30 +216,39 @@ evalscope perf \
   --max-prompt-length 128000 \
   --min-prompt-length 128 \
   --api openai \
-  --query-template '{"model": "%m", "messages": [{"role": "user","content": "%p"}], "stream": true, "skip_special_tokens": false, "stop": ["<|im_end|>"], "temperature": 0.7, "max_tokens": 1024}' \
+  --query-template '{"model": "%m", "messages": [{"role":"system","content":"Answer briefly."},{"role":"user","content":"Question: %p"}], "stream": true, "skip_special_tokens": false, "stop": ["<|im_end|>"], "temperature": 0.7, "max_tokens": 1024}' \
   --dataset openqa
 ```
 
-For longer templates, write the JSON to a local file and reference it with the `@` prefix:
+With `--api openai`, the last template message containing `%p` applies to every user message. Each request includes one copy of each other template message. For example, if you enable `--multi-turn` and ask two questions about Paris, the second request could contain the following `messages` array.
+
+```json
+[
+  {"role": "system", "content": "Answer briefly."},
+  {"role": "user", "content": "Question: What is the capital of France?"},
+  {"role": "assistant", "content": "Paris."},
+  {"role": "user", "content": "Question: What can I visit there?"}
+]
+```
+
+If none of the template messages contains `%p`, the dataset messages replace the entire `messages` array, including any system prompt in the template.
+
+You can also save the request template as `template.json` and reference it with the `@` prefix.
 
 ```{code-block} json
 :caption: template.json
 
 {
-   "model":"%m",
-   "messages":[
-      {
-         "role":"user",
-         "content":"%p"
-      }
-   ],
-   "stream":true,
-   "skip_special_tokens":false,
-   "stop":[
-      "<|im_end|>"
-   ],
-   "temperature":0.7,
-   "max_tokens":1024
+  "model": "%m",
+  "messages": [
+    {"role": "system", "content": "Answer briefly."},
+    {"role": "user", "content": "Question: %p"}
+  ],
+  "stream": true,
+  "skip_special_tokens": false,
+  "stop": ["<|im_end|>"],
+  "temperature": 0.7,
+  "max_tokens": 1024
 }
 ```
 

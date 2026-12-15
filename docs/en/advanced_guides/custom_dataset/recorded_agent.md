@@ -1,26 +1,43 @@
 # Score a recorded agent run
 
-Use the [custom adapter example](https://github.com/modelscope/evalscope/blob/main/examples/agent/otel_trace_import.py) to score a text QA agent from a completed OpenTelemetry run. The example awards one point when the final reply contains the reference answer and a recorded tool observation equals that answer. A wrong answer scores zero. Missing or ambiguous evidence stops the import before scoring.
+If you already record agent replies and tool calls with OpenTelemetry, you can score those runs offline. When the scoring rule changes, reuse the same answers without calling the model or tools again.
+
+## Try the two bundled recordings
+
+With EvalScope installed, run the [example script](https://github.com/modelscope/evalscope/blob/main/examples/agent/otel_trace_import.py) from the root of the [EvalScope repository](https://github.com/modelscope/evalscope). It reads two questions and their recordings from the repository.
+
+```bash
+python examples/agent/otel_trace_import.py
+```
+
+Expect `Num=2`, `Correct=2` and `Score=100%`. For the Paris weather question, the reference answer is `rainy`. The example requires the final reply to contain `rainy` and at least one recorded tool result to equal `rainy`. A complete run that fails this rule scores zero. Missing or ambiguous evidence stops the import before scoring.
+
+The terminal prints the run directory, `outputs/recorded-…`. Open `reports/report.html` in that directory for scores or inspect `predictions/` for the final answer, ordered messages and tool events. Use `agent_trace.trial_id` to find the original trace.
 
 ## Prepare the cases and traces
 
-Create a UTF-8 JSONL file with one case per line. Give each case a stable string ID.
+This example covers a single agent that calls tools sequentially, receives successful tool results and returns text. To check whether the agent created a file or updated an order, adapt the scorer to inspect the artifact or external state.
+
+Save the cases in a UTF-8 file named `cases.jsonl`, one per line. Give each case a unique, stable string ID.
 
 ```json
 {"case_id":"weather-paris","question":"What is the weather in Paris?","answer":"rainy"}
 ```
 
-Enable content capture in the application that runs the agent. On the single completed `invoke_agent` span for this case, record:
+Enable message content capture in your application. Record the following fields on the single completed `invoke_agent` span for each case.
 
-- `evalscope.sample_id` equal to the case ID. The example uses the `default` subset.
-- `gen_ai.input.messages` with one user message containing the original question, exactly as written in the dataset.
-- `gen_ai.output.messages` with one assistant text message containing the reply actually returned to the caller. Set it at the point where the application returns the answer. Later internal model calls can produce other text.
+| Field | Value |
+|---|---|
+| `evalscope.sample_id` | The `case_id`, here `weather-paris`. The example uses the `default` subset. |
+| `gen_ai.input.messages` | One user message matching `question` exactly. |
+| `gen_ai.output.messages` | One assistant message with the text the application returned to the caller. |
 
-A tool call must appear in this run's model output or an `execute_tool` span. Match the model's `tool_call.id` with the tool span's `gen_ai.tool.call.id`. Either source can record the arguments (`tool_call.arguments` or `gen_ai.tool.call.arguments`). If both provide them, the values must agree. Supply the result in `gen_ai.tool.call.result` or a subsequent model input's `tool_call_response.response` with that ID. Tool calls shown only as prompt examples are excluded from scoring.
+Record each tool call in the model output for this run or in an `execute_tool` span. Calls shown only as prompt examples do not count.
 
-The example supports a sequential single-agent conversation with successful tool calls and text replies. Its scorer needs the observations themselves. It cannot grade a sandbox artifact or an external state change.
+- **Call ID and arguments**. If both sources record the call, `tool_call.id` and `gen_ai.tool.call.id` must match. Supply arguments in `tool_call.arguments` or `gen_ai.tool.call.arguments`. If both are present, they must agree.
+- **Tool result**. Use `gen_ai.tool.call.result` or a subsequent model input's `tool_call_response.response` with the same call ID.
 
-Configure the Collector Contrib file exporter in your traces pipeline:
+If you use Collector Contrib, define the file exporter below and add `file/recorded` to your existing `service.pipelines.traces.exporters` list. Make sure the scoring script can read the exported file.
 
 ```yaml
 exporters:
@@ -31,18 +48,16 @@ exporters:
 
 ## Run and re-score
 
-From the repository root with EvalScope installed:
+Point `--traces` to the export. The script accepts OTLP JSON, Collector JSONL or a directory of tagged `*.otlp.json` files. Repeat this command whenever you change the recordings.
 
 ```bash
 python examples/agent/otel_trace_import.py --data cases.jsonl --traces /out/traces.jsonl
 ```
 
-The script accepts OTLP JSON, Collector JSONL or a directory of tagged `*.otlp.json` files. Running the command without arguments uses the two bundled cases and their SDK recordings. Predictions saved in the run directory contain the final output, ordered messages and tool events. The trace ID is stored in `agent_trace.trial_id`.
-
-For a new recording, run a fresh import. To apply an updated scoring rule to the saved evidence, supply the same cases and the original run directory:
+If only the scoring rule changed, keep the original case IDs and questions. Replace `outputs/recorded-…` with the run directory printed by the first command.
 
 ```bash
-python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/<run>
+python examples/agent/otel_trace_import.py --data cases.jsonl --rerun-review outputs/recorded-…
 ```
 
-Re-review reads the saved predictions, including tool observations. It requires a matching prediction for every selected case and works after the original OTLP file is moved. To adapt this to another task, implement its evidence checks and scoring rule in the custom adapter.
+Re-scoring uses saved predictions and tool results, so the original OTLP file can be moved. If a case lacks a matching prediction or a tool result cannot be traced to its call, import the complete original recordings again.

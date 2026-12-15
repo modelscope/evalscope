@@ -202,9 +202,7 @@ evalscope perf \
 
 ### 自定义请求体
 
-用 `--query-template` 直接定义完整的请求体 JSON，其中 `%m` 和 `%p` 会被替换为模型名称和 prompt：
-
-使用 `--api openai` 时，模板中最后一条包含 `%p` 的消息会套用到数据集的每条 user 消息上（包括 `--multi-turn` 的后续轮次），其余模板消息只发送一次。若模板消息中没有 `%p`，则用数据集消息替换模板的 `messages`。
+如果线上请求包含固定的系统提示词，可以用 `--query-template` 在压测时保留它。`%m` 会替换成模型名，`%p` 会替换成数据集里的用户输入。下面的例子要求模型简短作答，并为每个问题加上“问题：”前缀。
 
 ```bash
 evalscope perf \
@@ -218,30 +216,39 @@ evalscope perf \
   --max-prompt-length 128000 \
   --min-prompt-length 128 \
   --api openai \
-  --query-template '{"model": "%m", "messages": [{"role": "user","content": "%p"}], "stream": true, "skip_special_tokens": false, "stop": ["<|im_end|>"], "temperature": 0.7, "max_tokens": 1024}' \
+  --query-template '{"model": "%m", "messages": [{"role":"system","content":"请简短作答。"},{"role":"user","content":"问题：%p"}], "stream": true, "skip_special_tokens": false, "stop": ["<|im_end|>"], "temperature": 0.7, "max_tokens": 1024}' \
   --dataset openqa
 ```
 
-模板较长时，可写入本地 JSON 文件后用 `@` 前缀引用：
+使用 `--api openai` 时，最后一条含 `%p` 的模板消息会应用到每条用户消息。其他模板消息在每个请求中各保留一份。假设开启 `--multi-turn`，第一轮问“法国的首都在哪？”，第二轮问“那里有什么景点？”，第二次请求的 `messages` 如下。
+
+```json
+[
+  {"role": "system", "content": "请简短作答。"},
+  {"role": "user", "content": "问题：法国的首都在哪？"},
+  {"role": "assistant", "content": "巴黎。"},
+  {"role": "user", "content": "问题：那里有什么景点？"}
+]
+```
+
+如果模板的 `messages` 中没有 `%p`，数据集消息会替换整个 `messages` 数组，模板里的系统提示词也会被替换。
+
+也可以把上面的请求模板保存为 `template.json`，通过 `@` 引用。
 
 ```{code-block} json
 :caption: template.json
 
 {
-   "model":"%m",
-   "messages":[
-      {
-         "role":"user",
-         "content":"%p"
-      }
-   ],
-   "stream":true,
-   "skip_special_tokens":false,
-   "stop":[
-      "<|im_end|>"
-   ],
-   "temperature":0.7,
-   "max_tokens":1024
+  "model": "%m",
+  "messages": [
+    {"role": "system", "content": "请简短作答。"},
+    {"role": "user", "content": "问题：%p"}
+  ],
+  "stream": true,
+  "skip_special_tokens": false,
+  "stop": ["<|im_end|>"],
+  "temperature": 0.7,
+  "max_tokens": 1024
 }
 ```
 

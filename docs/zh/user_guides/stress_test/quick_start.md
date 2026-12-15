@@ -1,15 +1,16 @@
 # 快速开始
-下面是使用EvalScope进行模型推理性能压测的快速指南。支持OpenAI API格式模型服务以及多种数据集格式，方便用户进行性能评测。
+
+用 `evalscope perf` 比较同一模型在不同并发数下的响应速度和吞吐量。先确认请求成功率，再看用户要等多久才能收到首个 token，以及服务每秒能输出多少 token。
 
 ## 环境准备
 
-EvalScope支持在Python环境中使用，用户可以通过pip安装或源码安装EvalScope。以下是两种安装方式的示例：
+选择一种方式安装 EvalScope 和压测依赖。
 
 ::::{tab-set}
 :::{tab-item} pip安装
 ```shell
 # 安装额外依赖
-pip install evalscope[perf] -U
+pip install -U 'evalscope[perf]'
 ```
 :::
 
@@ -23,9 +24,10 @@ pip install -e '.[perf]'
 ::::
 
 ## 基本使用
-可以使用以下两种方式(命令行/Python脚本)启动模型推理性能压测工具：
 
-下面展示了用vLLM框架在A100上进行Qwen2.5-0.5B-Instruct模型的压测示例，固定输入1024 token，输出1024 token。用户可以根据自己的需求修改参数。
+示例使用在 A100 上通过 vLLM 部署的 Qwen2.5-0.5B-Instruct，输入和输出各设为 1,024 个 token。请先启动兼容 OpenAI 的模型服务，将 `url`、`model` 和 `tokenizer_path` 换成实际配置。若服务需要认证，请按[参数说明](./parameters.md)设置 API 密钥。
+
+下面的命令和 Python 脚本任选一种。示例依次测试 5 个并发数，共发送 730 个请求。首次检查连通性时，可先用 `--parallel 1 --number 2`，或在 Python 中设置 `parallel=[1], number=[2]`。
 
 ::::{tab-set}
 :::{tab-item} 命令行启动
@@ -104,9 +106,9 @@ results = run_perf_benchmark(task_cfg)
 - 下表中的各项指标解释请参考后续的”指标说明”部分，结果会保存在`outputs/<timestamp>/<model>/benchmark.log`。
 ```
 
-此外，每个并发数的测试结果会单独输出，包含了每个并发数下的请求数量、成功请求数量、失败请求数量、平均延迟时间、平均每token延迟时间等指标。
+每个并发数还有一份单独的结果。下面这轮的并发数为 200，400 个请求全部成功，用时 38.31 秒。**Test Duration (s)** 表示从第一个请求开始到最后一个请求结束的实际耗时。即使设置了 `--duration`，到时也只会停止调度新请求，已发出的请求仍需完成，因此实际耗时可能更长。
 
-Performance 面板的汇总表和 HTML 报告还会显示每个 run 的 **Test Duration (s)**，直接使用 `benchmark_summary.json` 中记录的值。它表示该轮测量的墙钟时间区间，而不是请求延迟之和，也不是 `--duration` 配置的请求发送时限。部分 run 缺少有效耗时时，对应单元格显示 `—`；全部未记录时不展示该列。
+在 Performance 面板和 HTML 报告中也能按轮比较耗时。缺少记录的轮次显示 `—`，全部缺失时隐藏该列。
 
 ```text
 Benchmarking summary:
@@ -160,8 +162,8 @@ Percentile results:
 | 请求吞吐量 | Req Throughput (req/s) | 每秒钟成功处理的平均请求数 | 成功请求数 / 测试总时长 |
 | 平均延迟 | Avg Latency (s) | 从发送请求到接收完整响应的平均时间 | 总延迟时间 / 成功请求数 |
 | 平均首token时间 | TTFT (ms) | 从发送请求到接收到第一个响应标记的平均时间 | 总首chunk延迟 / 成功请求数 |
-| 平均每输出token时间 | TPOT (ms) | 生成每个输出标记所需的平均时间（不包含首token） | 总每输出token时间 / 成功请求数 |
-| 平均输出token间时延 | ITL (ms) | 生成每个输出token之间的平均间隔时间 | 总输出token间时延 / 成功请求数 |
+| 平均每个输出 token 的耗时 | TPOT (ms) | 首个 token 之后，平均生成一个 token 需要多久 | 对有解码阶段的流式请求，取各请求 TPOT 的平均值 |
+| 平均输出间隔 | ITL (ms) | 流式响应中相邻输出块的平均到达间隔，一个块可能包含多个 token | 所有输出间隔之和 / 间隔数量 |
 | 稳态输出token间时延 | Steady ITL (ms) | 仅在设置 `--enable-pd-metrics` 时输出；排除每个请求第一个输出chunk间隔后的平均输出间隔 | 第一个输出间隔之后的总输出chunk间隔 / post-handoff间隔数量 |
 | PD交接延迟 | PD Handoff Latency (ms) | 仅在设置 `--enable-pd-metrics` 时输出；首个流式输出chunk之后的第一个输出间隔，可作为PD分离场景下P-D交接延迟的近似指标 | 第一个输出chunk间隔 |
 | PD交接额外开销 | PD Handoff Overhead (ms) | 仅在设置 `--enable-pd-metrics` 时输出；扣除稳定decode阶段间隔后的近似P-D交接额外开销 | max(0, 第一个输出chunk间隔 - 后续输出chunk间隔中位数) |
@@ -169,7 +171,7 @@ Percentile results:
 | 平均输出token数 | Avg Output Tokens | 每个请求的平均输出标记数 | 总输出token数 / 成功请求数 |
 | 输出吞吐量 | Output Throughput (tok/s) | 每秒钟输出的平均token数 | 总输出token数 / 测试总时长 |
 | 总吞吐量 | Total Throughput (tok/s) | 每秒钟处理的平均token数（输入+输出） | (总输入token数 + 总输出token数) / 测试总时长 |
-| 解码速率 | Decode toks/s | 每秒解码输出的token数（不含首token） | 1000 / TPOT |
+| 解码速率 | Decode (tok/s) | 汇总表和对比表按平均 TPOT 换算。例如平均 TPOT 为 20 ms，解码速率为 50 tok/s | 1000 / 平均 TPOT（ms） |
 
 #### 多轮对话指标
 
@@ -193,13 +195,13 @@ Percentile results:
 
 #### 百分位指标 (Percentile)
 
-> 以单个请求为单位进行统计，数据被分为100个相等部分，第n百分位表示n%的数据点在此值之下。
+> 以延迟为例，P99 表示约 99% 的请求在这个时间内完成。ITL 则统计相邻输出块之间的间隔，一个请求可以贡献多个间隔。
 
 | 指标 | 英文名称 | 解释 |
 |------|----------|------|
-| 端到端延迟时间 | Latency (s) | 从发送请求到接收完整响应的时间（以秒为单位）：TTFT + TPOT * Output tokens |
+| 端到端延迟时间 | Latency (s) | 从发送请求到收完响应的时间。若 TTFT 和 TPOT 均以毫秒计，单次流式请求的延迟（秒）为 `(TTFT + TPOT × (输出 token 数 − 1)) / 1000`。 |
 | 首次生成token时间 | TTFT (ms) | 从发送请求到生成第一个token的时间（以毫秒为单位），评估首包延时 |
-| 输出token间时延 | ITL (ms) | 生成每个输出token间隔时间（以毫秒为单位），评估输出是否平稳 |
+| 输出间隔 | ITL (ms) | 汇总流式请求中相邻输出块的间隔，再计算分位数。P99 较大时，部分输出可能有较长停顿。 |
 | 稳态输出token间时延 | Steady ITL (ms) | 可选 `--enable-pd-metrics` 指标，排除每个请求的第一个输出chunk间隔，只统计后续输出chunk间隔的分位数 |
 | PD交接延迟 | PD Handoff Latency (ms) | 可选 `--enable-pd-metrics` 指标，使用第一个输出chunk间隔近似衡量P-D交接延迟 |
 | PD交接额外开销 | PD Handoff Overhead (ms) | 可选 `--enable-pd-metrics` 指标，用第一个输出chunk间隔减去后续输出chunk间隔中位数，负值按0处理 |
@@ -208,7 +210,7 @@ Percentile results:
 | 输出token数 | Output tokens | 响应中生成的token数量 |
 | 输出吞吐量 | Output (tok/s) | 每秒输出的token数量：输出tokens / 端到端延时 |
 | 总吞吐量 | Total (tok/s) | 每秒处理的token数量：(输入tokens + 输出tokens) / 端到端延时 |
-| 解码吞吐量 | Decode (tok/s) | 每秒解码输出的token数量，按单个请求取 1 / TPOT 计算；汇总表与对比表中展示的是基于平均 TPOT 的解码速度。 |
+| 解码速率 | Decode (tok/s) | 每个请求按 `1000 / TPOT（毫秒）` 换算为每秒解码的 token 数，再对这些速率计算分位数。 |
 
 #### Per-Trace 与 Workload Throughput 指标
 
