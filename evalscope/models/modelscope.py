@@ -4,7 +4,7 @@ import copy
 import functools
 import time
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from logging import getLogger
 from queue import Empty, Queue
 from threading import Thread
@@ -187,6 +187,10 @@ class ModelScopeAPI(ModelAPI):
 
         kwargs['return_dict_in_generate'] = True
         generator = functools.partial(self.model.generate, **kwargs)
+        generation_config = kwargs.get('generation_config')
+        if generation_config is None:
+            generation_config = getattr(self.model, 'generation_config', None)
+        eos_token_id = kwargs.get('eos_token_id', getattr(generation_config, 'eos_token_id', None))
 
         # prepare decoder
         decoder = functools.partial(
@@ -202,6 +206,7 @@ class ModelScopeAPI(ModelAPI):
                 device=self.model.device,
                 tokenizer=tokenizer,
                 generator=generator,
+                eos_token_id=eos_token_id,
                 decoder=decoder,
                 batch_size=config.batch_size or self.max_connections(),
             )
@@ -211,7 +216,7 @@ class ModelScopeAPI(ModelAPI):
         for response in responses:
             # gather logprobs
             final_logprobs = None
-            if config.logprobs is not None:
+            if config.logprobs:
                 final_logprobs = extract_logprobs(
                     response=response,
                     top=config.top_logprobs,
@@ -376,6 +381,7 @@ class Decoder(Protocol):
 
 @dataclass
 class GenerateInput:
+    eos_token_id: Optional[Union[int, List[int]]] = field(default=None, kw_only=True)
     input: str
     device: str
     tokenizer: Tokenizer
@@ -393,6 +399,7 @@ class GenerateOutput:
     logprobs: Optional[torch.Tensor]
     time: float
     stop_reason: Optional[str] = None
+    token_ids: Optional[torch.Tensor] = None
 
 
 @dataclass
@@ -447,7 +454,6 @@ def process_batches() -> None:
             tokenizer = first_input.tokenizer
             generator = first_input.generator
             decoder = first_input.decoder
-            num_return_sequences = generator.keywords.get('num_return_sequences', 1)
             max_new_tokens = generator.keywords.get('max_new_tokens', None)
             # In case some callers use max_length, honor it as a fallback:
             max_length = generator.keywords.get('max_length', None)
@@ -456,6 +462,7 @@ def process_batches() -> None:
             tokenized_inputs = tokenizer([item[0].input for item in inputs])
             input_ids = tokenized_inputs['input_ids']
             attention_mask = tokenized_inputs['attention_mask']
+            prompt_token_counts = attention_mask.sum(dim=-1).tolist()
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
 
@@ -468,6 +475,15 @@ def process_batches() -> None:
                 generate_ids = generation_outputs.sequences
                 logits = generation_outputs.logits
 
+            # Checkpoints can set num_return_sequences through the generation config.
+            prompt_count = input_ids.size(0)
+            num_return_sequences, remainder = divmod(generate_ids.size(0), prompt_count)
+            if not num_return_sequences or remainder:
+                raise ValueError(
+                    f'Expected an equal number of completions for each of {prompt_count} prompts, '
+                    f'but the checkpoint returned {generate_ids.size(0)} sequences.'
+                )
+
             # get logprobs from logits
             logprobs = None
             if logits is not None:
@@ -475,7 +491,9 @@ def process_batches() -> None:
                 logprobs = torch.nn.functional.log_softmax(stacked_logits, dim=-1)
 
             # decode
-            generated_tokens = generate_ids[:, input_ids.size(dim=1) :]
+            prompt_width = input_ids.size(dim=1)
+            generated_tokens = generate_ids[:, prompt_width:]
+            output_lengths = _generated_sequence_lengths(generated_tokens, first_input.eos_token_id)
             if logprobs is not None:
                 assert logprobs.shape[1] == generated_tokens.shape[1]
             outputs = decoder(sequences=generated_tokens)
@@ -492,8 +510,8 @@ def process_batches() -> None:
                     output_index = input_index * num_return_sequences + choice_index
                     # handle out of
                     output = outputs[output_index]
-                    output_tokens = generate_ids[output_index].shape[-1] - input_tokens
-                    logprobs_tensor = logprobs[output_index] if logprobs is not None else None
+                    output_tokens = output_lengths[output_index]
+                    logprobs_tensor = logprobs[output_index, :output_tokens] if logprobs is not None else None
 
                     # Determine stop reason:
                     # 1) If the configured token limit was reached, treat as max_tokens.
@@ -510,16 +528,20 @@ def process_batches() -> None:
                     else:
                         finish_reason = 'stop'  # covers EOS or stop string criteria
 
-                    # create the output
+                    # Report the unpadded prompt length independently of the stopping limit.
+                    prompt_tokens = prompt_token_counts[input_index]
                     choices.append(
                         GenerateOutput(
                             output=output,
-                            input_tokens=input_tokens,
+                            input_tokens=prompt_tokens,
                             output_tokens=output_tokens,
-                            total_tokens=input_tokens + output_tokens,
+                            total_tokens=prompt_tokens + output_tokens,
                             logprobs=logprobs_tensor,
                             time=total_time,
                             stop_reason=finish_reason,
+                            token_ids=generated_tokens[output_index, :output_tokens]
+                            if logprobs_tensor is not None
+                            else None,
                         )
                     )
 
@@ -534,16 +556,31 @@ def process_batches() -> None:
                 future.set_exception(ex)
 
 
+def _generated_sequence_lengths(
+    generated_tokens: torch.Tensor, eos_token_id: Optional[Union[int, List[int]]]
+) -> List[int]:
+    """Count through the first generated EOS token, including EOS in usage."""
+    width = generated_tokens.size(1)
+    if width == 0 or eos_token_id is None:
+        return [width] * generated_tokens.size(0)
+    eos = torch.as_tensor(eos_token_id, device=generated_tokens.device).reshape(-1)
+    final_tokens = generated_tokens.unsqueeze(-1).eq(eos).any(dim=-1)
+    first_eos = final_tokens.to(torch.int32).argmax(dim=1) + 1
+    return torch.where(final_tokens.any(dim=1), first_eos, width).tolist()
+
+
 def extract_logprobs(
     response: GenerateOutput,
     top: Optional[int],
     tokenizer,
 ) -> List[Logprob]:
-    assert response.logprobs is not None
-    k = top or 1
+    assert response.logprobs is not None and response.token_ids is not None
+    k = top if top is not None else 1
     topk_values, topk_inds = response.logprobs.topk(k=k, dim=-1)
     final_logprobs = []
-    for toks, vals in zip(topk_inds, topk_values):
+    for token_id, logprobs, toks, vals in zip(response.token_ids, response.logprobs, topk_inds, topk_values):
+        sampled_id = token_id.item()
+        sampled_token = tokenizer.convert_ids_to_tokens(sampled_id)
         top_logprobs: List[TopLogprob] = []
         for tok, val in zip(toks, vals):
             # TODO: you get byte artifacts converting single ids to tokens like this...
@@ -558,9 +595,9 @@ def extract_logprobs(
             )
         final_logprobs.append(
             Logprob(
-                token=top_logprobs[0].token,
-                logprob=top_logprobs[0].logprob,
-                bytes=top_logprobs[0].bytes,
+                token=sampled_token,
+                logprob=logprobs[sampled_id].item(),
+                bytes=list(map(ord, sampled_token)),
                 top_logprobs=top_logprobs,
             )
         )
