@@ -7,7 +7,7 @@ from evalscope.perf.arguments import Arguments
 from evalscope.perf.main import run_multi_benchmark
 from evalscope.perf.utils.perf_constants import Metrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RunData
-from evalscope.perf.utils.report.summary import build_summary_table
+from evalscope.perf.utils.report.summary import build_recommendations, build_summary_table, format_summary_rows
 
 
 class TestPerfDashboardSweeps(unittest.TestCase):
@@ -80,9 +80,9 @@ class TestPerfDashboardSweeps(unittest.TestCase):
             results = run_multi_benchmark(args, output_path=tmp)
         self.assertEqual(set(results), {'rate_2.0_number_1_prompt_0_64', 'rate_2.0_number_1_prompt_0_128'})
 
-    def test_summary_table_includes_prompt_length_and_duration_for_sweeps(self):
+    def _prompt_runs(self) -> list[RunData]:
         runs = []
-        for parallel, prompt_len, duration in [(1, 1024, 12.5), (4, 4096, 28.0)]:
+        for parallel, prompt_len, duration in [(1, 1024, 12.5), (1, 4096, 28.0)]:
             summary = BenchmarkSummary.from_dict({
                 Metrics.TIME_TAKEN_FOR_TESTS: duration,
                 Metrics.NUMBER_OF_CONCURRENCY: parallel,
@@ -90,7 +90,7 @@ class TestPerfDashboardSweeps(unittest.TestCase):
                 Metrics.TOTAL_REQUESTS: 10,
                 Metrics.SUCCEED_REQUESTS: 10,
                 Metrics.REQUEST_THROUGHPUT: 2.0,
-                Metrics.AVERAGE_LATENCY: 0.5,
+                Metrics.AVERAGE_LATENCY: 0.1 if prompt_len == 1024 else 0.5,
             })
             runs.append(
                 RunData(
@@ -104,7 +104,31 @@ class TestPerfDashboardSweeps(unittest.TestCase):
                 )
             )
 
+        return runs
+
+    def test_mixed_ranges_do_not_imply_a_load_trend(self):
+        runs = self._prompt_runs()
+        for order in (runs, runs[::-1]):
+            self.assertEqual(build_recommendations(order), [])
+
+    def test_same_range_keeps_load_recommendations(self):
+        first, second = self._prompt_runs()
+        second.parallel = 4
+        second.dir_name = 'parallel_4_number_10_prompt_1024'
+        second.args = first.args
+        self.assertTrue(build_recommendations([first, second]))
+
+    def test_missing_archived_prompt_lengths(self):
+        runs = self._prompt_runs()
+        runs[0].args = {}
         columns, rows = build_summary_table(runs, is_embedding_flag=False)
+        formatted = format_summary_rows(columns, rows)
+        for i, column in enumerate(columns):
+            if column['key'] in ('min_prompt_length', 'max_prompt_length'):
+                self.assertEqual([row[i] for row in formatted], ['—', '4096'])
+
+    def test_summary_table_includes_prompt_length_and_duration_for_sweeps(self):
+        columns, rows = build_summary_table(self._prompt_runs(), is_embedding_flag=False)
         keys = [c['key'] for c in columns]
         self.assertIn('concurrency', keys)
         self.assertIn('min_prompt_length', keys)

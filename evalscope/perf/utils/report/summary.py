@@ -322,7 +322,9 @@ def format_summary_rows(columns: list, rows: list) -> List[List[str]]:
         for column in columns:
             key = column['key']
             value = row['values'][key]
-            if key in ('concurrency', 'request_rate') and value == -1:
+            if key in ('min_prompt_length', 'max_prompt_length') and value is None:
+                formatted_row.append('—')
+            elif key in ('concurrency', 'request_rate') and value == -1:
                 formatted_row.append('INF')
             elif key in ('concurrency', 'min_prompt_length', 'max_prompt_length'):
                 formatted_row.append(str(int(value)))
@@ -359,9 +361,14 @@ def build_best_config(runs: list) -> OrderedDict:
     return best
 
 
+def has_mixed_prompt_lengths(runs: list) -> bool:
+    """Load trends require a single prompt range across the sweep."""
+    return len({run.dir_name.partition('_prompt_')[2] for run in runs}) > 1
+
+
 def build_recommendations(runs: list) -> List[str]:
     """Generate human-readable performance recommendations."""
-    if not runs:
+    if not runs or has_mixed_prompt_lengths(runs):
         return []
 
     recs: List[str] = []

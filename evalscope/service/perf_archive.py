@@ -29,6 +29,7 @@ from evalscope.perf.utils.report.summary import (
     build_recommendations,
     build_run_config,
     build_summary_table,
+    has_mixed_prompt_lengths,
     is_embedding,
 )
 from evalscope.utils.logger import get_logger
@@ -375,6 +376,7 @@ def build_run_detail(root: str, rel_path: str) -> dict:
         'total_requests': sum(run.summary.total_requests for run in runs),
         'best_config': dict(build_best_config(runs)),
         'recommendations': build_recommendations(runs),
+        'mixed_prompt_lengths': has_mixed_prompt_lengths(runs),
         'num_runs': len(runs),
         'is_embedding': is_emb,
         'has_html': os.path.isfile(os.path.join(run_dir, 'perf_report.html')),
@@ -517,6 +519,8 @@ def render_chart(root: str, rel_path: str, chart_type: str, run_name: Optional[s
         raise PerfArchiveError('Token-generation timings are not applicable to input-only APIs', 404)
 
     if chart_type in SWEEP_CHARTS:
+        if has_mixed_prompt_lengths(runs):
+            raise PerfArchiveError('Load trends require a single prompt range', 400)
         builder_name, needs_emb = SWEEP_CHARTS[chart_type]
         builder = getattr(perf_charts, builder_name)
         div = builder(runs, input_only, theme=theme) if needs_emb else builder(runs, theme=theme)
@@ -603,6 +607,8 @@ def render_compare_chart(
                 raise PerfArchiveError(f'No perf runs found under: {rel}', 404)
             continue
         first_args = runs[0].args or {}
+        if x_axis == 'workload' and has_mixed_prompt_lengths(runs):
+            raise PerfArchiveError(f'Load trends require a single prompt range: {rel}', 400)
         input_modes.add(Metrics.is_input_only(first_args.get('api', '')))
         model = first_args.get('model', first_args.get('model_id', rel))
         identity = _build_identity_metadata(first_args)

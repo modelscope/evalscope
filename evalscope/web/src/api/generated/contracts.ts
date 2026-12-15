@@ -718,6 +718,7 @@ export interface PerfDetailResponse {
   generated_at: string;
   has_html: boolean;
   is_embedding: boolean;
+  mixed_prompt_lengths?: boolean;
   model: string;
   num_runs: number;
   path: string;
