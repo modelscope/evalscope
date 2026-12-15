@@ -248,32 +248,106 @@ class OpenaiPlugin(DefaultApiPlugin):
             last_response_js = responses[-1]
             usage = last_response_js.get('usage') if isinstance(last_response_js, dict) else None
             if isinstance(usage, dict) and ('prompt_tokens' in usage or 'completion_tokens' in usage):
-                # Use .get() with safe defaults so a missing or null
-                # `completion_tokens` does not erase a valid `prompt_tokens`,
-                # and vice versa. Some OpenAI-compatible endpoints (e.g.
-                # Vertex AI's Gemini 2.5 reasoning mode) omit
-                # `completion_tokens` from the usage block when `max_tokens`
-                # is reached with only reasoning tokens emitted and no
-                # surface text. Bracket access used to raise KeyError, which
-                # the broad except caught and turned into (0, 0), silently
-                # discarding the valid `prompt_tokens`.
-                input_tokens = usage.get('prompt_tokens') or 0
-                output_tokens = usage.get('completion_tokens') or 0
-                return input_tokens, output_tokens
+                # Some OpenAI-compatible endpoints (e.g. Vertex AI's Gemini 2.5
+                # reasoning mode) omit `completion_tokens` (or set it to null)
+                # when `max_tokens` is reached with only reasoning tokens emitted.
+                # Derive any missing count from `total_tokens` or
+                # `completion_tokens_details.reasoning_tokens`, falling back to
+                # content counting when a tokenizer is configured.
+                input_tokens = usage.get('prompt_tokens')
+                output_tokens = usage.get('completion_tokens')
+                total_tokens = usage.get('total_tokens')
+
+                def _is_non_negative_int(value: Any) -> bool:
+                    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+                if output_tokens is None:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(input_tokens)
+                        and (total_tokens >= input_tokens)
+                    ):
+                        output_tokens = total_tokens - input_tokens
+                    elif not self._has_visible_text(responses):
+                        details = usage.get('completion_tokens_details')
+                        reasoning_tokens = details.get('reasoning_tokens') if isinstance(details, dict) else None
+                        if _is_non_negative_int(reasoning_tokens):
+                            output_tokens = reasoning_tokens
+
+                if input_tokens is None:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(output_tokens)
+                        and (total_tokens >= output_tokens)
+                    ):
+                        input_tokens = total_tokens - output_tokens
+
+                if input_tokens is None and self.tokenizer is not None and request is not None:
+                    try:
+                        input_tokens = self._count_input_tokens(request)
+                    except Exception as e:
+                        logger.warning(f'Failed to count input tokens from request for partial usage: {e}')
+
+                if output_tokens is None and self.tokenizer is not None:
+                    try:
+                        delta_contents = self._collect_delta_contents(responses)
+                        output_tokens = sum(
+                            self._count_output_tokens(''.join(choice_contents))
+                            for choice_contents in delta_contents.values()
+                        )
+                    except Exception as e:
+                        logger.warning(f'Failed to count output tokens from content for partial usage: {e}')
+
+                if input_tokens is None or output_tokens is None:
+                    missing = [
+                        name
+                        for name, value in (('prompt_tokens', input_tokens), ('completion_tokens', output_tokens))
+                        if value is None
+                    ]
+                    logger.warning(
+                        f'Partial usage block is missing {", ".join(missing)} and could not be derived '
+                        f'or counted; defaulting missing count(s) to 0 (TPOT/output throughput metrics '
+                        f'may be omitted or understated). Configure --tokenizer-path to count tokens from content.'
+                    )
+
+                return input_tokens or 0, output_tokens or 0
         except Exception as e:
             logger.error(f'Failed to parse usage from response: {e}. Response: {responses}')
             return 0, 0
 
         # no usage information in the response, parse the response to get the tokens
+        delta_contents = self._collect_delta_contents(responses)
+        input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
+        return input_tokens, output_tokens
+
+    @staticmethod
+    def _has_visible_text(responses: List[Dict]) -> bool:
+        """Return True if any response choice carries visible non-reasoning text."""
+        for response in responses:
+            if not isinstance(response, dict):
+                continue
+            choices = response.get('choices')
+            if not isinstance(choices, list):
+                continue
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    continue
+                if isinstance(choice.get('text'), str) and choice['text']:
+                    return True
+                for key in ('delta', 'message'):
+                    payload = choice.get(key)
+                    if isinstance(payload, dict) and isinstance(payload.get('content'), str) and payload['content']:
+                        return True
+        return False
+
+    def _collect_delta_contents(self, responses: List[Dict]) -> Dict[int, List[str]]:
         delta_contents = defaultdict(list)
         for response in responses:
             if 'object' in response:
                 self.__process_response_object(response, delta_contents)
             else:
                 self.__process_no_object(response, delta_contents)
-
-        input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
-        return input_tokens, output_tokens
+        return delta_contents
 
     def __process_response_object(self, response, delta_contents):
         if not response.get('choices'):
