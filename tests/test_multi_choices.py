@@ -604,6 +604,9 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'ANSWER: $b$',
         'ANSWER: \\(\\text{b}\\)',
         'reasoning\nANSWER: b\n\nI hope this helps.',
+        'ANSWER: b is correct',
+        'ANSWER: b because it fits',
+        'ANSWER: b and no others',
         'ANSWER: b, not c',
         'b',
         ' b ',
@@ -718,3 +721,5 @@ def test_parse_answers_rejects_lowercase_abbreviations() -> None:
         assert parse_answers(five_choices, multiple_correct=False, completion=completion) == set(), completion
         assert parse_answers(five_choices, multiple_correct=True, completion=completion) == set(), completion
     assert parse_single_choice('ANSWER: e.g. B', {'A', 'B', 'C', 'D', 'E'}) is None
+    assert parse_single_choice('ANSWER: b is correct', {'A', 'B', 'C', 'D'}) == 'B'
+    assert parse_single_choice('ANSWER: i think it is B', {chr(ord('A') + i) for i in range(10)}) is None
