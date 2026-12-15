@@ -1,6 +1,6 @@
 # 文生图评测
 
-EvalScope框架支持多种文生图模型的评测，包括Stable Diffusion、Flux等。用户可以通过EvalScope框架对这些模型进行评测，获取模型在不同任务上的性能指标。
+文生图评测可以检查图片是否符合提示词、文字是否准确以及图像是否符合人类偏好。可连接生成服务或在本地生成图片，也可以[直接给已有图片评分](#score-existing-t2i)。
 
 ## 支持的评测数据集
 
@@ -46,7 +46,7 @@ EvalScope框架支持多种评测指标，用户可以根据需求选择合适�
 用户可以通过以下命令安装相关依赖：
 
 ```bash
-pip install evalscope[aigc] -U
+pip install -U 'evalscope[aigc,service]'
 ```
 
 ## OpenAI 兼容的图像生成服务
@@ -66,7 +66,7 @@ task_cfg = TaskConfig(
     api_url='http://localhost:8895/v1',
     api_key='EMPTY',
     datasets=['tifa160'],
-    limit=5,
+    limit=1,
     generation_config={
         'height': 1024,
         'width': 1024,
@@ -160,9 +160,8 @@ CVTG 将两个子集的所有参考词合并计分。LongText-Bench 在英文内
 
 ## 本地模型评测
 
-用户可以通过以下命令配置文生图模型的评测任务。
+以下示例在本地运行 Stable Diffusion XL，只取 `tifa160` 的一条提示词。请先准备支持半精度推理的 GPU。首次运行需要下载生成模型和默认评分模型 PickScore。
 
-下面展示使用modelscope的Stable Diffusion XL模型在`tifa160`上使用默认指标进行评测的示例代码：
 ```python
 from evalscope import TaskConfig, run_task
 from evalscope.constants import ModelTask, EvalType
@@ -175,15 +174,10 @@ task_cfg = TaskConfig(
         'pipeline_cls': 'DiffusionPipeline',
         'use_safetensors': True,
         'variant': 'fp16',
-        'torch_dtype': 'torch.float16',
+        'torch_dtype': 'float16',
     },
-    datasets=[
-        'tifa160',
-        'genai_bench',
-        'evalmuse',
-        'hpdv2',
-    ],
-    limit=5,
+    datasets=['tifa160'],
+    limit=1,
     generation_config={
         'height': 1024,
         'width': 1024,
@@ -213,55 +207,16 @@ run_task(task_cfg=task_cfg)
 
 ### 输出结果
 
-评测完成后，EvalScope将输出评测结果，包括模型ID、数据集、指标、子集、数量和得分等信息。以下是输出结果的示例：
+在 `outputs/<时间戳>/predictions/` 核对图片与提示词，在 `reports/` 查看 TIFA-160 的 PickScore 和有效样本数。单张图片只能帮你检查流程。比较两个模型时，固定提示词、生成参数和评分模型，在相同样本上比较平均得分。
 
-
-```text
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| Model                        | Dataset     | Metric                       | Subset           |   Num |   Score | Cat.0   |
-+==============================+=============+==============================+==================+=======+=========+=========+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:overall_score | EvalMuse         |     5 |  3.3148 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:activity      | EvalMuse         |     2 |  0.4592 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:attribute     | EvalMuse         |    11 |  0.8411 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:location      | EvalMuse         |     2 |  0.8763 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:object        | EvalMuse         |    14 |  0.705  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:material      | EvalMuse         |     4 |  0.7717 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:food          | EvalMuse         |     1 |  0.611  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:color         | EvalMuse         |     1 |  0.784  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:human         | EvalMuse         |     2 |  0.2692 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:spatial       | EvalMuse         |     1 |  0.1345 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | genai_bench | VQAScore                     | GenAI-Bench-1600 |     5 |  0.9169 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | genai_bench | VQAScore_basic               | GenAI-Bench-1600 |     5 |  0.9169 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | hpdv2       | HPSv2.1Score                 | HPDv2            |     5 |  0.3268 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | hpdv2       | HPSv2.1Score_Animation       | HPDv2            |     5 |  0.3268 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | tifa160     | PickScore                    | TIFA-160         |     5 |  0.2261 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+ 
-```
-
+(score-existing-t2i)=
 ## 自定义评测
 
-当前文生图模型的开发流程日益复杂，部分开发者需依赖ComfyUI等可视化工作流工具进行多模块组合生成，或通过API接口调用云端模型服务（如Stable Diffusion WebUI、商业API平台）。针对这类场景，EvalScope支持“无模型介入”的评测模式 ，仅需用户提供生成图片的prompt文本列表 与对应图像存储路径 ，即可直接启动评测流程，无需本地下载模型权重或执行推理计算。
-
-用户可以通过以下命令配置自定义prompts来进行评测任务。
-
+已有图片时，可以跳过生成模型，直接读取文件。评分仍可能下载模型权重并占用显存。先选择一个指标，再根据上面的指标说明决定是否增加其他评分项。
 
 ### 自定义数据集评测
 
-提供如下格式的jsonl文件：
+将提示词和对应图片保存为 `my_images.jsonl`。把 `image_path` 替换为本机可读的绝对路径。
 
 ```json
 {"id": 1, "prompt": "A beautiful sunset over the mountains", "image_path": "/path/to/generated/image1.jpg"}
@@ -285,14 +240,7 @@ run_task(task_cfg=task_cfg)
 
 #### 配置评测任务
 
-下面展示了使用自定义评测数据集的示例代码，展示了所有指标的使用：
-
-```{note}
-- 使用自定义评测任务不需要传递`model`参数，`model_id`用来指定模型名称。只需配置对应模型生成的`image_path`即可。
-- 指标计算模型会在任务初始化时全部加载，可能会导致内存显存较大，请求根据实际情况调整需要计算的指标或分多个任务进行计算。
-```
-
-运行如下代码：
+`model_id` 用于标记这批图片的来源。示例只计算 PickScore；如果有参考图，可将 `metric_list` 改成 `['ssim', 'psnr']`，并为每条记录补全参考图路径。
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -307,21 +255,8 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_t2i': {
-            'metric_list': [
-                'PickScore',
-                'CLIPScore',
-                'HPSv2Score',
-                'BLIPv2Score',
-                'ImageRewardScore',
-                'VQAScore',
-                'FGA_BLIP2Score',
-                'MPS',
-                # 全参考指标（需要在JSONL中提供 reference_image_path）：
-                # 'ssim',
-                # 'psnr',
-                # 'lpips',  # 需要安装 evalscope[aigc]
-                ],
-            'dataset_id': 'custom_eval/multimodal/t2i/example.jsonl',
+            'metric_list': ['PickScore'],
+            'dataset_id': 'my_images.jsonl',
         }
     }
 )
@@ -331,35 +266,11 @@ run_task(task_cfg=task_cfg)
 
 #### 输出结果
 
-输出结果如下：
-
-```text
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| Model       | Dataset     | Metric           | Subset   |   Num |   Score | Cat.0   |
-+=============+=============+==================+==========+=======+=========+=========+
-| dummy-model | general_t2i | PickScore        | example  |    10 |  0.2071 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | CLIPScore        | example  |    10 |  0.1996 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | HPSv2Score       | example  |    10 |  0.2626 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | HPSv2.1Score     | example  |    10 |  0.238  | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | BLIPv2Score      | example  |    10 |  0.2374 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | ImageRewardScore | example  |    10 | -0.238  | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | VQAScore         | example  |    10 |  0.6072 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | FGA_BLIP2Score   | example  |    10 |  2.6918 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | MPS              | example  |    10 |  4.8749 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+ 
-```
+若使用上述两行数据，请确认 `general_t2i` 的报告有两条有效样本，并核对逐条评分中的图片路径。
 
 ### 自定义benchmark评测
 
-如果想用自定义的模型来进行benchmark评测，可从modelscope[下载](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/files)对应benchmark的jsonl文件，例如`eval_muse_format.jsonl`，将模型生成的图像路径替换为对应的`image_path`，如下所示：
+要用自己的图片评测 EvalMuse，请从 [ModelScope](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/files) 下载 `eval_muse_format.jsonl`。保留每条记录的 `id`、`prompt` 和 `tags`，将 `image_path` 指向该提示词生成的图片。把修改后的清单放到运行目录，按下面的格式检查第一条记录。
 
 ```json
 {"id":"EvalMuse_1","prompt":"cartoon die cut sticker of hotdog with white border on gray background","tags":["cartoon (attribute)","die cut sticker (object)","hotdog (food)","white (object)","border (object)","gray (color)","background (attribute)"], "image_path":"/path/to/generated/image1.jpg"}
@@ -381,15 +292,18 @@ task_cfg = TaskConfig(
     datasets=[
         'evalmuse',
     ],
+    limit=1,
     dataset_args={
         'evalmuse': {
-            'dataset_id': 'custom_eval/multimodal/t2i/example.jsonl',
+            'dataset_id': 'eval_muse_format.jsonl',
         }
     }
 )
 
 run_task(task_cfg=task_cfg)
 ```
+
+先用 `limit=1` 核对报告中的图片和标签对应的细项得分，确认使用的是自己的清单后再去掉限制。
 
 ## 可视化
 

@@ -1,6 +1,6 @@
 # 图片编辑评测
 
-图片编辑任务是对图像内容的理解和生成能力的评测，输入一个图片和一个指令，模型根据指令生成相应的图像。EvalScope框架支持多种图片编辑模型的评测，包括Qwen-Image-Edit、FLUX.1-Kontext等。用户可以通过EvalScope框架对这些模型进行评测，获取模型的性能指标。
+图片编辑评测回答两个问题：模型有没有按指令修改原图？编辑后的图片是否自然、清晰？下面用 GEdit-Bench 演示如何生成一张图并评分。如果已经有编辑结果，可直接跳到[自定义评测](#existing-images)。
 
 ## 支持的评测数据集
 
@@ -8,22 +8,23 @@
 
 ## 安装依赖
 
-用户可以通过以下命令安装相关依赖：
+安装评测依赖。示例使用百炼的视觉模型评分，请在当前终端设置密钥。
 
 ```bash
-pip install evalscope[aigc] -U
+pip install -U 'evalscope[aigc,service]'
+export DASHSCOPE_API_KEY='<your-api-key>'
+```
+
+```{warning}
+两种方式都会把图片发送给裁判模型，可能产生费用。每条样本通常有两次请求。语义一致性评审会发送原图、编辑图和指令，感知质量评审只需编辑图和评分提示。请先确认图片和指令允许发送到该服务。
 ```
 
 ## 端到端评测
 
-用户可以通过以下命令配置图片编辑模型，一键完成模型下载、数据集下载、模型推理、自动评测。
-
-以`Qwen-Image-Edit`模型和`gedit`评测基准为例：
+下面用 Qwen-Image-Edit 处理 `color_alter` 子集的一条中文指令。首次运行会下载权重和数据集。使用 bfloat16 时请为本地模型预留约 60 GB 显存，并把 `cuda:0` 改成要用的 GPU。`limit` 按子集生效，选中 11 个子集且设为 5 时，最多会生成 55 张图片。
 
 ```python
-from dotenv import dotenv_values
-
-env = dotenv_values('.env')
+import os
 
 from evalscope import TaskConfig, run_task
 from evalscope.constants import EvalType, ModelTask
@@ -33,7 +34,7 @@ task_config = TaskConfig(
     model_args={
         'pipeline_cls': 'QwenImageEditPipeline',  #  在diffusers中的pipeline类
         'precision': 'bfloat16',  # 模型精度
-        'device_map': 'cuda:2'  # 设备映射，Qwen Image Edit需要大概60G显存
+        'device_map': 'cuda:0',
     },
     model_task=ModelTask.IMAGE_GENERATION,  # 模型任务类型
     eval_type=EvalType.IMAGE_EDITING,  # 评测任务类型
@@ -43,21 +44,22 @@ task_config = TaskConfig(
         'negative_prompt': ' ',
     },
     datasets=['gedit'],  # 使用的benchmark
-    dataset_args={  # benmark的具体参数
-        'gedit':{
-            'extra_params':{
+    dataset_args={
+        'gedit': {
+            'subset_list': ['color_alter'],
+            'extra_params': {
                 'language': 'cn', # 使用中文的指令
             }
         }
     },
-    eval_batch_size=5,
-    limit=5,
+    eval_batch_size=1,
+    limit=1,
     judge={
         'strategy': 'auto',
         'models': {  # 需要配置一个VLM模型用于自动打分
-            'model_id': 'qwen2.5-vl-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'api_key': os.environ['DASHSCOPE_API_KEY'],
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
         },
     },
@@ -66,100 +68,21 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-输出示例如下：
-```text
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Model           | Dataset   | Metric               | Subset            |   Num |   Score | Cat.0   |
-+=================+===========+======================+===================+=======+=========+=========+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | background_change |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | color_alter       |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | material_alter    |     5 |  6.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | motion_change     |     5 |  5.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | ps_human          |     5 |  6.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | style_change      |     5 |  6.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-add       |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-remove    |     5 |  8.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-replace   |     5 |  8.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | text_change       |     5 |  8.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | tone_transfer     |     5 |  7.6    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | OVERALL           |    55 |  7.4545 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | background_change |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | color_alter       |     5 |  6.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | material_alter    |     5 |  7.6    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | motion_change     |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | ps_human          |     5 |  6.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | style_change      |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-add       |     5 |  7      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-remove    |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-replace   |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | text_change       |     5 |  7.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | tone_transfer     |     5 |  6.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | OVERALL           |    55 |  7.3455 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | background_change |     5 |  7.8967 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | color_alter       |     5 |  7.317  | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | material_alter    |     5 |  6.7933 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | motion_change     |     5 |  6.5765 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | ps_human          |     5 |  5.6765 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | style_change      |     5 |  6.2967 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-add       |     5 |  7.3798 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-remove    |     5 |  8.0908 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-replace   |     5 |  8.0827 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | text_change       |     5 |  7.9547 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | tone_transfer     |     5 |  6.7417 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | OVERALL           |    55 |  7.1642 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-```
+在 `outputs/<时间戳>/reports/` 查看评分，核对评测子集和有效样本数。`semantic_consistency` 衡量修改是否符合指令，`perceptual_similarity` 反映感知质量，两者都是 0 至 10 分，越高越好。每张图的 `normalized_score` 是这两项得分的几何平均值。例如两项分别为 4 和 9 时，综合得分为 6。
 
+(existing-images)=
 ## 自定义评测
 
-当前AIGC模型的使用流程较为复杂，部分开发者需依赖ComfyUI等可视化工作流工具进行多模块组合生成，或通过API接口调用云端模型服务（如Stable Diffusion WebUI、商业API平台）。针对这类场景，EvalScope支持“无模型介入”的评测模式 ，仅需用户提供生成图片的存储路径以及对应Benchmark的`id`，即可直接启动评测流程，无需本地下载模型权重或执行推理计算。
+如果图片已由 ComfyUI 或其他服务生成，可以跳过本地编辑模型。仍需加载 GEdit-Bench 的原图和指令，并调用上面的视觉裁判。
 
 ### 数据格式
 
-以`gedit`为例，需要提供下面的jsonl文件：
+在 `outputs/example_edit.jsonl` 中每行写一条记录。请把示例 ID 换成 `color_alter` 子集中对应中文指令的 `key`，并填写实际图片路径。
 
 ```json
-{"id": "c18278ee2b0b3d8bd18c5279f4a8c636", "image_path": "Qwen-Image-Edit/images/c18278ee2b0b3d8bd18c5279f4a8c636_3.png"}
-{"id": "15f01f7d55ad4f8695218594277e451f", "image_path": "Qwen-Image-Edit/images/15f01f7d55ad4f8695218594277e451f_0.png"}
-{"id": "d83dad4db56f5c6c1270708a74311725", "image_path": "Qwen-Image-Edit/images/d83dad4db56f5c6c1270708a74311725_3.png"}
-{"id": "caabd082c0ed1757df58db3eaea5ac73", "image_path": "Qwen-Image-Edit/images/caabd082c0ed1757df58db3eaea5ac73_1.png"}
-{"id": "4a7d36259ad94d238a6e7e7e0bd6b643", "image_path": "Qwen-Image-Edit/images/4a7d36259ad94d238a6e7e7e0bd6b643_0.png"}
+{"id": "replace_with_source_key", "image_path": "images/result.png"}
 ```
+
 其中：
 - `id` 为使用的评测基准中的样本唯一标识ID
 - `image_path` 为生成图片的存储路径
@@ -173,9 +96,7 @@ run_task(task_config)
 使用如下脚本可以加载本地数据进行评测：
 
 ```python
-from dotenv import dotenv_values
-
-env = dotenv_values('.env')
+import os
 
 from evalscope import TaskConfig, run_task
 from evalscope.constants import EvalType, ModelTask
@@ -185,23 +106,23 @@ task_config = TaskConfig(
     model_task=ModelTask.IMAGE_GENERATION,  # 模型任务类型
     eval_type=EvalType.IMAGE_EDITING,  # 评测任务类型
     datasets=['gedit'],  # 使用的benchmark
-    dataset_args={  # benmark的具体参数
-        'gedit':{
-            'subset_list': ['color_alter', 'material_alter'], # 选取评测的子集
-            'extra_params':{
+    dataset_args={
+        'gedit': {
+            'subset_list': ['color_alter'], # 选取评测的子集
+            'extra_params': {
                 'language': 'cn', # 使用中文的指令
                 'local_file': 'outputs/example_edit.jsonl' # 使用本地已经生成的图片
             }
         }
     },
-    eval_batch_size=5,
-    limit=5,
+    eval_batch_size=1,
+    limit=1,
     judge={
         'strategy': 'auto',
         'models': {  # 需要配置一个VLM模型用于自动打分
-            'model_id': 'qwen2.5-vl-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'api_key': os.environ['DASHSCOPE_API_KEY'],
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
         },
     },
@@ -210,30 +131,7 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-输出示例如下：
-```text
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| Model         | Dataset   | Metric               | Subset         |   Num |   Score | Cat.0   |
-+===============+===========+======================+================+=======+=========+=========+
-| offline-model | gedit     | Semantic Consistency | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Semantic Consistency | material_alter |     1 |       2 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Semantic Consistency | OVERALL        |     2 |       5 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | material_alter |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | OVERALL        |     2 |       8 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | material_alter |     1 |       4 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | OVERALL        |     2 |       6 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-```
+检查 `reviews/` 下逐条评分记录的图片路径是否指向自己的文件。如果选中的样本数为零，核对 ID、子集和语言。
 
 ## 可视化
 

@@ -357,36 +357,43 @@ The `workload_trace` dataset replays recorded production traffic verbatim follow
 Prepare a JSONL trace file (one request record per line); field reference is in [Parameters · Production Traffic Replay](./parameters.md#production-traffic-replay):
 
 ```json
-{"body": {"model": "qwen-plus", "messages": [{"role": "user", "content": "hello"}]}, "timestamp": 1700000000.0}
-{"body": {"model": "qwen-max", "messages": [{"role": "user", "content": "write a poem"}]}, "timestamp": 1700000001.5, "request_id": "req-42"}
+{"body": {"model": "qwen-plus", "messages": [{"role": "user", "content": "hello"}]}, "timestamp": 1700000000.0, "completion_tokens": 8}
+{"body": {"model": "qwen-max", "messages": [{"role": "user", "content": "write a poem"}]}, "timestamp": 1700000001.5, "request_id": "req-42", "completion_tokens": 16}
 ```
+
+These commands use `--no-test-connection` to skip the extra probe and send the recorded model names directly. Make sure the endpoint serves those names or use the mapping below.
 
 **Basic replay**: replay the whole trace verbatim following the original timestamps.
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop
 ```
 
-**Speed-up + model mapping**: replay at 2× rate, map `gpt-4` in the trace to a local `qwen-max`, and match the recorded output lengths (requires `ignore_eos` support, e.g. vLLM).
+**Speed-up + model mapping**: replay at 2× rate, map `qwen-plus` in the trace to a local `qwen-max`, and match the recorded output lengths (requires `ignore_eos` support, e.g. vLLM).
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop \
-  --dataset-args '{"speed": 2.0, "model_mapping": {"gpt-4": "qwen-max"}, "match_output_length": true}'
+  --dataset-args '{"speed": 2.0, "model_mapping": {"qwen-plus": "qwen-max"}, "match_output_length": true}'
 ```
+
+With the two records above, the second request is scheduled 0.75 seconds after the first. Both target `qwen-max`, with `max_tokens` set to 8 and 16 respectively. Records without `completion_tokens` keep their original length settings.
 
 **Replay only the first 500 records**: truncate with `--number`.
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop \

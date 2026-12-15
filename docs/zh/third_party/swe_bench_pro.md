@@ -4,16 +4,7 @@
 
 [SWE-bench_Pro](https://github.com/scaleapi/SWE-bench_Pro-os) 是 Scale AI 在 SWE-bench 之上构建的更具挑战性的基准测试，用于评估大语言模型（LLM）/Agent 在**长周期、多语言、真实代码库**软件工程任务中的能力。给定一个代码库和一个 issue 描述，模型需要在每个实例独立的 Docker 容器中通过多轮 agent 循环自主探索代码、编辑源文件并提交可通过隐藏单元测试的补丁。
 
-```{tip}
-**强烈推荐使用 SWE-bench_Pro 而非原始 SWE-bench。** 与 `swe_bench_verified` / `swe_bench_lite` 相比：
-
-- **更难、未被充分污染**：样本来自更新、商业化或非主流仓库，而非容易在训练数据中泄漏的 Django/Flask 等热门 Python 项目
-- **多语言**：覆盖 Python、JavaScript/TypeScript、Go 等多种语言（`repo_language` 字段），更全面地反映真实工程能力
-- **更长的任务窗**：每个实例平均涉及更多文件、更长的修改路径，能更好区分前沿模型
-- **官方维护的 Docker 镜像**：每个实例的预构建镜像直接从 DockerHub 拉取（`jefzda/sweap-images:{tag}`），**无需本地构建**，相比原始 SWE-bench 动辄数小时的镜像构建过程节省大量时间
-
-原始 `swe_bench_*` 系列建议仅用于历史对比或快速冒烟。
-```
+需要评估跨语言项目上的多轮修复能力时，可选择 Pro。复现已有 Verified 或 Lite 成绩时，请使用[对应的 SWE-bench 数据集](swe_bench.md)。两者任务和评分环境不同。
 
 ## 任务描述
 
@@ -24,11 +15,7 @@
 
 ## 关键特性
 
-- 多轮 agent 循环，每个实例使用独立的 DockerHub 镜像（`jefzda/sweap-images:{tag}`）
-- 哨兵字符串提交协议（`COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`）
-- 容器内评测：`git apply` 补丁 → 执行实例专属的 `run_script.sh` → 通过 `parser.py` 解析输出 → 校验 `(fail_to_pass | pass_to_pass) ⊆ PASSED`
-- 同时支持 `toolcall`（函数调用）与 `backticks`（基于文本，适配无 function-calling 能力的模型）两种动作协议
-- **推理阶段与评测阶段共用同一份 sandbox 配置**：`memory_limit` / `cpu_limit` / `platform` 等只需配置一次
+模型在每题独立的容器内编辑仓库。补丁需要修复指定的失败测试，并让指定的原有测试继续通过。Docker 镜像按需下载，无需本地构建。
 
 ## 安装依赖
 
@@ -52,47 +39,33 @@ pip install 'evalscope[sandbox]'
 
 ## 运行示例
 
-下面示例对齐 [tests/benchmark/test_agent.py](https://github.com/modelscope/evalscope/blob/main/tests/benchmark/test_agent.py) 中的 `test_swe_bench_pro` 用例：
+请先设置 `DASHSCOPE_API_KEY`，确认主机能为单个容器提供以下资源。本例只跑一题，允许模型最多交互 250 步，测试阶段另有 1800 秒的超时。
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
+from evalscope.api.agent import NativeAgentConfig
 from evalscope.config import SandboxTaskConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['swe_bench_pro'],
-    dataset_args={
-        'swe_bench_pro': {
-            'extra_params': {
-                'action_protocol': 'toolcall',  # 'toolcall' 或 'backticks'
-                'max_steps': 250,               # agent 循环最大步数
-                'command_timeout': 60.0,        # 单条 bash 命令超时（秒）
-                'eval_timeout': 1800,           # 单实例评测超时（秒）
-            }
-        }
-    },
-    # 推理与评测阶段共用同一份 sandbox 配置
-    sandbox=SandboxTaskConfig(
-        default_config={
-            'platform': 'linux/amd64',  # 默认值，sweap-images 仅有 amd64
-            'memory_limit': '12g',      # 容器内存上限，避免 OOM-Killed（如 NodeBB）
-            'cpu_limit': 4.0,           # 容器 CPU 配额（CPUs 数）
-        },
-    ),
-    eval_batch_size=4,  # 同时存在的容器数量
-    limit=5,            # 快速试跑；正式评测请去掉
-    generation_config={
-        'temperature': 0.7,
-        'parallel_tool_calls': True,
-        'stream': True,
-    }
+    agent_config=NativeAgentConfig(max_steps=250, command_timeout=60),
+    dataset_args={'swe_bench_pro': {'extra_params': {'eval_timeout': 1800}}},
+    sandbox=SandboxTaskConfig(default_config={
+        'platform': 'linux/amd64',
+        'memory_limit': '12g',
+        'cpu_limit': 4.0,
+    }),
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
+
+报告中的准确率是成功解决的问题比例。遇到失败样本时，请对照补丁和测试日志，区分补丁未通过测试与环境未能启动。
 
 中间产物保存在 `outputs/<timestamp>/swe_bench_pro_log/<instance_id>/`：
 - `workspace/patch.diff`：模型提交的补丁
@@ -102,20 +75,19 @@ run_task(task_cfg=task_cfg)
 
 ## 参数说明
 
+`agent_config` 中的 `max_steps` 限制每题交互步数，`command_timeout` 设置每条命令的默认超时秒数。默认使用工具调用。如模型只支持文本，可在 `NativeAgentConfig` 中设置 `strategy='swe_bench_backticks'`。
+
 ### `extra_params`（数据集级）
 
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `action_protocol` | str | `toolcall` | 模型与 bash 的交互协议，可选 `toolcall` / `backticks` |
-| `max_steps` | int | `250` | 每个样本 agent 循环最大步数 |
-| `command_timeout` | float | `60.0` | 单条 bash 命令超时（秒） |
 | `eval_timeout` | int | `3600` | 单实例评测超时（秒） |
 | `swe_bench_pro_repo_path` | str | `''` | 已有 `SWE-bench_Pro-os` 克隆的本地路径；留空则自动克隆并固定到 `ca10a60` |
 | `dockerhub_username` | str | `jefzda` | 托管 sweap-images 的 DockerHub 用户/组织名 |
 
 ### `sandbox.default_config`（任务级，推理与评测共用）
 
-`TaskConfig.sandbox.default_config` 会被透传到 ms-enclave 的 `DockerSandboxConfig`，并在容器创建时映射到 docker 的 `mem_limit` / `cpu_quota` 等参数。常用字段：
+这里的资源限制同时作用于模型编辑代码和运行测试两个阶段。
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
@@ -124,21 +96,11 @@ run_task(task_cfg=task_cfg)
 | `cpu_limit` | float | `2.0`（ms-enclave 默认） | 容器 CPU 数配额。多核机器建议提升至 4 以上以加速测试 |
 | `network_enabled` | bool | `true` | 容器内是否启用网络 |
 
-```{note}
-**为什么要在 `sandbox.default_config` 而不是 `extra_params` 里配置内存/CPU？**
-
-SWE-bench_Pro 的推理阶段（agent 循环）与评测阶段（运行 `run_script.sh`）使用的是**同一份** sandbox 配置。在 `TaskConfig.sandbox.default_config` 中配置一次，两个阶段都会生效，无需重复设置。
-```
-
 ## 常见问题
 
 ### 1. `OOM-Killed` / 测试中途容器被杀
 
-部分实例（如 `nodebb__nodebb-*`）的测试套件内存占用较高。请提升 `memory_limit`：
-
-```python
-sandbox=SandboxTaskConfig(default_config={'memory_limit': '16g', 'cpu_limit': 8.0})
-```
+在上面示例的 `default_config` 中将 `memory_limit` 改为 `'16g'`，并检查 Docker 可用内存。
 
 ### 2. Apple Silicon 上速度极慢
 
@@ -156,13 +118,22 @@ git clone https://github.com/scaleapi/SWE-bench_Pro-os.git /path/to/SWE-bench_Pr
 git -C /path/to/SWE-bench_Pro-os checkout ca10a60
 ```
 
+在创建 `TaskConfig` 之前定义以下字典。将仓库路径换成本地实际路径，在 `TaskConfig` 中使用 `dataset_args=dataset_args`。
+
 ```python
-'extra_params': {'swe_bench_pro_repo_path': '/path/to/SWE-bench_Pro-os', ...}
+dataset_args = {
+    'swe_bench_pro': {
+        'extra_params': {
+            'eval_timeout': 1800,
+            'swe_bench_pro_repo_path': '/path/to/SWE-bench_Pro-os',
+        },
+    },
+}
 ```
 
 ### 4. DockerHub 拉取速率限制 / 拉取失败
 
-未登录的匿名用户每 6 小时仅能拉取 100 次镜像。建议：
+登录 Docker Hub 后重试。
 
 ```bash
 docker login
@@ -172,18 +143,18 @@ docker login
 
 ### 5. `docker_image missing for instance ...`
 
-通常意味着 `_post_process_samples` 没有跑到，或样本字段缺失 `repo` / `instance_id`。请确认数据集为 `ScaleAI/SWE-bench_Pro` 且未被自定义改动覆盖。
+确认数据集为 `ScaleAI/SWE-bench_Pro`，自定义数据保留了 `repo` 和 `instance_id` 字段。
 
 ### 6. `Missing run_script for instance_xxx`
 
-`SWE-bench_Pro-os` 仓库未停留在 commit `ca10a60`，或缺少子目录。删除 `~/.cache/evalscope/swe_bench_pro/SWE-bench_Pro-os` 重新克隆，或显式指定 `swe_bench_pro_repo_path`。
+检查本地仓库是否位于 `ca10a60` 且包含对应实例。可按第 3 项将 `swe_bench_pro_repo_path` 指向完整副本。
 
 ### 7. `pip install evalscope[sandbox]` 找不到 docker SDK
 
 确认环境中 docker SDK 与 ms-enclave 已安装：
 
 ```bash
-python -c "import docker, ms_enclave; print(docker.__version__, ms_enclave.__version__)"
+python -c "from importlib.metadata import version; print(version('docker'), version('ms-enclave'))"
 ```
 
 ## 引用

@@ -1,6 +1,6 @@
 # 可视化
 
-EvalScope 提供了基于 Web 的可视化工具，支持对单个或多个模型的评测与压测结果进行深入分析和对比，兼容数据集混合评测的展示，并支持在线任务提交与监控。
+用 EvalScope 网页查看评测报告、对比两个模型在同一道题上的回答，或查看服务压测结果。已有评测结果时，直接指定输出目录即可。尚未运行评测，可以用下方的[示例报告](#快速体验)。
 
 ## 安装与启动
 
@@ -18,10 +18,10 @@ pip install 'evalscope[service]' -U
 
 ### 2. 启动服务
 
-运行以下命令启动可视化 Web 服务：
+在包含 `outputs` 的目录下执行以下命令。如果要使用示例报告，请直接跳到[快速体验](#快速体验)，只需启动一次服务。
 
 ```bash
-evalscope service
+evalscope service --host 127.0.0.1
 ```
 
 服务启动后，在浏览器中打开打印的 Dashboard URL（默认为 `http://127.0.0.1:9000`）即可访问。
@@ -42,14 +42,15 @@ Web 界面顶部导航栏右侧提供以下快捷操作：
 
 ## 快速体验
 
-我们提供了一份包含多个模型和数据集的评测样例，让您能快速体验可视化功能：
+安装上面的依赖后，在空目录中运行以下命令。如果已经下载源码，在仓库根目录只运行最后一行。
 
 ```bash
 git clone https://github.com/modelscope/evalscope
-evalscope service --outputs examples/viz
+cd evalscope
+evalscope service --host 127.0.0.1 --outputs examples/viz
 ```
 
-该样例包含了 qwen-plus 和 qwen3-max 模型在 GSM8K、GPQA、IFEval、iQuiz 等数据集上的评测结果。
+打开终端显示的网址，在评测报告中找到 `qwen-plus` 和 `qwen3-max`。勾选这两份报告，点击对比，选择同一个数据集（如 GSM8K），在预测对比中查看同一道题的两个回答。若列表为空，请确认当前目录下存在 `examples/viz/qwen-plus/reports`。
 
 ## 功能介绍
 

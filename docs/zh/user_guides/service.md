@@ -2,314 +2,169 @@
 
 ## 简介
 
-EvalScope 服务模式提供了基于 HTTP API 的评测和压测能力,旨在解决以下场景的需求:
-
-1. **远程调用**: 支持通过网络远程调用评测功能,无需在本地配置复杂的评测环境
-2. **服务集成**: 方便将评测能力集成到现有的工作流、CI/CD 流程或自动化测试系统中
-3. **多用户协作**: 支持多个用户或系统同时调用评测服务,提高资源利用率
-4. **统一管理**: 集中管理评测资源和配置,便于维护和监控
-5. **灵活部署**: 可以部署在专用服务器或容器环境中,与业务系统解耦
-
-Flask 服务封装了 EvalScope 的核心评测(eval)和压测(perf)功能,通过标准的 RESTful API 对外提供服务,使得评测能力可以像其他微服务一样被调用和集成。
+如果要在脚本或 CI 中提交评测任务，可以在一台机器上启动 EvalScope 服务，让客户端通过 HTTP 提交任务、查询进度和获取报告。只想浏览已有报告时，启动服务后直接在浏览器打开 `http://127.0.0.1:9000`。
 
 ## 功能特性
 
-- **模型评测** (`/api/v1/eval`): 支持OpenAI API兼容模型的评测，请求参数请参考[文档](../get_started/parameters.md)
-- **性能压测** (`/api/v1/perf`): 支持OpenAI API兼容模型的性能基准测试，请求参数参考[文档](./stress_test/parameters.md)
+- [模型评测](../get_started/parameters.md)通过 `POST /api/v1/eval/invoke` 检查模型在指定数据集上的答题质量。
+- [性能压测](./stress_test/parameters.md)通过 `POST /api/v1/perf/invoke` 测量模型服务的延迟和吞吐量。
 
 ## 安装环境
 
+### 安装服务组件
 
-### 完整安装(推荐)
-
-```bash
-pip install evalscope[service]
-```
-
-### 开发环境安装
+在运行 EvalScope 的机器上安装服务组件。
 
 ```bash
-# Clone仓库
-git clone https://github.com/modelscope/evalscope.git
-cd evalscope
-
-# 安装包含service的开发版本
-pip install -e '.[service]'
+pip install -U 'evalscope[service]'
 ```
+
+### 从源码安装
+
+从源码开发时，可以在仓库根目录改用 `pip install -e '.[service]'`。
 
 ## 启动服务
 
 ### 命令行启动
 
+本机试跑时只监听回环地址。默认的 `evalscope service` 会监听 `0.0.0.0:9000`，远程使用时请限制可访问服务的客户端。
+
 ```bash
-# 使用默认配置 (host: 0.0.0.0, port: 9000)
-evalscope service
-
-# 自定义主机和端口
 evalscope service --host 127.0.0.1 --port 9000
-
-# 启用调试模式
-evalscope service --debug
 ```
 
-### Python代码启动
+### Python 代码启动
+
+也可从 Python 启动同一个服务，选择一种启动方式即可。
 
 ```python
 from evalscope.service import run_service
 
-# 启动服务
-run_service(host='0.0.0.0', port=9000, debug=False)
+run_service(host='127.0.0.1', port=9000, debug=False)
 ```
 
-## API端点
+## API 端点
 
-### 1. 健康检查
+### 健康检查
+
+在另一个终端执行以下命令。响应中的 `status` 应为 `ok`，表示 EvalScope 已启动。还需单独准备可用的模型服务。
 
 ```bash
-GET /health
-```
-
-**响应示例:**
-```json
-{
-  "status": "ok",
-  "service": "evalscope",
-  "timestamp": "2025-12-04T10:00:00"
-}
-```
-
-### 2. 模型评测
-
-```bash
-POST /api/v1/eval
-```
-
-**请求体示例:**
-```json
-{
-  "model": "qwen-plus",
-  "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "api_key": "your-api-key",
-  "datasets": ["gsm8k", "iquiz"],
-  "limit": 10,
-  "generation_config": {
-    "temperature": 0.0,
-    "max_tokens": 2048
-  }
-}
-```
-
-
-**必需参数:**
-- `model`: 模型名称
-- `datasets`: 数据集列表
-- `api_url`: API端点URL (OpenAI兼容)
-
-**可选参数:**
-- `api_key`: API密钥 (默认: "EMPTY")
-- `limit`: 评测样本数量限制
-- `eval_batch_size`: 批处理大小 (默认: 1)
-- `generation_config`: 生成配置
-  - `temperature`: 温度参数 (默认: 0.0)
-  - `max_tokens`: 最大生成token数 (默认: 2048)
-  - `top_p`: nucleus采样参数
-  - `top_k`: top-k采样参数
-- `work_dir`: 输出目录
-- `debug`: 调试模式
-- `seed`: 随机种子 (默认: 42)
-
-```{seealso}
-具体参数说明请参考：[评测参数文档](../get_started/parameters.md)
-```
-
-**响应示例:**
-```json
-{
-  "status": "success",
-  "message": "Evaluation completed",
-  "result": {"...": "..."},
-  "output_dir": "/path/to/outputs/20251204_100000"
-}
-```
-
-### 3. 性能压测
-
-```bash
-POST /api/v1/perf
-```
-
-**请求体示例:**
-```json
-{
-  "model": "qwen-plus",
-  "url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-  "api": "openai",
-  "api_key": "your-api-key",
-  "number": 100,
-  "parallel": 10,
-  "dataset": "openqa",
-  "max_tokens": 2048,
-  "temperature": 0.0
-}
-```
-
-**必需参数:**
-- `model`: 模型名称
-- `url`: API端点完整URL
-
-**可选参数:**
-- `api`: API类型 (openai/dashscope/anthropic/gemini, 默认: "openai")
-- `api_key`: API密钥
-- `number`: 请求总数 (默认: 1000)
-- `parallel`: 并发数 (默认: 1)
-- `rate`: 每秒请求数限制 (默认: -1, 不限制)
-- `dataset`: 数据集名称 (默认: "openqa")
-- `max_tokens`: 最大生成token数 (默认: 2048)
-- `temperature`: 温度参数 (默认: 0.0)
-- `stream`: 是否使用流式输出 (默认: true)
-- `debug`: 调试模式
-
-```{seealso}
-具体参数说明请参考：[性能压测参数文档](./stress_test/parameters.md)
-```
-
-**响应示例:**
-```json
-{
-  "status": "success",
-  "message": "Performance test completed",
-  "output_dir": "/path/to/outputs",
-  "results": {
-    "parallel_10_number_100": {
-      "metrics": {"...": "..."},
-      "percentiles": {"...": "..."}
-    }
-  }
-}
+curl -sS http://127.0.0.1:9000/health
 ```
 
 ## 使用示例
 
-### 使用curl测试评测端点
+以下示例假设 EvalScope 所在机器的 `8000` 端口运行了兼容 OpenAI 的模型服务，模型名为 `my-model`，本地接口无需密钥。请替换成实际的地址和模型名。若需鉴权，在 JSON 请求体中设置模型服务的 `api_key`。
+
+每次提交都要在请求头 `EvalScope-Task-Id` 中传入一个新的任务 ID。保存这个 ID，后续用它查进度和报告。两个接口都会等待任务结束再返回，请为客户端预留足够时间。
+
+(curl)=
+### 模型评测
+
+用 `api_url` 指定模型服务的基地址。第一次先评测一道 GSM8K 题，验证模型能返回答案且评分成功。
 
 ```bash
-curl -X POST http://localhost:9000/api/v1/eval \
-  -H "Content-Type: application/json" \
+eval_id="eval-$(date +%s)"
+curl -sS http://127.0.0.1:9000/api/v1/eval/invoke \
+  -H "EvalScope-Task-Id: $eval_id" \
+  -H 'Content-Type: application/json' \
   -d '{
-    "model": "qwen-plus",
-    "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "api_key": "your-api-key",
+    "model": "my-model",
+    "api_url": "http://127.0.0.1:8000/v1",
+    "api_key": "EMPTY",
     "datasets": ["gsm8k"],
-    "limit": 5
+    "limit": 1
   }'
 ```
 
-### 使用curl测试压测端点
+检查返回的 `task_id` 是否和 `$eval_id` 相同，并确认 `status` 为 `completed`。`result` 是结构化结果，`table` 是可读摘要。确认样本数和指标后，可在同一终端下载 HTML 报告。
 
 ```bash
-curl -X POST http://localhost:9000/api/v1/perf \
-  -H "Content-Type: application/json" \
+curl -fSs "http://127.0.0.1:9000/api/v1/eval/report?task_id=$eval_id" -o evaluation.html
+```
+
+### 性能压测
+
+压测的 `url` 需要包含完整的 `/v1/chat/completions` 路径。先用单并发发送两条测试请求，确认连通后再提高并发。服务还可能发送连接检查请求。
+
+```bash
+perf_id="perf-$(date +%s)"
+curl -sS http://127.0.0.1:9000/api/v1/perf/invoke \
+  -H "EvalScope-Task-Id: $perf_id" \
+  -H 'Content-Type: application/json' \
   -d '{
-    "model": "qwen-plus",
-    "url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    "model": "my-model",
+    "url": "http://127.0.0.1:8000/v1/chat/completions",
     "api": "openai",
-    "number": 50,
-    "parallel": 5
+    "api_key": "EMPTY",
+    "number": 2,
+    "parallel": 1,
+    "max_tokens": 64
   }'
 ```
 
-### 使用Python requests
+确认 `status` 为 `completed` 后，在 `table` 中核对成功请求数，再看延迟和吞吐量。两次请求只能帮助验证配置。下载详细报告时使用本次压测的 ID。
+
+```bash
+curl -fSs "http://127.0.0.1:9000/api/v1/perf/report?task_id=$perf_id" -o performance.html
+```
+
+### 查看压测报告
+
+下载的 `performance.html` 可以在浏览器中打开。若报告为空，检查任务是否已完成，以及下载时使用的 ID 是否来自这次压测。
+
+### 使用 Python requests
+
+以下脚本展示如何在自动化流程中检查 HTTP 状态和任务状态。
 
 ```python
+from uuid import uuid4
+
 import requests
 
-# 评测请求
-eval_response = requests.post(
-    'http://localhost:9000/api/v1/eval',
+task_id = uuid4().hex
+response = requests.post(
+    'http://127.0.0.1:9000/api/v1/eval/invoke',
+    headers={'EvalScope-Task-Id': task_id},
     json={
-        'model': 'qwen-plus',
-        'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        'api_key': 'your-api-key',
-        'datasets': ['gsm8k', 'iquiz'],
-        'limit': 10,
-        'generation_config': {
-            'temperature': 0.0,
-            'max_tokens': 2048
-        }
-    }
+        'model': 'my-model',
+        'api_url': 'http://127.0.0.1:8000/v1',
+        'api_key': 'EMPTY',
+        'datasets': ['gsm8k'],
+        'limit': 1,
+    },
+    timeout=600,
 )
-print(eval_response.json())
-
-# 压测请求
-perf_response = requests.post(
-    'http://localhost:9000/api/v1/perf',
-    json={
-        'model': 'qwen-plus',
-        'url': 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-        'api': 'openai',
-        'number': 100,
-        'parallel': 10,
-        'dataset': 'openqa'
-    }
-)
-print(perf_response.json())
+response.raise_for_status()
+job = response.json()
+if job['status'] != 'completed':
+    raise RuntimeError(job)
+print(job['task_id'], job['table'])
 ```
 
 ## 注意事项
 
-1. **仅支持OpenAI API兼容模型**: 此服务专为OpenAI API兼容的模型设计
-2. **长时间运行的任务**: 评测和压测任务可能需要较长时间，建议客户端设置合适的HTTP超时时间，因为API调用是同步的，会阻塞直到任务完成。
-3. **输出目录**: 评测结果会保存在配置的`work_dir`中，默认为`outputs/`
-4. **错误处理**: 服务会返回详细的错误信息和堆栈跟踪(在debug模式下)
-5. **资源管理**: 压测时注意并发数设置，避免过载服务器
+任务运行期间，可在另一个终端请求 `GET /api/v1/eval/progress?task_id=<任务ID>` 或 `GET /api/v1/perf/progress?task_id=<任务ID>`。将 `progress` 换成 `log` 即可查看日志。客户端等待超时时，先查询原任务再决定是否重试。
 
 ## 错误码
 
-- `400`: 请求参数错误
-- `404`: 端点不存在
-- `500`: 服务器内部错误
+- `400` 通常表示缺少任务 ID、参数不完整或地址无效。检查响应中的 `error`。
+- `404` 可能是请求路径错误或报告尚未生成。提交任务的路径以 `/invoke` 结尾。
+- `500` 表示任务执行失败，使用对应任务 ID 查看日志。
+- 收到 HTTP 200 也要检查 `status`。用户中止任务时会返回 `stopped`。
 
 ## 示例场景
 
-### 场景1: 快速评测Qwen模型
+(qwen)=
+### 验证单个模型
 
-```bash
-curl -X POST http://localhost:9000/api/v1/eval \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "qwen-plus",
-    "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "api_key": "sk-...",
-    "datasets": ["gsm8k"],
-    "limit": 100
-  }'
-```
+替换评测示例的 `model` 和 `api_url`，保留 `limit: 1`。打开报告，确认模型名称正确且 GSM8K 的 `main` 子集只有一条评分记录。
 
-### 场景2: 压测本地部署的模型
+### 比较本地服务在不同并发下的表现
 
-```bash
-curl -X POST http://localhost:9000/api/v1/perf \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "qwen2.5",
-    "url": "http://localhost:8000/v1/chat/completions",
-    "api": "openai",
-    "number": 1000,
-    "parallel": 20,
-    "max_tokens": 2048
-  }'
-```
+用 `number` 设置正式请求总量，用 `parallel` 设置并发数。比较两次结果时保持输入与生成长度一致，每次提交使用不同的任务 ID。
 
-### 场景3: 多数据集评测
+### 同时评测多个数据集
 
-```bash
-curl -X POST http://localhost:9000/api/v1/eval \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "qwen-plus",
-    "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "datasets": ["gsm8k", "iquiz", "ceval"],
-    "limit": 50,
-    "eval_batch_size": 4
-  }'
-```
+在 `datasets` 中加入名称，例如 `["gsm8k", "iquiz"]`。`limit` 按子集生效，增加数据集或子集可能增加模型调用量。

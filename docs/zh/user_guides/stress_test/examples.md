@@ -357,36 +357,43 @@ evalscope perf \
 准备一个 JSONL trace 文件（每行一条请求），字段说明见[参数说明 · 生产流量回放](./parameters.md#生产流量回放)：
 
 ```json
-{"body": {"model": "qwen-plus", "messages": [{"role": "user", "content": "你好"}]}, "timestamp": 1700000000.0}
-{"body": {"model": "qwen-max", "messages": [{"role": "user", "content": "写一首诗"}]}, "timestamp": 1700000001.5, "request_id": "req-42"}
+{"body": {"model": "qwen-plus", "messages": [{"role": "user", "content": "你好"}]}, "timestamp": 1700000000.0, "completion_tokens": 8}
+{"body": {"model": "qwen-max", "messages": [{"role": "user", "content": "写一首诗"}]}, "timestamp": 1700000001.5, "request_id": "req-42", "completion_tokens": 16}
 ```
+
+以下命令用 `--no-test-connection` 跳过额外的探测请求，直接使用文件里指定的模型。请先确认服务支持这些模型名，或使用下方的模型映射。
 
 **基础回放**：按原始时间戳逐字重放整个 trace。
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop
 ```
 
-**倍速 + 模型映射**：2× 速率回放，把 trace 里的 `gpt-4` 映射到本地 `qwen-max`，并按记录的输出长度对齐（需 vLLM 等支持 `ignore_eos`）。
+**倍速 + 模型映射**：2× 速率回放，把 trace 里的 `qwen-plus` 映射到本地 `qwen-max`，并按记录的输出长度对齐（需 vLLM 等支持 `ignore_eos`）。
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop \
-  --dataset-args '{"speed": 2.0, "model_mapping": {"gpt-4": "qwen-max"}, "match_output_length": true}'
+  --dataset-args '{"speed": 2.0, "model_mapping": {"qwen-plus": "qwen-max"}, "match_output_length": true}'
 ```
+
+用上面的两条记录检查回放效果。第二条请求在第一条之后 0.75 秒发出，两条都发给 `qwen-max`，`max_tokens` 分别为 8 和 16。没有 `completion_tokens` 的记录会沿用原请求的长度设置。
 
 **只回放前 500 条**：用 `--number` 截断。
 
 ```bash
 evalscope perf \
   --dataset workload_trace \
+  --no-test-connection \
   --dataset-path trace.jsonl \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop \
