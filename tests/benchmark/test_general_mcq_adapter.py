@@ -52,3 +52,15 @@ def test_jsonl_with_numeric_options_loads(tmp_path: Path):
 
     assert [sample.choices for sample in dataset] == [['3', '4', '5', '6'], ['2.0', '1.5', 'four', '0.5']]
     assert 'B) 4' in dataset[0].input[-1].content
+
+
+def test_jsonl_distinguishes_boolean_options_from_numbers(tmp_path: Path) -> None:
+    path = tmp_path / 'binary_val.jsonl'
+    path.write_text('{"question": "Pick one", "A": 1, "B": 0, "answer": "A"}\n', encoding='utf-8')
+    dataset = _adapter(local_path=str(tmp_path), subset_list=['binary']).load_dataset()['binary']
+    assert dataset[0].choices == ['1', '0']
+
+    path.write_text('{"question": "Pick one", "A": true, "B": false, "answer": "A"}\n', encoding='utf-8')
+    with pytest.raises(ValidationError) as exc:
+        _adapter(local_path=str(tmp_path), subset_list=['binary']).load_dataset()
+    assert [error['loc'] for error in exc.value.errors()] == [('choices', 0), ('choices', 1)]

@@ -21,6 +21,8 @@ def _number_as_text(value: Any) -> Any:
     JSONL and Parquet rows keep numbers as numbers ({"A": 4}), which ``Sample.choices`` rejects. NaN is not a number
     a user writes as an option, so it is passed through like a missing value.
     """
+    if isinstance(value, bool):
+        return value
     if isinstance(value, (int, float)) and not (isinstance(value, float) and math.isnan(value)):
         return str(value)
     return value
@@ -62,7 +64,7 @@ General-MCQ is a customizable multiple-choice question answering benchmark for e
 """,
         tags=[Tags.MULTIPLE_CHOICE, Tags.CUSTOM],
         dataset_id='general_mcq',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         subset_list=['default'],
         metric_list=['acc'],
         few_shot_num=0,
