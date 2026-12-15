@@ -5,6 +5,7 @@ import os
 import pickle
 import re
 import sqlite3
+from contextlib import closing
 from statistics import median
 from typing import Dict, List, Literal, Optional, Tuple
 
@@ -198,7 +199,7 @@ def get_percentile_results(
 
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
-    with sqlite3.connect(result_db_path) as con:
+    with closing(sqlite3.connect(result_db_path)) as con:
         cursor = con.cursor()
         cursor.execute(query_sql)
         columns = [description[0] for description in cursor.description]
@@ -388,7 +389,7 @@ def speed_benchmark_result(result_db_path: str):
             {DatabaseColumns.PROMPT_TOKENS}
     """  # noqa: E501
 
-    with sqlite3.connect(result_db_path) as con:
+    with closing(sqlite3.connect(result_db_path)) as con:
         cursor = con.cursor()
         cursor.execute(query_sql)
         rows = cursor.fetchall()
