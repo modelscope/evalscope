@@ -84,6 +84,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `harvey_ner` | [HarveyNER](../../benchmarks/harvey_ner.md) | `Knowledge`, `NER` |
 | `health_bench` | [HealthBench](../../benchmarks/health_bench.md) | `Knowledge`, `Medical`, `QA` |
 | `health_bench_professional` | [HealthBench Professional](../../benchmarks/health_bench_professional.md) | `Knowledge`, `Medical`, `QA` |
+| `healthcare_escalation_bench` | [Healthcare Escalation Bench](../../benchmarks/healthcare_escalation_bench.md) | `Medical`, `Reasoning`, `Safety` |
 | `hellaswag` | [HellaSwag](../../benchmarks/hellaswag.md) | `Commonsense`, `Knowledge`, `MCQ` |
 | `hellaswag_hi` | [HellaSwag-Hindi](../../benchmarks/hellaswag_hi.md) | `MCQ`, `Reasoning` |
 | `hle` | [Humanity's-Last-Exam](../../benchmarks/hle.md) | `Knowledge`, `QA` |
@@ -268,6 +269,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/harvey_ner.md
 ../../benchmarks/health_bench.md
 ../../benchmarks/health_bench_professional.md
+../../benchmarks/healthcare_escalation_bench.md
 ../../benchmarks/hellaswag.md
 ../../benchmarks/hellaswag_hi.md
 ../../benchmarks/hle.md
