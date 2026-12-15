@@ -44,6 +44,10 @@ def _vqa_soft_accuracy(prediction: str, answers: List[str]) -> float:
 
 def _vqa_exact_match(prediction: str, answers: List[str]) -> float:
     norm_pred = normalize_exact_answer(prediction)
+    if not norm_pred:
+        # Normalization removes articles, including a literal answer to "What letter is on the tail?".
+        literal = prediction.strip().lower()
+        return float(bool(literal) and any(literal == a.strip().lower() for a in answers))
     return float(norm_pred in {normalize_exact_answer(a) for a in answers})
 
 
@@ -96,7 +100,7 @@ multimodal models can answer open-ended natural-language questions grounded in i
         primary_metric='vqa_score',
         eval_split='validation',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
     )
 )
 class VQAv2Adapter(VisionLanguageAdapter):

@@ -72,8 +72,24 @@ def test_missing_answers_or_empty_normalized_prediction_score_zero(prediction: s
     assert _vqa_score(prediction, answers) == 0.0
 
 
+@pytest.mark.parametrize(
+    ('prediction', 'expected'),
+    [('', 0.0), ('?', 0.0), ('the', 0.0), ('A', 1.0), ('a', 1.0)],
+)
+def test_exact_match_keeps_literal_letters_distinct_from_missing_answers(prediction: str, expected: float) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample({'question': 'What letter is on the tail?', 'answers': ['a'] * 10})
+    state = TaskState(
+        model='mock',
+        sample=sample,
+        output=ModelOutput.from_content('mock', prediction),
+        completed=True,
+    )
+    assert adapter.calculate_metrics(state).score.value['exact_match'] == expected
+
+
 def test_evaluation_version_bumped_for_scoring_change() -> None:
-    assert _adapter()._benchmark_meta.evaluation_version == 'v1.3'
+    assert _adapter()._benchmark_meta.evaluation_version == 'v1.4'
 
 
 @pytest.mark.parametrize(('prediction', 'answers', 'expected'), [
