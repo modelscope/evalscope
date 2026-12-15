@@ -617,6 +617,11 @@ class RunLoader:
         return records, total
 
     @staticmethod
+    def load_requests_across(run_dirs: List[str]) -> List[RequestRecord]:
+        """Load all request records from the selected point's databases."""
+        return [record for run_dir in run_dirs for record in RunLoader._load_db(run_dir)]
+
+    @staticmethod
     def count_requests_across(run_dirs: List[str]) -> int:
         """Sum per-request rows across repeat databases."""
         return sum(RunLoader.count_requests(run_dir) for run_dir in run_dirs)

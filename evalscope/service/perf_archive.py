@@ -31,6 +31,7 @@ from evalscope.perf.utils.report.summary import (
     build_run_config,
     build_summary_table,
     is_embedding,
+    percentile_table_columns,
 )
 from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import sanitize_endpoint
@@ -437,7 +438,7 @@ def list_run_items(root: str, rel_path: str) -> List[dict]:
                 'success_rate': r.success_rate,
                 'num_requests': num_requests,
                 'has_requests': num_requests > 0,
-                'percentile_columns': list(pct[0].keys()) if pct else [],
+                'percentile_columns': percentile_table_columns(r, pct),
                 'percentile_rows': [list(p.values()) for p in pct],
             }
         )
@@ -567,12 +568,11 @@ def render_chart(root: str, rel_path: str, chart_type: str, run_name: Optional[s
             charts = perf_charts.build_percentile_chart(run, input_only, theme=theme)
             div = charts[PERCENTILE_CHARTS[chart_type]]
         else:
-            # Per-request charts need the DB rows for just this one run.
-            full = RunLoader.load_run(os.path.join(run_dir, run_name), run_name, with_requests=True)
-            if full is None:
-                raise PerfArchiveError(f'Run not found: {run_name}', 404)
+            requests = RunLoader.load_requests_across(_artifact_dirs(run_dir, run))
             label = REQUEST_CHARTS[chart_type]
-            tabs = perf_charts.build_request_detail_tabs(full, input_only, theme=theme)
+            tabs = perf_charts.build_request_detail_tabs(
+                run.model_copy(update={'requests': requests}), input_only, theme=theme
+            )
             div = next((t['chart'] for t in tabs if t['label'] == label), '')
         if not div:
             raise PerfArchiveError('Chart not available for this run', 404)

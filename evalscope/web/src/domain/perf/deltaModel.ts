@@ -93,7 +93,10 @@ type SummaryColumn = PerfDetailResponse['summary_columns'][number]
 type MetricColumn = SummaryColumn & { semantics: MetricSemantics }
 
 type PendingMetricCell = { value: number | null; sampleCount: number; ambiguous: boolean }
-type PendingMetricRow = Omit<PerfMetricRow, 'values'> & { values: Record<string, PendingMetricCell> }
+type PendingMetricRow = Omit<PerfMetricRow, 'metricLabel' | 'values'> & {
+  labels: Set<string>
+  values: Record<string, PendingMetricCell>
+}
 type PendingWorkloadGroup = Omit<WorkloadGroup, 'rows'> & {
   identity: string
   rowsByMetric: Map<string, PendingMetricRow>
@@ -265,12 +268,13 @@ export function buildCompareModel(runs: PerfDetailResponse[], baselineId: string
             key: `${group.index}:${metric.key}`,
             configIndex: group.index,
             metricKey: metric.key,
-            metricLabel: metric.label,
+            labels: new Set(),
             semantics: metric.semantics,
             values: {},
           }
           group.rowsByMetric.set(metric.key, row)
         }
+        row.labels.add(metric.label)
         row.values[run.path] = {
           value: ambiguous ? null : finiteNumber(summaryRow.values[metric.key]),
           sampleCount: ambiguous ? 0 : sampleCount(metric.key, summaryRow),
@@ -288,7 +292,7 @@ export function buildCompareModel(runs: PerfDetailResponse[], baselineId: string
       key: row.key,
       configIndex: row.configIndex,
       metricKey: row.metricKey,
-      metricLabel: row.metricLabel,
+      metricLabel: [...row.labels].join(' / '),
       semantics: row.semantics,
       values: Object.fromEntries(runs.map((run) => {
         const cell = row.values[run.path] ?? { value: null, sampleCount: 0, ambiguous: false }

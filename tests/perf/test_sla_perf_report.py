@@ -7,6 +7,7 @@ output directory. No model endpoint is contacted.
 import json
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +22,7 @@ from evalscope.service.perf_archive import (
     build_run_detail,
     ensure_history_report,
     is_run_dir,
+    list_run_items,
     list_run_summaries,
     query_request_page,
     render_chart,
@@ -33,7 +35,7 @@ def _write_json(path: str, payload: object) -> None:
         json.dump(payload, handle)
 
 
-def _write_request_db(run_dir: str) -> None:
+def _write_request_db(run_dir: str, *, success: bool = True) -> None:
     os.makedirs(run_dir, exist_ok=True)
     with sqlite3.connect(os.path.join(run_dir, 'benchmark_data.db')) as conn:
         conn.execute(
@@ -45,8 +47,8 @@ def _write_request_db(run_dir: str) -> None:
         conn.execute(
             'INSERT INTO result (start_time, completed_time, latency, first_chunk_latency, '
             'prompt_tokens, completion_tokens, inter_token_latencies, time_per_output_token, success, is_stream) '
-            'VALUES (0, 1, 0.2, 0.05, 8, 16, ?, 0.01, 1, 1)',
-            ('[]',),
+            'VALUES (0, 1, 0.2, 0.05, 8, 16, ?, 0.01, ?, 1)',
+            ('[]', success),
         )
 
 
@@ -60,13 +62,14 @@ def _write_probe(
     latency: float,
     rate: float | None = None,
     with_db: bool = False,
+    success: bool = True,
 ) -> str:
     """Write one benchmark artifact directory under *parent*."""
     run_dir = os.path.join(parent, dir_name)
     summary = {
         Metrics.TOTAL_REQUESTS: number,
-        Metrics.SUCCEED_REQUESTS: number,
-        Metrics.FAILED_REQUESTS: 0,
+        Metrics.SUCCEED_REQUESTS: number if success else 0,
+        Metrics.FAILED_REQUESTS: 0 if success else number,
         Metrics.AVERAGE_LATENCY: latency,
         Metrics.REQUEST_THROUGHPUT: rps,
         Metrics.NUMBER_OF_CONCURRENCY: parallel,
@@ -89,7 +92,7 @@ def _write_probe(
         args['rate'] = rate
     _write_json(os.path.join(run_dir, 'benchmark_args.json'), args)
     if with_db:
-        _write_request_db(run_dir)
+        _write_request_db(run_dir, success=success)
     return run_dir
 
 
@@ -108,10 +111,17 @@ def _sla_result(latency: float) -> dict:
     }
 
 
+def _success_trace(chart: str) -> dict:
+    args = chart.split('Plotly.newPlot(', 1)[1].split(',', 1)[1].lstrip()
+    traces, _ = json.JSONDecoder().raw_decode(args)
+    return traces[0]
+
+
 def test_normal_perf_directory_is_unchanged(tmp_path) -> None:
     """Closed-loop discovery must keep matching parallel_* directories only."""
     normal = tmp_path / 'normal'
-    _write_probe(str(normal), 'parallel_1_number_2', parallel=1, number=2, rps=1.5, latency=0.2)
+    run_name = 'parallel_1_number_1'
+    _write_probe(str(normal), run_name, parallel=1, number=1, rps=1.5, latency=0.2, with_db=True)
     noise = tmp_path / 'notes'
     noise.mkdir()
     (noise / 'readme.txt').write_text('not a run', encoding='utf-8')
@@ -122,6 +132,8 @@ def test_normal_perf_directory_is_unchanged(tmp_path) -> None:
     assert [item['path'] for item in listed] == ['normal']
     assert listed[0]['num_runs'] == 1
     assert listed[0]['model'] == 'sla-model'
+    chart = render_chart(str(tmp_path), 'normal', 'req_success', run_name, 'dark')
+    assert _success_trace(chart)['customdata'] == ['OK']
 
 
 def test_sla_summary_without_probe_artifacts_is_not_listed(tmp_path) -> None:
@@ -186,6 +198,8 @@ def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
     assert detail['model'] == 'sla-model'
     assert detail['num_runs'] == 2
     assert detail['has_html'] is False
+    p99_column = next(column for column in detail['summary_columns'] if column['key'] == 'p99_latency')
+    assert p99_column['label'] == 'P99 Lat.(s) (avg of per-run P99s for repeated SLA points)'
 
     run_name = 'sla_tuning/sla_parallel_1_run_0'
     page = query_request_page(str(tmp_path), rel, run_name, None, 1, 50)
@@ -193,7 +207,7 @@ def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
     assert page['rows'][0]['Success'] == 'OK'
 
     chart = render_chart(str(tmp_path), rel, 'latency', None, 'dark')
-    assert 'Plotly' in chart
+    assert 'P99 Latency (avg of per-run P99s for repeated SLA points)' in chart
 
     report = ensure_history_report(str(tmp_path), rel)
     assert os.path.isfile(report)
@@ -202,6 +216,7 @@ def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:
     assert 'sla-model' in html
     assert 'Parallel 1 / Number 2' in html
     assert 'Parallel 4 / Number 8' in html
+    assert p99_column['label'] in html
 
     listed_again = list_run_summaries(str(tmp_path))
     assert listed_again[0]['has_html'] is True
@@ -240,6 +255,35 @@ def test_sla_rate_probe_loads_as_open_loop(tmp_path) -> None:
     assert run.summary.request_throughput == 5.5
     assert run.name == 'Rate 2.0 rps / Number 4 · 2 repeats / request gate passed'
     assert is_run_dir(str(perf_dir))
+
+
+def test_sla_request_chart_matches_request_page(tmp_path: Path) -> None:
+    for index, success in enumerate((True, False, False)):
+        _write_probe(
+            str(tmp_path / 'sla-task' / 'sla_tuning'),
+            f'sla_parallel_1_run_{index}',
+            parallel=1,
+            number=1,
+            rps=float(success),
+            latency=0.2,
+            with_db=True,
+            success=success,
+        )
+
+    run_name = 'sla_tuning/sla_parallel_1_run_0'
+    page = query_request_page(str(tmp_path), 'sla-task', run_name, None, 1, 50)
+    statuses = [row['Success'] for row in page['rows']]
+    assert page['total'] == 3
+    assert statuses == ['OK', 'FAIL', 'FAIL']
+
+    chart = render_chart(str(tmp_path), 'sla-task', 'req_success', run_name, 'dark')
+    trace = _success_trace(chart)
+    assert trace['customdata'] == statuses
+    assert trace['y'] == [int(status == 'OK') for status in statuses]
+
+    percentile_label = 'Percentile (values averaged across runs)'
+    assert list_run_items(str(tmp_path), 'sla-task')[0]['percentile_columns'][0] == percentile_label
+    assert percentile_label in render_chart(str(tmp_path), 'sla-task', 'percentile_latency', run_name, 'dark')
 
 
 def test_sla_benchmark_writes_viewable_report(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -286,6 +330,8 @@ def test_sla_benchmark_writes_viewable_report(tmp_path, monkeypatch: pytest.Monk
     assert 'sla-model' in html
     assert 'Parallel 1 / Number 2' in html
     assert 'Parallel 2 / Number 4' in html
+    summary = (Path(output_dir) / 'performance_summary.txt').read_text(encoding='utf-8')
+    assert 'P99 is the average of per-run P99s.' in summary
 
     listed = list_run_summaries(str(tmp_path))
     assert [item['path'] for item in listed] == ['sla-model']

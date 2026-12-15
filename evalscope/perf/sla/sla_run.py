@@ -319,7 +319,7 @@ class SLAAutoTuner:
             selections=self.selections,
         )
         self._save_summary(results)
-        print_summary(results, self.args)
+        print_summary(results, self.args, averaged_percentiles=self.args.sla_num_runs > 1)
         logger.info('SLA Auto-tune Summary:\n' + format_sla_tables(results, tablefmt='simple_grid'))
         return results
 
@@ -761,7 +761,7 @@ def format_run_statistics(result: SLAResult, tablefmt: str = 'pipe') -> str:
             rows.append(
                 [
                     probe.value,
-                    metric,
+                    f'Per-run {metric}' if metric.startswith('p99_') else metric,
                     f'{stats.mean:.4g} ± {stats.std:.4g}',
                     f'[{stats.ci_low:.4g}, {stats.ci_high:.4g}]' if stats.ci_low is not None else '-',
                     stats.n,
