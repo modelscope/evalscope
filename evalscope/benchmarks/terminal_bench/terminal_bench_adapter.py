@@ -670,42 +670,27 @@ class TerminalBenchV4Adapter(_TerminalBenchBase):
         description="""
 ## Overview
 
-Terminal-Bench 4.1 evaluates agents on 66 challenging terminal tasks using the official Harbor harness. It is the
-verifier-hardened revision of Terminal-Bench 4.0: the task set is unchanged, while verifiers, artifact sanitization,
-and reproducibility were hardened. Tasks run in isolated environments and are scored by the official verifier.
+Terminal-Bench 4.1 evaluates agents on 66 terminal tasks using the official Harbor harness.
 
 ## Task Description
 
-- **Task Type**: Command-Line Agent Evaluation
-- **Input**: Task instructions and an isolated runtime environment
-- **Output**: Agent-produced artifacts and task completion, checked by the official verifier
+- **Task Type**: Command-line agent evaluation
+- **Input**: Task instructions and an isolated terminal environment
+- **Output**: Task completion and artifacts checked by the official verifier
 - **Domain**: Software engineering, machine learning, security, science, and operations
 
 ## Key Features
 
-- 66 tasks, unchanged from 4.0; all 66 task definitions were revised for verifier hardening
-- Task definitions are mirrored to ModelScope (`evalscope/terminal-bench`, branch `v4.1.0`) in the official prebuilt
-  form, so environments, verifiers, and Compose sidecars reference digest-pinned Docker Hub images
-- 11 multi-container tasks and 3 tasks requiring an H100 GPU (`fp8-rmsnorm-gemm`, `jax-speedrun-gpu`,
-  `math-eval-grader`)
-- Separate verifier environments for all tasks
-- Official agent timeout of 8 hours per task; task-specific CPU, memory, and verifier budgets
+- Keeps the 4.0 task set and strengthens its verifiers.
+- The official prebuilt task bundle is mirrored on ModelScope.
 
 ## Evaluation Notes
 
-- Requires **Python>=3.12**, **Harbor>=0.28.0,<1.0.0**, and `pip install 'evalscope[terminal_bench]'`
-- Loads the dataset from ModelScope and hands the snapshot's `tasks` directory to Harbor's local-path dataset loader,
-  so no Harbor Hub account is required
-- Scores are the mean of valid official verifier rewards (0/1); failed trials and invalid rewards are not valid scores
-- Defaults to Docker and terminus-2; terminus-2 uses the configured EvalScope model, while external CLI agents use
-  their own API credentials
-- With E2B, Harbor imports the pinned images for single-container tasks and runs Docker Compose inside the sandbox
-  for multi-container tasks. Leave `environment_kwargs.kwargs.prebuilt_template_id` unset so the separate verifier
-  uses its official image. E2B requires excluding the GPU tasks.
-- Full evaluation requires a Docker host with H100 GPU access and multi-container support
-- Use `task_names` / `exclude_task_names` for explicit subsets and `repeats` for repeated trials; subset results are
-  not comparable to a full 4.1 evaluation
-- [Usage Example](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)
+- Accuracy is the mean of valid official verifier rewards (0 or 1).
+- Requires Python 3.12+, Harbor 0.28.0 to below 1.0.0, and `pip install 'evalscope[terminal_bench]'`.
+  The default setup uses Docker and terminus-2.
+- A full run includes multi-container tasks and three tasks requiring an H100 GPU. On E2B, select the CPU tasks.
+- [Setup and usage](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)
 """,
         dataset_id='evalscope/terminal-bench',
         dataset_revision='v4.1.0',
