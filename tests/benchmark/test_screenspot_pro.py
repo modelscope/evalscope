@@ -149,6 +149,9 @@ def test_point_in_bbox_is_strict() -> None:
 @pytest.mark.parametrize(
     ('coordinate_format', 'answer', 'bbox', 'expected'),
     [
+        ('auto', 'Answer: [.5, .25]', [0.49, 0.24, 0.51, 0.26], 1.0),
+        ('normalized', 'Answer: [5e-1, 2.5E-1]', [0.49, 0.24, 0.51, 0.26], 1.0),
+        ('auto', 'Answer: x=.5, y=.25', [0.0, 0.0, 0.01, 0.03], 0.0),
         ('pixel', 'Answer: [2341, 1238]', normalize_bbox([2341, 1238, 2353, 1250], 2880, 1800), 1.0),
         ('normalized', 'Answer: [0.4999999, 0.6]', [0.5, 0.5, 0.7, 0.7], 0.0),
         ('normalized', 'Answer: [0.0000001, 0.6]', [0.0000001, 0.5, 0.7, 0.7], 1.0),

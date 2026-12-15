@@ -6,7 +6,7 @@ import re
 from typing import List, Optional, Sequence, Tuple
 
 # A number token, optionally negative, fractional or percentage-suffixed.
-_NUM_TOKEN = r'-?\d+(?:\.\d+)?%?'
+_NUM_TOKEN = r'-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?%?'
 
 # Many VLMs answer "normalized" coordinates scaled to a 0-1000 grid instead of [0, 1].
 _THOUSANDTHS_SCALE = 1000.0
