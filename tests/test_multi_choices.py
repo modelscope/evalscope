@@ -644,14 +644,29 @@ def test_parse_answers_zh_accepts_lowercase_single_label(completion: str) -> Non
         ('ANSWER: b，d', {'B', 'D'}),
         ('ANSWER: [b, d]', {'B', 'D'}),
         ('ANSWER: (b, d)', {'B', 'D'}),
-        ('ANSWER: A, b', {'A', 'B'}),
-        ('ANSWER: a and B', {'A', 'B'}),
         ('ANSWER: $\\boxed{b, d}$', {'B', 'D'}),
         ('ANSWER: A and B are both right', {'A', 'B'}),
     ],
 )
 def test_parse_answers_accepts_lowercase_multi_select_labels(completion: str, expected: set[str]) -> None:
     assert parse_answers(_make_state(completion), multiple_correct=True) == expected, completion
+
+
+def test_parse_answers_preserves_uppercase_label_before_lowercase_prose() -> None:
+    """Lower-case prose after an upper-case answer must truncate, not absorb or discard it."""
+    five_choices = TaskState(
+        model='mock',
+        sample=Sample(input='question', choices=['first', 'second', 'third', 'fourth', 'fifth'], target='B'),
+        output=ModelOutput.from_content(model='mock', content=''),
+    )
+    assert parse_answers(_make_state('ANSWER: B, a valid option')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, a valid option'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B and a valid option'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: A and B, a valid option'), multiple_correct=True) == {'A', 'B'}
+    assert parse_answers(five_choices, completion='ANSWER: B, e.g. the second option') == {'B'}
+    assert parse_answers(five_choices, multiple_correct=True, completion='ANSWER: B, e.g. the second option') == {'B'}
+    assert parse_single_choice('ANSWER: B, a valid option', {'A', 'B', 'C', 'D'}) == 'B'
+    assert parse_single_choice('ANSWER: B, e.g. the second option', {'A', 'B', 'C', 'D', 'E'}) == 'B'
 
 
 @pytest.mark.parametrize(
@@ -674,10 +689,12 @@ def test_parse_answers_zh_accepts_lowercase_multi_select_labels(completion: str,
     [
         'ANSWER: a dog',
         'ANSWER: a cat is sitting on the mat',
+        'ANSWER: a BAD.',
         'ANSWER: bad',
         'ANSWER: cab',
         'ANSWER: add',
         'ANSWER: [a dog]',
+        'ANSWER: [a, dog]',
         'ANSWER: \\boxed{a dog}',
         'ANSWER: f',
         'bad',
@@ -687,3 +704,15 @@ def test_parse_answers_zh_accepts_lowercase_multi_select_labels(completion: str,
 def test_parse_answers_rejects_lowercase_prose_words(completion: str) -> None:
     assert parse_answers(_make_state(completion), multiple_correct=False) == set(), completion
     assert parse_answers(_make_state(completion), multiple_correct=True) == set(), completion
+
+
+def test_parse_answers_rejects_lowercase_abbreviations() -> None:
+    five_choices = TaskState(
+        model='mock',
+        sample=Sample(input='question', choices=['first', 'second', 'third', 'fourth', 'fifth'], target='B'),
+        output=ModelOutput.from_content(model='mock', content=''),
+    )
+    for completion in ('ANSWER: e.g. B', 'ANSWER: a, e.g. B'):
+        assert parse_answers(five_choices, multiple_correct=False, completion=completion) == set(), completion
+        assert parse_answers(five_choices, multiple_correct=True, completion=completion) == set(), completion
+    assert parse_single_choice('ANSWER: e.g. B', {'A', 'B', 'C', 'D', 'E'}) is None

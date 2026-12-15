@@ -217,9 +217,11 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
     return None
 
 
-def _is_label_word(word: str, allowed_options: set[str]) -> bool:
-    if word in allowed_options or set(word).issubset(allowed_options):
-        return True
+def _is_exact_label_word(word: str, allowed_options: set[str]) -> bool:
+    return word in allowed_options or set(word).issubset(allowed_options)
+
+
+def _is_lowercase_label_word(word: str, allowed_options: set[str]) -> bool:
     # Accept single lower-case option letters ('b' -> 'B'), but do not split multi-letter
     # lower-case words (e.g. 'bad', 'cab', 'add') into character sets of choice labels.
     return len(word) == 1 and word.islower() and word.upper() in allowed_options
@@ -233,18 +235,32 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
+
+    Once an exact (upper-case or numeric) label starts the prefix, subsequent tokens must
+    also be exact labels so lower-case prose such as 'B, a valid option' or 'B, e.g. ...'
+    truncates after 'B' instead of absorbing 'a'/'e' or discarding 'B'.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
+    if not tokens:
+        return ''
+    first_word = tokens[0].group(0)
+    if _is_exact_label_word(first_word, allowed_options):
+        is_valid = _is_exact_label_word
+    elif _is_lowercase_label_word(first_word, allowed_options):
+        is_valid = _is_lowercase_label_word
+    else:
+        return ''
+
     end = 0
     for i, token in enumerate(tokens):
         word = token.group(0)
-        if _is_label_word(word, allowed_options):
+        if is_valid(word, allowed_options):
             end = token.end()
             continue
         # Skip a connector only when another label follows it, so prose such as
         # 'B, not C' or 'B and that is why' cannot swallow later labels.
         follows_label = end > 0
-        precedes_label = i + 1 < len(tokens) and _is_label_word(tokens[i + 1].group(0), allowed_options)
+        precedes_label = i + 1 < len(tokens) and is_valid(tokens[i + 1].group(0), allowed_options)
         if follows_label and precedes_label and word.lower() in _LABEL_CONNECTORS:
             continue
         break
@@ -256,6 +272,16 @@ _LATEX_LABEL_CLOSE_RE = re.compile(r'\s*(?:\}+|\$+|\\\))')
 
 def _has_lowercase_label_token(prefix: str) -> bool:
     return any(len(tok.group(0)) == 1 and tok.group(0).islower() for tok in _LABEL_TOKEN_RE.finditer(prefix))
+
+
+def _starts_with_lowercase_prose(after: str) -> bool:
+    after_spaces = after.lstrip(' \t')
+    if not after_spaces:
+        return False
+    if after_spaces[0].isascii() and after_spaces[0].isalpha():
+        return True
+    # Reject abbreviations such as 'e.g.' or 'i.e.' while still allowing 'b.' or 'b. Because ...'.
+    return len(after_spaces) >= 2 and after_spaces[0] == '.' and after_spaces[1].isascii() and after_spaces[1].isalpha()
 
 
 def _labels_after_marker(
@@ -281,20 +307,16 @@ def _labels_after_marker(
             continue
         if _has_lowercase_label_token(prefix):
             if label_re is bracketed_label_re:
-                # Reject prose starting with a lower-case article inside brackets (e.g. '[a dog]').
-                remainder_in_brackets = capture[len(prefix) :].lstrip(' \t')
-                if remainder_in_brackets and remainder_in_brackets[0].isalpha():
+                # Reject prose inside brackets (e.g. '[a dog]', '[a, dog]').
+                if capture[len(prefix) :].strip():
                     continue
             else:
                 after = tail[label.start(1) + len(prefix) :]
                 if has_latex_wrapper:
                     if not _LATEX_LABEL_CLOSE_RE.match(after):
                         continue
-                else:
-                    # Reject plain lower-case prose such as 'a dog' or 'i think so'.
-                    after_spaces = after.lstrip(' \t')
-                    if after_spaces and after_spaces[0].isascii() and after_spaces[0].isalpha():
-                        continue
+                elif _starts_with_lowercase_prose(after):
+                    continue
         return prefix
     return ''
 
