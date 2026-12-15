@@ -825,6 +825,7 @@ def collect_stream_response(
         elif isinstance(event, MessageDeltaEvent):
             stop_reason = event.delta.stop_reason
             if event.usage:
+                usage_input_tokens = _usage_token_value(usage_input_tokens, event.usage, 'input_tokens') or 0
                 usage_output_tokens = event.usage.output_tokens
                 usage_cache_creation_input_tokens = _usage_token_value(
                     usage_cache_creation_input_tokens,
@@ -1017,6 +1018,7 @@ async def async_collect_stream_response(
         elif isinstance(event, MessageDeltaEvent):
             stop_reason = event.delta.stop_reason
             if event.usage:
+                usage_input_tokens = _usage_token_value(usage_input_tokens, event.usage, 'input_tokens') or 0
                 usage_output_tokens = event.usage.output_tokens
                 usage_cache_creation_input_tokens = _usage_token_value(
                     usage_cache_creation_input_tokens,

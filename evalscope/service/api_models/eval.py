@@ -6,6 +6,7 @@ from .common import ApiResponseModel
 class EvalOptionsResponse(ApiResponseModel):
     datasets: List[str]
     environments: Dict[str, List[str]]
+    dataset_environments: Dict[str, List[str]]
     group_fields: Dict[str, List[str]]
 
 
@@ -18,7 +19,7 @@ class EvalPreviewResponse(ApiResponseModel):
     repeats: int
     eval_batch_size: int
     environment: str | None
-    generation_config: Dict[str, int | float | str | bool]
+    generation_config: Dict[str, str | int | float | bool]
     settings: Dict[str, int | str | bool | None]
 
 

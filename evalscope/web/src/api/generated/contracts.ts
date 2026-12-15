@@ -432,6 +432,9 @@ export interface EvalInvokeResponse {
   task_id: string;
 }
 export interface EvalOptionsResponse {
+  dataset_environments: {
+    [k: string]: string[];
+  };
   datasets: string[];
   environments: {
     [k: string]: string[];
@@ -446,7 +449,7 @@ export interface EvalPreviewResponse {
   eval_batch_size: number;
   eval_type: string;
   generation_config: {
-    [k: string]: number | string | boolean;
+    [k: string]: string | number | boolean;
   };
   limit: number | null;
   model: string;
@@ -620,7 +623,7 @@ export interface PrimaryMetricRef {
 export interface MetricIdentity {
   aggregation: string;
   dimensions: {
-    [k: string]: number | string | boolean;
+    [k: string]: string | number | boolean;
   };
   name: string;
 }

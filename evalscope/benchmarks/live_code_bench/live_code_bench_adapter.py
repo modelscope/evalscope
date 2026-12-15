@@ -22,7 +22,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='live_code_bench',
         execution_environments=('docker', 'e2b', 'volcengine', 'host'),
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='Live-Code-Bench',
         tags=[Tags.CODING],
         description="""

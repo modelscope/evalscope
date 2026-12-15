@@ -292,9 +292,11 @@ def test_preview_resolves_same_defaults_without_side_effects(client, tmp_path: P
 
 
 def test_options_use_registered_execution_choices(client) -> None:
-    result = client.get('/api/v1/eval/options?datasets=gsm8k,custom,humaneval,mbpp,programbench,gaia')
+    result = client.get('/api/v1/eval/options?datasets=gsm8k,custom,humaneval,mbpp,programbench,gaia,scicode_verified,terminal_bench_v4_1')
     assert result.status_code == 200
     choices = result.json['environments']
+    assert choices['scicode_verified'] == ['docker', 'e2b']
+    assert 'e2b' in result.json['dataset_environments']['terminal_bench_v4_1']
     assert 'custom' not in choices and choices['gsm8k'] == []
     assert 'host' in choices['humaneval'] and 'host' not in choices['mbpp']
     assert choices['programbench'] == ['e2b'] and choices['gaia'] == ['docker']
@@ -303,6 +305,7 @@ def test_options_use_registered_execution_choices(client) -> None:
 
 @pytest.mark.parametrize('endpoint', ['preview', 'invoke'])
 @pytest.mark.parametrize('overrides', [
+    {'datasets': ['terminal_bench_v4_1'], 'sandbox': {'enabled': True, 'engine': 'docker'}},
     {'datasets': ['humaneval']}, {'datasets': ['custom', 'humaneval'], 'sandbox': None},
     {'datasets': ['humaneval'], 'sandbox': {}}, {'datasets': ['humaneval', 'mbpp'], 'sandbox': {'enabled': False}},
     {'datasets': ['programbench', 'gaia'], 'sandbox': {'enabled': True, 'engine': 'docker'}},
@@ -333,3 +336,17 @@ def test_web_limit_preserves_count_fraction_and_all(value: str | int | float | N
 
     config = _build_task_config({'model': 'm', 'limit': value})
     assert (100 if config.limit is None else resolve_dataset_limit(config.limit, 100)) == count
+
+
+def test_preview_respects_dataset_managed_environment(client) -> None:
+    name = 'terminal_bench_v4_1'
+    data = {
+        'model': 'm',
+        'api_url': 'http://localhost/v1',
+        'datasets': [name],
+        'dataset_args': {name: {'extra_params': {'environment_type': 'e2b'}}},
+    }
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.status_code == 200
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+    assert result.json['environment'] is None

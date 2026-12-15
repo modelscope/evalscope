@@ -1300,6 +1300,15 @@
     "EvalOptionsResponse": {
       "additionalProperties": false,
       "properties": {
+        "dataset_environments": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
         "datasets": {
           "items": {
             "type": "string"
@@ -1328,6 +1337,7 @@
       "required": [
         "datasets",
         "environments",
+        "dataset_environments",
         "group_fields"
       ],
       "type": "object"
@@ -1361,13 +1371,13 @@
           "additionalProperties": {
             "anyOf": [
               {
+                "type": "string"
+              },
+              {
                 "type": "integer"
               },
               {
                 "type": "number"
-              },
-              {
-                "type": "string"
               },
               {
                 "type": "boolean"
@@ -2247,13 +2257,13 @@
           "additionalProperties": {
             "anyOf": [
               {
+                "type": "string"
+              },
+              {
                 "type": "integer"
               },
               {
                 "type": "number"
-              },
-              {
-                "type": "string"
               },
               {
                 "type": "boolean"

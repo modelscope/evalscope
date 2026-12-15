@@ -211,24 +211,32 @@ _GENERATION_FIELDS = GenerateConfig.model_fields.keys() - {
 }
 
 
-def _execution_choices(names: list[str]) -> dict[str, tuple[str, ...]]:
+def _execution_choices(names: list[str]) -> tuple[dict[str, tuple[str, ...]], dict[str, list[str]]]:
     # Unknown custom names must not force eager discovery of every adapter.
-    return {
-        name: BENCHMARK_REGISTRY[name].execution_environments or ()
-        for name in names
-        if BENCHMARK_REGISTRY.is_registered(name)
-    }
+    engines = {}
+    per_dataset = {}
+    for name in names:
+        if not BENCHMARK_REGISTRY.is_registered(name):
+            continue
+        meta = BENCHMARK_REGISTRY[name]
+        engines[name] = meta.execution_environments or ()
+        # Harbor uses dataset_args, independently of TaskConfig.sandbox.
+        environment = meta.extra_params.get('environment_type')
+        if isinstance(environment, dict) and environment.get('choices'):
+            per_dataset[name] = environment['choices']
+    return engines, per_dataset
 
 
 @bp_eval.get('/options')
 def evaluation_options() -> Response:
     """Return lightweight suggestions and constraints for the current selection."""
-    names = request.args.get('datasets', '').split(',')
+    engines, per_dataset = _execution_choices(request.args.get('datasets', '').split(','))
     return json_response(
         EvalOptionsResponse,
         {
             'datasets': discover_all_benchmarks(),
-            'environments': _execution_choices(names),
+            'environments': engines,
+            'dataset_environments': per_dataset,
             'group_fields': {
                 'generation_config': sorted(_GENERATION_FIELDS),
                 'judge': list(JudgeConfig.model_fields),
@@ -278,7 +286,14 @@ def _validate_web_fields(data: dict) -> None:
             selected = 'host'
         elif sandbox.get('enabled') is True:
             selected = sandbox.get('engine')
-    for name, choices in _execution_choices(data.get('datasets', [])).items():
+    engines, per_dataset = _execution_choices(data.get('datasets', []))
+    for name, environments in per_dataset.items():
+        args = data.get('dataset_args')
+        entry = args.get(name) if isinstance(args, dict) else None
+        extra = entry.get('extra_params') if isinstance(entry, dict) else None
+        if not isinstance(extra, dict) or extra.get('environment_type') not in environments:
+            raise RequestValidationError(f'Select an environment for {name}', field='dataset_args')
+    for name, choices in engines.items():
         if choices and selected not in choices:
             raise RequestValidationError(
                 f'Select an execution environment for {name} ({", ".join(choices)})', field='sandbox'
@@ -464,6 +479,8 @@ def preview_evaluation() -> Response:
         if isinstance(config.agent_config, NativeAgentConfig):
             settings['agent.max_steps'] = config.agent_config.max_steps
         settings['agent.mode'] = config.agent_config.mode
+    for name in _execution_choices(config.datasets)[1]:
+        settings[f'{name}.environment_type'] = config.dataset_args[name]['extra_params']['environment_type']
     if sandbox.enabled:
         settings['sandbox.pool_size'] = sandbox.pool_size
     return json_response(

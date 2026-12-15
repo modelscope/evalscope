@@ -76,6 +76,11 @@ export function environment(sandbox: Fields): string {
   return sandbox.enabled === true ? String(sandbox.engine ?? '') : ''
 }
 
+export function datasetEnvironment(args: Fields, name: string): string {
+  const value = objectField(objectField(args[name]).extra_params).environment_type
+  return typeof value === 'string' ? value : ''
+}
+
 export function requirements(names: string[], options?: EvalOptionsResponse) {
   const known = options?.environments ?? {}
   const required = names.filter((name) => Object.hasOwn(known, name) && known[name].length)
@@ -208,6 +213,11 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     errors.limit = 'eval.invalidLimit'
   if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
+  for (const name of names) {
+    const allowed = options?.dataset_environments[name]
+    if (Array.isArray(allowed) && !allowed.includes(datasetEnvironment(draft.dataset_args, name)))
+      errors['environment-' + name] = 'eval.chooseEnvironment'
+  }
   const { choices, required } = requirements(names, options)
   if (required.length && !choices.includes(environment(sandbox))) errors.sandboxEngine = 'eval.chooseEnvironment'
   if (sandbox.engine === 'docker' && manager.base_url) {

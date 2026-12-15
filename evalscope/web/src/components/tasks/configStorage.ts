@@ -1,4 +1,5 @@
 import {
+  datasetEnvironment,
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
@@ -92,8 +93,12 @@ function parseConnection(value: unknown): ModelConnection {
 
 function parseEval(value: unknown): EvalDraft {
   const draft = parseDraft(value, DEFAULT_EVAL)
-  if (!['count', 'percent', 'all'].includes(draft.limitMode) || !GROUPS.every((group) => isObject(draft[group])) ||
-      !Array.isArray(draft.omitted) || !draft.omitted.every((name) => [...GROUPS, 'sandboxE2BKey', 'judgeKey'].includes(name))) {
+  if (
+    !['count', 'percent', 'all'].includes(draft.limitMode) ||
+    !GROUPS.every((group) => isObject(draft[group])) ||
+    !Array.isArray(draft.omitted) ||
+    !draft.omitted.every((name) => [...GROUPS, 'sandboxE2BKey', 'judgeKey'].includes(name))
+  ) {
     throw new Error('Invalid evaluation draft')
   }
   const manager = objectField(draft.sandbox.manager_config)
@@ -196,28 +201,57 @@ export function readWorkspace(): StorageResult<Workspace> {
 }
 
 function sortedKeys(_key: string, value: unknown) {
-  return isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value
+  return isObject(value)
+    ? Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, value[key]]),
+      )
+    : value
 }
 
 /** Only values represented by safe controls belong in storage or exports. */
 function pick(fields: Fields, keys: string[]): Fields {
-  return Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
-    keys.includes(key) && (value === null || ['boolean', 'number', 'string'].includes(typeof value))))
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, value]) =>
+        keys.includes(key) && (value === null || ['boolean', 'number', 'string'].includes(typeof value)),
+    ),
+  )
 }
 
 export function persistableEvalDraft(draft: EvalDraft): EvalDraft {
   const { generation_config: generation, sandbox, agent_config: agent, judge } = draft
   const saved: EvalDraft = {
-    ...draft, editor: null, sandboxE2BKey: '', judgeKey: '',
+    ...draft,
+    editor: null,
+    sandboxE2BKey: '',
+    judgeKey: '',
     settings: pick(draft.settings, settingsKeys),
-    generation_config: pick(generation, ['timeout', 'stream', 'temperature', 'top_p', 'top_k', 'max_tokens', 'reasoning_effort', 'reasoning_tokens', 'retries']),
+    generation_config: pick(generation, [
+      'timeout',
+      'stream',
+      'temperature',
+      'top_p',
+      'top_k',
+      'max_tokens',
+      'reasoning_effort',
+      'reasoning_tokens',
+      'retries',
+    ]),
     sandbox: pick(sandbox, ['enabled', 'engine', 'pool_size']),
     judge: pick(judge, ['strategy', 'aggregation']),
     agent_config: pick(agent, ['mode', 'strategy', 'framework', 'max_steps']),
-    model_args: {}, dataset_args: {},
+    model_args: {},
+    dataset_args: {},
   }
   if (Array.isArray(judge.models) && judge.models.length === 1) {
     saved.judge.models = [pick(objectField(judge.models[0]), ['model_id', 'api_url'])]
+  }
+  for (const name of Object.keys(draft.dataset_args)) {
+    const choice = datasetEnvironment(draft.dataset_args, name)
+    if (['docker', 'daytona', 'e2b', 'modal'].includes(choice) && /^[a-zA-Z0-9][\w.-]*$/.test(name))
+      saved.dataset_args[name] = { extra_params: { environment_type: choice } }
   }
   const thinking = objectField(generation.extra_body).enable_thinking
   if (typeof thinking === 'boolean') saved.generation_config.extra_body = { enable_thinking: thinking }
@@ -252,10 +286,10 @@ export function storageSnapshot(workspace: Workspace): Workspace {
     connection: { ...workspace.connection, apiKey: '' },
     restoreSavedKey: Boolean(
       selected?.rememberKey &&
-        selected.value.apiKey &&
-        selected.value.apiKey === workspace.connection.apiKey &&
-        selected.value.api === workspace.connection.api &&
-        endpointOrigin(selected.value.url) === endpointOrigin(workspace.connection.url),
+      selected.value.apiKey &&
+      selected.value.apiKey === workspace.connection.apiKey &&
+      selected.value.api === workspace.connection.api &&
+      endpointOrigin(selected.value.url) === endpointOrigin(workspace.connection.url),
     ),
   }
 }

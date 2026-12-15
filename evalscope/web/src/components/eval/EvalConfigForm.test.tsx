@@ -51,12 +51,16 @@ function submit() {
 describe('EvalConfigForm sandbox payload', () => {
   it('requires a known execution choice, retains host warnings and narrows mixed selections', async () => {
     vi.mocked(evalOptions).mockResolvedValue({
-      datasets: ['humaneval', 'mbpp'], environments: { humaneval: ['host', 'docker', 'e2b'], mbpp: ['docker', 'e2b'] },
+      datasets: ['humaneval', 'mbpp'],
+      environments: { humaneval: ['host', 'docker', 'e2b'], mbpp: ['docker', 'e2b'] },
       group_fields: {},
+      dataset_environments: {},
     })
     const onSubmit = renderForm()
     fillRequiredAndExpand()
-    await act(async () => { await Promise.resolve() })
+    await act(async () => {
+      await Promise.resolve()
+    })
     const input = screen.getByLabelText(/^Datasets/)
     fireEvent.change(input, { target: { value: 'humaneval' } })
     submit()
@@ -75,6 +79,29 @@ describe('EvalConfigForm sandbox payload', () => {
     submit()
     expect(onSubmit).toHaveBeenCalledTimes(2)
     vi.mocked(evalOptions).mockImplementation(() => new Promise(() => {}))
+  })
+
+  it('configures Harbor through dataset options without enabling the service sandbox', async () => {
+    const name = 'terminal_bench_v4_1'
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: [name],
+      environments: { [name]: [] },
+      group_fields: {},
+      dataset_environments: { [name]: ['docker', 'e2b'] },
+    })
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: name } })
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    const field = screen.getByRole('combobox', { name: /Harbor/ })
+    fireEvent.change(field, { target: { value: 'e2b' } })
+    submit()
+    expect(onSubmit.mock.calls[0][0].dataset_args[name].extra_params.environment_type).toBe('e2b')
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('sandbox')
   })
 
   it('omits the sandbox key entirely when sandbox is disabled', () => {
@@ -155,7 +182,9 @@ describe('EvalConfigForm sandbox payload', () => {
     expect(address).not.toBeVisible()
 
     submit()
-    act(() => { vi.advanceTimersToNextFrame() })
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
     expect(address).toHaveFocus()
     expect(address).toHaveAttribute('aria-invalid', 'true')
     expect(advanced).not.toHaveAttribute('open')

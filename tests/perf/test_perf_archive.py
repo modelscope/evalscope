@@ -45,8 +45,9 @@ def _make_run(
     sub_name: str = 'parallel_1_number_2',
     args: dict | None = None,
     summary_values: dict | None = None,
+    summary_payload: dict | None = None,
 ) -> None:
-    """Create a minimal perf-run directory with one parallel_* sub-run."""
+    """Create a run, using an exact summary payload when provided instead of merging fixture defaults."""
     sub = os.path.join(run_dir, sub_name)
     summary = {
         'Total Requests': 2,
@@ -67,7 +68,7 @@ def _make_run(
         })
     if summary_values:
         summary.update(summary_values)
-    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary)
+    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary if summary_payload is None else summary_payload)
     _write_json(os.path.join(sub, 'benchmark_percentile.json'), [])
     run_args = {
         'model': 'my-model',
@@ -454,6 +455,7 @@ class TestPerfArchive(unittest.TestCase):
                 with_tokens=False,
                 sub_name=f'parallel_{parallel}_number_2',
                 summary_values={Metrics.NUMBER_OF_CONCURRENCY: parallel, Metrics.REQUEST_RATE: -1, **token_values},
+                summary_payload=failed if parallel == 3 else None,
             )
         query = {'root_path': self.tmp, 'path': path}
         response = self.client.get('/api/v1/perf/detail', query_string=query)
@@ -473,7 +475,7 @@ class TestPerfArchive(unittest.TestCase):
 
         path = 'all-failed'
         failed = MetricsAccumulator(concurrency=1, rate=-1, n_total=2).to_result().create_message(api_type='openai')
-        _make_run(os.path.join(self.tmp, path), with_html=False, summary_values=failed)
+        _make_run(os.path.join(self.tmp, path), with_html=False, summary_payload=failed)
         query = {'root_path': self.tmp, 'path': path}
         response = self.client.get('/api/v1/perf/detail', query_string=query)
         self.assertEqual(response.status_code, 200)

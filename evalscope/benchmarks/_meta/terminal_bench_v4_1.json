@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "pretty_name": "Terminal-Bench-4.1",
+    "dataset_id": "evalscope/terminal-bench",
+    "paper_url": null,
+    "tags": [
+      "Coding"
+    ],
+    "metrics": [
+      "accuracy"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\nTerminal-Bench 4.1 evaluates agents on 66 terminal tasks using the official Harbor harness.\n\n## Task Description\n\n- **Task Type**: Command-line agent evaluation\n- **Input**: Task instructions and an isolated terminal environment\n- **Output**: Task completion and artifacts checked by the official verifier\n- **Domain**: Software engineering, machine learning, security, science, and operations\n\n## Key Features\n\n- Keeps the 4.0 task set and strengthens its verifiers.\n- The official prebuilt task bundle is mirrored on ModelScope.\n\n## Evaluation Notes\n\n- Accuracy is the mean of valid official verifier rewards (0 or 1).\n- Requires Python 3.12+, Harbor 0.28.0 to below 1.0.0, and `pip install 'evalscope[terminal_bench]'`.\n  The default setup uses Docker and terminus-2.\n- A full run includes multi-container tasks and three tasks requiring an H100 GPU. On E2B, select the CPU tasks.\n- [Setup and usage](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "environment_type": {
+        "type": "str",
+        "description": "Environment type for running the benchmark.",
+        "value": "docker",
+        "choices": [
+          "docker",
+          "daytona",
+          "e2b",
+          "modal"
+        ]
+      },
+      "agent_name": {
+        "type": "str",
+        "description": "Agent type to be used in Harbor. Only terminus-2 uses the evalscope model for inference; other agents (claude-code, codex, etc.) run as standalone CLI tools with their own API keys.",
+        "value": "terminus-2",
+        "choices": [
+          "oracle",
+          "terminus-2",
+          "claude-code",
+          "codex",
+          "qwen-coder",
+          "openhands",
+          "opencode",
+          "mini-swe-agent"
+        ]
+      },
+      "timeout_multiplier": {
+        "type": "float",
+        "description": "Timeout multiplier. If timeout errors occur, consider increasing this value.",
+        "value": 1.0
+      },
+      "agent_timeout_sec": {
+        "type": "float",
+        "description": "Final agent timeout in seconds. Cannot be combined with agent_timeout_multiplier.",
+        "value": null
+      },
+      "verifier_timeout_sec": {
+        "type": "float",
+        "description": "Final verifier timeout in seconds. Cannot be combined with verifier_timeout_multiplier.",
+        "value": null
+      },
+      "agent_timeout_multiplier": {
+        "type": "float",
+        "description": "Agent timeout multiplier. Overrides timeout_multiplier for the agent phase.",
+        "value": null
+      },
+      "verifier_timeout_multiplier": {
+        "type": "float",
+        "description": "Verifier timeout multiplier. Overrides timeout_multiplier for the verifier phase.",
+        "value": null
+      },
+      "max_turns": {
+        "type": "int",
+        "description": "Maximum agent turns. None uses the Harbor agent default.",
+        "value": null
+      },
+      "environment_kwargs": {
+        "type": "dict",
+        "description": "Extra kwargs passed to Harbor EnvironmentConfig. Supported keys: override_cpus, override_memory_mb, override_storage_mb, override_gpus, force_build, delete, env, etc. E2B provider options such as docker_host go under `kwargs`. Leave prebuilt_template_id unset to preserve the official verifier image.",
+        "value": {}
+      },
+      "task_names": {
+        "type": "list",
+        "description": "Optional task directory names or glob patterns, e.g. bun-sourcemap-leak or ctr-*.",
+        "value": null
+      },
+      "exclude_task_names": {
+        "type": "list",
+        "description": "Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of the CPU-only subset.",
+        "value": null
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent"
+  },
+  "statistics": {
+    "total_samples": 66,
+    "subset_stats": [
+      {
+        "name": "test",
+        "sample_count": 66,
+        "target_length_mean": null
+      }
+    ],
+    "target_length_mean": null,
+    "computed_at": "2026-12-15T15:20:47.754414"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# Terminal-Bench-4.1\n\n\n## Overview\n\nTerminal-Bench 4.1 evaluates agents on 66 terminal tasks using the official Harbor harness.\n\n## Task Description\n\n- **Task Type**: Command-line agent evaluation\n- **Input**: Task instructions and an isolated terminal environment\n- **Output**: Task completion and artifacts checked by the official verifier\n- **Domain**: Software engineering, machine learning, security, science, and operations\n\n## Key Features\n\n- Keeps the 4.0 task set and strengthens its verifiers.\n- The official prebuilt task bundle is mirrored on ModelScope.\n\n## Evaluation Notes\n\n- Accuracy is the mean of valid official verifier rewards (0 or 1).\n- Requires Python 3.12+, Harbor 0.28.0 to below 1.0.0, and `pip install 'evalscope[terminal_bench]'`.\n  The default setup uses Docker and terminus-2.\n- A full run includes multi-container tasks and three tasks requiring an H100 GPU. On E2B, select the CPU tasks.\n- [Setup and usage](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `terminal_bench_v4_1` |\n| **Dataset ID** | [evalscope/terminal-bench](https://modelscope.cn/datasets/evalscope/terminal-bench/summary) |\n| **Paper** | N/A |\n| **Tags** | `Coding` |\n| **Metrics** | `accuracy` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 66 |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `environment_type` | `str` | `docker` | Environment type for running the benchmark. Choices: ['docker', 'daytona', 'e2b', 'modal'] |\n| `agent_name` | `str` | `terminus-2` | Agent type to be used in Harbor. Only terminus-2 uses the evalscope model for inference; other agents (claude-code, codex, etc.) run as standalone CLI tools with their own API keys. Choices: ['oracle', 'terminus-2', 'claude-code', 'codex', 'qwen-coder', 'openhands', 'opencode', 'mini-swe-agent'] |\n| `timeout_multiplier` | `float` | `1.0` | Timeout multiplier. If timeout errors occur, consider increasing this value. |\n| `agent_timeout_sec` | `float` | `None` | Final agent timeout in seconds. Cannot be combined with agent_timeout_multiplier. |\n| `verifier_timeout_sec` | `float` | `None` | Final verifier timeout in seconds. Cannot be combined with verifier_timeout_multiplier. |\n| `agent_timeout_multiplier` | `float` | `None` | Agent timeout multiplier. Overrides timeout_multiplier for the agent phase. |\n| `verifier_timeout_multiplier` | `float` | `None` | Verifier timeout multiplier. Overrides timeout_multiplier for the verifier phase. |\n| `max_turns` | `int` | `None` | Maximum agent turns. None uses the Harbor agent default. |\n| `environment_kwargs` | `dict` | `{}` | Extra kwargs passed to Harbor EnvironmentConfig. Supported keys: override_cpus, override_memory_mb, override_storage_mb, override_gpus, force_build, delete, env, etc. E2B provider options such as docker_host go under `kwargs`. Leave prebuilt_template_id unset to preserve the official verifier image. |\n| `task_names` | `list` | `None` | Optional task directory names or glob patterns, e.g. bun-sourcemap-leak or ctr-*. |\n| `exclude_task_names` | `list` | `None` | Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of the CPU-only subset. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets terminal_bench_v4_1 \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['terminal_bench_v4_1'],\n    dataset_args={\n        'terminal_bench_v4_1': {\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# Terminal-Bench-4.1\n\n\n## 概述\n\nTerminal-Bench 4.1 使用官方 Harbor 框架在 66 个终端任务上评估智能体。\n\n## 任务描述\n\n- **任务类型**：命令行智能体评估\n- **输入**：任务指令和隔离的终端环境\n- **输出**：由官方验证器检查的任务完成情况和产物\n- **领域**：软件工程、机器学习、安全、科学和运维\n\n## 主要特点\n\n- 保留 4.0 任务集并增强其验证器。\n- 官方预构建任务包已在 ModelScope 上镜像。\n\n## 评估说明\n\n- 准确率是有效官方验证器奖励（0 或 1）的平均值。\n- 需要 Python 3.12+，Harbor 0.28.0 至低于 1.0.0 的版本，以及 `pip install 'evalscope[terminal_bench]'`。\n  默认设置使用 Docker 和 terminus-2。\n- 完整运行包括多容器任务和三个需要 H100 GPU 的任务。在 E2B 上，请选择 CPU 任务。\n- [设置和使用方法](https://evalscope.readthedocs.io/zh-cn/latest/third_party/terminal_bench.html)\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `terminal_bench_v4_1` |\n| **数据集ID** | [evalscope/terminal-bench](https://modelscope.cn/datasets/evalscope/terminal-bench/summary) |\n| **论文** | N/A |\n| **标签** | `Coding` |\n| **指标** | `accuracy` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 66 |\n\n## 样例示例\n\n*无可用样例示例。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `environment_type` | `str` | `docker` | 运行基准测试的环境类型。选项：['docker', 'daytona', 'e2b', 'modal'] |\n| `agent_name` | `str` | `terminus-2` | 在 Harbor 中使用的智能体类型。只有 terminus-2 使用 evalscope 模型进行推理；其他智能体（如 claude-code, codex 等）作为独立的 CLI 工具运行，并使用自己的 API 密钥。选项：['oracle', 'terminus-2', 'claude-code', 'codex', 'qwen-coder', 'openhands', 'opencode', 'mini-swe-agent'] |\n| `timeout_multiplier` | `float` | `1.0` | 超时乘数。如果发生超时错误，请考虑增加此值。 |\n| `agent_timeout_sec` | `float` | `None` | 最终智能体超时时间（秒）。不能与 agent_timeout_multiplier 结合使用。 |\n| `verifier_timeout_sec` | `float` | `None` | 最终验证器超时时间（秒）。不能与 verifier_timeout_multiplier 结合使用。 |\n| `agent_timeout_multiplier` | `float` | `None` | 智能体超时乘数。覆盖智能体阶段的 timeout_multiplier。 |\n| `verifier_timeout_multiplier` | `float` | `None` | 验证器超时乘数。覆盖验证器阶段的 timeout_multiplier。 |\n| `max_turns` | `int` | `None` | 最大智能体轮次。None 表示使用 Harbor 智能体的默认值。 |\n| `environment_kwargs` | `dict` | `{}` | 传递给 Harbor EnvironmentConfig 的额外 kwargs。支持的键：override_cpus, override_memory_mb, override_storage_mb, override_gpus, force_build, delete, env 等。E2B 提供程序选项（如 docker_host）放在 `kwargs` 下。保持 prebuilt_template_id 未设置以保留官方验证器镜像。 |\n| `task_names` | `list` | `None` | 可选的任务目录名称或 glob 模式，例如 bun-sourcemap-leak 或 ctr-*。 |\n| `exclude_task_names` | `list` | `None` | 可选的要排除的任务目录名称或 glob 模式，例如仅包含 CPU 的子集中的 GPU 任务。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets terminal_bench_v4_1 \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['terminal_bench_v4_1'],\n    dataset_args={\n        'terminal_bench_v4_1': {\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "3f0d06a2025f6f21199e6298f2b4cf58",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-15T15:20:47.754604",
+  "translation_updated_at": "2026-12-15T15:20:49"
+}

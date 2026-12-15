@@ -9,6 +9,7 @@ import { inputClass } from '@/components/ui/formStyles'
 import {
   buildEvalPayload,
   connectionPayload,
+  datasetEnvironment,
   datasetNames,
   DEFAULT_CONNECTION,
   GROUPS,
@@ -100,18 +101,21 @@ export default function EvalConfigForm({
 }: Props) {
   const { t } = useLocale()
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
-  const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
-    domOrder: ORDER,
-    moreParamsIds: MORE,
-    values: Object.fromEntries(ORDER.map((id) => [id, draft])),
-  })
-  const names = datasetNames(draft.datasets).join(',')
+  const datasets = datasetNames(draft.datasets)
+  const names = datasets.join(',')
   const [lookup, setLookup] = useState(names)
   useEffect(() => {
     const timer = window.setTimeout(() => setLookup(names), 150)
     return () => window.clearTimeout(timer)
   }, [names])
   const { data: options, error: lookupError } = useAsyncResource((signal) => evalOptions(lookup, signal), [lookup])
+  const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => datasets.includes(name))
+  const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name)]
+  const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
+    domOrder: order,
+    moreParamsIds: MORE,
+    values: Object.fromEntries(order.map((id) => [id, draft])),
+  })
   const [response, setResponse] = useState<Preview>()
   const preview = response?.draft === draft && response.connection === connection ? response : undefined
   const result = preview?.result
@@ -167,8 +171,7 @@ export default function EvalConfigForm({
       else if (preview?.invalid) {
         if (focusId && MORE.includes(focusId)) setShowMore(true)
         requestAnimationFrame(() => focusField(focusId ?? 'eval-preview'))
-      }
-      else onSubmit(payload)
+      } else onSubmit(payload)
     })
   const group = (key: Group, children?: ReactNode) => (
     <EvalGroup issue={error('eval-' + key)} group={key} {...{ draft, options, onChange }}>
@@ -426,7 +429,47 @@ export default function EvalConfigForm({
           </div>
         )}
       </Field>
-      <EvalSandboxFields {...{ draft, options, onChange }} errorFor={error} lookupFailed={Boolean(lookupError)} />
+      {environments.map(([name, choices]) => {
+        const id = 'eval-environment-' + name
+        const entry = objectField(draft.dataset_args[name])
+        const extra = objectField(entry.extra_params)
+        return (
+          <Field key={id} id={id} name={name} labelKey="eval.datasetEnvironment" error={error(id)} required>
+            {(aria) => (
+              <>
+                <span className="block break-all text-xs" id={id + '-name'}>
+                  {name}
+                </span>
+                <select
+                  {...aria}
+                  aria-labelledby={id + '-label ' + id + '-name'}
+                  className={inputClass(error(id))}
+                  value={datasetEnvironment(draft.dataset_args, name)}
+                  disabled={draft.editor?.group === 'dataset_args'}
+                  onChange={({ target }) => {
+                    const updated = patchField(
+                      entry,
+                      'extra_params',
+                      patchField(extra, 'environment_type', target.value),
+                    )
+                    update('dataset_args', patchField(draft.dataset_args, name, updated))
+                  }}
+                >
+                  <option value="">{t('eval.chooseEnvironment')}</option>
+                  {choices.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+          </Field>
+        )
+      })}
+      {(!environments.length || environments.length !== datasets.length || Object.keys(draft.sandbox).length > 0) && (
+        <EvalSandboxFields {...{ draft, options, onChange }} errorFor={error} lookupFailed={Boolean(lookupError)} />
+      )}
       {draft.omitted.length > 0 && (
         <p className="break-words text-xs md:col-span-2">
           {t('eval.omitted')} {draft.omitted.join(', ')}
@@ -454,7 +497,13 @@ export default function EvalConfigForm({
                   : draft.limitMode === 'percent'
                     ? draft.limit + '%'
                     : result.limit}{' '}
-                · {result.environment === 'host' ? t('eval.host') : result.environment || t('eval.sandboxOff')}
+                ·{' '}
+                {result.environment === 'host'
+                  ? t('eval.host')
+                  : result.environment ||
+                    (environments.length
+                      ? environments.map(([name]) => result.settings[name + '.environment_type']).join(', ')
+                      : t('eval.sandboxOff'))}
               </p>
               <p>
                 {t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats} ·{' '}

@@ -166,6 +166,13 @@ describe('Browser configuration storage', () => {
       expect(readWorkspace()).toMatchObject({ ok: true, value: { eval: state.eval } })
       expect(parseImport(exportLibrary(state, false)).evalTemplates[0].value).toEqual(state.eval)
     })
+  it('restores the Harbor environment without persisting arbitrary dataset parameters', () => {
+    const state = savedWorkspace()
+    state.eval.dataset_args = { terminal_bench_v4_1: { extra_params: { environment_type: 'e2b', token: 'private' } } }
+    const saved = storageSnapshot(state).eval
+    expect(saved.dataset_args).toEqual({ terminal_bench_v4_1: { extra_params: { environment_type: 'e2b' } } })
+    expect(saved.omitted).toContain('dataset_args')
+  })
   it('does not migrate or delete v1 libraries', () => {
     const raw = JSON.stringify({ version: 1, connections: [], evalTemplates: [], perfTemplates: [] })
     localStorage.setItem('evalscope-task-workspace-v1', raw)

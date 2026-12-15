@@ -44,6 +44,7 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 | `terminal_bench_v2` | [Terminal-Bench-2.0](../../benchmarks/terminal_bench_v2.md) | `Coding` |
 | `terminal_bench_v2_1` | [Terminal-Bench-2.1](../../benchmarks/terminal_bench_v2_1.md) | `Coding` |
 | `terminal_bench_v4` | [Terminal-Bench-4.0](../../benchmarks/terminal_bench_v4.md) | `Coding` |
+| `terminal_bench_v4_1` | [Terminal-Bench-4.1](../../benchmarks/terminal_bench_v4_1.md) | `Coding` |
 | `toolathlon` | [Toolathlon Official Service Wrapper](../../benchmarks/toolathlon.md) | `Agent`, `FunctionCalling`, `MultiTurn` |
 | `wide_search` | [WideSearch](../../benchmarks/wide_search.md) | `Agent`, `MultiTurn`, `Retrieval` |
 
@@ -91,6 +92,7 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 ../../benchmarks/terminal_bench_v2.md
 ../../benchmarks/terminal_bench_v2_1.md
 ../../benchmarks/terminal_bench_v4.md
+../../benchmarks/terminal_bench_v4_1.md
 ../../benchmarks/toolathlon.md
 ../../benchmarks/wide_search.md
 :::
