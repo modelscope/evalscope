@@ -3894,6 +3894,12 @@
               "type": "integer"
             },
             {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
@@ -3920,6 +3926,12 @@
           "anyOf": [
             {
               "type": "integer"
+            },
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
             },
             {
               "type": "null"

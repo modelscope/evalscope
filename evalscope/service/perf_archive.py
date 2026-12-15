@@ -39,8 +39,8 @@ from .utils import recorded_start_time
 logger = get_logger()
 
 # Recognized perf run-directory markers (mirror perf_data.py).
-_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
-_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
+_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)(?:_prompt_(\d+(?:_\d+)?))?$')
+_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)(?:_prompt_(\d+(?:_\d+)?))?$')
 # Bound recursive scan depth so large output trees stay cheap to walk.
 MAX_SCAN_DEPTH = 3
 

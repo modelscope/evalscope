@@ -218,14 +218,15 @@ export default function PerfConfigForm({ onSubmit, disabled, draft, onChange, to
         {(aria) => (
           <input
             {...aria}
-            type="number"
-            min={0}
+            type="text"
+            inputMode="numeric"
             value={maxPromptLen}
             onChange={(e) => {
               setMaxPromptLen(e.target.value)
               clearErr(IDS.maxPromptLen)
             }}
             className={inputClass(errMsg(IDS.maxPromptLen))}
+            placeholder="1024, 4096"
           />
         )}
       </Field>
@@ -239,14 +240,15 @@ export default function PerfConfigForm({ onSubmit, disabled, draft, onChange, to
         {(aria) => (
           <input
             {...aria}
-            type="number"
-            min={0}
+            type="text"
+            inputMode="numeric"
             value={minPromptLen}
             onChange={(e) => {
               setMinPromptLen(e.target.value)
               clearErr(IDS.minPromptLen)
             }}
             className={inputClass(errMsg(IDS.minPromptLen))}
+            placeholder="1024, 4096"
           />
         )}
       </Field>

@@ -129,9 +129,9 @@ export interface TaskConfigSummary {
   datasets?: string[] | null;
   eval_batch_size?: number | null;
   limit?: number | null;
-  max_prompt_length?: number | null;
+  max_prompt_length?: number | number[] | null;
   max_tokens?: number | number[] | null;
-  min_prompt_length?: number | null;
+  min_prompt_length?: number | number[] | null;
   min_tokens?: number | null;
   number?: number | number[] | null;
   parallel?: number | number[] | null;

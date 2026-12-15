@@ -554,10 +554,15 @@ class RunData(BaseModel):
         * open-loop with no fixed rate (rate=-1)    → "Open-loop / Number M"
         """
         if not self.is_open_loop:
-            return f'Parallel {self.parallel} / Number {self.number}'
-        if self.rate is not None and self.rate < 0:
-            return f'Open-loop / Number {self.number}'
-        return f'Rate {self.rate} rps / Number {self.number}'
+            label = f'Parallel {self.parallel} / Number {self.number}'
+        elif self.rate is not None and self.rate < 0:
+            label = f'Open-loop / Number {self.number}'
+        else:
+            label = f'Rate {self.rate} rps / Number {self.number}'
+        if '_prompt_' in self.dir_name:
+            prompt_suffix = self.dir_name.split('_prompt_', 1)[1].replace('_', '-')
+            return f'{label} / Prompt {prompt_suffix}'
+        return label
 
     @property
     def success_rate(self) -> float:

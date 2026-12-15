@@ -309,6 +309,18 @@ describe('Performance form → Arguments payload', () => {
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
+  it('submits paired prompt lengths and rejects mismatched lists', () => {
+    const submit = perfForm()
+    change('perf-minPromptLen', '0, 32')
+    change('perf-maxPromptLen', '32, 64, 128')
+    submitPerf()
+    expect(submit).not.toHaveBeenCalled()
+    change('perf-maxPromptLen', '32, 64')
+    submitPerf()
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      min_prompt_length: [0, 32], max_prompt_length: [32, 64],
+    }))
+  })
   it('rejects unequal sweep lengths', () => {
     const submit = perfForm()
     change('perf-parallel', '1, 2')

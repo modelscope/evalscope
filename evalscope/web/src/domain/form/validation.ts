@@ -184,11 +184,15 @@ export function collectNumericErrors(checks: NumericFieldCheck[]): Record<string
  * @param value - Raw input text.
  * @returns A message key when the list is invalid, otherwise `null`.
  */
-export function validatePositiveIntegerList(value: string): string | null {
+export function validateIntegerList(value: string, min = 1): string | null {
   const entries = value.split(',').map((part) => part.trim())
   const invalid = entries.length === 0
-    || entries.some((entry) => !/^\d+$/.test(entry) || !Number.isSafeInteger(Number(entry)) || Number(entry) < 1)
+    || entries.some((entry) => !/^\d+$/.test(entry) || !Number.isSafeInteger(Number(entry)) || Number(entry) < min)
   return invalid ? FORM_MESSAGE_KEYS.numericBelowMin : null
+}
+
+export function validatePositiveIntegerList(value: string): string | null {
+  return validateIntegerList(value, 1)
 }
 
 /**

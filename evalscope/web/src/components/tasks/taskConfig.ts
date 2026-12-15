@@ -5,6 +5,7 @@ import {
   validateApiUrl,
   validateDatasetArgs,
   validateDatasetLimit,
+  validateIntegerList,
   validatePositiveIntegerList,
   validateRequestRate,
 } from '@/domain/form/validation'
@@ -197,12 +198,16 @@ export function validatePerfDraft(draft: PerfDraft): FieldErrors {
   const errors = collectNumericErrors([
     { id: 'maxTokens', value: draft.maxTokens, min: 1, step: 1 },
     { id: 'minTokens', value: draft.minTokens, min: 0, step: 1 },
-    { id: 'maxPromptLen', value: draft.maxPromptLen, min: 0, step: 1 },
-    { id: 'minPromptLen', value: draft.minPromptLen, min: 0, step: 1 },
   ])
   for (const field of ['parallel', 'number'] as const) {
     const error = validatePositiveIntegerList(draft[field])
     if (error) errors[field] = error
+  }
+  for (const field of ['maxPromptLen', 'minPromptLen'] as const) {
+    if (draft[field].trim()) {
+      const error = validateIntegerList(draft[field], 0)
+      if (error) errors[field] = error
+    }
   }
   const rateError = validateRequestRate(draft.rate)
   if (rateError) errors.rate = rateError
@@ -210,10 +215,24 @@ export function validatePerfDraft(draft: PerfDraft): FieldErrors {
     errors.number = 'perf.task.sweepLengthMismatch'
   }
   const maxTokens = draft.maxTokens.trim() ? Number(draft.maxTokens) : 2048
-  const maxPrompt = draft.maxPromptLen.trim() ? Number(draft.maxPromptLen) : 131072
   if (draft.minTokens.trim() && Number(draft.minTokens) > maxTokens) errors.minTokens = 'perf.task.invalidTokenRange'
-  if (draft.minPromptLen.trim() && Number(draft.minPromptLen) > maxPrompt)
-    errors.minPromptLen = 'perf.task.invalidPromptRange'
+  if (!errors.maxPromptLen && !errors.minPromptLen && draft.minPromptLen.trim()) {
+    const minPrompts = parseNumericList(draft.minPromptLen)
+    const maxPrompts = draft.maxPromptLen.trim() ? parseNumericList(draft.maxPromptLen) : [131072]
+    if (minPrompts.length > 1 && maxPrompts.length > 1 && minPrompts.length !== maxPrompts.length) {
+      errors.minPromptLen = 'perf.task.promptSweepLengthMismatch'
+    } else {
+      const count = Math.max(minPrompts.length, maxPrompts.length)
+      for (let i = 0; i < count; i++) {
+        const minVal = minPrompts[minPrompts.length === 1 ? 0 : i]
+        const maxVal = maxPrompts[maxPrompts.length === 1 ? 0 : i]
+        if (minVal > maxVal) {
+          errors.minPromptLen = 'perf.task.invalidPromptRange'
+          break
+        }
+      }
+    }
+  }
   if (draft.dataset.trim() === 'random' && !draft.tokenizerPath.trim())
     errors.tokenizerPath = FORM_MESSAGE_KEYS.required
   return errors
@@ -301,10 +320,17 @@ export function buildPerfPayload(draft: PerfDraft): Record<string, unknown> {
     ['rate', 'rate'],
     ['maxTokens', 'max_tokens'],
     ['minTokens', 'min_tokens'],
+  ] as const) {
+    if (draft[field].trim()) payload[key] = Number(draft[field])
+  }
+  for (const [field, key] of [
     ['maxPromptLen', 'max_prompt_length'],
     ['minPromptLen', 'min_prompt_length'],
   ] as const) {
-    if (draft[field].trim()) payload[key] = Number(draft[field])
+    if (draft[field].trim()) {
+      const items = parseNumericList(draft[field])
+      payload[key] = items.length === 1 ? items[0] : items
+    }
   }
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
   if (draft.tokenizerPath.trim()) payload.tokenizer_path = draft.tokenizerPath.trim()
