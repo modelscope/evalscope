@@ -270,8 +270,14 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
 _LATEX_LABEL_CLOSE_RE = re.compile(r'\s*(?:\}+|\$+|\\\))')
 
 
-def _has_lowercase_label_token(prefix: str) -> bool:
-    return any(len(tok.group(0)) == 1 and tok.group(0).islower() for tok in _LABEL_TOKEN_RE.finditer(prefix))
+def _lowercase_label_token_count(prefix: str) -> int:
+    return sum(1 for tok in _LABEL_TOKEN_RE.finditer(prefix) if len(tok.group(0)) == 1 and tok.group(0).islower())
+
+
+def _starts_with_abbreviation(after: str) -> bool:
+    after_spaces = after.lstrip(' \t')
+    # Reject abbreviations such as 'e.g.' or 'i.e.' while still allowing 'b.' or 'b. Because ...'.
+    return len(after_spaces) >= 2 and after_spaces[0] == '.' and after_spaces[1].isascii() and after_spaces[1].isalpha()
 
 
 def _starts_with_lowercase_prose(after: str) -> bool:
@@ -280,8 +286,7 @@ def _starts_with_lowercase_prose(after: str) -> bool:
         return False
     if after_spaces[0].isascii() and after_spaces[0].isalpha():
         return True
-    # Reject abbreviations such as 'e.g.' or 'i.e.' while still allowing 'b.' or 'b. Because ...'.
-    return len(after_spaces) >= 2 and after_spaces[0] == '.' and after_spaces[1].isascii() and after_spaces[1].isalpha()
+    return _starts_with_abbreviation(after)
 
 
 def _labels_after_marker(
@@ -305,7 +310,8 @@ def _labels_after_marker(
         prefix = _label_prefix(capture, allowed_options)
         if not prefix:
             continue
-        if _has_lowercase_label_token(prefix):
+        lower_count = _lowercase_label_token_count(prefix)
+        if lower_count > 0:
             if label_re is bracketed_label_re:
                 # Reject prose inside brackets (e.g. '[a dog]', '[a, dog]').
                 if capture[len(prefix) :].strip():
@@ -315,7 +321,10 @@ def _labels_after_marker(
                 if has_latex_wrapper:
                     if not _LATEX_LABEL_CLOSE_RE.match(after):
                         continue
-                elif _starts_with_lowercase_prose(after):
+                elif lower_count == 1:
+                    if _starts_with_lowercase_prose(after):
+                        continue
+                elif _starts_with_abbreviation(after):
                     continue
         return prefix
     return ''

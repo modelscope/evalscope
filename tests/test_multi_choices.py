@@ -645,6 +645,8 @@ def test_parse_answers_zh_accepts_lowercase_single_label(completion: str) -> Non
         ('ANSWER: [b, d]', {'B', 'D'}),
         ('ANSWER: (b, d)', {'B', 'D'}),
         ('ANSWER: $\\boxed{b, d}$', {'B', 'D'}),
+        ('ANSWER: b and d are both correct', {'B', 'D'}),
+        ('ANSWER: b, d are both right', {'B', 'D'}),
         ('ANSWER: A and B are both right', {'A', 'B'}),
     ],
 )
