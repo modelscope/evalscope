@@ -10,6 +10,7 @@ from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
 from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION, parse_single_choice
 
 logger = get_logger()
 
@@ -24,12 +25,14 @@ Answer the following multiple choice question. The last line of your response sh
 {question}
 """
 
+# The option letters `choice_answer_clean` accepts for a multiple-choice question.
+CHOICE_LETTERS = {'A', 'B', 'C', 'D', 'E'}
 SUBSET_LIST = ['Text Dominant', 'Text Lite', 'Vision Intensive', 'Vision Dominant', 'Vision Only']
 
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='math_verse',
         pretty_name='MathVerse',
         dataset_id='evalscope/MathVerse',
@@ -75,6 +78,7 @@ MathVerse is an all-around visual math benchmark designed for equitable and in-d
     )
 )
 class MathVerseAdapter(VisionLanguageAdapter):
+    answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
     scoring_policy = ScoringPolicy.JUDGE_DEFAULT
 
     def __init__(self, **kwargs):
@@ -135,7 +139,12 @@ class MathVerseAdapter(VisionLanguageAdapter):
         if task_state.metadata.get('question_type') == MULTI_CHOICE_TYPE:
             from evalscope.metrics.math.parser import choice_answer_clean
 
-            return choice_answer_clean(prediction)
+            # The prompt asks for a final 'ANSWER: [LETTER]' line. Read it first: the legacy cleanup
+            # upper-cases the whole response and keeps the last standalone A-E, so a line such as
+            # 'ANSWER: C. A prime number' would score as 'A'. The options are part of the question
+            # text rather than Sample.choices, so pass the letters the legacy cleanup accepts.
+            # A reply without a single-choice answer line goes through the legacy cleanup as before.
+            return parse_single_choice(prediction, CHOICE_LETTERS) or choice_answer_clean(prediction)
         return extract_answer(prediction)
 
     def match_score(

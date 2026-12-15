@@ -26,7 +26,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 from evalscope.api.model import ModelOutput
 from evalscope.api.tool import ToolCall
 
-from ._sse_common import PING_INTERVAL_S, TEXT_CHUNK, TOOL_INPUT_CHUNK, iter_chunks, prompt_tokens
+from ._sse_common import PING_INTERVAL_S, TEXT_CHUNK, TOOL_INPUT_CHUNK, iter_chunks
 from .translate_openai import _split_text_and_reasoning, openai_finish_reason, unpack_openai_tool_call
 
 
@@ -71,14 +71,12 @@ async def stream_openai_response(
     # an empty-delta chunk while the upstream model is generating. Most SDKs
     # tolerate it; without it we risk the client timing out before the first
     # real delta arrives.
-    output: ModelOutput
-    while True:
-        try:
-            output = await asyncio.wait_for(asyncio.shield(generate_task), timeout=PING_INTERVAL_S)
-            break
-        except asyncio.TimeoutError:
-            ka = _base_chunk(chunk_id, model_name)
-            yield _sse(ka)
+    # Wait for completion separately so an upstream TimeoutError reaches the handler.
+    while not generate_task.done():
+        done, _ = await asyncio.wait({generate_task}, timeout=PING_INTERVAL_S)
+        if not done:
+            yield _sse(_base_chunk(chunk_id, model_name))
+    output = generate_task.result()
 
     if output.error:
         err = _base_chunk(chunk_id, model_name)
@@ -120,7 +118,7 @@ async def stream_openai_response(
     if include_usage:
         usage = output.usage
         final['usage'] = {
-            'prompt_tokens': prompt_tokens(usage) if usage else 0,
+            'prompt_tokens': usage.prompt_tokens if usage else 0,
             'completion_tokens': usage.output_tokens if usage else 0,
             'total_tokens': usage.total_tokens if usage else 0,
         }

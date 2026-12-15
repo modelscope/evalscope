@@ -1,6 +1,6 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
-from typing import Dict, Tuple
+from typing import Any, Dict, List, Tuple, Union
 
 METRIC_SCORE_KEYS: Dict[str, Tuple[str, ...]] = {
     'Rouge': (
@@ -20,6 +20,20 @@ METRIC_SCORE_KEYS: Dict[str, Tuple[str, ...]] = {
 
 class MetricScoringError(Exception):
     """Raised when a metric returns an incomplete General QA/VQA score schema."""
+
+
+def answer_to_target(answer: Any) -> Union[str, List[str]]:
+    """Return a custom dataset's reference answer as `Sample.target` text.
+
+    JSONL and Parquet rows keep numbers as numbers, so render them as text instead of dropping a falsy
+    answer such as 0. A missing answer or an empty list becomes an empty string, and a list keeps one entry per
+    reference.
+    """
+    if answer is None or answer == []:
+        return ''
+    if isinstance(answer, list):
+        return [str(item) for item in answer]
+    return str(answer)
 
 
 def calculate_metric_score(metric: str, prediction: str, reference: str) -> Dict[str, float]:

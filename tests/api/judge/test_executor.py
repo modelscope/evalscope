@@ -12,6 +12,7 @@ from evalscope.api.judge import (
     JudgeDefinition,
     JudgeExecutor,
     JudgeExecutorConfig,
+    JudgeObservation,
     JudgeRequest,
     JudgeReview,
     OutputContract,
@@ -20,6 +21,7 @@ from evalscope.api.judge import (
     Placement,
     ReducedVerdict,
 )
+from evalscope.api.judge.aggregation import judge_disagreement
 from evalscope.api.messages import ChatMessageUser, ContentText
 from evalscope.api.metric import Score
 from evalscope.api.model import ModelOutput
@@ -462,3 +464,25 @@ def test_build_score_never_turns_an_unavailable_review_into_zero():
     assert score.status is ScoreStatus.EXCLUDED
     assert score.value == {}
     assert score.metadata['judge_attempts'][0]['raw_response'] == 'not JSON'
+
+
+@pytest.mark.parametrize(
+    ('position_results', 'expected_consistency', 'expected_flips'),
+    [
+        ({'original': 'win'}, None, 0),
+        ({'original': 'win', 'swapped': 'win'}, 1.0, 0),
+        ({'original': 'win', 'swapped': 'loss'}, 0.0, 1),
+    ],
+)
+def test_position_results_require_two_placements_for_consistency(
+    position_results: dict[str, Literal['win', 'tie', 'loss']],
+    expected_consistency: float | None,
+    expected_flips: int,
+) -> None:
+    reduced = ReducedVerdict(value={'acc': 1.0}, position_results=position_results)
+    observation = JudgeObservation(judge_id='judge', reduced=reduced)
+
+    disagreement = judge_disagreement({'judge': [reduced.value]}, [observation])
+
+    assert disagreement['position_consistency'] == expected_consistency
+    assert disagreement['swap_flip_count'] == expected_flips

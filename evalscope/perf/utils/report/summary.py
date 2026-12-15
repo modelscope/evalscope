@@ -23,6 +23,7 @@ _CONFIG_COLUMNS = [
     ('request_rate', 'Rate', None),
 ]
 _COMMON_METRIC_COLUMNS = [
+    ('time_taken', 'Test Duration (s)', Metrics.TIME_TAKEN_FOR_TESTS),
     ('request_throughput', 'RPS', Metrics.REQUEST_THROUGHPUT),
     ('avg_latency', 'Avg Lat.(s)', Metrics.AVERAGE_LATENCY),
     ('p99_latency', 'P99 Lat.(s)', PercentileMetrics.LATENCY),
@@ -55,7 +56,7 @@ _GENERATION_METRIC_COLUMNS = [
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Columns kept when at least one run recorded a value; runs without it render '—'.
-_PRESENCE_GATED_KEYS = (*_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
+_PRESENCE_GATED_KEYS = ('time_taken', *_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
 # Optional generation metrics a run reports only when measured: summary attribute
 # -> the column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
@@ -178,6 +179,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
     values = {
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
+        'time_taken': summary.measured_average('time_taken'),
         'request_throughput': summary.request_throughput,
         'avg_latency': summary.measured_average('avg_latency'),
         'p99_latency': run.get_p99('latency'),
@@ -225,6 +227,7 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
     generation_successful = stream_successful if stream_successful > 0 else successful
 
     return {
+        'time_taken': 1,
         'request_throughput': successful,
         'avg_latency': successful,
         'p99_latency': successful,

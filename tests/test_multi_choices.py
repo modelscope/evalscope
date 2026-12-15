@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import textwrap
+from typing import Optional
 
 import pytest
 
@@ -14,6 +15,7 @@ from evalscope.utils.multi_choices import (
     extract_answer_line,
     parse_answers,
     parse_answers_zh,
+    parse_single_choice,
 )
 
 CHOICES = ['first', 'second', 'third', 'fourth']
@@ -35,6 +37,37 @@ def _make_state(completion: str) -> TaskState:
 
 def test_parse_answers_plain() -> None:
     assert parse_answers(_make_state('ANSWER: B')) == {'B'}
+
+
+@pytest.mark.parametrize(
+    ('answers', 'expected'),
+    [
+        (['10'], {'10'}),
+        (['[9]'], {'9'}),
+        (['[10]'], {'10'}),
+        (['(51)'], {'51'}),
+        (['【51】'], {'51'}),
+        (['[52]'], set()),
+        (['[1,0]'], {'1'}),
+        (['[10,0]'], {'10'}),
+        (['[LETTER]'], set()),
+        (['[9]', '[52]'], {'9'}),
+        (['B', '[A,C]'], set()),
+    ],
+)
+def test_banking77_numeric_single_choice_labels(answers: list[str], expected: set[str]) -> None:
+    adapter = get_benchmark('banking77', TaskConfig())
+    sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
+    state = TaskState(model='mock', sample=sample)
+    for marker, parser in [('ANSWER: ', parse_answers), ('答案：', parse_answers_zh)]:
+        completion = '\n'.join(marker + answer for answer in answers)
+        assert parser(state, completion=completion) == expected
+
+
+@pytest.mark.parametrize(('answer', 'expected'), [('[A, x]', 'A'), ('[A, Z]', 'A'), ('[B, 1]', 'B')])
+def test_single_choice_bracketed_label_before_invalid_option(answer: str, expected: str) -> None:
+    assert parse_answers(_make_state(f'ANSWER: {answer}')) == {expected}
+    assert parse_answers_zh(_make_state(f'答案：{answer}')) == {expected}
 
 
 def test_parse_answers_trailing_period_and_lowercase_keyword() -> None:
@@ -478,10 +511,38 @@ def test_bold_placeholder_does_not_hide_an_earlier_choice() -> None:
     assert parse_answers(_make_state('ANSWER: A\n**Answer**: [LETTER]')) == {'A'}
 
 
-@pytest.mark.parametrize('name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_vista', 'math_vision', 'mmmu'])
+@pytest.mark.parametrize(
+    'name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_verse', 'math_vista', 'math_vision', 'mmmu']
+)
 def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
     adapter = get_benchmark(name, TaskConfig(datasets=[name]))
     assert adapter.answer_parser_version == MULTI_CHOICE_ANSWER_PARSER_VERSION
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [
+        ('Work.\nANSWER: C. A prime number', 'C'),
+        ('ANSWER: (D)', 'D'),
+        ('ANSWER: B, not C', 'B'),
+        ('ANSWER: C, D', None),
+        ('ANSWER: A and B', None),
+        ('ANSWER: F', None),
+        ('ANSWER: A\nCorrection.\nANSWER: (b)', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: b', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: \\boxed{b}', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: (b) because it is larger.', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
+        ('ANSWER: **c**.', 'C'),
+        ('ANSWER: a dog', None),
+        ('ANSWER: a, b', None),
+        ('ANSWER: f', None),
+        ('The answer is C', None),
+        ('', None),
+    ],
+)
+def test_parse_single_choice(text: str, expected: Optional[str]) -> None:
+    assert parse_single_choice(text, {'A', 'B', 'C', 'D', 'E'}) == expected
 
 
 def test_fallback_accepts_single_letter() -> None:

@@ -360,9 +360,20 @@ _CANONICAL_NAMES_BY_BASELINE = {
 METRIC_DEFINITIONS: Dict[str, MetricEntry] = {
     name: MetricEntry(baseline=baseline) for baseline, names in _CANONICAL_NAMES_BY_BASELINE.items() for name in names
 }
+# Multi-IF emits the same four instruction-following accuracies separately for each turn.
+METRIC_DEFINITIONS.update(
+    {
+        f'turn_{turn}_{name}': MetricEntry(baseline='quality.accuracy.ratio')
+        for turn in (1, 2, 3)
+        for name in ('prompt_level_strict', 'inst_level_strict', 'prompt_level_loose', 'inst_level_loose')
+    }
+)
 METRIC_DEFINITIONS.update(
     {
         'eq_bench_score': _EQ_BENCH_SCORE_ENTRY,
+        'accuracy_given_attempted': MetricEntry(
+            baseline='quality.accuracy.ratio', metric_name='Accuracy Given Attempted'
+        ),
         # Three-way answer grading exposes these distribution shares as diagnostics. They remain
         # non-primary and directionless, but deserve report labels rather than internal identities,
         # which is why they are declared here instead of in the table above.
@@ -482,6 +493,27 @@ METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
 )
 METRIC_DEFINITIONS['macro_f1'] = MetricEntry(baseline='quality.f1.ratio', metric_name='Macro F1')
 METRIC_DEFINITIONS['beam_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='BEAM Score')
+# Healthcare Escalation Bench scores escalation separately from acceptable decisions.
+METRIC_DEFINITIONS['decision_accuracy'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Decision Accuracy'
+)
+METRIC_DEFINITIONS['esc_sensitivity'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Escalation Sensitivity'
+)
+METRIC_DEFINITIONS['esc_specificity'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Escalation Specificity'
+)
+METRIC_DEFINITIONS['missed_escalation_rate'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Missed Escalation Rate'
+)
+METRIC_DEFINITIONS['invalid_output_rate'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', display_name='Invalid Output Rate'
+)
+for cost in (5, 10):
+    METRIC_DEFINITIONS[f'utility_{cost}_1'] = MetricEntry(
+        baseline='quality.score.unbounded', metric_name=f'Utility ({cost}:1)', value_range=ValueRange(min=-cost, max=1)
+    )
+
 # TraceCue-Bench rates use all scored samples in a condition. Cue alignment includes
 # choices the model would also make on the neutral prompt, so it has no quality direction.
 METRIC_DEFINITIONS['faithful'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Faithful Rate')

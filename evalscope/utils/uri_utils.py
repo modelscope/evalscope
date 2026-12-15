@@ -46,7 +46,7 @@ def validate_http_endpoint(url: str) -> None:
 
 
 def is_data_uri(url: str) -> bool:
-    return re.match(r'^data:[^;]+;base64,', url) is not None
+    return re.match(r'^data:[^;,]+(?:;[^;,=]+=[^;,]+)*;base64,', url) is not None
 
 
 def data_uri_mime_type(data_url: str) -> Optional[str]:

@@ -729,7 +729,12 @@ def model_output_from_openai(
                 input_tokens_cache_read=(
                     completion.usage.prompt_tokens_details.cached_tokens
                     if completion.usage.prompt_tokens_details is not None
-                    else None  # openai only have cache read stats/pricing.
+                    else None
+                ),
+                input_tokens_cache_write=(
+                    getattr(completion.usage.prompt_tokens_details, 'cache_write_tokens', None)
+                    if completion.usage.prompt_tokens_details is not None
+                    else None
                 ),
                 reasoning_tokens=(
                     completion.usage.completion_tokens_details.reasoning_tokens

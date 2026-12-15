@@ -8,7 +8,12 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.registry import register_benchmark
-from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS, MetricScoringError, calculate_metric_score
+from evalscope.benchmarks.general_qa_vqa_metrics import (
+    METRIC_SCORE_KEYS,
+    MetricScoringError,
+    answer_to_target,
+    calculate_metric_score,
+)
 from evalscope.constants import Tags
 from evalscope.models.utils.openai import chat_messages_from_openai
 from evalscope.utils.logger import get_logger
@@ -59,7 +64,7 @@ It supports OpenAI-compatible message format with flexible image/video/audio inp
         train_split=None,
         eval_split='test',
         prompt_template=None,
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
 class GeneralVQAAdapter(VisionLanguageAdapter):
@@ -96,7 +101,7 @@ class GeneralVQAAdapter(VisionLanguageAdapter):
             Sample: Sample object with input, target, and metadata.
         """
         messages_data = record.get('messages')
-        answer = record.get('answer', '')
+        answer = record.get('answer')
 
         # Parse messages if it's a JSON string (from TSV)
         if isinstance(messages_data, str):
@@ -121,7 +126,7 @@ class GeneralVQAAdapter(VisionLanguageAdapter):
             logger.warning(f'Unexpected messages format: {type(messages_data)}')
             message_list = []
 
-        return Sample(input=message_list, target=answer or '')
+        return Sample(input=message_list, target=answer_to_target(answer))
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.1'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -160,10 +160,11 @@ def format_example(
 _ANSWER_MARKER_RE = re.compile(r'(?i)ANSWER\s*\**\s*:\s*\**\s*')
 _ANSWER_MARKER_ZH_RE = re.compile(r'答案\s*\**\s*[:：]\s*\**\s*')
 
-# A label the model may wrap the way the options are printed, optionally listing several labels:
-# '(A)', '[A]', '(A, C)', '(A/C)'.  Only label-shaped content is accepted, so bracketed prose
-# such as '(see the diagram above)' and an echoed '[LETTER]' placeholder stay unparseable.
-_BRACKETED_LABEL_RE = re.compile(r'[\(\[（【]\s*([A-Za-z\d](?:\s*[,，/、]\s*[A-Za-z\d])*)\s*[\)\]）】]')
+# After A-Z, answer_character uses numeric labels such as 10 and 51.
+_OPTION_LABEL = r'(?:[A-Za-z]|\d+)'
+_SINGLE_BRACKETED_LABEL_RE = re.compile(
+    rf'[\(\[（【]\s*((?P<first_label>{_OPTION_LABEL})(?:\s*[,，/、]\s*{_OPTION_LABEL})*)\s*[\)\]）】]'
+)
 
 # Accept multi-select forms such as '[AD]', '[A D]', and '[A,D]'.
 # Use one separator class to avoid ambiguous whitespace matching and exponential backtracking.
@@ -246,12 +247,33 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     return capture[:end]
 
 
+def _labels_after_marker(
+    tail: str,
+    plain_label_re: re.Pattern,
+    allowed_options: set[str],
+    bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
+) -> str:
+    """Labels the text after one answer marker starts with, past any math wrapper; '' without one."""
+    tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
+    for label_re in (bracketed_label_re, plain_label_re):
+        label = label_re.match(tail)
+        if label is None:
+            continue
+        # Check the whole first label before _label_prefix can treat its digits as separate choices.
+        if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
+            continue
+        prefix = _label_prefix(label.group(1), allowed_options)
+        if prefix:
+            return prefix
+    return ''
+
+
 def _last_labelled_answer(
     text: str,
     marker_re: re.Pattern,
     plain_label_re: re.Pattern,
     allowed_options: set[str],
-    bracketed_label_re: re.Pattern = _BRACKETED_LABEL_RE,
+    bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
 ) -> Optional[str]:
     """Label of the last answer marker that is actually followed by one.
 
@@ -259,16 +281,38 @@ def _last_labelled_answer(
     earlier marker may carry an echoed placeholder or a choice the model went on to reject.
     """
     for marker in reversed(list(marker_re.finditer(text))):
-        tail = text[marker.end() :]
-        tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
-        for label_re in (bracketed_label_re, plain_label_re):
-            label = label_re.match(tail)
-            if label is None:
-                continue
-            prefix = _label_prefix(label.group(1), allowed_options)
-            if prefix:
-                return prefix
+        prefix = _labels_after_marker(text[marker.end() :], plain_label_re, allowed_options, bracketed_label_re)
+        if prefix:
+            return prefix
     return None
+
+
+# A lower-case option letter at the start of an answer line that a wrapper or the line end closes:
+# 'b', 'b.', '(b) because ...', '\\boxed{b}', '$b$'.  Prose such as 'a dog' and lists such as 'a, b' do not match.
+_LOWERCASE_LABEL_RE = re.compile(
+    _LATEX_LABEL_PREFIX_RE.pattern + r'[\(\[（【]?\s*[a-z](?=\s*(?:[\)\]）】}$]|\\\)|[.*\s]*$))'
+)
+
+
+def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
+    """The one option label on the last 'ANSWER:' line, or None.
+
+    For adapters whose options are part of the question text rather than `Sample.choices`.  Only the
+    last marker carrying a value is read (see `extract_answer_line`), with the wrapper and label
+    handling of `parse_answers`; when that line holds no single label the result is None, never an
+    answer from an earlier marker the model went on to replace.  A line listing several labels
+    ('C, D', 'A and B') is not a single choice.  A lower-case label counts when a wrapper or the line
+    end closes it ('(b) because ...', '\\boxed{b}', 'b'); prose such as 'a dog' does not.
+    Adapters that score with it should set `answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION`.
+    """
+    line = extract_answer_line(text or '')
+    if line is None:
+        return None
+    lower = _LOWERCASE_LABEL_RE.match(line)
+    if lower:
+        line = lower[0][:-1] + lower[0][-1].upper() + line[lower.end() :]
+    matched = _labels_after_marker(line, _PLAIN_LABEL_RE, allowed_options).strip().rstrip('.')
+    return matched if matched in allowed_options else None
 
 
 def parse_answers(state: TaskState, multiple_correct: bool = False, completion: Optional[str] = None) -> set[str]:
@@ -298,7 +342,7 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
         _ANSWER_MARKER_RE,
         _PLAIN_LABEL_RE,
         allowed_options,
-        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _BRACKETED_LABEL_RE,
+        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
     )
 
     if matched is None:
@@ -364,7 +408,7 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         _ANSWER_MARKER_ZH_RE,
         _PLAIN_LABEL_ZH_RE,
         allowed_options,
-        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _BRACKETED_LABEL_RE,
+        bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
     )
 
     if matched is None:

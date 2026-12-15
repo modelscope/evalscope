@@ -74,22 +74,15 @@ class TorgoAdapter(AudioLanguageAdapter):
 
         if self.has_metric('cer') or self.has_metric('wer'):
             check_import('jiwer', extra='torgo', raise_error=True, feature_name='CER/WER Metric')
-            try:
-                if self.has_metric('cer'):
-                    from jiwer import cer as jiwer_cer
+            import jiwer
 
-                    self.jiwer_cer = jiwer_cer
+            from evalscope.metrics.utils.text_normalizer.wer import normalize_text
 
-                if self.has_metric('wer'):
-                    from jiwer import wer as jiwer_wer
-
-                    self.jiwer_wer = jiwer_wer
-
-                from evalscope.metrics.utils.text_normalizer.wer import normalize_text
-
-                self.normalize_text = normalize_text
-            except Exception as e:
-                logger.warning(f'[TorgoAdapter] Failed to import jiwer components: {e}')
+            self.normalize_text = normalize_text
+            if self.has_metric('cer'):
+                self.jiwer_cer = jiwer.cer
+            if self.has_metric('wer'):
+                self.jiwer_wer = jiwer.wer
 
         if self.has_metric('sem_score'):
             check_import('jellyfish', extra='torgo', raise_error=True, feature_name='SemScore Metric')
@@ -98,6 +91,8 @@ class TorgoAdapter(AudioLanguageAdapter):
 
                 self.sem_scorer = SemScore()
             except Exception as e:
+                if self.jiwer_cer is None and self.jiwer_wer is None:
+                    raise
                 logger.warning(f'[TorgoAdapter] Failed to initialize SemScore: {e}')
 
     def record_to_sample(self, record) -> Sample:
@@ -116,27 +111,29 @@ class TorgoAdapter(AudioLanguageAdapter):
             },
         )
 
-    def match_score(self, original_prediction, filtered_prediction, reference, task_state):
+    def match_score(
+        self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
+    ) -> Score:
+        """Compute the selected edit rates and their reference word or character counts."""
         from evalscope.metrics.aggregators import METRIC_WEIGHTS_KEY
-        from evalscope.metrics.utils.text_normalizer.wer import normalize_text
 
-        language = 'en'
+        score = Score(extracted_prediction=filtered_prediction, prediction=original_prediction)
+        if self.normalize_text is None:
+            # SemScore uses the filtered predictions in the batch scoring pass.
+            return score
 
-        normalized_prediction = normalize_text(filtered_prediction or '', language)
-        normalized_reference = normalize_text(reference, language)
-        score = Score(
-            extracted_prediction=normalized_prediction,
-            prediction=original_prediction,
-        )
+        normalized_prediction = self.normalize_text(filtered_prediction or '', 'en')
+        normalized_reference = self.normalize_text(reference, 'en')
+        score.extracted_prediction = normalized_prediction
 
-        cer_score = self.jiwer_cer(normalized_reference, normalized_prediction)
-        wer_score = self.jiwer_wer(normalized_reference, normalized_prediction)
-        score.value = {'cer': cer_score, 'wer': wer_score}
-        # weighted_mean pools edits over reference characters and words, counted as jiwer does: corpus CER/WER
-        score.metadata[METRIC_WEIGHTS_KEY] = {
-            'cer': len(normalized_reference.strip()),
-            'wer': len(normalized_reference.split()),
-        }
+        weights = {}
+        if self.jiwer_cer is not None:
+            score.value['cer'] = self.jiwer_cer(normalized_reference, normalized_prediction)
+            weights['cer'] = len(normalized_reference.strip())
+        if self.jiwer_wer is not None:
+            score.value['wer'] = self.jiwer_wer(normalized_reference, normalized_prediction)
+            weights['wer'] = len(normalized_reference.split())
+        score.metadata[METRIC_WEIGHTS_KEY] = weights
         return score
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
@@ -191,6 +188,8 @@ class TorgoAdapter(AudioLanguageAdapter):
                 for i in range(len(scores)):
                     scores[i].value.update({'sem_score': sem_score[i]})
             except Exception as e:
+                if self.jiwer_cer is None and self.jiwer_wer is None:
+                    raise
                 logger.warning(f'[TorgoAdapter] SemScore batch calculation failed: {e}')
 
         return scores

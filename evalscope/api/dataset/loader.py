@@ -373,7 +373,16 @@ class RemoteDataLoader(DataLoader):
 class LocalDataLoader(DataLoader):
     """
     Data loader for local datasets. Reads from JSONL or CSV files.
+
+    Args:
+        split_file_only: Read only a ``{subset}_{split}`` file. The split-less ``{subset}`` file and a
+            single-file path hold the evaluation data, so a split loaded alongside it (few-shot
+            examples) must not fall back to them.
     """
+
+    def __init__(self, *args, split_file_only: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.split_file_only = split_file_only
 
     def load(self):
         path = self.data_id_or_path
@@ -395,12 +404,11 @@ class LocalDataLoader(DataLoader):
 
             # Check if the file exists with the given extension
             if os.path.isfile(path) and path.endswith(ext):
-                file_paths = [path]
+                file_paths = [] if self.split_file_only else [path]
             else:
-                file_paths = [
-                    os.path.join(path, f'{self.subset}_{self.split}{ext}'),
-                    os.path.join(path, f'{self.subset}{ext}'),
-                ]
+                file_paths = [os.path.join(path, f'{self.subset}_{self.split}{ext}')]
+                if not self.split_file_only:
+                    file_paths.append(os.path.join(path, f'{self.subset}{ext}'))
             # If the file exists, load it
             for file_path in file_paths:
                 if os.path.exists(file_path):
@@ -432,6 +440,12 @@ class LocalDataLoader(DataLoader):
                 if file_ext not in supported_exts:
                     raise FileNotFoundError(
                         f'Unsupported file format "{file_ext}" for "{path}". Supported formats: {supported_exts}'
+                    )
+                if self.split_file_only:
+                    raise FileNotFoundError(
+                        f'"{path}" is a single file, which is read as the evaluation data only. To load '
+                        f'split="{self.split}" as well, pass a directory that holds a '
+                        f'"{self.subset}_{self.split}" file.'
                     )
             else:
                 raise FileNotFoundError(f'Dataset path does not exist: "{path}"')

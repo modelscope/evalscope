@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
 from evalscope.api.dataset import DatasetDict, Sample, load_local_file_dataset, resolve_snapshot_or_local_path
-from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
+from evalscope.api.messages import ChatMessage, ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, prompt
@@ -73,6 +73,7 @@ def strip_choice_prefix(choice: str, letter: str) -> str:
         metric_list=['acc'],
         eval_split='test_clean',
         prompt_template=MultipleChoiceTemplate.SINGLE_ANSWER,
+        evaluation_version='v1.1',
     )
 )
 class PMCVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -104,6 +105,7 @@ class PMCVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
                 limit=self.limit,
                 repeats=self.repeats,
                 shuffle=self.shuffle,
+                shuffle_choices=self.shuffle_choices,
             )
         self._image_archive = None
 
@@ -115,11 +117,12 @@ class PMCVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         image_bytes = self._image_archive.read(f'{IMAGE_DIR_IN_ARCHIVE}/{figure_path}')
         image_b64 = self._image_bytes_to_base64(image_bytes, default_format='jpeg')
 
+        question = record['Question'].strip()
         # Options carry a redundant letter prefix, e.g. ' B:Magnetic resonance imaging ',
         # which would be duplicated by the multiple-choice prompt template.
         choices = [strip_choice_prefix(record[f'Choice {letter}'], letter) for letter in CHOICE_LETTERS]
         input_text = prompt(
-            question=record['Question'].strip(),
+            question=question,
             choices=choices,
             template=self.prompt_template,
         )
@@ -133,5 +136,16 @@ class PMCVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             input=[ChatMessageUser(content=content_list)],
             choices=choices,
             target=record['Answer_label'].strip(),
-            metadata={'figure_path': figure_path},
+            metadata={'figure_path': figure_path, 'question': question},
         )
+
+    def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
+        """Re-render the trailing prompt text after choice shuffling while keeping the leading image."""
+        messages = super().process_sample_messages_input(sample, subset)
+        if self.shuffle_choices is False or self.shuffle_choices is None:
+            return messages
+
+        user = messages[-1]
+        text = prompt(question=sample.metadata['question'], choices=sample.choices, template=self.prompt_template)
+        messages[-1] = user.model_copy(update={'content': [*user.content[:-1], ContentText(text=text)]})
+        return messages
