@@ -144,6 +144,12 @@ def calculate_pass_at_k(
         """
         Calculates 1 - comb(n - c, k) / comb(n, k).
         """
+        if not 1 <= k <= n:
+            raise ValueError(f'pass@k requires 1 <= k <= num_samples, got k={k} and num_samples={n}.')
+        if not 0 <= c <= n:
+            raise ValueError(
+                f'pass@k requires 0 <= num_correct <= num_samples, got num_correct={c} and num_samples={n}.'
+            )
         if n - c < k:
             return 1.0
         return 1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1))
