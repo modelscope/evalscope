@@ -265,5 +265,20 @@ def test_load_local_file_dataset_passes_loader_args(monkeypatch) -> None:
         'limit': 5,
         'repeats': 2,
         'shuffle': True,
+        'shuffle_choices': None,
         'seed': 42,
     }
+
+    captured.clear()
+    load_local_file_dataset(
+        adapter=adapter,
+        dataset_path='/tmp/data/file.jsonl',
+        subset='test',
+        split='validation',
+        sample_fields=record_to_sample,
+        limit=5,
+        repeats=2,
+        shuffle=False,
+        shuffle_choices=True,
+    )
+    assert captured['shuffle_choices'] is True
