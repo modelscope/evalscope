@@ -1,11 +1,14 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 from collections import defaultdict
 from math import isfinite
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from evalscope.api.metric import Aggregator, AggScore, SampleScore
 from evalscope.api.registry import register_aggregation
-from evalscope.metrics.utils.functions import calculate_pass_at_k, calculate_pass_hat_k, mean
+from evalscope.metrics.utils.functions import calculate_pass_hat_k, mean
+from evalscope.utils.logger import get_logger
+
+logger = get_logger()
 
 
 def collect_metric_names(scores: List[SampleScore]) -> List[str]:
@@ -20,35 +23,43 @@ def collect_metric_names(scores: List[SampleScore]) -> List[str]:
     return list(metric_names)
 
 
+def has_binary_outcomes(scores: List[SampleScore], metric_name: str) -> bool:
+    """Require success/failure outcomes before estimating a pass probability."""
+    if any(score.score.value[metric_name] not in (0, 1) for score in scores if metric_name in score.score.value):
+        logger.warning(
+            f'Skipping pass aggregation for metric {metric_name!r}: outcomes must be binary (0 or 1). '
+            'The mean is retained; use mean aggregation for partial-credit or continuous metrics.'
+        )
+        return False
+    return True
+
+
 def collect_planned_attempts(
     scores: List[SampleScore], metric_name: str
 ) -> Dict[Any, Dict[int, Optional[SampleScore]]]:
     """Keep every planned position so unavailable attempts cannot shift later trials forward."""
     grouped: Dict[Any, Dict[int, Optional[SampleScore]]] = defaultdict(dict)
+    unindexed: Dict[Any, List[Optional[SampleScore]]] = defaultdict(list)
     for score in scores:
         group_id = score.group_id if score.group_id is not None else score.sample_id
+        attempts = grouped[group_id]
+        entry = score if metric_name in score.score.value else None
         position = score.generation_index
         if position is None:
-            # Legacy caches lack an explicit position. Their existing row order is the only safe
-            # information available; new scores always carry generation_index.
-            position = len(grouped[group_id])
-        grouped[group_id][position] = score if metric_name in score.score.value else None
+            unindexed[group_id].append(entry)
+        else:
+            attempts[position] = entry
+
+    # Reserve known positions first, then fill unused slots in legacy row order.
+    for group_id, entries in unindexed.items():
+        attempts = grouped[group_id]
+        position = 0
+        for entry in entries:
+            while position in attempts:
+                position += 1
+            attempts[position] = entry
+            position += 1
     return grouped
-
-
-def eligible_prefixes(
-    grouped: Dict[Any, Dict[int, Optional[SampleScore]]],
-) -> Dict[int, List[Tuple[Any, Dict[int, Optional[SampleScore]]]]]:
-    """Return eligible groups for each k without extending beyond the shortest planned group."""
-    max_k = min((max(attempts, default=-1) + 1 for attempts in grouped.values()), default=0)
-    result: Dict[int, List[Tuple[Any, Dict[int, Optional[SampleScore]]]]] = defaultdict(list)
-    for group_id, attempts in grouped.items():
-        for k in range(1, max_k + 1):
-            if all(attempts.get(index) is not None for index in range(k)):
-                result[k].append((group_id, attempts))
-            else:
-                break
-    return result
 
 
 @register_aggregation(name='mean')
@@ -196,48 +207,53 @@ class MeanPassAtK(Aggregator):
         self.name = 'mean_and_pass_at_k'
 
     def __call__(self, scores: List[SampleScore]) -> List[AggScore]:
-        """Return the mean plus structured pass@n aggregates for all n <= k.
-
-        For each metric:
-        - Group scores by group_id
-        - Collect binary correctness values
-        - Limit k to the number of attempts available in every group
-        - Compute per-group pass@n for all n from 1 to k via calculate_pass_at_k
-        - Emit ``aggregation=pass_at_k`` and ``dimensions.k=n`` directly
-        """
+        """Estimate the chance of at least one success among k draws without replacement."""
         if not scores:
             return []
 
         aggregated_scores = Mean()(scores)
-        metrics = collect_metric_names(scores)
-
-        for metric_name in metrics:
-            group_attempts = collect_planned_attempts(scores, metric_name)
-            prefixes = eligible_prefixes(group_attempts)
-            if not prefixes:
+        for metric_name in collect_metric_names(scores):
+            if not has_binary_outcomes(scores, metric_name):
                 continue
-            for n, eligible in prefixes.items():
-                group_order = [group_id for group_id, _ in eligible]
-                values_by_group = [
-                    [float(attempt.score.value[metric_name]) for attempt in attempts.values() if attempt is not None]
-                    for _, attempts in eligible
-                ]
-                values = calculate_pass_at_k(
-                    [len(items) for items in values_by_group], [int(sum(items)) for items in values_by_group], n
-                )
+            group_attempts = collect_planned_attempts(scores, metric_name)
+            max_k = min((max(attempts, default=-1) + 1 for attempts in group_attempts.values()), default=0)
+            estimates_by_k: Dict[int, Dict[Any, float]] = defaultdict(dict)
+            for group_id, attempts in group_attempts.items():
+                if max_k <= 0 or attempts.get(0) is None:
+                    continue
+                # All usable trials inform the estimate, even those after a missing generation.
+                trials = successes = 0
+                for attempt in attempts.values():
+                    if attempt is not None:
+                        trials += 1
+                        successes += int(attempt.score.value[metric_name])
+                probability = 0.0
+                for k in range(1, max_k + 1):
+                    if attempts.get(k - 1) is None:
+                        break
+                    if k > trials - successes:
+                        probability = 1.0
+                    else:
+                        # After k-1 failures, all successes are among the remaining trials.
+                        probability += (1.0 - probability) * successes / (trials - k + 1)
+                    estimates_by_k[k][group_id] = probability
+
+            for k, estimates in estimates_by_k.items():
+                eligible = len(estimates)
+                total = len(group_attempts)
                 aggregated_scores.append(
                     AggScore(
-                        score=mean(values.tolist()),
+                        score=mean(list(estimates.values())),
                         metric_name=metric_name,
                         aggregation='pass_at_k',
-                        dimensions={'k': n},
-                        num=len(values),
-                        ids=group_order,
+                        dimensions={'k': k},
+                        num=eligible,
+                        ids=list(estimates),
                         metadata={
-                            'eligible': len(values),
-                            'total': len(group_attempts),
-                            'coverage': len(values) / len(group_attempts),
-                            'excluded': len(group_attempts) - len(values),
+                            'eligible': eligible,
+                            'total': total,
+                            'coverage': eligible / total,
+                            'excluded': total - eligible,
                         },
                     )
                 )
@@ -254,7 +270,7 @@ class MeanVoteAtK(Aggregator):
         """Aggregate scores by computing vote@n for all n <= k for each metric using group_id.
 
         Vote@n selects the most frequent prediction among first n samples, then checks if
-        that prediction is correct. This ensures vote@n has proper monotonicity properties.
+        that prediction is correct. Ties are broken by the prediction's first occurrence.
 
         Note: vote@n computes accuracy per unique problem (one score per group_id), while
         mean_acc averages over all samples (including repeats). Therefore, vote@n can be
@@ -280,38 +296,38 @@ class MeanVoteAtK(Aggregator):
 
         for metric_name in metrics:
             group_attempts = collect_planned_attempts(scores, metric_name)
-            prefixes = eligible_prefixes(group_attempts)
-            if not prefixes:
-                continue
-            for n, eligible in prefixes.items():
-                vote_at_n_map: Dict[Any, float] = {}
-                for group_id, attempts in eligible:
-                    n_samples = [
-                        (attempts[index].score.extracted_prediction, attempts[index].score.value[metric_name])
-                        for index in range(n)
-                    ]
-
-                    # Count prediction frequencies, ignoring failed extractions (None or blank)
-                    prediction_counts = defaultdict(int)
-                    for prediction, _ in n_samples:
-                        if prediction is None or (isinstance(prediction, str) and not prediction.strip()):
-                            continue
+            max_k = min((max(attempts, default=-1) + 1 for attempts in group_attempts.values()), default=0)
+            votes_by_k: Dict[int, Dict[Any, float]] = defaultdict(dict)
+            for group_id, attempts in group_attempts.items():
+                prediction_counts: Dict[str, int] = defaultdict(int)
+                first_seen: Dict[str, int] = {}
+                correct_predictions = set()
+                winner: Optional[str] = None
+                for n in range(1, max_k + 1):
+                    attempt = attempts.get(n - 1)
+                    # Once a planned attempt is unavailable, no longer prefix is eligible.
+                    if attempt is None:
+                        break
+                    score = attempt.score
+                    prediction = score.extracted_prediction
+                    if prediction is not None and prediction.strip():
                         prediction_counts[prediction] += 1
+                        first_seen.setdefault(prediction, n)
+                        if score.value[metric_name] == 1.0:
+                            correct_predictions.add(prediction)
+                        # An earlier prediction can regain the lead by tying the current winner.
+                        if (
+                            winner is None
+                            or prediction_counts[prediction] > prediction_counts[winner]
+                            or (
+                                prediction_counts[prediction] == prediction_counts[winner]
+                                and first_seen[prediction] < first_seen[winner]
+                            )
+                        ):
+                            winner = prediction
+                    votes_by_k[n][group_id] = float(winner in correct_predictions)
 
-                    if not prediction_counts:
-                        vote_at_n_map[group_id] = 0.0
-                        continue
-
-                    # Select most frequent prediction (ties broken by first occurrence)
-                    most_frequent_pred = max(prediction_counts, key=prediction_counts.get)
-
-                    # Check if this prediction was ever correct in the first n samples
-                    is_correct = any(
-                        pred == most_frequent_pred and correctness == 1.0 for pred, correctness in n_samples
-                    )
-
-                    vote_at_n_map[group_id] = 1.0 if is_correct else 0.0
-
+            for n, vote_at_n_map in votes_by_k.items():
                 values = list(vote_at_n_map.values())
                 aggregated_scores.append(
                     AggScore(
@@ -355,19 +371,27 @@ class MeanPassHatK(Aggregator):
         metrics = collect_metric_names(scores)
 
         for metric_name in metrics:
-            group_attempts = collect_planned_attempts(scores, metric_name)
-            prefixes = eligible_prefixes(group_attempts)
-            if not prefixes:
+            if not has_binary_outcomes(scores, metric_name):
                 continue
-            for n, eligible in prefixes.items():
-                values = []
-                ids = []
-                for group_id, attempts in eligible:
-                    attempt_values = [
-                        float(attempt.score.value[metric_name]) for attempt in attempts.values() if attempt is not None
-                    ]
-                    values.append(float(calculate_pass_hat_k(len(attempt_values), int(sum(attempt_values)), n)))
-                    ids.append(group_id)
+            group_attempts = collect_planned_attempts(scores, metric_name)
+            max_k = min((max(attempts, default=-1) + 1 for attempts in group_attempts.values()), default=0)
+            estimates_by_k: Dict[int, Dict[Any, float]] = defaultdict(dict)
+            for group_id, attempts in group_attempts.items():
+                if max_k <= 0 or attempts.get(0) is None:
+                    continue
+                # The estimator uses all available trials, including those after a gap.
+                # Only eligibility depends on the contiguous prefix.
+                attempt_values = [
+                    float(attempt.score.value[metric_name]) for attempt in attempts.values() if attempt is not None
+                ]
+                num_trials, success_count = len(attempt_values), int(sum(attempt_values))
+                for n in range(1, max_k + 1):
+                    if attempts.get(n - 1) is None:
+                        break
+                    estimates_by_k[n][group_id] = float(calculate_pass_hat_k(num_trials, success_count, n))
+
+            for n, estimates in estimates_by_k.items():
+                values = list(estimates.values())
                 aggregated_scores.append(
                     AggScore(
                         score=mean(values),
@@ -375,7 +399,7 @@ class MeanPassHatK(Aggregator):
                         aggregation='pass_hat_k',
                         dimensions={'k': n},
                         num=len(values),
-                        ids=ids,
+                        ids=list(estimates),
                         metadata={
                             'eligible': len(values),
                             'total': len(group_attempts),

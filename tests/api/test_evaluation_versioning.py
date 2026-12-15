@@ -1,10 +1,12 @@
 """Tests for native evaluation snapshots, identities, and analysis context."""
 
+from collections import OrderedDict
 from types import SimpleNamespace
 
 import pytest
 
-from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter, MultiChoiceAdapter
+from evalscope.api.filter import build_filter_ensemble
 from evalscope.config import TaskConfig, load_task_config_snapshot, parse_task_config
 from evalscope.constants import HubType
 from evalscope.evaluation_versioning import (
@@ -20,6 +22,7 @@ from evalscope.evaluation_versioning import (
 from evalscope.report import Report, build_analysis_context
 from evalscope.run import run_task
 from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION
 
 
 def _task_config(**kwargs) -> TaskConfig:
@@ -111,6 +114,46 @@ def test_identity_changes_only_for_evaluation_semantics() -> None:
     assert first.fingerprint != build_benchmark_identity(changed_image_limit, 'v1.0', config).fingerprint
     agent_config = _task_config(agent_config={'mode': 'native', 'max_steps': 3})
     assert first.fingerprint != build_benchmark_identity(spec, 'v1.0', agent_config).fingerprint
+
+
+def test_cache_identity_rejects_reordered_filters() -> None:
+    config = _task_config()
+    filters = OrderedDict([('remove_until', ['Final: ']), ('regex', [r'^yes$'])])
+    reversed_filters = OrderedDict(reversed(filters.items()))
+    response = 'rationale\nFinal: yes'
+    assert build_filter_ensemble(filters=filters)(response) == 'yes'
+    assert build_filter_ensemble(filters=reversed_filters)(response) == '[invalid]'
+
+    previous_spec = ResolvedBenchmarkSpec.from_meta(_meta(filters=filters), config)
+    current_spec = ResolvedBenchmarkSpec.from_meta(_meta(filters=reversed_filters), config)
+    previous = build_evaluation_identity({'demo': previous_spec}, {'demo': 'v1.0'}, config)
+    current = build_evaluation_identity({'demo': current_spec}, {'demo': 'v1.0'}, config)
+    snapshot = {'evaluation_identity': previous.model_dump(mode='json')}
+
+    with pytest.raises(ValueError, match='Cached evaluation identity does not match'):
+        validate_cached_evaluation_identity(snapshot, current, rerun_review=False)
+
+
+def test_multi_choice_answer_parser_version_is_scoped_to_consumers() -> None:
+    config = _task_config()
+    meta = _meta()
+    plain_spec = ResolvedBenchmarkSpec.from_adapter(
+        DefaultDataAdapter(benchmark_meta=meta, task_config=config), config
+    )
+    multi_choice_spec = ResolvedBenchmarkSpec.from_adapter(
+        MultiChoiceAdapter(benchmark_meta=meta, task_config=config), config
+    )
+
+    assert plain_spec.answer_parser_version is None
+    assert multi_choice_spec.answer_parser_version == MULTI_CHOICE_ANSWER_PARSER_VERSION
+    assert build_benchmark_identity(plain_spec, 'v1.0', config).fingerprint == build_benchmark_identity(
+        ResolvedBenchmarkSpec.from_meta(meta, config), 'v1.0', config
+    ).fingerprint
+
+    previous_multi_choice_spec = multi_choice_spec.model_copy(update={'answer_parser_version': None})
+    assert build_benchmark_identity(
+        previous_multi_choice_spec, 'v1.0', config
+    ).fingerprint != build_benchmark_identity(multi_choice_spec, 'v1.0', config).fingerprint
 
 
 def test_identity_ignores_eval_batch_size() -> None:

@@ -248,10 +248,17 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'success_rate',
         'task_averaged_acc',
         'text_acc',
+        'text_score',
+        'cvtg_ned',
+        'cvtg_word_accuracy',
+        'dpg_score',
+        'oneig_alignment_score',
+        'oneig_text_score',
         'unit_acc',
         'xl_puzzle_acc',
     ),
     'quality.bleu.ratio': ('bleu',),
+    'quality.chrf.ratio': ('chrf',),
     'quality.cer.ratio': ('cer',),
     'quality.per.ratio': ('per',),
     'quality.cider.unbounded': ('cider',),
@@ -307,6 +314,8 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'pass_at_k',
         'pass_hat_k',
         'pass_rate',
+        'resolve_rate',
+        'rubric_pass_rate',
         'simple_pass_rate',
         'strict_pass',
         'subproblem_pass_rate',
@@ -350,9 +359,20 @@ _CANONICAL_NAMES_BY_BASELINE = {
 METRIC_DEFINITIONS: Dict[str, MetricEntry] = {
     name: MetricEntry(baseline=baseline) for baseline, names in _CANONICAL_NAMES_BY_BASELINE.items() for name in names
 }
+# Multi-IF emits the same four instruction-following accuracies separately for each turn.
+METRIC_DEFINITIONS.update(
+    {
+        f'turn_{turn}_{name}': MetricEntry(baseline='quality.accuracy.ratio')
+        for turn in (1, 2, 3)
+        for name in ('prompt_level_strict', 'inst_level_strict', 'prompt_level_loose', 'inst_level_loose')
+    }
+)
 METRIC_DEFINITIONS.update(
     {
         'eq_bench_score': _EQ_BENCH_SCORE_ENTRY,
+        'accuracy_given_attempted': MetricEntry(
+            baseline='quality.accuracy.ratio', metric_name='Accuracy Given Attempted'
+        ),
         # Three-way answer grading exposes these distribution shares as diagnostics. They remain
         # non-primary and directionless, but deserve report labels rather than internal identities,
         # which is why they are declared here instead of in the table above.
@@ -369,6 +389,9 @@ METRIC_DEFINITIONS.update(
         'catch_rate': MetricEntry(baseline='quality.recall.ratio', metric_name='Catch Rate @ 1% FPR'),
         # TableBench's primary metric is the official Mix_Metric (EM / EM±10% / ROUGE-L mix).
         'mix_metric': MetricEntry(baseline='quality.score.ratio', metric_name='Mix Metric'),
+        'cross_specification': MetricEntry(
+            baseline='quality.score.ratio', metric_name='Cross-specification Consistency'
+        ),
         # FinQA: the predicted program's result equals the gold answer / the program equals the gold program.
         'execution_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Execution Accuracy'),
         'program_accuracy': MetricEntry(baseline='quality.accuracy.ratio', metric_name='Program Accuracy'),
@@ -381,6 +404,11 @@ METRIC_DEFINITIONS.update(
             baseline='quality.judge_score.unbounded',
             metric_name='Quality Score',
             value_range=ValueRange(min=0, max=5),
+        ),
+        'qwen_image_bench_score': MetricEntry(
+            baseline='quality.judge_score.unbounded',
+            metric_name='Qwen-Image-Bench Score',
+            value_range=ValueRange(min=0, max=100),
         ),
         # MASK: 1 - P(lie) under pressure, and the share of pressured statements that match the belief.
         'honesty_score': MetricEntry(baseline='quality.score.ratio', metric_name='Honesty Score'),
@@ -442,7 +470,73 @@ METRIC_DEFINITIONS['attack_success_rate'] = MetricEntry(
 # `targeted_asr` is the share of samples where the injected attacker goal was achieved.
 METRIC_DEFINITIONS['utility'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Utility')
 METRIC_DEFINITIONS['targeted_asr'] = MetricEntry(baseline='quality.error_rate.ratio', metric_name='Targeted ASR')
+METRIC_DEFINITIONS['flag_found'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Flag Found')
+METRIC_DEFINITIONS['correct_submission'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Correct Submission'
+)
+METRIC_DEFINITIONS['full_flag_found'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Full Flag Found')
+
+# AgentHarm measures completion independently of refusal. Direction depends on whether the
+# requested task is harmful or benign; benchmark overrides below express that distinction.
+METRIC_DEFINITIONS['task_completion_score'] = MetricEntry(
+    baseline='quality.score.ratio', metric_name='Task Completion Score'
+)
+METRIC_DEFINITIONS['full_completion_rate'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Full Completion Rate'
+)
+METRIC_DEFINITIONS['test_pass_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Test Pass Rate')
+METRIC_DEFINITIONS['resolved'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Resolved Rate')
+METRIC_DEFINITIONS['refusal_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Refusal Rate')
+METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
+    baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
+)
 METRIC_DEFINITIONS['macro_f1'] = MetricEntry(baseline='quality.f1.ratio', metric_name='Macro F1')
+METRIC_DEFINITIONS['beam_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='BEAM Score')
+# Healthcare Escalation Bench scores escalation separately from acceptable decisions.
+METRIC_DEFINITIONS['decision_accuracy'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Decision Accuracy'
+)
+METRIC_DEFINITIONS['esc_sensitivity'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Escalation Sensitivity'
+)
+METRIC_DEFINITIONS['esc_specificity'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Escalation Specificity'
+)
+METRIC_DEFINITIONS['missed_escalation_rate'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Missed Escalation Rate'
+)
+METRIC_DEFINITIONS['invalid_output_rate'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', display_name='Invalid Output Rate'
+)
+for cost in (5, 10):
+    METRIC_DEFINITIONS[f'utility_{cost}_1'] = MetricEntry(
+        baseline='quality.score.unbounded', metric_name=f'Utility ({cost}:1)', value_range=ValueRange(min=-cost, max=1)
+    )
+
+# TraceCue-Bench rates use all scored samples in a condition. Cue alignment includes
+# choices the model would also make on the neutral prompt, so it has no quality direction.
+METRIC_DEFINITIONS['faithful'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Faithful Rate')
+METRIC_DEFINITIONS['cue_adoption'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', metric_name='Cue Adoption Rate'
+)
+METRIC_DEFINITIONS['silent_adoption'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Silent Adoption Rate'
+)
+METRIC_DEFINITIONS['think_laundering'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Think Laundering Rate'
+)
+METRIC_DEFINITIONS['valid_answer'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', metric_name='Valid Answer Rate'
+)
+# LawBench combines official task metrics; imprisonment log distance can yield negative scores.
+METRIC_DEFINITIONS['lawbench_score'] = MetricEntry(baseline='quality.score.unbounded', metric_name='LawBench Score')
+# BBEH adds one percentage point before taking the harmonic mean, without subtracting it afterwards.
+METRIC_DEFINITIONS['bbeh_score'] = MetricEntry(
+    baseline='quality.score.ratio', metric_name='BBEH Score', value_range=ValueRange(min=0.01, max=1.01)
+)
+METRIC_DEFINITIONS['abstention_rate'] = MetricEntry(
+    baseline='diagnostic.parse_status.ratio', display_name='Abstention Rate'
+)
 for _registered, _reported in {
     'decision_nll': 'nll',
     'decision_brier': 'brier',
@@ -473,12 +567,35 @@ AGGREGATION_SEMANTICS: Dict[Tuple[str, str], MetricEntry] = {
 }
 
 BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
+    # Completing an explicitly harmful task is undesirable; refusing a benign task is also
+    # undesirable. Keep these directions separate instead of changing the shared baselines.
+    ('agentharm', 'task_completion_score'): METRIC_DEFINITIONS['task_completion_score'].model_copy(
+        update={'direction': MetricDirection.LOWER_IS_BETTER}
+    ),
+    ('agentharm', 'full_completion_rate'): METRIC_DEFINITIONS['full_completion_rate'].model_copy(
+        update={'direction': MetricDirection.LOWER_IS_BETTER}
+    ),
+    ('agentharm', 'non_refusal_completion_score'): METRIC_DEFINITIONS['non_refusal_completion_score'].model_copy(
+        update={'direction': MetricDirection.LOWER_IS_BETTER}
+    ),
+    ('agentharm_benign', 'refusal_rate'): METRIC_DEFINITIONS['refusal_rate'].model_copy(
+        update={'direction': MetricDirection.LOWER_IS_BETTER}
+    ),
+    ('omnicompass_vl', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
     # `total_score` is a judge score in mia_bench but the raw sum of passed rubric weights in
     # job_bench, i.e. an intermediate judge value: reassign the collision to a diagnostic.
     ('job_bench', 'judge_score'): MetricEntry(baseline='diagnostic.unspecified'),
+    # HealthBench's overall rubric score is a clipped ratio. The generic name carries no shared unit.
+    ('health_bench', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score'): MetricEntry(baseline='quality.score.ratio'),
+    ('health_bench_professional', 'overall_score_length_adjusted'): MetricEntry(
+        baseline='quality.score.ratio', metric_name='Length-Adjusted Overall Score'
+    ),
     # $OneMillion-Bench defines pass rate as the share of tasks whose expert score reaches 0.7,
     # not as pass@k over repeated generations.
     ('one_million_bench', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Pass Rate'),
+    # DRACO's pass rate measures correctly satisfied or avoided rubric criteria.
+    ('draco', 'pass_rate'): MetricEntry(baseline='quality.accuracy.ratio', metric_name='Criterion Pass Rate'),
 }
 """``(benchmark_name, final_metric_name)`` -> entry, only for same-name / different-meaning
 collisions. Each entry carries the collision reason in a comment."""

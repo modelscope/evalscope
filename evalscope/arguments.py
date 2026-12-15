@@ -4,6 +4,7 @@ import ast
 import json
 
 from evalscope.constants import EvalBackend, EvalType, ModelTask
+from evalscope.utils.argument_utils import parse_dataset_limit
 
 
 class ParseStrArgsAction(argparse.Action):
@@ -18,22 +19,36 @@ class ParseStrArgsAction(argparse.Action):
         except (json.JSONDecodeError, ValueError):
             pass
 
-        # If JSON load fails, fall back to parsing as key=value pairs
+        # Parse key=value pairs as call keywords so Python handles nested literals and escaping.
+        wrapped = f'_args({values.strip()})'
+        try:
+            call = ast.parse(wrapped, mode='eval').body
+        except (SyntaxError, ValueError) as exc:
+            parser.error(f'argument {option_string}: expected comma-separated key=value pairs: {exc}')
+
+        if (
+            not isinstance(call, ast.Call)
+            or not isinstance(call.func, ast.Name)
+            or call.func.id != '_args'
+            or call.args
+            or not call.keywords
+            or any(keyword.arg is None for keyword in call.keywords)
+        ):
+            parser.error(f'argument {option_string}: expected comma-separated key=value pairs')
+
         arg_dict = {}
-        for arg in values.strip().split(','):
-            key, value = map(str.strip, arg.split('=', 1))  # Use maxsplit=1 to handle multiple '='
+        for keyword in call.keywords:
+            key = keyword.arg
+            value = ast.get_source_segment(wrapped, keyword.value)
             try:
-                # Safely evaluate the value using ast.literal_eval
                 arg_dict[key] = ast.literal_eval(value)
             except (ValueError, SyntaxError):
-                # If ast.literal_eval fails, check if it's a boolean value
                 value_lower = value.lower()
                 if value_lower == 'true':
                     arg_dict[key] = True
                 elif value_lower == 'false':
                     arg_dict[key] = False
                 else:
-                    # If not a boolean, keep the original string
                     arg_dict[key] = value
 
         setattr(namespace, self.dest, arg_dict)
@@ -85,7 +100,7 @@ def add_argument(parser: argparse.ArgumentParser):
         default=None,
         help='The batch size for evaluation. Defaults to 1, or 8 for remote API eval types.'
     )
-    parser.add_argument('--limit', type=float, default=None, help='Max evaluation samples num for each subset.')
+    parser.add_argument('--limit', type=parse_dataset_limit, default=None, help='Max evaluation samples num for each subset.')
     parser.add_argument('--repeats', type=int, default=1, help='Number of times to repeat the dataset items for k-metrics.')  # noqa: E501
 
     # Cache and working directory arguments
@@ -109,7 +124,8 @@ def add_argument(parser: argparse.ArgumentParser):
     parser.add_argument('--judge', type=json.loads, default=None, help='The typed judge configuration as a JSON object.')
     parser.add_argument('--judge-strategy', type=str, default=None, help='[Deprecated] Use --judge JSON instead.')
     parser.add_argument('--judge-model-args', type=json.loads, default=None, help='[Deprecated] Use --judge JSON instead.')
-    parser.add_argument('--analysis-report', action='store_true', default=False, help='Generate analysis report for the evaluation results using judge model.')  # noqa: E501
+    parser.add_argument('--analysis-report', action='store_true', default=False, help='Generate deterministic facts without model calls.')
+    parser.add_argument('--analysis-config', default=None, help='Analysis configuration as JSON or a JSON file path.')
     parser.add_argument('--collect-perf', action=argparse.BooleanOptionalAction, default=True, help='Collect per-request performance metrics (latency, TTFT, token usage) during evaluation. TTFT requires streaming (--generation-config stream=True). Use --no-collect-perf to disable.')  # noqa: E501
 
     # Agent-config (native AgentLoop or external-agent bridge, distinguished

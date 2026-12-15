@@ -34,7 +34,8 @@ class RandomVLDatasetPlugin(RandomDatasetPlugin):
     def build_messages(self) -> Iterator[List[Dict]]:
         # Reuse parent's message generation logic
         for messages in super().build_messages():
-            prompt = messages[0]['content'] if isinstance(messages[0], dict) else messages[0]
+            # The parent yields bare text when the API does not apply a chat template.
+            prompt = messages if isinstance(messages, str) else messages[0]['content']
 
             # Generate random images based on image_num
             images_b64 = []

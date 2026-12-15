@@ -1,0 +1,99 @@
+{
+  "meta": {
+    "pretty_name": "OneIG-Bench",
+    "dataset_id": "evalscope/OneIG-Bench",
+    "paper_url": "https://arxiv.org/abs/2506.07977",
+    "tags": [
+      "TextToImage"
+    ],
+    "metrics": [
+      "oneig_alignment_score",
+      "oneig_text_score"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "en_alignment",
+      "en_text",
+      "zh_alignment",
+      "zh_text"
+    ],
+    "description": "\n## Overview\n\nOneIG-Bench measures prompt alignment and text rendering in generated images.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: An English or Chinese prompt\n- **Output**: A generated image\n- **Domain**: Anime, portraits, objects, and rendered text\n\n## Key Features\n\n- 695 Alignment and 200 Text prompts per language. Other OneIG dimensions and multilingual cultural prompts are outside this integration.\n\n## Evaluation Notes\n\n- Configure a vision judge with `--judge`. The official judge is Qwen2.5-VL-7B; results depend on the judge.\n- Alignment checks parent answers before crediting dependent questions, then averages the image scores.\n- Text combines edit distance, exact matches, and word or character accuracy separately for English and Chinese.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "aigc",
+    "primary_metric": {
+      "name": "oneig_alignment_score",
+      "aggregation": "mean",
+      "dimensions": {
+        "scope": "overall"
+      }
+    },
+    "requires_judge": true,
+    "eval_type": "text2image",
+    "requires_local_dataset": false
+  },
+  "statistics": {
+    "total_samples": 1790,
+    "subset_stats": [
+      {
+        "name": "en_alignment",
+        "sample_count": 695,
+        "prompt_length_mean": 334.86,
+        "prompt_length_min": 33,
+        "prompt_length_max": 1221,
+        "prompt_length_std": 188.92,
+        "target_length_mean": null
+      },
+      {
+        "name": "en_text",
+        "sample_count": 200,
+        "prompt_length_mean": 336.18,
+        "prompt_length_min": 69,
+        "prompt_length_max": 1475,
+        "prompt_length_std": 240.54,
+        "target_length_mean": null
+      },
+      {
+        "name": "zh_alignment",
+        "sample_count": 695,
+        "prompt_length_mean": 103.73,
+        "prompt_length_min": 11,
+        "prompt_length_max": 427,
+        "prompt_length_std": 57.31,
+        "target_length_mean": null
+      },
+      {
+        "name": "zh_text",
+        "sample_count": 200,
+        "prompt_length_mean": 113.31,
+        "prompt_length_min": 25,
+        "prompt_length_max": 560,
+        "prompt_length_std": 78.52,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 220.51,
+      "min": 11,
+      "max": 1475,
+      "std": 188.15
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-03T13:14:11.659024"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# OneIG-Bench\n\n\n## Overview\n\nOneIG-Bench measures prompt alignment and text rendering in generated images.\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: An English or Chinese prompt\n- **Output**: A generated image\n- **Domain**: Anime, portraits, objects, and rendered text\n\n## Key Features\n\n- 695 Alignment and 200 Text prompts per language. Other OneIG dimensions and multilingual cultural prompts are outside this integration.\n\n## Evaluation Notes\n\n- Configure a vision judge with `--judge`. The official judge is Qwen2.5-VL-7B; results depend on the judge.\n- Alignment checks parent answers before crediting dependent questions, then averages the image scores.\n- Text combines edit distance, exact matches, and word or character accuracy separately for English and Chinese.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `oneig_bench` |\n| **Dataset ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2506.07977) |\n| **Tags** | `TextToImage` |\n| **Metrics** | `oneig_alignment_score`, `oneig_text_score` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 1,790 |\n| Prompt Length (Mean) | 220.51 chars |\n| Prompt Length (Min/Max) | 11 / 1475 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `en_alignment` | 695 | 334.86 | 33 | 1221 |\n| `en_text` | 200 | 336.18 | 69 | 1475 |\n| `zh_alignment` | 695 | 103.73 | 11 | 427 |\n| `zh_text` | 200 | 113.31 | 25 | 560 |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets oneig_bench \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['oneig_bench'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    dataset_args={\n        'oneig_bench': {\n            # subset_list: ['en_alignment', 'en_text', 'zh_alignment']  # optional, evaluate specific subsets\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# OneIG-Bench\n\n\n## 概述\n\nOneIG-Bench 用于衡量生成图像中的提示词对齐度和文本渲染效果。\n\n## 任务描述\n\n- **任务类型**：文本到图像生成\n- **输入**：英文或中文提示词\n- **输出**：生成的图像\n- **领域**：动漫、肖像、物体和渲染文本\n\n## 主要特点\n\n- 每种语言包含 695 个对齐度提示词和 200 个文本提示词。其他 OneIG 维度及多语言文化提示词不在本次集成范围内。\n\n## 评估说明\n\n- 使用 `--judge` 配置视觉评判模型。官方评判模型为 Qwen2.5-VL-7B；结果依赖于所选的评判模型。\n- 在计算依赖问题的得分前，先检查父问题的答案，然后对图像得分取平均值。\n- 文本评估分别针对英文和中文结合编辑距离、精确匹配以及单词或字符准确率进行计算。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `oneig_bench` |\n| **数据集ID** | [evalscope/OneIG-Bench](https://modelscope.cn/datasets/evalscope/OneIG-Bench/summary) |\n| **论文** | [Paper](https://arxiv.org/abs/2506.07977) |\n| **标签** | `TextToImage` |\n| **指标** | `oneig_alignment_score`, `oneig_text_score` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 1,790 |\n| 提示词长度（平均） | 220.51 字符 |\n| 提示词长度（最小/最大） | 11 / 1475 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均长度 | 提示词最小长度 | 提示词最大长度 |\n|--------|---------|-------------|------------|------------|\n| `en_alignment` | 695 | 334.86 | 33 | 1221 |\n| `en_text` | 200 | 336.18 | 69 | 1475 |\n| `zh_alignment` | 695 | 103.73 | 11 | 427 |\n| `zh_text` | 200 | 113.31 | 25 | 560 |\n\n## 样例示例\n\n*无可用样例示例。*\n\n## 提示模板\n\n*未定义提示模板。*\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets oneig_bench \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['oneig_bench'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    dataset_args={\n        'oneig_bench': {\n            # subset_list: ['en_alignment', 'en_text', 'zh_alignment']  # 可选，用于评估特定子集\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "b55e280a6b65c2eb73ea2b5f9c96b11c",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-03T13:14:11.659337",
+  "translation_updated_at": "2026-12-03T13:14:13"
+}

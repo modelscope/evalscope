@@ -20,9 +20,11 @@ For more details, please refer to: [Small LLMs Are Weak Tool Learners: A Multi-L
 
 ```bash
 pip install evalscope -U
-pip install ms-swift -U
+pip install "ms-swift==3.12.6"
 pip install rouge -U
 ```
+
+> Note: the inference script uses the ms-swift 3.x API (`swift.llm.PtEngine`, `VllmEngine`, `LmdeployEngine`, `RequestConfig`, `InferRequest`) and is tested with `ms-swift==3.12.6`. ms-swift 4.x moved the inference API to `swift.infer_engine`, so `pip install ms-swift -U` (which installs 4.x) is not supported yet. The `vllm` and `lmdeploy` backends also need those packages installed.
 
 
 ### Download the dataset

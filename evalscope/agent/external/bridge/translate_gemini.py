@@ -219,6 +219,9 @@ def gemini_tool_choice(tool_config: Any) -> Optional[ToolChoice]:
     if mode == 'AUTO':
         return 'auto'
     elif mode == 'ANY':
+        allowed = fcc.get('allowedFunctionNames') or []
+        if len(allowed) == 1:
+            return ToolFunction(name=allowed[0], arguments={})
         return 'any'
     elif mode == 'NONE':
         return 'none'
@@ -280,7 +283,7 @@ def model_output_to_gemini_response(
             }
         ],
         'usageMetadata': {
-            'promptTokenCount': usage.input_tokens if usage else 0,
+            'promptTokenCount': usage.prompt_tokens if usage else 0,
             'candidatesTokenCount': usage.output_tokens if usage else 0,
             'totalTokenCount': usage.total_tokens if usage else 0,
         },

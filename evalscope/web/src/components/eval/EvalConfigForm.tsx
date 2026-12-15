@@ -33,7 +33,11 @@ const IDS = {
   topP: 'eval-topP',
   maxTokens: 'eval-maxTokens',
   topK: 'eval-topK',
+  reasoningEffort: 'eval-reasoningEffort',
+  reasoningTokens: 'eval-reasoningTokens',
+  enableThinking: 'eval-enableThinking',
   datasetArgs: 'eval-datasetArgs',
+  extraConfig: 'eval-extraConfig',
   sandboxEngine: 'eval-sandboxEngine',
   sandboxUrl: 'eval-sandboxUrl',
   sandboxImage: 'eval-sandboxImage',
@@ -54,7 +58,10 @@ const DOM_ORDER: string[] = [
   IDS.topP,
   IDS.maxTokens,
   IDS.topK,
+  IDS.reasoningEffort,
+  IDS.reasoningTokens,
   IDS.datasetArgs,
+  IDS.extraConfig,
   IDS.sandboxUrl,
   IDS.sandboxPool,
 ]
@@ -67,7 +74,10 @@ const MORE_PARAMS_IDS: string[] = [
   IDS.topP,
   IDS.maxTokens,
   IDS.topK,
+  IDS.reasoningEffort,
+  IDS.reasoningTokens,
   IDS.datasetArgs,
+  IDS.extraConfig,
   IDS.sandboxUrl,
   IDS.sandboxPool,
 ]
@@ -85,7 +95,11 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
     topP,
     maxTokens,
     topK,
+    reasoningEffort,
+    reasoningTokens,
+    enableThinking,
     datasetArgs,
+    extraConfig,
     sandboxEnabled,
     sandboxEngine,
     sandboxUrl,
@@ -106,7 +120,11 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
   const setTopP = (value: string) => changeField('topP', value)
   const setMaxTokens = (value: string) => changeField('maxTokens', value)
   const setTopK = (value: string) => changeField('topK', value)
+  const setReasoningEffort = (value: string) => changeField('reasoningEffort', value)
+  const setReasoningTokens = (value: string) => changeField('reasoningTokens', value)
+  const setEnableThinking = (value: boolean) => changeField('enableThinking', value)
   const setDatasetArgs = (value: string) => changeField('datasetArgs', value)
+  const setExtraConfig = (value: string) => changeField('extraConfig', value)
   const setSandboxEnabled = (value: boolean) => changeField('sandboxEnabled', value)
   const setSandboxEngine = (value: string) => {
     if (value === 'docker' || value === 'volcengine') changeField('sandboxEngine', value)
@@ -310,26 +328,109 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
         )}
       </Field>
       <Field
-        id={IDS.datasetArgs}
-        name="dataset_args"
-        labelKey="eval.datasetArgs"
-        error={errMsg(IDS.datasetArgs)}
-        className="md:col-span-2"
+        id={IDS.reasoningEffort}
+        name="reasoning_effort"
+        labelKey="eval.reasoningEffort"
+        hintKey="eval.reasoningEffortHint"
       >
         {(aria) => (
-          <textarea
+          <>
+            <input
+              {...aria}
+              type="text"
+              list="eval-reasoning-effort-options"
+              value={reasoningEffort}
+              onChange={(e) => setReasoningEffort(e.target.value)}
+              className={inputClass()}
+              placeholder="low / medium / high"
+            />
+            <datalist id="eval-reasoning-effort-options">
+              <option value="minimal" />
+              <option value="low" />
+              <option value="medium" />
+              <option value="high" />
+            </datalist>
+          </>
+        )}
+      </Field>
+      <Field
+        id={IDS.reasoningTokens}
+        name="reasoning_tokens"
+        labelKey="eval.reasoningTokens"
+        error={errMsg(IDS.reasoningTokens)}
+        hintKey="eval.reasoningTokensHint"
+      >
+        {(aria) => (
+          <input
             {...aria}
-            value={datasetArgs}
+            type="number"
+            min={1}
+            step={1}
+            value={reasoningTokens}
             onChange={(e) => {
-              setDatasetArgs(e.target.value)
-              clearErr(IDS.datasetArgs)
+              setReasoningTokens(e.target.value)
+              clearErr(IDS.reasoningTokens)
             }}
-            className={inputClass(errMsg(IDS.datasetArgs), 'h-20 resize-y')}
-            style={{ fontFamily: 'var(--font-mono)' }}
-            placeholder='{"gsm8k": {"few_shot_num": 4}}'
+            className={inputClass(errMsg(IDS.reasoningTokens))}
           />
         )}
       </Field>
+      <Field
+        id={IDS.enableThinking}
+        name="enable_thinking"
+        labelKey="eval.enableThinking"
+        hintKey="eval.enableThinkingHint"
+      >
+        {(aria) => <Switch {...aria} checked={enableThinking} onCheckedChange={setEnableThinking} />}
+      </Field>
+      <section aria-labelledby="eval-advanced-config" className="space-y-4 md:col-span-2">
+        <h3 id="eval-advanced-config" className="font-semibold">{t('eval.advancedConfig')}</h3>
+        <Field
+          id={IDS.datasetArgs}
+          name="dataset_args"
+          labelKey="eval.datasetArgs"
+          error={errMsg(IDS.datasetArgs)}
+        >
+          {(aria) => (
+            <textarea
+              {...aria}
+              value={datasetArgs}
+              onChange={(e) => {
+                setDatasetArgs(e.target.value)
+                clearErr(IDS.datasetArgs)
+              }}
+              className={inputClass(errMsg(IDS.datasetArgs), 'h-20 resize-y')}
+              style={{ fontFamily: 'var(--font-mono)' }}
+              placeholder='{"gsm8k": {"few_shot_num": 4}}'
+            />
+          )}
+        </Field>
+        <Field
+          id={IDS.extraConfig}
+          name="extra_config"
+          labelKey="eval.extraConfig"
+          error={errMsg(IDS.extraConfig)}
+          hintKey="eval.extraConfigHint"
+        >
+          {(aria) => (
+            <>
+              <textarea
+                {...aria}
+                aria-describedby={`${aria['aria-describedby']} ${IDS.extraConfig}-scope`}
+                value={extraConfig}
+                onChange={(e) => setExtraConfig(e.target.value)}
+                className={inputClass(errMsg(IDS.extraConfig), 'h-20 resize-y')}
+                style={{ fontFamily: 'var(--font-mono)' }}
+                spellCheck={false}
+                placeholder='{"agent_config": {"max_steps": 20}}'
+              />
+              <p id={`${IDS.extraConfig}-scope`} className="mt-1 text-xs text-[var(--text-muted)]">
+                {t('eval.extraConfigScope')}
+              </p>
+            </>
+          )}
+        </Field>
+      </section>
       <hr className="md:col-span-2 my-2" />
       <h3 className="md:col-span-2 font-semibold">{t('eval.sandbox')}</h3>
       <Field id={IDS.sandboxEnable} name="sandbox_enabled" labelKey="eval.sandboxEnable">
@@ -401,7 +502,7 @@ export default function EvalConfigForm({ onSubmit, disabled, draft, onChange, to
   return (
     <TaskFormShell
       onSubmit={submitHandler(validate, buildConfig)}
-      moreParamsLabel={t('eval.moreParams')}
+      moreParamsLabel={t(extraConfig.trim() ? 'eval.moreParamsWithExtraConfig' : 'eval.moreParams')}
       showMore={showMore}
       onToggleMore={toggleMore}
       submitLabel={t('eval.startEval')}

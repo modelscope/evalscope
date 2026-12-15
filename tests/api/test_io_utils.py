@@ -9,7 +9,7 @@ from datasets import Audio, Dataset, DatasetInfo, Features, Image, Sequence, Vid
 from datasets.table import InMemoryTable
 from PIL import Image as PILImage
 
-from evalscope.utils.io_utils import csv_to_list, jsonl_to_list, tsv_to_list, undecode_media
+from evalscope.utils.io_utils import csv_to_list, json_to_dict, jsonl_to_list, tsv_to_list, undecode_media
 
 
 def _generate_jpeg_bytes(dim: int, quality: int = 80) -> bytes:
@@ -185,6 +185,24 @@ class TestUndecodeMediaIntegration:
             assert result_row[other_col] == original_row[other_col]
 
 
+class TestJsonToDict:
+    @pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+    def test_reads_unicode_and_preserves_embedded_bom(self, tmp_path: Path, encoding: str) -> None:
+        path = tmp_path / 'config.json'
+        data = {'model': '中文模型', 'prompt': 'before\ufeffafter', 'limit': 3}
+        path.write_bytes(json.dumps(data, ensure_ascii=False).encode(encoding))
+
+        assert json_to_dict(str(path)) == data
+
+    @pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+    def test_malformed_json_still_raises(self, tmp_path: Path, encoding: str) -> None:
+        path = tmp_path / 'invalid.json'
+        path.write_bytes('{"model":'.encode(encoding))
+
+        with pytest.raises(json.JSONDecodeError):
+            json_to_dict(str(path))
+
+
 class TestJsonlToList:
     @staticmethod
     def _write(path: Path, content: str) -> str:
@@ -237,3 +255,51 @@ class TestDelimitedToList:
         file_path = self._write(tmp_path / 'bom.tsv', 'input\ttarget', 'Question\tA')
 
         assert tsv_to_list(file_path) == [{'input': 'Question', 'target': 'A'}]
+
+    def test_csv_row_with_more_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        """An unquoted comma inside a value shifts every later column; it must not load silently."""
+        file_path = tmp_path / 'shifted.csv'
+        file_path.write_text(
+            'id,question,A,B,answer\n'
+            '1,What is 1 + 1?,2,3,A\n'
+            '2,Generally speaking, which is larger?,4,5,B\n',
+            encoding='utf-8',
+        )
+
+        with pytest.raises(ValueError, match=r'line 3: 1 more value\(s\).*Quote values'):
+            csv_to_list(str(file_path))
+
+    def test_tsv_row_with_more_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        file_path = self._write(tmp_path / 'shifted.tsv', 'input\ttarget', 'Question\tA\tB')
+
+        with pytest.raises(ValueError, match='line 2'):
+            tsv_to_list(file_path)
+
+    def test_csv_quoted_delimiter_and_empty_declared_field_still_load(self, tmp_path: Path) -> None:
+        file_path = tmp_path / 'quoted.csv'
+        file_path.write_text(
+            'id,question,answer\n'
+            '1,"Generally speaking, which is larger?",B\n'
+            '2,Plain question,\n',
+            encoding='utf-8',
+        )
+
+        assert csv_to_list(str(file_path)) == [
+            {'id': '1', 'question': 'Generally speaking, which is larger?', 'answer': 'B'},
+            {'id': '2', 'question': 'Plain question', 'answer': ''},
+        ]
+
+    def test_csv_row_with_empty_surplus_value_is_rejected(self, tmp_path: Path) -> None:
+        """A trailing delimiter after an unquoted comma leaves an empty surplus value but still shifts columns."""
+        file_path = tmp_path / 'trailing_comma.csv'
+        file_path.write_text('question,answer\nUnquoted, comma,\n', encoding='utf-8')
+
+        with pytest.raises(ValueError, match=r"line 2: 1 more value\(s\).*\[''\]"):
+            csv_to_list(str(file_path))
+
+    def test_csv_rows_of_only_delimiters_are_skipped(self, tmp_path: Path) -> None:
+        """Spreadsheet exports can end with ',,,' rows; they are not samples with an empty answer."""
+        file_path = tmp_path / 'trailing.csv'
+        file_path.write_text('input,target\nQuestion,A\n,\n,,,\n', encoding='utf-8')
+
+        assert csv_to_list(str(file_path)) == [{'input': 'Question', 'target': 'A'}]

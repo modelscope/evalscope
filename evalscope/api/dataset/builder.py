@@ -1,10 +1,10 @@
-import copy
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Optional, Union
 
-from .dataset import DatasetDict, FieldSpec, MemoryDataset, Sample
+from .dataset import DatasetDict, FieldSpec, MemoryDataset, Sample, validate_dataset_limit, validate_dataset_repeats
 from .hub import DatasetHub
-from .loader import LocalDataLoader, _shuffle_in_place
-from .utils import data_to_samples, record_to_sample_fn
+from .loader import LocalDataLoader, _build_memory_dataset, _shuffle_in_place
+from .utils import record_to_sample_fn
 
 if TYPE_CHECKING:
     from evalscope.api.benchmark import DataAdapter
@@ -32,30 +32,27 @@ def build_dataset_from_records(
         record to multiple samples, the per-sample duplication order differs from record
         level duplication, which callers relying on k-metric grouping should be aware of.
     """
+    repeats = validate_dataset_repeats(repeats)
+    limit = validate_dataset_limit(limit)
     record_list = list(records)
     if shuffle:
         _shuffle_in_place(record_list, seed)
 
-    if limit is not None:
-        if isinstance(limit, float):
-            if not (0.0 <= limit <= 1.0):
-                raise ValueError('Limit must be a non-negative integer or a float between 0 and 1.')
-            limit = int(len(record_list) * limit)
-        elif isinstance(limit, int) and limit < 0:
-            raise ValueError('Limit must be a non-negative integer or a float between 0 and 1.')
-        record_list = record_list[:limit]
+    if isinstance(limit, float):
+        limit = int(len(record_list) * limit)
 
     data_to_sample = record_to_sample_fn(sample_fields)
-    samples = data_to_samples(data=record_list, data_to_sample=data_to_sample)
-    if repeats > 1:
-        samples = [copy.deepcopy(sample) for sample in samples for _ in range(repeats)]
-
-    dataset = MemoryDataset(samples=samples, name=name, location=location, shuffled=shuffle)
-    if filter_func is not None:
-        dataset = dataset.filter(filter_func)
-    if auto_id:
-        dataset.reindex(group_size=repeats if repeats > 0 else 1)
-    return dataset
+    return _build_memory_dataset(
+        data=record_list,
+        data_to_sample=data_to_sample,
+        filter_func=filter_func,
+        limit=limit,
+        repeats=repeats,
+        auto_id=auto_id,
+        name=name,
+        location=location,
+        shuffled=shuffle,
+    )
 
 
 def build_dataset_dict_from_record_map(
@@ -91,8 +88,15 @@ def build_dataset_dict_from_record_map(
 def resolve_snapshot_or_local_path(
     adapter: 'DataAdapter',
     allow_file_pattern: Optional[Union[str, List[str]]] = None,
+    *,
+    allow_local_file: bool = False,
 ) -> str:
-    """Resolve an adapter dataset_id as a local path or downloaded snapshot root."""
+    """Resolve a snapshot root, accepting a direct local file only when explicitly enabled."""
+    if allow_local_file:
+        path = Path(adapter.dataset_id)
+        if path.is_file():
+            # Preserve symlink extensions and the filesystem meaning of ".." after directory symlinks.
+            return str(path.absolute())
     return DatasetHub(
         data_id_or_path=adapter.dataset_id,
         data_source=adapter.dataset_hub,
@@ -111,6 +115,7 @@ def load_local_file_dataset(
     limit: Optional[Union[int, float]],
     repeats: int,
     shuffle: bool,
+    shuffle_choices: Optional[Union[bool, int]] = None,
 ) -> MemoryDataset:
     """Load a local JSONL/CSV/TSV file or directory with the standard LocalDataLoader."""
     return LocalDataLoader(
@@ -121,4 +126,6 @@ def load_local_file_dataset(
         limit=limit,
         repeats=repeats,
         shuffle=shuffle,
+        shuffle_choices=shuffle_choices,
+        seed=adapter.seed,
     ).load()

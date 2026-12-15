@@ -149,6 +149,20 @@ def test_program_accuracy_is_symbolic() -> None:
     assert score_program('add(5735, 5829)', gold, 11564.0, TABLE) == (1.0, 1.0)
 
 
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'Program: subtract (5829, 5735), divide\t(#0, 5735)',
+        'Program: subtract(5829,5735),divide(#0,5735)',
+    ],
+)
+def test_scoring_normalizes_program_whitespace(completion: str) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample(_record('subtract(5829, 5735), divide(#0, 5735)', round(94 / 5735, 5)))
+
+    assert _state_score(adapter, sample, completion).value == {'execution_accuracy': 1.0, 'program_accuracy': 1.0}
+
+
 def test_scoring_end_to_end_and_aggregation() -> None:
     adapter = _adapter()
     sample = adapter.record_to_sample(_record('subtract(5829, 5735)', 94.0))

@@ -87,7 +87,7 @@ def format_context(record: Dict[str, Any]) -> str:
         metric_list=['execution_accuracy', 'program_accuracy'],
         primary_metric='execution_accuracy',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class FinQAAdapter(DefaultDataAdapter):

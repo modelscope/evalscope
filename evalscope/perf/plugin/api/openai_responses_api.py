@@ -42,6 +42,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 query = dict(messages)
                 if 'messages' in query and 'input' not in query:
                     query['input'] = normalize_responses_input(query.pop('messages'))
+                return self._compose_query_from_parameter(query, param, preserve_existing=True)
             else:
                 query = {'input': normalize_responses_input(messages)}
             return self._compose_query_from_parameter(query, param)
@@ -106,6 +107,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                     output.is_stream = True
                     handler = StreamedResponseHandler()
                     stream_failed = False
+                    stream_finished = False
                     async for chunk_bytes in response.content.iter_any():
                         if not chunk_bytes:
                             continue
@@ -126,14 +128,16 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                             timestamp = time.perf_counter()
                             event_type = payload.get('type')
                             delta = payload.get('delta') or ''
-                            if event_type in _DELTA_EVENT_TYPES and delta:
+                            if event_type in _OUTPUT_EVENT_TYPES and delta:
                                 if last_output_timestamp is None:
                                     output.first_chunk_latency = timestamp - st
                                 else:
                                     output.inter_chunk_latency.append(timestamp - last_output_timestamp)
                                 last_output_timestamp = timestamp
-                                generated_text += delta
+                                if event_type in _DELTA_EVENT_TYPES:
+                                    generated_text += delta
                             elif event_type in ('response.completed', 'response.incomplete'):
+                                stream_finished = True
                                 response_payload = payload.get('response', {})
                                 usage = response_usage_from_dict(response_payload)
                                 if usage is not None:
@@ -147,6 +151,11 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
 
                             output.response_messages.append(payload)
                             most_recent_timestamp = timestamp
+
+                    if not stream_failed and not stream_finished:
+                        stream_failed = True
+                        output.error = 'Responses SSE stream ended without a terminal response event.'
+                        most_recent_timestamp = time.perf_counter()
 
                     output.generated_text = generated_text
                     output.success = not stream_failed
@@ -207,21 +216,28 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             if cached is not None:
                 output.real_cached_tokens = cached
 
-    def _compose_query_from_parameter(self, payload: Dict, param: Arguments) -> Dict:
+    def _compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False) -> Dict:
+        def _set(key: str, value: Any) -> None:
+            if preserve_existing:
+                payload.setdefault(key, value)
+            else:
+                payload[key] = value
+
         if param.model is not None:
-            payload['model'] = param.model
+            _set('model', param.model)
         if param.max_tokens is not None:
-            payload['max_output_tokens'] = _sample_int_or_range(param.max_tokens)
+            _set('max_output_tokens', _sample_int_or_range(param.max_tokens))
         if param.stream is not None:
-            payload['stream'] = param.stream
+            _set('stream', param.stream)
         if param.temperature is not None:
-            payload['temperature'] = param.temperature
+            _set('temperature', param.temperature)
         if param.top_p is not None:
-            payload['top_p'] = param.top_p
+            _set('top_p', param.top_p)
         if param.n_choices is not None and param.n_choices > 1:
             logger.warning('OpenAI Responses API does not support n_choices > 1; ignoring --n-choices.')
         if param.extra_args is not None:
-            payload.update(param.extra_args)
+            for key, value in param.extra_args.items():
+                _set(key, value)
         return payload
 
     def set_request_max_tokens(self, request: Dict, max_tokens: int) -> None:
@@ -230,7 +246,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
     def _count_input_tokens(self, request_str: str) -> int:
         request = json.loads(request_str)
         input_value = request.get('input', '')
-        return self._count_input_value(input_value)
+        return self._count_input_value(request.get('instructions')) + self._count_input_value(input_value)
 
     def _count_input_value(self, value: Any) -> int:
         if isinstance(value, str):
@@ -239,6 +255,8 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             return sum(self._count_input_value(item) for item in value)
         if not isinstance(value, dict):
             return 0
+        if value.get('type') == 'function_call_output':
+            return self._count_input_value(value.get('output'))
         if isinstance(value.get('content'), str):
             return self._count_input_value(value['content'])
         if isinstance(value.get('content'), list):
@@ -267,6 +285,8 @@ _DELTA_EVENT_TYPES = {
     'response.reasoning_text.delta',
     'response.reasoning_summary_text.delta',
 }
+# Tool-call arguments are output too, but they only affect timing: they are not text the model returned.
+_OUTPUT_EVENT_TYPES = _DELTA_EVENT_TYPES | {'response.function_call_arguments.delta'}
 
 
 def _extract_sse_data(message: str) -> str:

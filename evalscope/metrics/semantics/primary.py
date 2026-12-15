@@ -13,7 +13,7 @@ import json
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import Mapping, Optional, Sequence
+from typing import AbstractSet, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
@@ -66,7 +66,8 @@ def select_primary(
 
     An explicit selector may match no emitted identity when the current sample selection cannot
     compute that metric, which is a fact about the run rather than an authoring mistake. Without a
-    selector, implicit selection is allowed only when exactly one non-diagnostic identity exists.
+    selector, implicit selection requires exactly one non-diagnostic identity, except that the
+    ordinary mean is the default for a single metric accompanied only by its pass/vote-at-k results.
 
     Args:
         identities: Distinct identities the report will contain.
@@ -108,12 +109,52 @@ def select_primary(
             status=PrimarySelectionStatus.NO_SCORED_METRICS,
             unavailable_reason='No scored metric was emitted for this run.',
         )
-    if len(graded) != 1:
-        return PrimarySelection(
-            status=PrimarySelectionStatus.AMBIGUOUS,
-            unavailable_reason=(f'Found {len(graded)} non-diagnostic metric identities; no unique primary metric.'),
-        )
-    return PrimarySelection(status=PrimarySelectionStatus.SELECTED, identity=graded[0])
+    if len(graded) == 1:
+        return PrimarySelection(status=PrimarySelectionStatus.SELECTED, identity=graded[0])
+
+    mean_identities = [identity for identity in graded if identity.aggregation == 'mean' and not identity.dimensions]
+    if len(mean_identities) == 1:
+        mean_identity = mean_identities[0]
+        if all(
+            identity.name == mean_identity.name
+            and (
+                identity == mean_identity
+                or (
+                    identity.aggregation in {'pass_at_k', 'vote_at_k', 'pass_hat_k'}
+                    and set(identity.dimensions) == {'k'}
+                )
+            )
+            for identity in graded
+        ):
+            return PrimarySelection(status=PrimarySelectionStatus.SELECTED, identity=mean_identity)
+
+    return PrimarySelection(
+        status=PrimarySelectionStatus.AMBIGUOUS,
+        unavailable_reason=(f'Found {len(graded)} non-diagnostic metric identities; no unique primary metric.'),
+    )
+
+
+def withhold_unscored_primary(
+    identity: Optional[MetricIdentity],
+    unavailable_reason: Optional[str],
+    scored_keys: AbstractSet[str],
+) -> Tuple[Optional[MetricIdentity], Optional[str]]:
+    """Withhold a selected primary metric that no sample was scored on.
+
+    Its rows stay in the report as ``num=0`` diagnostics, but their 0.0 is a placeholder, not a
+    score. Each producer decides which identities count as scored.
+
+    Args:
+        identity: The selected primary identity, or ``None``.
+        unavailable_reason: Reason to keep when ``identity`` is ``None`` or stays selected.
+        scored_keys: ``MetricIdentity.key`` of every metric that scored at least one sample.
+
+    Returns:
+        The primary identity and unavailable reason the report should persist.
+    """
+    if identity is not None and identity.key not in scored_keys:
+        return None, f'No sample was scored for the primary metric {identity.key}.'
+    return identity, unavailable_reason
 
 
 @lru_cache(maxsize=256)

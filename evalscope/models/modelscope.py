@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import json
 import time
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ from evalscope.api.model import (
     TopLogprob,
 )
 from evalscope.api.tool import ToolChoice, ToolInfo
+from evalscope.models.utils.openai import openai_chat_tools
 from evalscope.models.utils.tool_call_text import parse_tool_calls_from_text
 from evalscope.utils.model_utils import get_device
 
@@ -134,7 +134,8 @@ class ModelScopeAPI(ModelAPI):
     ) -> ModelOutput:
 
         # create chat
-        chat = self.ms_chat(input, tools)
+        chat = self.ms_chat(input, tools, extra_body=config.extra_body)
+        chat = self._strip_duplicate_prefix(chat)
 
         assert isinstance(self.tokenizer_call_args, dict)
         # prepare tokenizer
@@ -155,12 +156,18 @@ class ModelScopeAPI(ModelAPI):
             kwargs['num_return_sequences'] = config.n
         if config.max_tokens is not None:
             kwargs['max_new_tokens'] = config.max_tokens
-        if config.temperature is not None:
+        if config.temperature == 0 and not config.do_sample:
+            # Temperature 0 means greedy decoding, as with API models. Transformers rejects it when the
+            # model's own generation config samples, as for Qwen and Llama instruct models.
+            kwargs['do_sample'] = False
+        elif config.temperature is not None:
             kwargs['temperature'] = config.temperature
         if config.top_p is not None:
             kwargs['top_p'] = config.top_p
         if config.top_k is not None:
             kwargs['top_k'] = config.top_k
+        if config.repetition_penalty is not None:
+            kwargs['repetition_penalty'] = config.repetition_penalty
         if config.logprobs is not None:
             kwargs['output_logits'] = config.logprobs
         if 'return_dict_in_generate' in kwargs:
@@ -173,9 +180,6 @@ class ModelScopeAPI(ModelAPI):
 
         # Handle extra_body parameters
         if config.extra_body:
-            # Extract known parameters that should be passed to chat template
-            self.enable_thinking = config.extra_body.get('enable_thinking', self.enable_thinking)
-
             # Pass through other extra_body parameters to generator if they're valid
             for key, value in config.extra_body.items():
                 if key not in ['enable_thinking'] and key not in kwargs:
@@ -215,7 +219,8 @@ class ModelScopeAPI(ModelAPI):
                 )
 
             # construct choice
-            content, tool_calls = parse_tool_calls_from_text(response.output, tools)
+            output = truncate_at_stop_seqs(response.output, config.stop_seqs)
+            content, tool_calls = parse_tool_calls_from_text(output, tools)
             # A parsed call is what a tool-calling benchmark reads as the model's
             # choice. The local path only reports stop/max_tokens, so mirror the
             # hosted providers and report tool_calls when a call was parsed.
@@ -265,12 +270,39 @@ class ModelScopeAPI(ModelAPI):
         """Effectively the batch size."""
         return 8
 
-    def ms_chat(self, messages: List[ChatMessage], tools: List[ToolInfo]) -> str:
+    def _strip_duplicate_prefix(self, chat: str) -> str:
+        """Drop special tokens, such as BOS, that the rendered chat starts with and the tokenizer prepends again."""
+        if 'add_special_tokens' in self.tokenizer_call_args or self.tokenizer.chat_template is None:
+            return chat
+        with_special = self.tokenizer(chat)['input_ids']
+        without_special = self.tokenizer(chat, add_special_tokens=False)['input_ids']
+        added = len(with_special) - len(without_special)
+        prepended = next(
+            (k for k in range(1, added + 1) if with_special[k : k + len(without_special)] == without_special), 0
+        )
+        prefix = with_special[:prepended]
+        if not prefix or without_special[:prepended] != prefix:
+            return chat
+        prefix_text = self.tokenizer.decode(prefix)
+        if not chat.startswith(prefix_text):
+            return chat
+        stripped = chat[len(prefix_text) :]
+        if self.tokenizer(stripped)['input_ids'] != (
+            prefix + without_special[prepended:] + with_special[prepended + len(without_special) :]
+        ):
+            return chat
+        return stripped
+
+    def ms_chat(
+        self, messages: List[ChatMessage], tools: List[ToolInfo], *, extra_body: Optional[Dict[str, Any]] = None
+    ) -> str:
         # convert to ms format
         tools_list = []
         ms_messages = copy.deepcopy(messages)
         if len(tools) > 0:
-            tools_list = [json.loads(tool.model_dump_json(exclude_none=True, indent=2)) for tool in tools]
+            # Chat templates expect tools in the OpenAI format that serving engines pass them,
+            # {'type': 'function', 'function': {...}}. Some read `tool.function` and fail without it.
+            tools_list = openai_chat_tools(tools)
 
         ms_messages = message_content_to_string(ms_messages)
         # apply chat template
@@ -281,11 +313,13 @@ class ModelScopeAPI(ModelAPI):
             }
             if len(tools_list) > 0:
                 template_kwargs['tools'] = tools_list
-            if self.enable_thinking is not None:
-                template_kwargs['enable_thinking'] = self.enable_thinking
+            enable_thinking = (extra_body or {}).get('enable_thinking', self.enable_thinking)
+            if enable_thinking is not None:
+                template_kwargs['enable_thinking'] = enable_thinking
 
+            # Chat templates take messages as plain dicts; transformers>=5.23 calls `.items()` on each one.
             chat = self.tokenizer.apply_chat_template(
-                ms_messages,
+                [message.model_dump() for message in ms_messages],
                 **template_kwargs,
             )
         else:
@@ -294,6 +328,17 @@ class ModelScopeAPI(ModelAPI):
                 chat += f'{message.role}: {message.content}\n'
         # return
         return cast(str, chat)
+
+
+def truncate_at_stop_seqs(text: str, stop_seqs: Optional[List[str]]) -> str:
+    """Cut a completion at its first stop sequence.
+
+    StopStringCriteria ends generation on the token that completes a stop sequence, so the decoded text still
+    contains the stop sequence and any characters of that token after it. API servers return the text before it.
+    """
+    positions = [text.find(stop) for stop in stop_seqs or [] if stop]
+    positions = [position for position in positions if position != -1]
+    return text[: min(positions)] if positions else text
 
 
 def message_content_to_string(messages: List[ChatMessage]) -> List[ChatMessage]:

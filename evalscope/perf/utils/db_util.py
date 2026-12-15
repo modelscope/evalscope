@@ -5,8 +5,9 @@ import os
 import pickle
 import re
 import sqlite3
+from contextlib import closing
 from statistics import median
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from tabulate import tabulate
 
@@ -37,6 +38,7 @@ class DatabaseColumns:
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
     IS_STREAM = 'is_stream'
+    CACHED_TOKENS = 'cached_tokens'
 
 
 def load_prompt(prompt_path_or_text):
@@ -56,9 +58,11 @@ def write_json_file(data, output_path):
         json.dump(data, f, indent=4, ensure_ascii=False)
 
 
-def create_result_table(cursor):
+def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'transition'] = 'result') -> None:
+    if table not in ('result', 'transition'):
+        raise ValueError(f'Unsupported benchmark table: {table}')
     cursor.execute(
-        f"""CREATE TABLE IF NOT EXISTS result(
+        f"""CREATE TABLE IF NOT EXISTS {table}(
                       {DatabaseColumns.REQUEST} TEXT,
                       {DatabaseColumns.START_TIME} REAL,
                       {DatabaseColumns.INTER_TOKEN_LATENCIES} TEXT,
@@ -72,12 +76,17 @@ def create_result_table(cursor):
                       {DatabaseColumns.MAX_GPU_MEMORY_COST} REAL,
                       {DatabaseColumns.TIME_PER_OUTPUT_TOKEN} REAL,
                       {DatabaseColumns.REQUEST_ID} TEXT,
-                      {DatabaseColumns.IS_STREAM} INTEGER
+                      {DatabaseColumns.IS_STREAM} INTEGER,
+                      {DatabaseColumns.CACHED_TOKENS} INTEGER
                    )"""
     )
 
 
-def insert_benchmark_data(cursor: sqlite3.Cursor, benchmark_data: BenchmarkData):
+def insert_benchmark_data(
+    cursor: sqlite3.Cursor, benchmark_data: BenchmarkData, *, table: Literal['result', 'transition'] = 'result'
+) -> None:
+    if table not in ('result', 'transition'):
+        raise ValueError(f'Unsupported benchmark table: {table}')
     request = benchmark_data.request
     inter_token_latencies = json.dumps(benchmark_data.inter_chunk_latency)
     response_messages = encode_data(benchmark_data.response_messages)
@@ -102,18 +111,19 @@ def insert_benchmark_data(cursor: sqlite3.Cursor, benchmark_data: BenchmarkData)
             benchmark_data.completion_tokens,
             benchmark_data.max_gpu_memory_cost,
             benchmark_data.time_per_output_token,
+            benchmark_data.cached_tokens,
         )
-        query = f"""INSERT INTO result(
+        query = f"""INSERT INTO {table}(
                       {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
                       {DatabaseColumns.SUCCESS}, {DatabaseColumns.RESPONSE_MESSAGES}, {DatabaseColumns.COMPLETED_TIME},
                       {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM},
                       {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS},
                       {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.MAX_GPU_MEMORY_COST},
-                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, {DatabaseColumns.CACHED_TOKENS}
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         cursor.execute(query, common_columns + additional_columns)
     else:
-        query = f"""INSERT INTO result(
+        query = f"""INSERT INTO {table}(
                       {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
                       {DatabaseColumns.SUCCESS}, {DatabaseColumns.RESPONSE_MESSAGES}, {DatabaseColumns.COMPLETED_TIME},
                       {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM}
@@ -192,7 +202,7 @@ def get_percentile_results(
 
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
-    with sqlite3.connect(result_db_path) as con:
+    with closing(sqlite3.connect(result_db_path)) as con:
         cursor = con.cursor()
         cursor.execute(query_sql)
         columns = [description[0] for description in cursor.description]
@@ -382,7 +392,7 @@ def speed_benchmark_result(result_db_path: str):
             {DatabaseColumns.PROMPT_TOKENS}
     """  # noqa: E501
 
-    with sqlite3.connect(result_db_path) as con:
+    with closing(sqlite3.connect(result_db_path)) as con:
         cursor = con.cursor()
         cursor.execute(query_sql)
         rows = cursor.fetchall()

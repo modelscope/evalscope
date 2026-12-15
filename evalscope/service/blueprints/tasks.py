@@ -74,7 +74,8 @@ def _saved_task_info(task_id: str, manifest: dict) -> ActiveTaskInfo:
 
 
 def _set_report_links(info: ActiveTaskInfo, run_dir: str) -> None:
-    if info.status not in ('completed', 'unknown'):
+    has_report_status = info.status in ('completed', 'unknown') or (info.kind == 'perf' and info.status == 'error')
+    if not has_report_status:
         return
     task_id = info.task_id
     root_query = urlencode({'root_path': OUTPUT_DIR})

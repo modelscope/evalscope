@@ -1,3 +1,8 @@
+import subprocess
+import sys
+import textwrap
+from typing import Optional
+
 import pytest
 
 from evalscope.api.dataset import Sample
@@ -5,7 +10,13 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
-from evalscope.utils.multi_choices import extract_answer_line, parse_answers, parse_answers_zh
+from evalscope.utils.multi_choices import (
+    MULTI_CHOICE_ANSWER_PARSER_VERSION,
+    extract_answer_line,
+    parse_answers,
+    parse_answers_zh,
+    parse_single_choice,
+)
 
 CHOICES = ['first', 'second', 'third', 'fourth']
 
@@ -26,6 +37,37 @@ def _make_state(completion: str) -> TaskState:
 
 def test_parse_answers_plain() -> None:
     assert parse_answers(_make_state('ANSWER: B')) == {'B'}
+
+
+@pytest.mark.parametrize(
+    ('answers', 'expected'),
+    [
+        (['10'], {'10'}),
+        (['[9]'], {'9'}),
+        (['[10]'], {'10'}),
+        (['(51)'], {'51'}),
+        (['【51】'], {'51'}),
+        (['[52]'], set()),
+        (['[1,0]'], {'1'}),
+        (['[10,0]'], {'10'}),
+        (['[LETTER]'], set()),
+        (['[9]', '[52]'], {'9'}),
+        (['B', '[A,C]'], set()),
+    ],
+)
+def test_banking77_numeric_single_choice_labels(answers: list[str], expected: set[str]) -> None:
+    adapter = get_benchmark('banking77', TaskConfig())
+    sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
+    state = TaskState(model='mock', sample=sample)
+    for marker, parser in [('ANSWER: ', parse_answers), ('答案：', parse_answers_zh)]:
+        completion = '\n'.join(marker + answer for answer in answers)
+        assert parser(state, completion=completion) == expected
+
+
+@pytest.mark.parametrize(('answer', 'expected'), [('[A, x]', 'A'), ('[A, Z]', 'A'), ('[B, 1]', 'B')])
+def test_single_choice_bracketed_label_before_invalid_option(answer: str, expected: str) -> None:
+    assert parse_answers(_make_state(f'ANSWER: {answer}')) == {expected}
+    assert parse_answers_zh(_make_state(f'答案：{answer}')) == {expected}
 
 
 def test_parse_answers_trailing_period_and_lowercase_keyword() -> None:
@@ -192,6 +234,67 @@ def test_parse_answers_zh_wrapped_label() -> None:
         assert parse_answers_zh(_make_state(f'推理过程\n{answer_line}\nNote: hope this helps.')) == {'B'}, answer_line
 
 
+def test_parse_answers_bracketed_labels_without_separator() -> None:
+    """Joined labels such as '[AD]' are read as multiple choices."""
+    for answer_line in ['答案：[AD]', '答案：[BD]', '答案：[ABD]', '答案：[BCD]', '答案：[AC]', '答案：[ABCD]']:
+        expected = set(answer_line.split('[')[1].split(']')[0])
+        assert parse_answers_zh(_make_state(f'推理过程\n{answer_line}'), multiple_correct=True) == expected, answer_line
+    assert parse_answers(_make_state('reasoning\nANSWER: [AD]'), multiple_correct=True) == {'A', 'D'}
+
+
+def test_parse_answers_bracketed_labels_with_separator_or_space() -> None:
+    """Comma and space separators are accepted inside brackets."""
+    assert parse_answers_zh(_make_state('推理过程\n答案：[A,D]'), multiple_correct=True) == {'A', 'D'}
+    assert parse_answers_zh(_make_state('推理过程\n答案：[A D]'), multiple_correct=True) == {'A', 'D'}
+    assert parse_answers_zh(_make_state('推理过程\n答案：（A，C）'), multiple_correct=True) == {'A', 'C'}
+
+
+def test_parse_answers_single_choice_bracket_unchanged() -> None:
+    """Single-answer extraction still accepts a bracketed label."""
+    assert parse_answers_zh(_make_state('推理过程\n答案：[A]')) == {'A'}
+    assert parse_answers(_make_state('reasoning\nANSWER: [A]')) == {'A'}
+
+
+def test_parse_answers_bracketed_non_labels_are_not_answers() -> None:
+    """Bracket contents must use the sample's option labels."""
+    assert parse_answers_zh(_make_state('推理过程\n答案：[注]'), multiple_correct=True) == set()
+    assert parse_answers_zh(_make_state('推理过程\n答案：[1]'), multiple_correct=True) == set()
+    assert parse_answers_zh(_make_state('推理过程\n答案：[see the diagram above]'), multiple_correct=True) == set()
+
+
+def _parse_in_child_process(contents: list[str]) -> None:
+    """Isolate parsing so a regex regression cannot hang the test runner."""
+    script = textwrap.dedent(
+        f'''
+        from evalscope.api.dataset import Sample
+        from evalscope.api.evaluator import TaskState
+        from evalscope.api.model import ModelOutput
+        from evalscope.utils.multi_choices import parse_answers, parse_answers_zh
+
+        for parse in (parse_answers, parse_answers_zh):
+            for content in {contents!r}:
+                state = TaskState(
+                    model='mock',
+                    sample=Sample(input='question', choices=['a', 'b', 'c', 'd'], target='A'),
+                    output=ModelOutput.from_content(model='mock', content=content),
+                )
+                assert parse(state, multiple_correct=True) == set(), (parse.__name__, content)
+        '''
+    )
+    completed = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=15)
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_parse_answers_repeated_labels_with_invalid_suffix() -> None:
+    """Malformed repeated labels return promptly without a fallback guess."""
+    _parse_in_child_process(['ANSWER: ' + '[' + 'A ' * 40 + '!]', '答案：' + '[' + 'A ' * 40 + '!]'])
+
+
+def test_parse_answers_repeated_labels_without_closing_bracket() -> None:
+    """Repeated labels without a closing bracket must not stall or produce a guess."""
+    _parse_in_child_process(['ANSWER: ' + '[' + 'A ' * 40, '答案：' + '[' + 'A ' * 40])
+
+
 def test_parse_answers_placeholder_only_yields_no_valid_option() -> None:
     completion = 'The last line of your response should be ANSWER: [LETTER] and nothing else.'
     assert parse_answers(_make_state(completion)).isdisjoint({'A', 'B', 'C', 'D'})
@@ -337,3 +440,150 @@ def test_extract_answer_line(text: str) -> None:
 
 def test_extract_answer_line_without_marker() -> None:
     assert extract_answer_line('The value is 45.') is None
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [
+        ('**ANSWER: 45**.', '45'),
+        ('**ANSWER: 45**,', '45'),
+        ('**ANSWER: 45**)', '45'),
+        ('ANSWER: **45**.', '45'),
+        ('**ANSWER: 3.5**.', '3.5'),
+        ('**ANSWER: Paris**!', 'Paris'),
+        ('ANSWER: *45*.', '45'),
+        # Unbolded values keep their punctuation and literal asterisks.
+        ('ANSWER: 45.', '45.'),
+        ('ANSWER: 2*3', '2*3'),
+        ('ANSWER: 2**3', '2**3'),
+        ('ANSWER: x ** y', 'x ** y'),
+        ('ANSWER: Pa**ris', 'Pa**ris'),
+        ('ANSWER: char*.', 'char*.'),
+        ('ANSWER: 2**.', '2**.'),
+    ],
+)
+def test_extract_answer_line_drops_punctuation_after_closing_bold(text: str, expected: str) -> None:
+    # The closing '**' used to survive when punctuation followed it: '**ANSWER: 45**.' -> '45**.' (#2027).
+    assert extract_answer_line(text) == expected
+
+
+@pytest.mark.parametrize('text', ['**Answer**: 45', '**ANSWER**: **45**', '**Final Answer**: 45', '*Answer*: 45'])
+def test_extract_answer_line_reads_a_bold_answer_key(text: str) -> None:
+    # The bold run closes before the colon, so the marker was not found and no answer was read.
+    assert extract_answer_line(text) == '45'
+
+
+@pytest.mark.parametrize(
+    'reply', ['**Answer**: (B) Second', '**Answer**: B. The second option.', '**Answer**: B\n\nNote: A is wrong.']
+)
+def test_parse_answers_reads_a_bold_answer_key(reply: str) -> None:
+    # Without the marker the reply fell back to its last capital letter ('S', 'T', 'N'; none is an option).
+    assert parse_answers(_make_state(f'reasoning\n{reply}')) == {'B'}
+
+
+def test_parse_answers_zh_reads_a_bold_answer_key() -> None:
+    assert parse_answers_zh(_make_state('推理\n**答案**：B。Note: A is wrong.')) == {'B'}
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'ANSWER: 45\n**Answer**: [LETTER]',
+        'ANSWER: 45\n**Answer**: [ANSWER]',
+        'ANSWER: 45\n**Answer**: ',
+        'ANSWER: 45\nUse **Answer**: [LETTER] as the format.',
+        'ANSWER: 45\nANSWER: [LETTER]',
+    ],
+)
+def test_extract_answer_line_ignores_trailing_placeholder_or_empty_marker(text: str) -> None:
+    assert extract_answer_line(text) == '45'
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [('**Answer**: 2*3', '2*3'), ('**Answer**: 2**3', '2**3'), ('**Answer**: Pa**ris', 'Pa**ris')],
+)
+def test_bold_answer_key_preserves_literal_asterisks(text: str, expected: str) -> None:
+    assert extract_answer_line(text) == expected
+
+
+def test_bold_placeholder_does_not_hide_an_earlier_choice() -> None:
+    assert parse_answers(_make_state('ANSWER: A\n**Answer**: [LETTER]')) == {'A'}
+
+
+@pytest.mark.parametrize(
+    'name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_verse', 'math_vista', 'math_vision', 'mmmu']
+)
+def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
+    adapter = get_benchmark(name, TaskConfig(datasets=[name]))
+    assert adapter.answer_parser_version == MULTI_CHOICE_ANSWER_PARSER_VERSION
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [
+        ('Work.\nANSWER: C. A prime number', 'C'),
+        ('ANSWER: (D)', 'D'),
+        ('ANSWER: B, not C', 'B'),
+        ('ANSWER: C, D', None),
+        ('ANSWER: A and B', None),
+        ('ANSWER: F', None),
+        ('ANSWER: A\nCorrection.\nANSWER: (b)', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: b', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: \\boxed{b}', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: (b) because it is larger.', 'B'),
+        ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
+        ('ANSWER: **c**.', 'C'),
+        ('ANSWER: a dog', None),
+        ('ANSWER: a, b', None),
+        ('ANSWER: f', None),
+        ('The answer is C', None),
+        ('', None),
+    ],
+)
+def test_parse_single_choice(text: str, expected: Optional[str]) -> None:
+    assert parse_single_choice(text, {'A', 'B', 'C', 'D', 'E'}) == expected
+
+
+def test_fallback_accepts_single_letter() -> None:
+    """A bare option letter without an ANSWER: marker is an unambiguous choice."""
+    assert parse_answers(_make_state('B')) == {'B'}
+    assert parse_answers(_make_state(' D ')) == {'D'}
+
+
+def test_fallback_rejects_reasoning_text_without_marker() -> None:
+    """Reasoning without an answer marker must not be guessed from option letters."""
+    reasoning = (
+        'Let me analyze this step by step.\n'
+        'Option A represents the first principle.\n'
+        'However, option C contradicts the premise.\n'
+        'Looking at option B, we see it aligns with the theorem.\n'
+        'Therefore, the answer must be D because it captures the essence.\n'
+        'Note that A and C are clearly wrong in this context.'
+    )
+    assert parse_answers(_make_state(reasoning)) == set()
+    # Chinese variant
+    reasoning_zh = (
+        '逐步分析：选项 A 代表第一原理。\n'
+        '然而选项 C 与前提矛盾。\n'
+        '选项 B 符合定理但不完整。\n'
+        '因此答案是 D，因为它完整描述了原理。\n'
+        '注意 A 和 C 显然是错的。'
+    )
+    assert parse_answers_zh(_make_state(reasoning_zh)) == set()
+
+
+def test_fallback_rejects_short_text_without_marker() -> None:
+    """Short prose without an answer marker must not produce a guessed label."""
+    assert parse_answers(_make_state('The answer is D')) == set()
+    assert parse_answers(_make_state('I think C is wrong, so A is the answer')) == set()
+
+
+def test_fallback_rejects_distractor_after_answer() -> None:
+    """A distractor mentioned after the answer must not replace that answer."""
+    reasoning = (
+        'After analysis, the answer is B.\n'
+        'Note: Option D is also worth considering but ultimately wrong.\n'
+        'The key distinction is that C applies only in edge cases.'
+    )
+    assert parse_answers(_make_state(reasoning)) == set()

@@ -1,3 +1,7 @@
+import importlib.metadata
+
+from packaging.version import Version
+
 from evalscope.api.model import ModelAPI
 from evalscope.api.registry import register_model_api
 from evalscope.utils.deprecation_utils import deprecated
@@ -45,6 +49,14 @@ def openai_responses_api() -> type[ModelAPI]:
 def anthropic_api() -> type[ModelAPI]:
     check_import('anthropic', package='anthropic', raise_error=True, feature_name='anthropic_api')
 
+    minimum_version = '0.119.0'
+    installed_version = importlib.metadata.version('anthropic')
+    if Version(installed_version) < Version(minimum_version):
+        raise ImportError(
+            f'anthropic_api requires anthropic>={minimum_version}, found {installed_version}. '
+            f'Please run `pip install "anthropic>={minimum_version}"`.'
+        )
+
     from .anthropic_compatible import AnthropicCompatibleAPI
 
     return AnthropicCompatibleAPI
@@ -88,10 +100,6 @@ def checkpoint() -> type[ModelAPI]:
 
 @register_model_api(name='text2image')
 def text2image() -> type[ModelAPI]:
-    check_import(
-        ['torch', 'torchvision', 'diffusers'], package='evalscope[aigc]', raise_error=True, feature_name='text2image'
-    )
-
     from .text2image_model import Text2ImageAPI
 
     return Text2ImageAPI

@@ -26,7 +26,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 from evalscope.api.model import ModelOutput
 
 from ._sse_common import PING_INTERVAL_S, TEXT_CHUNK, TOOL_INPUT_CHUNK, iter_chunks
-from .translate_anthropic import anthropic_usage_payload, map_stop_reason_to_anthropic, unpack_tool_call
+from .translate_anthropic import anthropic_stop_reason, anthropic_usage_payload, unpack_tool_call
 
 
 def _sse(event_type: str, data: Dict[str, Any]) -> bytes:
@@ -68,14 +68,12 @@ async def stream_anthropic_response(
     )
 
     # 2. Keep-alive pings while waiting for the underlying generation.
-    # ``shield`` prevents the wait_for timeout from cancelling the real call.
-    output: ModelOutput
-    while True:
-        try:
-            output = await asyncio.wait_for(asyncio.shield(generate_task), timeout=PING_INTERVAL_S)
-            break
-        except asyncio.TimeoutError:
+    # Wait for completion separately so an upstream TimeoutError reaches the handler.
+    while not generate_task.done():
+        done, _ = await asyncio.wait({generate_task}, timeout=PING_INTERVAL_S)
+        if not done:
             yield _sse('ping', {'type': 'ping'})
+    output = generate_task.result()
 
     if output.error:
         yield _sse(
@@ -105,7 +103,7 @@ async def stream_anthropic_response(
             index += 1
 
     # 4. message_delta — stop reason + cumulative usage.
-    stop_reason = map_stop_reason_to_anthropic(output.choices[0].stop_reason if output.choices else 'stop')
+    stop_reason = anthropic_stop_reason(output)
     delta_payload: Dict[str, Any] = {
         'type': 'message_delta',
         'delta': {'stop_reason': stop_reason, 'stop_sequence': None},

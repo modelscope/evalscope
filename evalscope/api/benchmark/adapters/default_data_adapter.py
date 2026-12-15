@@ -289,6 +289,10 @@ class DefaultDataAdapter(DataAdapter):
         dataset = loader.load()
         return dataset
 
+    def _fewshot_load_limit(self) -> Optional[int]:
+        """Limit the pool before selecting in-context examples."""
+        return None if self.reformat_subset else self.few_shot_num
+
     def load_fewshot_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
         """
         Load a subset specifically for few-shot examples.
@@ -303,6 +307,11 @@ class DefaultDataAdapter(DataAdapter):
         # Use training split for few-shot examples
         split = subset if self.split_as_subset else self.train_split
         subset_name = self.default_subset if self.split_as_subset else subset
+        local_options = {}
+        if issubclass(data_loader, LocalDataLoader) and split != self.eval_split and not self.split_as_subset:
+            # A split-less local file is the evaluation data: few-shot examples taken from it would show
+            # the model the questions it is about to answer, with their answers.
+            local_options['split_file_only'] = True
 
         # Create loader specifically configured for few-shot sampling
         loader = data_loader(
@@ -311,16 +320,15 @@ class DefaultDataAdapter(DataAdapter):
             subset=subset_name,
             sample_fields=self.record_to_sample,
             filter_func=self.sample_filter,  # Apply sample filtering if defined
-            limit=self.few_shot_num
-            if not self.reformat_subset
-            else None,  # Limit to specified number of few-shot examples
+            limit=self._fewshot_load_limit(),
             shuffle=self.few_shot_random,  # Randomize selection if enabled
-            shuffle_choices=self.shuffle_choices,  # Shuffle choices if requested
+            shuffle_choices=False,
             seed=self.seed,
             data_source=self.dataset_hub,  # Data source configuration
             version=self.dataset_revision,  # Remote dataset revision when pinned
             force_redownload=self.force_redownload,  # Force redownload if enabled
             dataset_dir=self.dataset_dir,  # Dataset directory
+            **local_options,
         )
         dataset = loader.load()
         return dataset

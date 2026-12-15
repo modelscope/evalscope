@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "pretty_name": "LVBench",
+    "dataset_id": "evalscope/LVBench",
+    "paper_url": "https://arxiv.org/abs/2406.08035",
+    "tags": [
+      "MultiModal",
+      "Video",
+      "MCQ"
+    ],
+    "metrics": [
+      "accuracy"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\nLVBench evaluates whether multimodal models can retrieve information and reason over long videos.\n\n## Task Description\n\n- **Task Type**: Video multiple-choice question answering\n- **Input**: A full video and a question with four options\n- **Output**: One answer letter (A–D)\n- **Domain**: Six video genres and six long-video understanding capabilities\n\n## Key Features\n\n- The [official release](https://huggingface.co/datasets/zai-org/LVBench) covers a range of video lengths.\n  The longest videos are approximately two hours long.\n- Each question may contribute to multiple capabilities. Every question is counted once in overall accuracy.\n- The ModelScope repository carries the annotations and source video IDs under CC BY-NC-SA 4.0 for noncommercial\n  research. The original video creators retain their media rights.\n\n## Evaluation Notes\n\n- Uses the paper's zero-shot prompt, deterministic answer-letter extraction, and the released scorer's overall and\n  per-capability accuracy. The paper describes an LLM extraction fallback without a public implementation.\n- Prepare full videos using the [official source instructions](https://github.com/zai-org/LVBench#download) and save\n  them as `<YouTube ID>.mp4` in `extra_params.video_dir` (default: `<dataset_dir>/lvbench/videos`). For example, the\n  first video file is `Cm73ma6Ibcs.mp4`.\n- Load annotations directly with `MsDataset.load('evalscope/LVBench', split='test')`.\n- The adapter sends the full video with a 1 FPS hint for supporting providers and retains clue timestamps as\n  metadata. If the backend rejects a video for its size, re-encode the full timeline as a smaller, video-only MP4.\n",
+    "prompt_template": "{question}\n{choices}\n\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation.",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "video_dir": {
+        "type": "str",
+        "description": "Directory containing the full videos named <YouTube ID>.mp4.",
+        "value": ""
+      }
+    },
+    "sandbox_config": {},
+    "category": "vlm",
+    "primary_metric": {
+      "name": "accuracy",
+      "aggregation": "mean",
+      "dimensions": {
+        "question_type": "all"
+      }
+    }
+  },
+  "statistics": {
+    "total_samples": 1549,
+    "subset_stats": [
+      {
+        "name": "default",
+        "sample_count": 1549,
+        "prompt_length_mean": 311.87,
+        "prompt_length_min": 188,
+        "prompt_length_max": 3575,
+        "prompt_length_std": 167.25,
+        "target_length_mean": 1,
+        "multimodal": {
+          "has_images": false,
+          "has_audio": false,
+          "has_video": true,
+          "video": {
+            "count_total": 1549,
+            "count_per_sample": {
+              "min": 1,
+              "max": 1,
+              "mean": 1
+            },
+            "duration": null,
+            "resolutions": [],
+            "formats": [
+              "mp4"
+            ]
+          }
+        }
+      }
+    ],
+    "prompt_length": {
+      "mean": 311.87,
+      "min": 188,
+      "max": 3575,
+      "std": 167.25
+    },
+    "target_length_mean": 1,
+    "computed_at": "2026-12-01T10:38:48.467009",
+    "multimodal": {
+      "has_images": false,
+      "has_audio": false,
+      "has_video": true,
+      "video": {
+        "count_total": 1549,
+        "count_per_sample": {
+          "min": 1,
+          "max": 1,
+          "mean": 1
+        },
+        "duration": null,
+        "resolutions": [],
+        "formats": [
+          "mp4"
+        ]
+      }
+    }
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "80bd964e",
+          "content": [
+            {
+              "video": "~/.cache/modelscope/hub/datasets/lvbench/videos/Cm73ma6Ibcs.mp4",
+              "format": "mp4",
+              "fps": 1.0
+            },
+            {
+              "text": "What year appears in the opening caption of the video?\n(A) 1636\n(B) 1366\n(C) 1363\n(D) 1633\n\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation."
+            }
+          ]
+        }
+      ],
+      "choices": [
+        "1636",
+        "1366",
+        "1363",
+        "1633"
+      ],
+      "target": "D",
+      "id": 0,
+      "group_id": 0,
+      "metadata": {
+        "uid": "55",
+        "video_id": "Cm73ma6Ibcs",
+        "video_type": "cartoon",
+        "question_type": [
+          "key information retrieval"
+        ],
+        "time_reference": "00:15-00:19"
+      }
+    },
+    "subset": "default",
+    "truncated": false
+  },
+  "readme": {
+    "en": "# LVBench\n\n\n## Overview\n\nLVBench evaluates whether multimodal models can retrieve information and reason over long videos.\n\n## Task Description\n\n- **Task Type**: Video multiple-choice question answering\n- **Input**: A full video and a question with four options\n- **Output**: One answer letter (A–D)\n- **Domain**: Six video genres and six long-video understanding capabilities\n\n## Key Features\n\n- The [official release](https://huggingface.co/datasets/zai-org/LVBench) covers a range of video lengths.\n  The longest videos are approximately two hours long.\n- Each question may contribute to multiple capabilities. Every question is counted once in overall accuracy.\n- The ModelScope repository carries the annotations and source video IDs under CC BY-NC-SA 4.0 for noncommercial\n  research. The original video creators retain their media rights.\n\n## Evaluation Notes\n\n- Uses the paper's zero-shot prompt, deterministic answer-letter extraction, and the released scorer's overall and\n  per-capability accuracy. The paper describes an LLM extraction fallback without a public implementation.\n- Prepare full videos using the [official source instructions](https://github.com/zai-org/LVBench#download) and save\n  them as `<YouTube ID>.mp4` in `extra_params.video_dir` (default: `<dataset_dir>/lvbench/videos`). For example, the\n  first video file is `Cm73ma6Ibcs.mp4`.\n- Load annotations directly with `MsDataset.load('evalscope/LVBench', split='test')`.\n- The adapter sends the full video with a 1 FPS hint for supporting providers and retains clue timestamps as\n  metadata. If the backend rejects a video for its size, re-encode the full timeline as a smaller, video-only MP4.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `lvbench` |\n| **Dataset ID** | [evalscope/LVBench](https://modelscope.cn/datasets/evalscope/LVBench/summary) |\n| **Paper** | [Paper](https://arxiv.org/abs/2406.08035) |\n| **Tags** | `MCQ`, `MultiModal`, `Video` |\n| **Metrics** | `accuracy` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 1,549 |\n| Prompt Length (Mean) | 311.87 chars |\n| Prompt Length (Min/Max) | 188 / 3575 chars |\n\n**Video Statistics:**\n\n| Metric | Value |\n|--------|-------|\n| Total Videos | 1,549 |\n| Videos per Sample | min: 1, max: 1, mean: 1 |\n| Formats | mp4 |\n\n\n## Sample Example\n\n**Subset**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"80bd964e\",\n      \"content\": [\n        {\n          \"video\": \"~/.cache/modelscope/hub/datasets/lvbench/videos/Cm73ma6Ibcs.mp4\",\n          \"format\": \"mp4\",\n          \"fps\": 1.0\n        },\n        {\n          \"text\": \"What year appears in the opening caption of the video?\\n(A) 1636\\n(B) 1366\\n(C) 1363\\n(D) 1633\\n\\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation.\"\n        }\n      ]\n    }\n  ],\n  \"choices\": [\n    \"1636\",\n    \"1366\",\n    \"1363\",\n    \"1633\"\n  ],\n  \"target\": \"D\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"uid\": \"55\",\n    \"video_id\": \"Cm73ma6Ibcs\",\n    \"video_type\": \"cartoon\",\n    \"question_type\": [\n      \"key information retrieval\"\n    ],\n    \"time_reference\": \"00:15-00:19\"\n  }\n}\n```\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n{choices}\n\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation.\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `video_dir` | `str` | `` | Directory containing the full videos named <YouTube ID>.mp4. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets lvbench \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['lvbench'],\n    dataset_args={\n        'lvbench': {\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# LVBench\n\n\n## 概述\n\nLVBench 评估多模态模型在长视频中检索信息和进行推理的能力。\n\n## 任务描述\n\n- **任务类型**：视频多项选择题问答\n- **输入**：完整视频以及包含四个选项的问题\n- **输出**：一个答案字母（A–D）\n- **领域**：六种视频类型和六项长视频理解能力\n\n## 主要特点\n\n- [官方发布版本](https://huggingface.co/datasets/zai-org/LVBench)涵盖了不同长度的视频。\n  最长的视频时长约为两小时。\n- 每个问题可能涉及多种能力。在计算整体准确率时，每个问题仅被统计一次。\n- ModelScope 仓库在 CC BY-NC-SA 4.0 许可下提供标注数据和源视频 ID，仅限非商业研究使用。原始视频创作者保留其媒体版权。\n\n## 评估说明\n\n- 使用论文中的零样本提示词、确定性的答案字母提取方法，以及已发布的评分器来计算整体准确率和分项能力准确率。论文中描述了一种基于 LLM 的提取回退机制，但未公开实现代码。\n- 请按照[官方源文件说明](https://github.com/zai-org/LVBench#download)准备完整视频，并将其保存为 `<YouTube ID>.mp4` 格式，存放于 `extra_params.video_dir` 目录中（默认：`<dataset_dir>/lvbench/videos`）。例如，第一个视频文件为 `Cm73ma6Ibcs.mp4`。\n- 直接使用 `MsDataset.load('evalscope/LVBench', split='test')` 加载标注数据。\n- 适配器会发送完整视频，并为支持的提供商提供 1 FPS 的提示，同时将线索时间戳作为元数据保留。如果后端因视频体积过大而拒绝处理，请将完整时间轴重新编码为较小的纯视频 MP4 文件。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `lvbench` |\n| **数据集ID** | [evalscope/LVBench](https://modelscope.cn/datasets/evalscope/LVBench/summary) |\n| **论文** | [Paper](https://arxiv.org/abs/2406.08035) |\n| **标签** | `MCQ`, `MultiModal`, `Video` |\n| **指标** | `accuracy` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 1,549 |\n| 提示词长度（平均值） | 311.87 字符 |\n| 提示词长度（最小/最大值） | 188 / 3575 字符 |\n\n**视频统计：**\n\n| 指标 | 值 |\n|--------|-------|\n| 视频总数 | 1,549 |\n| 每样本视频数 | 最小: 1, 最大: 1, 平均: 1 |\n| 格式 | mp4 |\n\n\n## 样例示例\n\n**子集**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"80bd964e\",\n      \"content\": [\n        {\n          \"video\": \"~/.cache/modelscope/hub/datasets/lvbench/videos/Cm73ma6Ibcs.mp4\",\n          \"format\": \"mp4\",\n          \"fps\": 1.0\n        },\n        {\n          \"text\": \"What year appears in the opening caption of the video?\\n(A) 1636\\n(B) 1366\\n(C) 1363\\n(D) 1633\\n\\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation.\"\n        }\n      ]\n    }\n  ],\n  \"choices\": [\n    \"1636\",\n    \"1366\",\n    \"1363\",\n    \"1633\"\n  ],\n  \"target\": \"D\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"uid\": \"55\",\n    \"video_id\": \"Cm73ma6Ibcs\",\n    \"video_type\": \"cartoon\",\n    \"question_type\": [\n      \"key information retrieval\"\n    ],\n    \"time_reference\": \"00:15-00:19\"\n  }\n}\n```\n\n## 提示模板\n\n**提示模板:**\n```text\n{question}\n{choices}\n\nPlease select the best answer from the options above and directly provide the letter representing your choice without giving any explanation.\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `video_dir` | `str` | `` | 包含命名为 <YouTube ID>.mp4 的完整视频的目录。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets lvbench \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['lvbench'],\n    dataset_args={\n        'lvbench': {\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "b4629484228edb87a3c96e9a2a72cb83",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-01T10:38:48.594427",
+  "translation_updated_at": "2026-12-01T10:38:50"
+}

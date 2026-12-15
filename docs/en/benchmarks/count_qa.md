@@ -30,10 +30,11 @@ well-separated objects.
 - Secondary metric: **relaxed_acc** — the paper's Relaxed Accuracy, counting a prediction correct
   when it is within 5% of the ground truth
 - The paper's system prompt is used as-is; it constrains the reply to a bare integer
-- Answer parsing takes the reply if it is already an integer, otherwise its first integer — the
-  rule the paper states for its rewriter LLM. A reply with no digit scores 0, so `max_tokens` must
-  leave the model room to reach its answer; a model that narrates its count ("row 1 has 3 ...") is
-  scored on the first number it mentions rather than on its stated total
+- EvalScope deterministically examines the first numeric value in the reply. It accepts nonnegative
+  whole counts, including forms such as `7.00` and `1,234`. Missing values, negative values,
+  non-integral decimals, fractions, exponent notation, and malformed comma grouping score 0 on both
+  metrics. Later numbers are ignored. The paper uses a rewriter LLM to extract the first numeric
+  value from verbose replies.
 - Scoring is deterministic arithmetic and needs no LLM judge: keep `judge.strategy` at `rule` or
   `auto`, since `llm` replaces both metrics with a generic judge score. To read a different number
   out of a model that ignores the output format, prepend a per-run filter such as
@@ -57,11 +58,56 @@ well-separated objects.
 
 ## Data Statistics
 
-*Statistics not available.*
+| Metric | Value |
+|--------|-------|
+| Total Samples | 1,528 |
+| Prompt Length (Mean) | 467.52 chars |
+| Prompt Length (Min/Max) | 459 / 508 chars |
+
+**Image Statistics:**
+
+| Metric | Value |
+|--------|-------|
+| Total Images | 1,528 |
+| Images per Sample | min: 1, max: 1, mean: 1 |
+| Resolution Range | 1714x178 - 2482x2500 |
+| Formats | jpeg, png |
+
 
 ## Sample Example
 
-*Sample example not available.*
+**Subset**: `default`
+
+```json
+{
+  "input": [
+    {
+      "id": "b2633096",
+      "content": "You are a helpful assistant that counts the number of items in an image. The user will provide an image and ask a question about the number of a certain type of item in the image. If the user question is referring to multiple objects, it means that you need to provide a sum of the number of items. You will count the number of items and return the number as an integer. Your output should STRICTLY be a single integer and nothing else."
+    },
+    {
+      "id": "aed0b9ab",
+      "content": [
+        {
+          "image": "[BASE64_IMAGE: jpeg, ~202.2KB]"
+        },
+        {
+          "text": "How many tiles are on the wall with the shower?"
+        }
+      ]
+    }
+  ],
+  "target": "18",
+  "id": 0,
+  "group_id": 0,
+  "metadata": {
+    "is_focused": false,
+    "categories": [
+      "Outdoor, Vehicles & Structural"
+    ]
+  }
+}
+```
 
 ## Prompt Template
 

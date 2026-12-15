@@ -37,7 +37,7 @@ Multi-IF 是一个用于评估大语言模型（LLM）在多语言环境下执�
 | **数据集ID** | [facebook/Multi-IF](https://modelscope.cn/datasets/facebook/Multi-IF/summary) |
 | **论文** | N/A |
 | **标签** | `InstructionFollowing`, `MultiLingual`, `MultiTurn` |
-| **指标** | `prompt_level_strict`, `inst_level_strict`, `prompt_level_loose`, `inst_level_loose` |
+| **指标** | `prompt_level_strict`, `inst_level_strict`, `prompt_level_loose`, `inst_level_loose`, `turn_1_prompt_level_strict`, `turn_1_inst_level_strict`, `turn_1_prompt_level_loose`, `turn_1_inst_level_loose`, `turn_2_prompt_level_strict`, `turn_2_inst_level_strict`, `turn_2_prompt_level_loose`, `turn_2_inst_level_loose`, `turn_3_prompt_level_strict`, `turn_3_inst_level_strict`, `turn_3_prompt_level_loose`, `turn_3_inst_level_loose` |
 | **默认示例数** | 0-shot |
 | **评估划分** | `train` |
 | **聚合方式** | `weighted_mean` |

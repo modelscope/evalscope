@@ -5,6 +5,7 @@ from typing import Dict, List
 
 from evalscope.api.dataset import Dataset
 from evalscope.api.metric import SampleScore
+from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
 from evalscope.report import ExecutionSubset, ExecutionSummary
 
 
@@ -22,14 +23,18 @@ class ExecutionTracker:
         self, dataset_dict: Dict[str, Dataset], sample_scores_by_subset: Dict[str, List[SampleScore]]
     ) -> ExecutionSummary:
         """Return report-ready completion counts after scoring has finished."""
-        subsets = {
-            subset: ExecutionSubset(
-                requested=len(dataset),
-                succeeded=len(sample_scores_by_subset.get(subset, [])),
-                errored=self._errors_by_subset.get(subset, 0),
+        subsets = {}
+        for subset, dataset in dataset_dict.items():
+            scores = sample_scores_by_subset.get(subset, [])
+            unavailable = sum(
+                not item.score.status.is_usable or (item.score.metadata or {}).get(EXECUTION_INCOMPLETE) is True
+                for item in scores
             )
-            for subset, dataset in dataset_dict.items()
-        }
+            subsets[subset] = ExecutionSubset(
+                requested=len(dataset),
+                succeeded=len(scores) - unavailable,
+                errored=self._errors_by_subset.get(subset, 0) + unavailable,
+            )
         requested = sum(summary.requested for summary in subsets.values())
         succeeded = sum(summary.succeeded for summary in subsets.values())
         errored = sum(summary.errored for summary in subsets.values())

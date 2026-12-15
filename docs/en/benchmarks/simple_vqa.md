@@ -37,7 +37,7 @@ SimpleVQA is the first comprehensive multimodal benchmark to evaluate the factua
 | **Dataset ID** | [m-a-p/SimpleVQA](https://modelscope.cn/datasets/m-a-p/SimpleVQA/summary) |
 | **Paper** | N/A |
 | **Tags** | `MultiModal`, `QA`, `Reasoning` |
-| **Metrics** | `accuracy` |
+| **Metrics** | `is_correct`, `is_incorrect`, `is_not_attempted`, `accuracy_given_attempted`, `f1` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `test` |
 

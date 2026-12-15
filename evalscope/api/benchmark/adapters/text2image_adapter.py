@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import uuid
 from collections import defaultdict
 from typing import Any, Dict, List, Tuple
 
@@ -11,11 +12,12 @@ from evalscope.api.messages.content import ContentImage
 from evalscope.api.metric import AggScore, MetricIdentity, MetricKind, MetricSelector, SampleScore, Score
 from evalscope.api.model import ChatCompletionChoice, Model, ModelOutput
 from evalscope.api.registry import get_metric
-from evalscope.constants import EvalType, FileConstants
+from evalscope.constants import EvalType, FileConstants, ScoreStatus
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.naming import canonicalize_producer_identity
 from evalscope.utils import get_logger
 from evalscope.utils.function_utils import thread_safe
+from evalscope.utils.uri_utils import data_uri_to_base64
 
 from .default_data_adapter import DefaultDataAdapter
 
@@ -27,10 +29,13 @@ _DIMENSION_VALUE = re.compile(r'[^a-z0-9]+')
 T2I_REPORT_METRIC_NAMES = {
     'BLIPv2Score': 'blipv2_score',
     'CLIPScore': 'clipscore',
+    'CVTGNED': 'cvtg_ned',
+    'CVTGWordAccuracy': 'cvtg_word_accuracy',
     'FGA_BLIP2Score': 'fga_blip2_score',
     'HPSv2.1Score': 'hps_v2_1_score',
     'HPSv2Score': 'hpsv2_score',
     'ImageRewardScore': 'image_reward_score',
+    'LongTextScore': 'text_score',
     'MPS': 'mps',
     'PickScore': 'pick_score',
     'VQAScore': 'vqa_model_score',
@@ -152,10 +157,12 @@ class Text2ImageAdapter(DefaultDataAdapter):
                 completed=True,
             )
         else:
-            image_id = f'{sample.metadata.get(FileConstants.ID) or sample.id}_{sample.group_id}'
+            # Dataset IDs and group IDs repeat across generations and subsets. Cache the
+            # unique artifact path so later inference cannot overwrite a reviewed image.
+            image_id = uuid.uuid4().hex
             output_path = os.path.join(output_dir, 'images', f'{image_id}.png')
-            if not os.path.exists(os.path.dirname(output_path)):
-                os.makedirs(os.path.dirname(output_path))
+            # Concurrent workers share this directory, so creation must tolerate a parallel winner.
+            os.makedirs(os.path.dirname(output_path), exist_ok=True)
             # get base64 image from model_output
             content = model_output.message.content[0]
 
@@ -163,7 +170,8 @@ class Text2ImageAdapter(DefaultDataAdapter):
 
             image_base64 = content.image
             with open(output_path, 'wb') as f:
-                f.write(base64.b64decode(image_base64))
+                # Image models emit data URIs; strip the header so it is not decoded into the image bytes.
+                f.write(base64.b64decode(data_uri_to_base64(image_base64)))
 
             sample.metadata[FileConstants.IMAGE_PATH] = output_path
             return TaskState(
@@ -210,7 +218,9 @@ class Text2ImageAdapter(DefaultDataAdapter):
                     reference_image = self._resolve_reference_image(reference, meta, metric_name)
                     metric_score = metric_func(image_path, reference_image)
                 else:
-                    metric_score = metric_func(image_path, prompt)[0]
+                    # T2IMetric.__call__ already reduces apply()'s list to the single-sample
+                    # value (float or per-metric component dict); do not index it again.
+                    metric_score = metric_func(image_path, prompt)
 
                 self._record_metric_result(score, metric_name, metric_score)
             except Exception as e:
@@ -219,11 +229,21 @@ class Text2ImageAdapter(DefaultDataAdapter):
                 self._record_metric_result(score, metric_name, 0)
                 score.metadata[metric_name] = f'error: {str(e)}'
 
+        if score.metadata.get('metric_errors'):
+            score.status = ScoreStatus.DEGRADED if score.value else ScoreStatus.EXCLUDED
         return score
 
     def _record_metric_result(self, score: Score, scorer_name: str, metric_score: Any) -> None:
         """Store scorer output together with its canonical report identity."""
         metric_name = self.canonical_metric_name(scorer_name)
+        if isinstance(metric_score, Score):
+            if not metric_score.status.is_usable:
+                error = metric_score.explanation or metric_score.status.value
+                score.metadata.setdefault('metric_errors', {})[metric_name] = error
+                logger.error(f'Error calculating metric {scorer_name}: {error}')
+                return
+            score.metadata.setdefault('metric_metadata', {})[metric_name] = metric_score.metadata or {}
+            metric_score = metric_score.main_value if len(metric_score.value) == 1 else metric_score.value
         identities = score.metadata.setdefault(_METRIC_IDENTITIES_KEY, {})
 
         if not isinstance(metric_score, dict):

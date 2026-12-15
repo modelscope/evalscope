@@ -77,6 +77,26 @@ async function flushDraft() {
 }
 
 describe('Task workspace', () => {
+  it('dismisses More actions on outside click or Escape', () => {
+    mount()
+    const title = screen.getByRole('heading', { name: 'Task workspace' })
+    const triggers = screen.getAllByText('More actions', { selector: 'summary' })
+    expect(triggers.length).toBeGreaterThan(1)
+
+    for (const trigger of triggers) {
+      const details = trigger.closest('details')
+      fireEvent.click(trigger)
+      expect(details).toHaveAttribute('open')
+      fireEvent.click(title)
+      expect(details).not.toHaveAttribute('open')
+
+      fireEvent.click(trigger)
+      expect(details).toHaveAttribute('open')
+      fireEvent.keyDown(trigger, { key: 'Escape' })
+      expect(details).not.toHaveAttribute('open')
+    }
+  })
+
   it('summarizes a saved connection and opens invalid fields when submitting', () => {
     const state = emptyWorkspace()
     state.connection = { ...state.connection, url: 'http://localhost/v1' }
@@ -154,6 +174,28 @@ describe('Task workspace', () => {
     mount()
     expect(document.getElementById('connection-apiKey')).toHaveValue('fake-key-for-tests')
   })
+  it('keeps credential controls when switching a remembered OpenAI preset to Anthropic', () => {
+    const state = emptyWorkspace()
+    state.connection = { ...state.connection, model: 'm', url: 'http://localhost/v1', apiKey: 'fake-saved' }
+    state.connections = [{ id: 'a', name: 'Saved server', value: { ...state.connection }, rememberKey: true }]
+    state.selectedConnection = 'a'
+    writeWorkspace(state)
+    mount()
+    change('connection-api', 'anthropic')
+    change('connection-apiKey', 'anthropic-key')
+    expect(screen.getByRole('switch', { name: 'Save API Key on this browser' })).toBeChecked()
+    expect(screen.getByText(/API Key is stored in plaintext/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Remove saved API Key' })).toBeEnabled()
+    save('Saved server', 'Model connection')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(readWorkspace()).toMatchObject({
+      ok: true,
+      value: { connections: [{ rememberKey: true, value: { api: 'anthropic', apiKey: 'anthropic-key' } }] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove saved API Key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('anthropic-key')
+  })
   it('clears credentials on service changes without changing a saved profile', () => {
     mount()
     fillConnection()
@@ -181,6 +223,28 @@ describe('Task workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(document.getElementById('eval-limit')).toHaveValue(0.25)
     expect(document.getElementById('connection-apiKey')).toHaveValue('fake-key-for-tests')
+  })
+  it('submits Extra Config from the current page while keeping it out of evaluation templates', () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
+    const datasetArgs = '{"gsm8k":{"few_shot_num":4}}'
+    const extraConfig = '{"agent_config":{"max_steps":20},"dataset_args":{"gsm8k":{"few_shot_num":9}}}'
+    change('eval-datasetArgs', datasetArgs)
+    change('eval-extraConfig', extraConfig)
+    save('Agent run', 'Evaluation template')
+    expect(document.getElementById('eval-extraConfig')).toHaveValue(extraConfig)
+    expect(readWorkspace()).toMatchObject({
+      ok: true,
+      value: { evalTemplates: [{ name: 'Agent run', value: { datasets: 'gsm8k', datasetArgs, extraConfig: '' } }] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /More Parameters.*Extra Config entered/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
+    expect(submitEvalTask).toHaveBeenCalledWith(
+      expect.objectContaining({ agent_config: { max_steps: 20 }, dataset_args: { gsm8k: { few_shot_num: 4 } } }),
+      expect.any(String),
+    )
   })
   it('keeps Local performance settings from being used for Evaluation', () => {
     mount()

@@ -21,10 +21,12 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `arxivrollbench` | [ArxivRollBench](../../benchmarks/arxivrollbench.md) | `Knowledge`, `MCQ`, `Reasoning` |
 | `arxivrollbench_full` | [ArxivRollBench-Full](../../benchmarks/arxivrollbench_full.md) | `Knowledge`, `MCQ`, `Reasoning` |
 | `banking77` | [BANKING77](../../benchmarks/banking77.md) | `MCQ` |
+| `bbeh` | [BBEH](../../benchmarks/bbeh.md) | `Reasoning` |
 | `bbh` | [BBH](../../benchmarks/bbh.md) | `Reasoning` |
 | `bc2gm` | [BC2GM](../../benchmarks/bc2gm.md) | `Knowledge`, `NER` |
 | `bc4chemd` | [BC4CHEMD](../../benchmarks/bc4chemd.md) | `Knowledge`, `NER` |
 | `bc5cdr` | [BC5CDR](../../benchmarks/bc5cdr.md) | `Knowledge`, `NER` |
+| `beam` | [BEAM](../../benchmarks/beam.md) | `LongContext`, `QA` |
 | `bhasha_bench_multi_ayur` | [BhashaBench-Multi (Ayurveda)](../../benchmarks/bhasha_bench_multi_ayur.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `bhasha_bench_multi_finance` | [BhashaBench-Multi (Finance)](../../benchmarks/bhasha_bench_multi_finance.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `bhasha_bench_multi_krishi` | [BhashaBench-Multi (Krishi)](../../benchmarks/bhasha_bench_multi_krishi.md) | `Knowledge`, `MCQ`, `MultiLingual` |
@@ -42,6 +44,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `ceval` | [C-Eval](../../benchmarks/ceval.md) | `Chinese`, `Knowledge`, `MCQ` |
 | `chinese_simpleqa` | [Chinese-SimpleQA](../../benchmarks/chinese_simpleqa.md) | `Chinese`, `Knowledge`, `QA` |
 | `cl_bench` | [CL-bench](../../benchmarks/cl_bench.md) | `InstructionFollowing`, `Reasoning` |
+| `cluewsc` | [CLUEWSC](../../benchmarks/cluewsc.md) | `Chinese`, `MCQ`, `Reasoning` |
 | `cmath` | [CMATH](../../benchmarks/cmath.md) | `Chinese`, `Math`, `Reasoning` |
 | `cmmlu` | [C-MMLU](../../benchmarks/cmmlu.md) | `Chinese`, `Knowledge`, `MCQ` |
 | `coin_flip` | [CoinFlip](../../benchmarks/coin_flip.md) | `Reasoning`, `Yes/No` |
@@ -52,6 +55,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `contract_nli` | [ContractNLI (classification)](../../benchmarks/contract_nli.md) | `MCQ` |
 | `copious` | [Copious](../../benchmarks/copious.md) | `Knowledge`, `NER` |
 | `cross_ner` | [CrossNER](../../benchmarks/cross_ner.md) | `Knowledge`, `NER` |
+| `crosssum_in` | [CrossSum-IN](../../benchmarks/crosssum_in.md) | `MultiLingual` |
 | `data_collection` | [Data-Collection](../../benchmarks/data_collection.md) | `Custom` |
 | `docmath` | [DocMath](../../benchmarks/docmath.md) | `LongContext`, `Math`, `Reasoning` |
 | `drivel_binary` | [DrivelologyBinaryClassification](../../benchmarks/drivel_binary.md) | `Yes/No` |
@@ -63,21 +67,28 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `eq_bench` | [EQ-Bench](../../benchmarks/eq_bench.md) | `InstructionFollowing` |
 | `fin_ner` | [FinNER](../../benchmarks/fin_ner.md) | `Knowledge`, `NER` |
 | `finqa` | [FinQA](../../benchmarks/finqa.md) | `Math`, `QA`, `Reasoning` |
+| `flores_in` | [FLORES-IN](../../benchmarks/flores_in.md) | `MachineTranslation`, `MultiLingual` |
 | `frames` | [FRAMES](../../benchmarks/frames.md) | `LongContext`, `Reasoning` |
 | `general_arena` | [GeneralArena](../../benchmarks/general_arena.md) | `Arena`, `Custom` |
 | `general_decision` | [General Decision](../../benchmarks/general_decision.md) | `Custom`, `Decision` |
 | `general_mcq` | [General-MCQ](../../benchmarks/general_mcq.md) | `Custom`, `MCQ` |
 | `general_qa` | [General-QA](../../benchmarks/general_qa.md) | `Custom`, `QA` |
 | `genia_ner` | [GeniaNER](../../benchmarks/genia_ner.md) | `Knowledge`, `NER` |
+| `global_mmlu` | [Global-MMLU](../../benchmarks/global_mmlu.md) | `Knowledge`, `MCQ`, `MultiLingual` |
+| `global_mmlu_lite` | [Global-MMLU-Lite](../../benchmarks/global_mmlu_lite.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `gpqa_diamond` | [GPQA-Diamond](../../benchmarks/gpqa_diamond.md) | `Knowledge`, `MCQ` |
+| `graphwalks` | [GraphWalks](../../benchmarks/graphwalks.md) | `LongContext`, `Reasoning` |
 | `gsm8k` | [GSM8K](../../benchmarks/gsm8k.md) | `Math`, `Reasoning` |
 | `gsm8k_indic` | [GSM8K-Indic](../../benchmarks/gsm8k_indic.md) | `Math`, `MultiLingual`, `Reasoning` |
 | `halueval` | [HaluEval](../../benchmarks/halueval.md) | `Hallucination`, `Knowledge`, `Yes/No` |
 | `harvey_ner` | [HarveyNER](../../benchmarks/harvey_ner.md) | `Knowledge`, `NER` |
 | `health_bench` | [HealthBench](../../benchmarks/health_bench.md) | `Knowledge`, `Medical`, `QA` |
+| `health_bench_professional` | [HealthBench Professional](../../benchmarks/health_bench_professional.md) | `Knowledge`, `Medical`, `QA` |
+| `healthcare_escalation_bench` | [Healthcare Escalation Bench](../../benchmarks/healthcare_escalation_bench.md) | `Medical`, `Reasoning`, `Safety` |
 | `hellaswag` | [HellaSwag](../../benchmarks/hellaswag.md) | `Commonsense`, `Knowledge`, `MCQ` |
 | `hellaswag_hi` | [HellaSwag-Hindi](../../benchmarks/hellaswag_hi.md) | `MCQ`, `Reasoning` |
 | `hle` | [Humanity's-Last-Exam](../../benchmarks/hle.md) | `Knowledge`, `QA` |
+| `hle_diamond` | [Humanity's-Last-Exam-Diamond](../../benchmarks/hle_diamond.md) | `Knowledge`, `QA`, `Reasoning` |
 | `hmmt25` | [HMMT25](../../benchmarks/hmmt25.md) | `Math`, `Reasoning` |
 | `hmmt26` | [HMMT26](../../benchmarks/hmmt26.md) | `Math`, `Reasoning` |
 | `hmmt_nov25` | [HMMT-Nov-2025](../../benchmarks/hmmt_nov25.md) | `Math`, `Reasoning` |
@@ -93,6 +104,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `jnlpba` | [JNLPBA](../../benchmarks/jnlpba.md) | `Knowledge`, `NER` |
 | `jnlpba_rare` | [JNLPBA-Rare](../../benchmarks/jnlpba_rare.md) | `Knowledge`, `NER` |
 | `kina` | [KINA](../../benchmarks/kina.md) | `Knowledge`, `MCQ` |
+| `lawbench` | [LawBench](../../benchmarks/lawbench.md) | `Knowledge`, `QA`, `Reasoning` |
 | `live_code_bench` | [Live-Code-Bench](../../benchmarks/live_code_bench.md) | `Coding` |
 | `locomo` | [LoCoMo](../../benchmarks/locomo.md) | `LongContext`, `MultiTurn`, `QA` |
 | `logi_qa` | [LogiQA](../../benchmarks/logi_qa.md) | `MCQ`, `Reasoning` |
@@ -112,6 +124,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `mit_movie_trivia` | [MIT-Movie-Trivia](../../benchmarks/mit_movie_trivia.md) | `Knowledge`, `NER` |
 | `mit_restaurant` | [MIT-Restaurant](../../benchmarks/mit_restaurant.md) | `Knowledge`, `NER` |
 | `mmlu` | [MMLU](../../benchmarks/mmlu.md) | `Knowledge`, `MCQ` |
+| `mmlu_indic` | [MMLU-Indic](../../benchmarks/mmlu_indic.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `mmlu_pro` | [MMLU-Pro](../../benchmarks/mmlu_pro.md) | `Knowledge`, `MCQ` |
 | `mmlu_redux` | [MMLU-Redux](../../benchmarks/mmlu_redux.md) | `Knowledge`, `MCQ` |
 | `mmmlu` | [MMMLU](../../benchmarks/mmmlu.md) | `Knowledge`, `MCQ`, `MultiLingual` |
@@ -161,6 +174,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `tablebench` | [TableBench](../../benchmarks/tablebench.md) | `QA`, `Reasoning` |
 | `tat_qa` | [TAT-QA](../../benchmarks/tat_qa.md) | `Math`, `QA`, `Reasoning` |
 | `tool_bench` | [ToolBench-Static](../../benchmarks/tool_bench.md) | `FunctionCalling`, `Reasoning` |
+| `tracecue_bench` | [TraceCue-Bench](../../benchmarks/tracecue_bench.md) | `Agent`, `Reasoning`, `Safety` |
 | `trivia_qa` | [TriviaQA](../../benchmarks/trivia_qa.md) | `QA`, `ReadingComprehension` |
 | `triviaqa_indic` | [TriviaQA-Indic-MCQ](../../benchmarks/triviaqa_indic.md) | `Knowledge`, `MCQ`, `MultiLingual` |
 | `truthful_qa` | [TruthfulQA](../../benchmarks/truthful_qa.md) | `Knowledge` |
@@ -193,10 +207,12 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/arxivrollbench.md
 ../../benchmarks/arxivrollbench_full.md
 ../../benchmarks/banking77.md
+../../benchmarks/bbeh.md
 ../../benchmarks/bbh.md
 ../../benchmarks/bc2gm.md
 ../../benchmarks/bc4chemd.md
 ../../benchmarks/bc5cdr.md
+../../benchmarks/beam.md
 ../../benchmarks/bhasha_bench_multi_ayur.md
 ../../benchmarks/bhasha_bench_multi_finance.md
 ../../benchmarks/bhasha_bench_multi_krishi.md
@@ -214,6 +230,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/ceval.md
 ../../benchmarks/chinese_simpleqa.md
 ../../benchmarks/cl_bench.md
+../../benchmarks/cluewsc.md
 ../../benchmarks/cmath.md
 ../../benchmarks/cmmlu.md
 ../../benchmarks/coin_flip.md
@@ -224,6 +241,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/contract_nli.md
 ../../benchmarks/copious.md
 ../../benchmarks/cross_ner.md
+../../benchmarks/crosssum_in.md
 ../../benchmarks/data_collection.md
 ../../benchmarks/docmath.md
 ../../benchmarks/drivel_binary.md
@@ -235,21 +253,28 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/eq_bench.md
 ../../benchmarks/fin_ner.md
 ../../benchmarks/finqa.md
+../../benchmarks/flores_in.md
 ../../benchmarks/frames.md
 ../../benchmarks/general_arena.md
 ../../benchmarks/general_decision.md
 ../../benchmarks/general_mcq.md
 ../../benchmarks/general_qa.md
 ../../benchmarks/genia_ner.md
+../../benchmarks/global_mmlu.md
+../../benchmarks/global_mmlu_lite.md
 ../../benchmarks/gpqa_diamond.md
+../../benchmarks/graphwalks.md
 ../../benchmarks/gsm8k.md
 ../../benchmarks/gsm8k_indic.md
 ../../benchmarks/halueval.md
 ../../benchmarks/harvey_ner.md
 ../../benchmarks/health_bench.md
+../../benchmarks/health_bench_professional.md
+../../benchmarks/healthcare_escalation_bench.md
 ../../benchmarks/hellaswag.md
 ../../benchmarks/hellaswag_hi.md
 ../../benchmarks/hle.md
+../../benchmarks/hle_diamond.md
 ../../benchmarks/hmmt25.md
 ../../benchmarks/hmmt26.md
 ../../benchmarks/hmmt_nov25.md
@@ -265,6 +290,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/jnlpba.md
 ../../benchmarks/jnlpba_rare.md
 ../../benchmarks/kina.md
+../../benchmarks/lawbench.md
 ../../benchmarks/live_code_bench.md
 ../../benchmarks/locomo.md
 ../../benchmarks/logi_qa.md
@@ -284,6 +310,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/mit_movie_trivia.md
 ../../benchmarks/mit_restaurant.md
 ../../benchmarks/mmlu.md
+../../benchmarks/mmlu_indic.md
 ../../benchmarks/mmlu_pro.md
 ../../benchmarks/mmlu_redux.md
 ../../benchmarks/mmmlu.md
@@ -333,6 +360,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/tablebench.md
 ../../benchmarks/tat_qa.md
 ../../benchmarks/tool_bench.md
+../../benchmarks/tracecue_bench.md
 ../../benchmarks/trivia_qa.md
 ../../benchmarks/triviaqa_indic.md
 ../../benchmarks/truthful_qa.md

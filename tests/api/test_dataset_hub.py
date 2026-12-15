@@ -307,6 +307,31 @@ def test_modelscope_cached_snapshot_keeps_repository_metadata(
     assert metadata.read_text(encoding='utf-8') == '{}'
 
 
+def test_modelscope_snapshot_with_legacy_features_without_dtype_uses_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = tmp_path / 'snapshot'
+    _write_snapshot(snapshot)
+    metadata = snapshot / 'dataset_infos.json'
+    legacy_info = json.dumps({'default': {'features': {'text': {'_type': 'Value'}}}})
+    metadata.write_text(legacy_info, encoding='utf-8')
+
+    def cached_snapshot(**kwargs: Any) -> str:
+        return str(snapshot)
+
+    def remote_load(**kwargs: Any) -> HFDataset:
+        assert kwargs['dataset_name'] == 'owner/data'
+        assert kwargs['split'] == 'test'
+        return HFDataset.from_dict({'text': ['sdk-test']})
+
+    _install_modelscope_loaders(monkeypatch, cached_snapshot, remote_load)
+
+    dataset = load_dataset_from_hub('owner/data', split='test')
+
+    assert dataset['text'] == ['sdk-test']
+    assert metadata.read_text(encoding='utf-8') == legacy_info
+
+
 def test_huggingface_load_does_not_probe_modelscope_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     import datasets
 
@@ -906,6 +931,22 @@ def test_download_file_modelscope_uses_single_file_api(tmp_path: Path, monkeypat
 
     assert result == str(image_path)
     assert calls == [
-        ('remote-dataset', 'images/page_[1].png', {'revision': 'v1', 'local_files_only': True}),
         ('remote-dataset', 'images/page_[1].png', {'revision': 'v1'}),
     ]
+
+
+def test_modelscope_pinned_file_does_not_reuse_another_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = tmp_path / 'old.json'
+    new = tmp_path / 'new.json'
+    old.write_text('old manifest')
+    new.write_text('new manifest')
+    fake_modelscope = types.ModuleType('modelscope')
+
+    def download(dataset_id: str, file_path: str, **kwargs: Any) -> str:
+        assert kwargs['revision'] == 'new-revision'
+        return str(old if kwargs.get('local_files_only') else new)
+
+    fake_modelscope.dataset_file_download = download
+    monkeypatch.setitem(sys.modules, 'modelscope', fake_modelscope)
+    path = download_dataset_file('owner/data', 'tasks.json', revision='new-revision')
+    assert Path(path).read_text() == 'new manifest'

@@ -22,14 +22,19 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Coroutine, Dict, List, Optional, Set, Tuple, TypeVar
 
+from pydantic import ValidationError
+
+from evalscope.utils.argument_utils import get_secret_value
 from evalscope.utils.asyncio_runtime import AsyncioLoopThread
 from evalscope.utils.logger import get_logger
 
 from .config_builder import build_sandbox_config
-from .engine import SandboxEngine, get_enclave_types, resolve_engine
+from .e2b import with_e2b_image_mapping
+from .engine import SandboxConfigError, SandboxEngine, get_enclave_types, resolve_engine
 
 if TYPE_CHECKING:
     from ms_enclave.sandbox.manager import SandboxManager
+    from ms_enclave.sandbox.model import SandboxInfo
 
 logger = get_logger()
 T = TypeVar('T')
@@ -90,12 +95,45 @@ class SandboxHandle:
         sandbox_id = self._sandbox_id
         return await self._service._run(self._manager.execute_tool(sandbox_id, tool_name, parameters))
 
+    async def get_info(self) -> Optional['SandboxInfo']:
+        """Read runtime identity and configuration from the owning manager."""
+        if self._sandbox_id is None:
+            raise RuntimeError('SandboxHandle already closed')
+        return await self._service._run(self._manager.get_sandbox_info(self._sandbox_id))
+
     async def put_dir(self, source_dir: str | Path, target_dir: str) -> bool:
         """Copy a host directory into the sandbox via ms_enclave SandboxManager."""
         if self._sandbox_id is None:
             raise RuntimeError('SandboxHandle already closed')
         sandbox_id = self._sandbox_id
         return await self._service._run(self._manager.put_dir(sandbox_id, source_dir, target_dir))
+
+    async def read_file(self, path: str, *, max_bytes: int) -> bytes:
+        """Transfer a bounded binary artifact from an active E2B sandbox."""
+        sandbox_id = self._sandbox_id
+        if sandbox_id is None:
+            raise RuntimeError('SandboxHandle already closed')
+
+        from ms_enclave.sandbox.manager import E2BSandboxManager
+
+        if not isinstance(self._manager, E2BSandboxManager):
+            raise NotImplementedError('Binary artifact downloads require an E2B sandbox.')
+
+        async def read() -> bytes:
+            sandbox = await self._manager.get_sandbox(sandbox_id)
+            if sandbox is None:
+                raise RuntimeError('Sandbox no longer exists')
+            remote = await sandbox.get_execution_context()
+            user = sandbox.config.user
+            data = bytearray()
+            async with await remote.files.read(path, format='stream', user=user, request_timeout=120) as stream:
+                async for chunk in stream:
+                    if len(data) + len(chunk) > max_bytes:
+                        raise ValueError(f'Sandbox file exceeds the {max_bytes}-byte limit.')
+                    data.extend(chunk)
+            return bytes(data)
+
+        return await self._service._run(read())
 
     async def close(self) -> None:
         if self._sandbox_id is None:
@@ -118,7 +156,7 @@ class SandboxHandle:
 def _freeze(cfg: Optional[Dict[str, Any]]) -> str:
     """Produce a stable, hashable representation of a manager config dict."""
     try:
-        return json.dumps(cfg or {}, sort_keys=True, default=str)
+        return json.dumps(get_secret_value(cfg or {}), sort_keys=True, default=str)
     except Exception:
         return repr(cfg or {})
 
@@ -143,6 +181,7 @@ class SandboxService:
         # In-flight starts are shared by concurrent callers on the service loop.
         self._manager_starts: Dict[Tuple[SandboxEngine, str], asyncio.Task['SandboxManager']] = {}
         self._pool_starts: Dict[Tuple[SandboxEngine, str], asyncio.Task[None]] = {}
+        self._sandbox_creates: Set[asyncio.Task[Any]] = set()
         self._runtime = AsyncioLoopThread(name='SandboxServiceLoop')
         self._state_lock = threading.Lock()
         self._phase = _ServicePhase.OPEN
@@ -260,6 +299,11 @@ class SandboxService:
         pool_size: int,
         sandbox_config: Any,
     ) -> None:
+        if engine is SandboxEngine.E2B and pool_size > manager.config.max_sandboxes:
+            raise SandboxConfigError(
+                f'sandbox.pool_size={pool_size} exceeds E2B max_sandboxes={manager.config.max_sandboxes}; '
+                'lower sandbox.pool_size (which defaults to eval_batch_size) or raise max_sandboxes.'
+            )
         sandbox_type, _, _, _ = get_enclave_types(engine)
         pool = await manager.initialize_pool(pool_size=pool_size, sandbox_type=sandbox_type, config=sandbox_config)
         logger.info(f'SandboxService: pool initialized with {len(pool)} sandboxes (engine={engine.value}).')
@@ -288,12 +332,20 @@ class SandboxService:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     def _construct_manager(self, engine: SandboxEngine, manager_config: Dict[str, Any]) -> 'SandboxManager':
+        manager_config = get_secret_value(manager_config)
         _, _, manager_cls, manager_config_cls = get_enclave_types(engine)
+        if engine is SandboxEngine.E2B:
+            manager_config = with_e2b_image_mapping(manager_config)
 
         if manager_cls is not None:
-            cfg = (
-                manager_config_cls.model_validate(manager_config) if manager_config_cls is not None else manager_config
-            )
+            try:
+                cfg = (
+                    manager_config_cls.model_validate(manager_config)
+                    if manager_config_cls is not None
+                    else manager_config
+                )
+            except ValidationError as exc:
+                raise SandboxConfigError(f'Invalid {engine.value} sandbox.manager_config: {exc}') from exc
             return manager_cls(config=cfg) if manager_config_cls is not None else manager_cls(**manager_config)
 
         # Default path: ms_enclave ``SandboxManagerFactory`` (covers docker).
@@ -348,11 +400,18 @@ class SandboxService:
         manager_config: Optional[Dict[str, Any]] = None,
     ) -> SandboxHandle:
         """Create a single per-sample sandbox and return its handle."""
-        manager = await self._get_or_create_manager(engine, manager_config)
-        sandbox_type, _, _, _ = get_enclave_types(engine)
-        sandbox_id = await manager.create_sandbox(sandbox_type, sandbox_config)
-        logger.debug(f'SandboxService: sandbox {sandbox_id} created (engine={engine.value}).')
-        return SandboxHandle(manager, sandbox_id, service=self)
+        task = asyncio.current_task()
+        # E2B creates can wait for capacity until shutdown cancels them.
+        if engine is SandboxEngine.E2B:
+            self._sandbox_creates.add(task)
+        try:
+            manager = await self._get_or_create_manager(engine, manager_config)
+            sandbox_type, _, _, _ = get_enclave_types(engine)
+            sandbox_id = await manager.create_sandbox(sandbox_type, sandbox_config)
+            logger.debug(f'SandboxService: sandbox {sandbox_id} created (engine={engine.value}).')
+            return SandboxHandle(manager, sandbox_id, service=self)
+        finally:
+            self._sandbox_creates.discard(task)
 
     # ------------------------------------------------------------------
     # Shutdown
@@ -389,6 +448,7 @@ class SandboxService:
         """Drain accepted work and close every manager on the service loop."""
         await self._cancel_tasks(list(self._pool_starts.values()))
         await self._cancel_tasks(list(self._manager_starts.values()))
+        await self._cancel_tasks(list(self._sandbox_creates))
         self._pool_starts.clear()
         self._manager_starts.clear()
 

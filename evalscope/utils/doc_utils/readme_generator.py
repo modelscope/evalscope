@@ -242,6 +242,8 @@ def _format_usage_section(
     if eval_type:
         cli_lines.insert(2, f'    --eval-type {eval_type} ' + '\\')
         cli_lines = [line.replace('OPENAI_API_COMPAT_URL', 'http://127.0.0.1:18131/v1') for line in cli_lines]
+    if eval_type == 'text2image':
+        cli_lines.insert(2, '    --model-task image_generation ' + '\\')
     if requires_local_dataset:
         local_args = json.dumps({name: {'local_path': '/path/to/data'}})
         cli_lines.append(f"    --dataset-args '{local_args}' " + '\\')
@@ -289,6 +291,8 @@ def _format_usage_section(
         python_judge_config = "    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n"
 
     python_eval_type = f"    eval_type='{eval_type}',\n" if eval_type else ''
+    if eval_type == 'text2image':
+        python_eval_type += "    model_task='image_generation',\n"
     api_url = 'http://127.0.0.1:18131/v1' if eval_type else 'OPENAI_API_COMPAT_URL'
     python_code = f"""{chr(10).join(python_imports)}
 
@@ -508,9 +512,25 @@ def generate_readme_from_dict(
     if statistics and statistics.get('subset_stats'):
         subsets = [s.get('name') for s in statistics.get('subset_stats', []) if s.get('name')]
 
+    description = meta.get('description') or '*No description available.*'
+    description, usage_heading, usage = description.partition('\n## Usage\n')
+    if usage_heading:
+        usage_section = f'## Usage\n{usage.rstrip()}\n'
+    else:
+        usage_section = _format_usage_section(
+            name,
+            subsets=subsets,
+            sandbox_config=meta.get('sandbox_config'),
+            extra_params=meta.get('extra_params'),
+            agent_config=meta.get('agent_config'),
+            requires_judge=meta.get('requires_judge', False),
+            eval_type=meta.get('eval_type'),
+            requires_local_dataset=meta.get('requires_local_dataset', False),
+        )
+
     return README_TEMPLATE.format(
         pretty_name=meta.get('pretty_name') or name,
-        description=meta.get('description') or '*No description available.*',
+        description=description,
         name=name,
         dataset_id_link=_format_dataset_link(meta.get('dataset_id', '')),
         paper_link=_format_link(meta.get('paper_url'), 'Paper'),
@@ -531,16 +551,7 @@ def generate_readme_from_dict(
         ),
         extra_params_section=_format_extra_params_section(meta.get('extra_params')),
         sandbox_config_section=_format_sandbox_config_section(meta.get('sandbox_config')),
-        usage_section=_format_usage_section(
-            name,
-            subsets=subsets,
-            sandbox_config=meta.get('sandbox_config'),
-            extra_params=meta.get('extra_params'),
-            agent_config=meta.get('agent_config'),
-            requires_judge=meta.get('requires_judge', False),
-            eval_type=meta.get('eval_type'),
-            requires_local_dataset=meta.get('requires_local_dataset', False),
-        ),
+        usage_section=usage_section,
     )
 
 

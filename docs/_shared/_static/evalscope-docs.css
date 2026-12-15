@@ -1,0 +1,49 @@
+.evalscope-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.evalscope-table-scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+#content code.docutils.literal,
+#content code.docutils.literal .pre {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#content .evalscope-table-scroll code.docutils.literal,
+#content .evalscope-table-scroll code.docutils.literal .pre {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.evalscope-mobile-toc {
+  margin-block-end: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border, currentColor);
+  border-radius: 0.5rem;
+}
+
+.evalscope-mobile-toc summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.evalscope-mobile-toc ul {
+  padding-inline-start: 1rem;
+}
+
+.evalscope-mobile-toc > ul {
+  margin-block-start: 0.5rem;
+  max-block-size: min(40vh, 18rem);
+  overflow-y: auto;
+}
+
+@media (min-width: 1280px) {
+  .evalscope-mobile-toc {
+    display: none;
+  }
+}

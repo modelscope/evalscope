@@ -8,6 +8,8 @@ drift from the other).
 
 from typing import List
 
+from evalscope.api.model import ModelUsage
+
 #: Max characters per text/reasoning delta frame.
 TEXT_CHUNK = 48
 
@@ -24,3 +26,9 @@ def iter_chunks(text: str, max_len: int) -> List[str]:
     """Slice ``text`` into ``max_len`` segments; always yields at least one
     entry (an empty string when ``text`` is empty)."""
     return [text[i : i + max_len] for i in range(0, len(text), max_len)] or ['']
+
+
+def uncached_input_tokens(usage: ModelUsage) -> int:
+    """Input tokens excluding cached ones (the Anthropic convention)."""
+    cached = (usage.input_tokens_cache_read or 0) + (usage.input_tokens_cache_write or 0)
+    return max(usage.prompt_tokens - cached, 0)

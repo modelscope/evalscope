@@ -20,6 +20,8 @@ from evalscope.api.messages import (
 from evalscope.api.model import ModelOutput
 from evalscope.api.tool import ToolCall, ToolCallError, ToolFunction, ToolInfo, ToolParams
 
+from ._sse_common import uncached_input_tokens
+
 
 def unpack_tool_call(tool_call: Any) -> Tuple[str, Dict[str, Any]]:
     """Return ``(name, arguments)`` for a :class:`ToolCall`.
@@ -224,7 +226,7 @@ def model_output_to_anthropic_response(
     if not blocks:
         blocks.append({'type': 'text', 'text': ''})
 
-    stop_reason = map_stop_reason_to_anthropic(output.choices[0].stop_reason if output.choices else 'stop')
+    stop_reason = anthropic_stop_reason(output)
     usage = anthropic_usage_payload(output.usage)
     return {
         'id': output.id or f'msg_{uuid.uuid4().hex[:24]}',
@@ -257,9 +259,26 @@ def map_stop_reason_to_anthropic(reason: str) -> str:
     return _STOP_REASON_MAP.get(reason, 'end_turn')
 
 
+def anthropic_stop_reason(output: ModelOutput) -> str:
+    """Anthropic ``stop_reason`` for ``output``.
+
+    Some OpenAI-compatible backends (Gemini) finish a tool-calling turn with
+    ``finish_reason: "stop"``. A ``tool_use`` block with ``end_turn`` makes the
+    Anthropic client treat the turn as final and not run the tool, so a message
+    that carries tool calls reports ``tool_use`` when the original reason is
+    ``stop``. ``content_filter``, ``unknown`` and truncation are left as mapped.
+    """
+    if not output.choices:
+        return map_stop_reason_to_anthropic('stop')
+    choice = output.choices[0]
+    if choice.stop_reason == 'stop' and choice.message.tool_calls:
+        return 'tool_use'
+    return map_stop_reason_to_anthropic(choice.stop_reason)
+
+
 def anthropic_usage_payload(usage: Any) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
-        'input_tokens': usage.input_tokens if usage else 0,
+        'input_tokens': uncached_input_tokens(usage) if usage else 0,
         'output_tokens': usage.output_tokens if usage else 0,
     }
     if usage and usage.input_tokens_cache_write is not None:

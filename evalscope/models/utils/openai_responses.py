@@ -10,12 +10,20 @@ from evalscope.api.messages import (
     ContentReasoning,
     ContentText,
 )
-from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelOutput, ModelUsage, StopReason
+from evalscope.api.model import (
+    ChatCompletionChoice,
+    GenerateConfig,
+    Logprob,
+    Logprobs,
+    ModelOutput,
+    ModelUsage,
+    StopReason,
+)
 from evalscope.api.tool import ToolCall, ToolChoice, ToolFunction, ToolInfo, parse_tool_call
 from evalscope.utils import get_secret_value
 from evalscope.utils.uri_utils import file_as_data_uri, is_data_uri, is_http_url
 
-from .openai import openai_assistant_content
+from .openai import _uses_openai_reasoning_defaults, openai_assistant_content
 
 try:
     from openai.types.responses import Response
@@ -115,17 +123,20 @@ def openai_response_tool_choice(tool_choice: ToolChoice) -> Union[str, Dict[str,
     return tool_choice
 
 
-def openai_response_params(model: str, config: GenerateConfig, tools: bool) -> Dict[str, Any]:
+def openai_response_params(
+    model: str, config: GenerateConfig, tools: bool, base_url: Optional[str] = None
+) -> Dict[str, Any]:
     params: Dict[str, Any] = {'model': model}
+    openai_reasoning = _uses_openai_reasoning_defaults(model, base_url)
     if config.stream is not None:
         params['stream'] = config.stream
     if config.timeout is not None:
         params['timeout'] = config.timeout
     if config.max_tokens is not None:
         params['max_output_tokens'] = config.max_tokens
-    if config.temperature is not None:
+    if config.temperature is not None and not openai_reasoning:
         params['temperature'] = config.temperature
-    if config.top_p is not None:
+    if config.top_p is not None and not openai_reasoning:
         params['top_p'] = config.top_p
     if config.top_logprobs is not None:
         params['top_logprobs'] = config.top_logprobs
@@ -149,8 +160,14 @@ def openai_response_params(model: str, config: GenerateConfig, tools: bool) -> D
         if config.response_schema.strict is not None:
             text_format['strict'] = config.response_schema.strict
         params['text'] = {'format': text_format}
-    if config.extra_body:
-        params['extra_body'] = config.extra_body
+    extra_body = dict(config.extra_body or {})
+    if config.logprobs or config.top_logprobs is not None:
+        include = list(extra_body.get('include') or ())
+        if 'message.output_text.logprobs' not in include:
+            include.append('message.output_text.logprobs')
+        extra_body['include'] = include
+    if extra_body:
+        params['extra_body'] = extra_body
     if config.extra_query:
         params['extra_query'] = config.extra_query
     if config.extra_headers:
@@ -222,6 +239,11 @@ def model_usage_from_openai_response(response: Response) -> Optional[ModelUsage]
         input_tokens_cache_read=(
             usage.input_tokens_details.cached_tokens if usage.input_tokens_details is not None else None
         ),
+        input_tokens_cache_write=(
+            getattr(usage.input_tokens_details, 'cache_write_tokens', None)
+            if usage.input_tokens_details is not None
+            else None
+        ),
         reasoning_tokens=(
             usage.output_tokens_details.reasoning_tokens if usage.output_tokens_details is not None else None
         ),
@@ -247,6 +269,7 @@ def chat_choices_from_openai_response(response: Response, tools: List[ToolInfo])
                 tool_calls=tool_calls or None,
             ),
             stop_reason=response_stop_reason(response, has_tool_calls=bool(tool_calls)),
+            logprobs=response_logprobs(response),
         )
     ]
 
@@ -299,6 +322,19 @@ def response_tool_calls(response: Response, tools: List[ToolInfo]) -> List[ToolC
             )
         )
     return calls
+
+
+def response_logprobs(response: Response) -> Optional[Logprobs]:
+    """Collect token probabilities in the order of the assistant's text parts."""
+    tokens = [
+        Logprob.model_validate(token, from_attributes=True)
+        for item in response.output or []
+        if getattr(item, 'type', None) == 'message'
+        for content in getattr(item, 'content', None) or []
+        if getattr(content, 'type', None) == 'output_text'
+        for token in getattr(content, 'logprobs', None) or []
+    ]
+    return Logprobs(content=tokens) if tokens else None
 
 
 def response_stop_reason(response: Response, has_tool_calls: bool = False) -> StopReason:

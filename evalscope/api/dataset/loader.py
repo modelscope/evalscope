@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Optional, Union
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Optional, Union
 from uuid import uuid4
 
 from filelock import FileLock
@@ -28,7 +28,15 @@ from evalscope.utils.io_utils import (
     undecode_media,
 )
 
-from .dataset import Dataset, FieldSpec, MemoryDataset, Sample, resolve_dataset_limit, validate_dataset_limit
+from .dataset import (
+    Dataset,
+    FieldSpec,
+    MemoryDataset,
+    Sample,
+    resolve_dataset_limit,
+    validate_dataset_limit,
+    validate_dataset_repeats,
+)
 from .hub import DatasetHub, _resolve_data_source
 from .utils import data_to_samples, shuffle_choices_if_requested
 
@@ -129,6 +137,31 @@ def repeat_samples(samples: list, repeats: int) -> list:
     return [copy.deepcopy(sample) for sample in samples for _ in range(repeats)] if repeats > 1 else samples
 
 
+def _build_memory_dataset(
+    data: Iterable[dict],
+    data_to_sample: Callable,
+    *,
+    filter_func: Optional[Callable[[Sample], bool]],
+    limit: Optional[int],
+    repeats: int,
+    auto_id: bool,
+    name: Optional[str] = None,
+    location: Optional[str] = None,
+    shuffled: bool = False,
+    shuffle_choices: Optional[Union[bool, int]] = None,
+    seed: Optional[int] = None,
+) -> MemoryDataset:
+    """Build a MemoryDataset with the shared conversion, repetition, and indexing pipeline."""
+    samples = data_to_samples(data=data, data_to_sample=data_to_sample, filter_func=filter_func, limit=limit)
+    memory_dataset = MemoryDataset(
+        samples=repeat_samples(samples, repeats), name=name, location=location, shuffled=shuffled
+    )
+    if auto_id:
+        memory_dataset.reindex(group_size=repeats)
+    shuffle_choices_if_requested(memory_dataset, shuffle_choices, seed)
+    return memory_dataset
+
+
 def _shuffle_in_place(data: list, seed: Optional[int]) -> None:
     """Shuffle a list in place with an optional seed.
 
@@ -200,7 +233,7 @@ class DataLoader(ABC):
         self.shuffle_choices = shuffle_choices
         self.seed = seed
         self.auto_id = auto_id
-        self.repeats = repeats
+        self.repeats = validate_dataset_repeats(repeats)
         self.trust_remote = trust_remote
         self.force_redownload = force_redownload
         self.dataset_dir = dataset_dir
@@ -322,39 +355,34 @@ class RemoteDataLoader(DataLoader):
         if self.shuffle:
             dataset = dataset.shuffle(seed=self.seed)
 
-        # limit if requested
-        if self.limit:
-            resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
-            if resolved_limit is not None and len(dataset) > resolved_limit:
-                dataset = dataset.select(range(resolved_limit))
-
-        # convert to list
-        dataset_list = list(dataset)
-
-        # return the dataset
-        memory_dataset = MemoryDataset(
-            samples=repeat_samples(data_to_samples(data=dataset_list, data_to_sample=data_to_sample), self.repeats),
+        resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
+        return _build_memory_dataset(
+            data=dataset,
+            data_to_sample=data_to_sample,
+            filter_func=self.filter_func,
+            limit=resolved_limit,
+            repeats=self.repeats,
+            auto_id=self.auto_id,
             name=Path(path).stem if Path(path).exists() else path,
             location=path,
+            shuffle_choices=self.shuffle_choices,
+            seed=self.seed,
         )
-
-        # Apply filtering if a filter function is provided
-        if self.filter_func is not None:
-            memory_dataset = memory_dataset.filter(self.filter_func)
-
-        # assign ids and group_ids if requested
-        if self.auto_id:
-            memory_dataset.reindex(group_size=self.repeats)
-
-        shuffle_choices_if_requested(memory_dataset, self.shuffle_choices, self.seed)
-
-        return memory_dataset
 
 
 class LocalDataLoader(DataLoader):
     """
     Data loader for local datasets. Reads from JSONL or CSV files.
+
+    Args:
+        split_file_only: Read only a ``{subset}_{split}`` file. The split-less ``{subset}`` file and a
+            single-file path hold the evaluation data, so a split loaded alongside it (few-shot
+            examples) must not fall back to them.
     """
+
+    def __init__(self, *args, split_file_only: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.split_file_only = split_file_only
 
     def load(self):
         path = self.data_id_or_path
@@ -376,12 +404,11 @@ class LocalDataLoader(DataLoader):
 
             # Check if the file exists with the given extension
             if os.path.isfile(path) and path.endswith(ext):
-                file_paths = [path]
+                file_paths = [] if self.split_file_only else [path]
             else:
-                file_paths = [
-                    os.path.join(path, f'{self.subset}_{self.split}{ext}'),
-                    os.path.join(path, f'{self.subset}{ext}'),
-                ]
+                file_paths = [os.path.join(path, f'{self.subset}_{self.split}{ext}')]
+                if not self.split_file_only:
+                    file_paths.append(os.path.join(path, f'{self.subset}{ext}'))
             # If the file exists, load it
             for file_path in file_paths:
                 if os.path.exists(file_path):
@@ -414,6 +441,12 @@ class LocalDataLoader(DataLoader):
                     raise FileNotFoundError(
                         f'Unsupported file format "{file_ext}" for "{path}". Supported formats: {supported_exts}'
                     )
+                if self.split_file_only:
+                    raise FileNotFoundError(
+                        f'"{path}" is a single file, which is read as the evaluation data only. To load '
+                        f'split="{self.split}" as well, pass a directory that holds a '
+                        f'"{self.subset}_{self.split}" file.'
+                    )
             else:
                 raise FileNotFoundError(f'Dataset path does not exist: "{path}"')
 
@@ -421,29 +454,19 @@ class LocalDataLoader(DataLoader):
         if self.shuffle:
             _shuffle_in_place(dataset, self.seed)
 
-        # limit if requested
-        if self.limit:
-            resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
-            dataset = dataset[:resolved_limit]
-
-        # return the dataset
-        memory_dataset = MemoryDataset(
-            samples=repeat_samples(data_to_samples(data=dataset, data_to_sample=data_to_sample), self.repeats),
+        resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
+        return _build_memory_dataset(
+            data=dataset,
+            data_to_sample=data_to_sample,
+            filter_func=self.filter_func,
+            limit=resolved_limit,
+            repeats=self.repeats,
+            auto_id=self.auto_id,
             name=Path(path).stem if Path(path).exists() else path,
             location=path,
+            shuffle_choices=self.shuffle_choices,
+            seed=self.seed,
         )
-
-        # Apply filtering if a filter function is provided
-        if self.filter_func is not None:
-            memory_dataset = memory_dataset.filter(self.filter_func)
-
-        # assign ids and group_ids if requested
-        if self.auto_id:
-            memory_dataset.reindex(group_size=self.repeats)
-
-        shuffle_choices_if_requested(memory_dataset, self.shuffle_choices, self.seed)
-
-        return memory_dataset
 
 
 class DictDataLoader(DataLoader):
@@ -461,24 +484,14 @@ class DictDataLoader(DataLoader):
         if self.shuffle:
             _shuffle_in_place(dataset, self.seed)
 
-        # limit if requested
-        if self.limit:
-            resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
-            dataset = dataset[:resolved_limit]
-
-        # return the dataset
-        memory_dataset = MemoryDataset(
-            samples=repeat_samples(data_to_samples(data=dataset, data_to_sample=data_to_sample), self.repeats),
+        resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
+        return _build_memory_dataset(
+            data=dataset,
+            data_to_sample=data_to_sample,
+            filter_func=self.filter_func,
+            limit=resolved_limit,
+            repeats=self.repeats,
+            auto_id=self.auto_id,
+            shuffle_choices=self.shuffle_choices,
+            seed=self.seed,
         )
-
-        # Apply filtering if a filter function is provided
-        if self.filter_func is not None:
-            memory_dataset = memory_dataset.filter(self.filter_func)
-
-        # assign ids and group_ids if requested
-        if self.auto_id:
-            memory_dataset.reindex(group_size=self.repeats)
-
-        shuffle_choices_if_requested(memory_dataset, self.shuffle_choices, self.seed)
-
-        return memory_dataset

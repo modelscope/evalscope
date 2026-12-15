@@ -630,3 +630,17 @@ class TestMatchOutputLength:
         # plain → both set
         assert msgs[1]['max_tokens'] == 60
         assert msgs[1]['ignore_eos'] is True
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), float('-inf'), 'nan', 'inf', '-inf'])
+def test_rejects_nonfinite_trace_timestamps(tmp_path, value):
+    path = _make_trace_file([_record(timestamp=value)], tmp_path)
+    with pytest.raises(ValueError, match='timestamp'):
+        WorkloadTraceDatasetPlugin(_make_args(path))
+
+
+@pytest.mark.parametrize('speed', [float('nan'), float('inf'), float('-inf')])
+def test_rejects_nonfinite_replay_speed(tmp_path, speed):
+    path = _make_trace_file([_record(timestamp=0)], tmp_path)
+    with pytest.raises(ValueError, match='speed'):
+        WorkloadTraceDatasetPlugin(_make_args(path, dataset_args={'speed': speed}))

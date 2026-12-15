@@ -1,12 +1,16 @@
 """Tests for unknown-key rejection and the eval_batch_size default resolution."""
 
 import argparse
+import json
 import math
+import re
+from pathlib import Path
 from typing import Optional
 
 import pytest
 from pydantic import ValidationError
 
+from evalscope.api.dataset.dataset import _LIMIT_ERROR, resolve_dataset_limit
 from evalscope.arguments import add_argument
 from evalscope.config import (
     DEFAULT_API_EVAL_BATCH_SIZE,
@@ -23,6 +27,29 @@ def _cli_config(*argv: str) -> TaskConfig:
     parser = argparse.ArgumentParser()
     add_argument(parser)
     return parse_task_config(parser.parse_args(list(argv)))
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_json_config_file_encoding(tmp_path: Path, encoding: str) -> None:
+    path = tmp_path / 'task.json'
+    data = {'model': '中文模型', 'eval_type': 'mock_llm', 'datasets': ['general_mcq'], 'limit': 3}
+    path.write_bytes(json.dumps(data, ensure_ascii=False).encode(encoding))
+
+    for config in (parse_task_config(str(path)), TaskConfig.from_json(str(path))):
+        assert config.model == data['model']
+        assert config.datasets == data['datasets']
+        assert config.limit == 3
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_eval_config_json_file_encoding(tmp_path: Path, encoding: str) -> None:
+    path = tmp_path / 'eval.json'
+    data = {'dataset': '中文数据集', 'limit': 3}
+    path.write_bytes(json.dumps(data, ensure_ascii=False).encode(encoding))
+
+    config = TaskConfig(model='dummy', eval_type='mock_llm', eval_config=str(path))
+
+    assert config.eval_config == data
 
 
 def test_hyphenated_key_is_rejected_with_suggestion() -> None:
@@ -248,23 +275,71 @@ def test_update_merges_generation_config_and_recoerces() -> None:
     assert config.sandbox.engine == 'volcengine'
 
 
-@pytest.mark.parametrize('limit', [2.5, -1, -0.1, math.nan, math.inf])
-def test_invalid_limits_are_rejected(limit: float | int) -> None:
-    with pytest.raises(ValueError, match='limit'):
+@pytest.mark.parametrize('limit', [2.5, -1, -0.1, math.nan, math.inf, True, False])
+def test_invalid_limits_are_rejected(limit: float | int | bool) -> None:
+    with pytest.raises(ValueError, match=re.escape(_LIMIT_ERROR)):
         TaskConfig.from_dict({'model': 'x', 'limit': limit})
 
 
+def test_update_rejects_bool_limit() -> None:
+    # update() assigns via setattr (validate_assignment is off), so the
+    # _validate_limit field validator never runs; reject bool explicitly.
+    config = TaskConfig.from_dict({'model': 'x'})
+
+    with pytest.raises(ValueError, match='Limit must be'):
+        config.update({'limit': True})
+
+
+@pytest.mark.parametrize('repeats', [0, -1, 1.5, True, '1'])
+def test_invalid_repeats_are_rejected(repeats: object) -> None:
+    with pytest.raises(ValueError, match='Repeats must be a positive integer'):
+        TaskConfig.from_dict({'model': 'x', 'repeats': repeats})
+
+
 @pytest.mark.parametrize(
-    'limit, expected',
+    'limit, expected, resolved',
     [
-        (None, None),
-        (0, None),
-        (0.5, 0.5),
-        (1.0, 1),
-        (2, 2),
+        (None, None, None),
+        (0, 0, 0),
+        (0.0, 0, 0),
+        (0.5, 0.5, 5),
+        (0.9, 0.9, 9),
+        (1.0, 1.0, 10),
+        ('1.0', 1.0, 10),
+        (1, 1, 1),
+        ('1', 1, 1),
+        (2, 2, 2),
+        (100.0, 100, 100),
     ],
 )
-def test_valid_limit_semantics_are_preserved(limit: float | int | None, expected: float | int | None) -> None:
+def test_valid_limit_semantics_are_preserved(
+    limit: str | float | int | None, expected: float | int | None, resolved: int | None
+) -> None:
     config = TaskConfig.from_dict({'model': 'x', 'limit': limit})
 
     assert config.limit == expected
+    assert type(config.limit) is type(expected)
+    assert resolve_dataset_limit(config.limit, 10) == resolved
+
+
+@pytest.mark.parametrize('limit, resolved', [('1', 1), ('1.0', 10), ('100', 100), ('0.1', 1), ('0', 0), ('0.0', 0)])
+def test_cli_limit_survives_config_round_trip(limit: str, resolved: int) -> None:
+    config = _cli_config('--model', 'offline', '--eval-type', 'mock_llm', '--limit', limit)
+
+    assert resolve_dataset_limit(config.limit, 10) == resolved
+    assert resolve_dataset_limit(TaskConfig.from_dict(config.to_dict()).limit, 10) == resolved
+
+
+@pytest.mark.parametrize(
+    'model, expected',
+    [
+        ('/models/Qwen2.5-7B-Instruct', 'Qwen2.5-7B-Instruct'),
+        ('/models/Qwen2.5-7B-Instruct/', 'Qwen2.5-7B-Instruct'),
+        ('./Qwen2.5-7B-Instruct//', 'Qwen2.5-7B-Instruct'),
+        ('Qwen/Qwen2.5-7B-Instruct', 'Qwen2.5-7B-Instruct'),
+    ],
+)
+def test_model_id_is_the_last_path_component(model: str, expected: str) -> None:
+    config = TaskConfig.from_dict({'model': model, 'eval_type': 'mock_llm'})
+
+    assert config.model_id == expected

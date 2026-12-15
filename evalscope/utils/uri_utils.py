@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 
 def is_http_url(url: str) -> bool:
-    return url.startswith('http://') or url.startswith('https://')
+    """Return whether the URL starts with an HTTP(S) scheme, ignoring case."""
+    return url.lower().startswith(('http://', 'https://'))
 
 
 def sanitize_endpoint(url: Optional[str]) -> Optional[str]:
@@ -45,7 +46,7 @@ def validate_http_endpoint(url: str) -> None:
 
 
 def is_data_uri(url: str) -> bool:
-    return re.match(r'^data:[^;]+;base64,', url) is not None
+    return re.match(r'^data:[^;,]+(?:;[^;,=]+=[^;,]+)*;base64,', url) is not None
 
 
 def data_uri_mime_type(data_url: str) -> Optional[str]:

@@ -11,7 +11,8 @@ from pydantic import ConfigDict, Field, SecretStr, field_validator, model_valida
 
 from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.api.agent import NativeAgentConfig
-from evalscope.api.dataset.dataset import validate_dataset_limit
+from evalscope.api.analysis import AnalysisReportConfig
+from evalscope.api.dataset.dataset import _LIMIT_ERROR, validate_dataset_limit, validate_dataset_repeats
 from evalscope.api.model import GenerateConfig, Model, ModelAPI
 from evalscope.constants import (
     DEFAULT_DATASET_CACHE_DIR,
@@ -22,7 +23,7 @@ from evalscope.constants import (
     JudgeStrategy,
     ModelTask,
 )
-from evalscope.utils.argument_utils import BaseArgument, parse_int_or_float
+from evalscope.utils.argument_utils import BaseArgument, parse_dataset_limit
 from evalscope.utils.deprecation_utils import deprecated_warning
 from evalscope.utils.import_utils import check_import
 from evalscope.utils.io_utils import dict_to_yaml, gen_hash, json_to_dict, safe_filename, yaml_to_dict
@@ -115,7 +116,7 @@ class SandboxTaskConfig(BaseArgument):
     """Whether to enable the sandbox subsystem for this task."""
 
     engine: str = 'docker'
-    """Sandbox engine name.  One of ``'docker'`` / ``'volcengine'`` (or aliases
+    """Sandbox engine name.  One of ``'docker'`` / ``'volcengine'`` / ``'e2b'`` (or aliases
     accepted by :func:`evalscope.api.sandbox.resolve_engine`)."""
 
     default_config: Dict[str, Any] = Field(default_factory=dict)
@@ -130,6 +131,11 @@ class SandboxTaskConfig(BaseArgument):
     pool_size: Optional[int] = None
     """Warm-pool size for pooled execution.  Defaults to ``eval_batch_size``
     when ``None``."""
+
+    @field_validator('default_config', 'manager_config', mode='before')
+    @classmethod
+    def _secretize_settings(cls, value: Any) -> Any:
+        return _secretize_api_keys(value)
 
 
 class JudgeModelConfig(BaseArgument):
@@ -271,7 +277,7 @@ class TaskConfig(BaseArgument):
     """Additional evaluation configuration parameters."""
 
     limit: Optional[Union[int, float]] = None
-    """Maximum number of samples to evaluate. Can be int (count) or float (fraction)."""
+    """Maximum samples to evaluate: int (count) or float (fraction). Zero selects none; None selects all."""
 
     eval_batch_size: int = 1
     """Batch size / concurrency for evaluation, applied across all stages:
@@ -338,7 +344,7 @@ class TaskConfig(BaseArgument):
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     """Typed configuration for Native LLM judging."""
 
-    analysis_report: bool = False
+    analysis_report: Union[bool, AnalysisReportConfig] = False
     """Whether to generate detailed analysis reports after evaluation."""
 
     collect_perf: bool = True
@@ -387,14 +393,20 @@ class TaskConfig(BaseArgument):
 
     # --- Field validators (single-field logic) ---
 
+    @field_validator('repeats', mode='before')
+    @classmethod
+    def _validate_repeats(cls, v: Any) -> int:
+        return validate_dataset_repeats(v)
+
     @field_validator('limit', mode='before')
     @classmethod
     def _validate_limit(cls, v: Any) -> Any:
         if v is not None:
-            v = parse_int_or_float(v)
+            # Reject bool before numeric coercion turns it into an integer.
+            if isinstance(v, bool):
+                raise ValueError(_LIMIT_ERROR)
+            v = parse_dataset_limit(v)
             v = validate_dataset_limit(v)
-            if v == 0:
-                return None
         return v
 
     @field_validator('eval_config', mode='before')
@@ -498,6 +510,17 @@ class TaskConfig(BaseArgument):
     def _validate_sandbox(cls, v: Any) -> Any:
         return cls._coerce_sandbox_config(v)
 
+    @field_validator('sandbox_manager_config', mode='before')
+    @classmethod
+    def _secretize_sandbox_manager_config(cls, value: Any) -> Any:
+        return _secretize_api_keys(value)
+
+    def resolved_analysis_config(self) -> Optional[AnalysisReportConfig]:
+        """Resolve the analysis switch without constructing or calling a model."""
+        if self.analysis_report is False:
+            return None
+        return AnalysisReportConfig() if self.analysis_report is True else self.analysis_report
+
     # --- Model validator (cross-field logic, replaces __post_init__) ---
 
     @model_validator(mode='after')
@@ -541,10 +564,24 @@ class TaskConfig(BaseArgument):
             self.model = self.model_task
             self.eval_type = EvalType.MOCK_LLM
 
-        # Set eval_type to openai_api if api_url is provided
+        # Select the matching service API when api_url is provided
         if self.api_url is not None and self.eval_type is None:
-            logger.info("api_url is provided, setting eval_type to 'openai_api'.")
-            self.eval_type = EvalType.OPENAI_API
+            self.eval_type = (
+                EvalType.TEXT2IMAGE if self.model_task == ModelTask.IMAGE_GENERATION else EvalType.OPENAI_API
+            )
+            logger.info(f"api_url is provided, setting eval_type to '{self.eval_type}'.")
+        elif (
+            self.api_url is not None
+            and self.eval_type == EvalType.OPENAI_API
+            and self.model_task == ModelTask.IMAGE_GENERATION
+        ):
+            # openai_api targets Chat Completions, which cannot generate images: the request would
+            # reach /chat/completions on an image endpoint and fail.
+            logger.warning(
+                f"eval_type '{EvalType.OPENAI_API}' cannot serve image generation; "
+                f"using '{EvalType.TEXT2IMAGE}' for the image generation service instead."
+            )
+            self.eval_type = EvalType.TEXT2IMAGE
 
         # Set eval_type to CHECKPOINT if model is a string path and eval_type is not set
         if self.model and self.eval_type is None:
@@ -557,7 +594,8 @@ class TaskConfig(BaseArgument):
 
     def _infer_model_id(self) -> str:
         if isinstance(self.model, str):
-            return safe_filename(os.path.basename(self.model))
+            # A trailing separator (as shell completion adds to a directory) must not leave an empty name.
+            return safe_filename(os.path.basename(self.model.rstrip('/\\')))
         elif isinstance(self.model, Model):
             return safe_filename(self.model.name)
         elif isinstance(self.model, ModelAPI):
@@ -580,6 +618,10 @@ class TaskConfig(BaseArgument):
 
     def _get_default_generation_config(self) -> Dict:
         if self.model_task == ModelTask.IMAGE_GENERATION:
+            if self.eval_type == EvalType.TEXT2IMAGE and self.api_url is not None:
+                # Diffusion-only knobs are not OpenAI Images API fields; services opt in explicitly.
+                # Other image eval types keep the local pipeline defaults, since they ignore api_url.
+                return {key: DEFAULT_IMAGE_GEN_CONFIG[key] for key in ('height', 'width')}
             return DEFAULT_IMAGE_GEN_CONFIG.copy()
 
         elif self.model_task == ModelTask.TEXT_GENERATION:
@@ -653,6 +695,9 @@ class TaskConfig(BaseArgument):
                 'removed in v2.0.0.',
             )
 
+        from evalscope.api.sandbox.e2b import check_e2b_task_config
+
+        check_e2b_task_config(self.sandbox, external_agent=isinstance(self.agent_config, ExternalAgentConfig))
         if not self.sandbox.enabled:
             return
 
@@ -701,6 +746,11 @@ class TaskConfig(BaseArgument):
             merged['agent_config'] = self._coerce_agent_config(merged['agent_config'])
         if isinstance(merged.get('judge'), dict):
             merged['judge'] = JudgeConfig.model_validate(merged['judge'])
+        # update() assigns via setattr (validate_assignment is off), so a bool
+        # limit would bypass the _validate_limit field validator and silently
+        # slice to one sample (True) or zero (False); reject it before assignment.
+        if isinstance(merged.get('limit'), bool):
+            raise ValueError(_LIMIT_ERROR)
         for key, value in merged.items():
             setattr(self, key, value)
 

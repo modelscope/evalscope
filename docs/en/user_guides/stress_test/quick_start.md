@@ -106,6 +106,8 @@ The output test report summary includes basic information (model, dataset, API t
 
 Additionally, the test results for each concurrency level are output separately, including metrics such as the number of requests, successful requests, failed requests, average latency, and average latency per token for each concurrency level.
 
+The Performance dashboard's run summary and the HTML report also show **Test Duration (s)** for each run, using the value recorded in `benchmark_summary.json`. This is the run's measured wall-clock interval, not the sum of request latencies or the configured `--duration` dispatch limit. If some runs lack a valid duration, their cells show `—`; if none recorded one, the column is omitted.
+
 ```text
 Benchmarking summary:
 ┌───────────────────────────┬───────────────┐
@@ -206,7 +208,7 @@ The following metrics are only shown in speculative decoding scenarios.
 | Output tokens | The number of tokens generated in the response. |
 | Output (tok/s) | The number of tokens output per second: Output tokens / Latency. |
 | Total (tok/s) | The number of tokens processed per second: (Input tokens + Output tokens) / Latency. |
-| Decode (tok/s) | The number of decoded output tokens per second. |
+| Decode (tok/s) | The number of decoded output tokens per second, computed per request as 1 / TPOT. The summary and compare tables report this rate at the run's average TPOT. |
 
 #### Per-Trace and Workload Throughput Metrics
 

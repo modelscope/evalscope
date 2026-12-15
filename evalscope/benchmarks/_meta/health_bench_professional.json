@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "pretty_name": "HealthBench Professional",
+    "dataset_id": "evalscope/HealthBench-Professional",
+    "paper_url": null,
+    "tags": [
+      "Knowledge",
+      "QA",
+      "Medical"
+    ],
+    "metrics": [
+      "overall_score_length_adjusted",
+      "overall_score"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\nHealthBench Professional tests how well models respond to requests from clinicians.\n\n## Task Description\n\n- **Task Type**: Medical conversation and professional task completion\n- **Input**: A conversation ending with a clinician's request\n- **Output**: The next assistant response\n- **Domain**: Clinical consultation, medical writing, and research\n\n## Key Features\n\n- Physicians wrote the scoring criteria for each conversation.\n- Criteria can award points for useful clinical content or deduct points for errors.\n\n## Evaluation Notes\n\n- The report shows the rubric score and a length-adjusted primary score. The adjustment subtracts 0.0147 per 500 characters above 2,000 and gives the corresponding bonus below 2,000. Scores are averaged before clipping to [0, 1].\n- To match the [OpenAI reference configuration](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py), use one `gpt-5.4-2026-03-05` judge with `openai_responses_api` and `generation_config.reasoning_effort='low'`. Results can vary with the judge.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "clipped_mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "overall_score_length_adjusted",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "requires_judge": true
+  },
+  "statistics": {
+    "total_samples": 525,
+    "subset_stats": [
+      {
+        "name": "default",
+        "sample_count": 525,
+        "prompt_length_mean": 2278.55,
+        "prompt_length_min": 11,
+        "prompt_length_max": 30248,
+        "prompt_length_std": 4652.92,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 2278.55,
+      "min": 11,
+      "max": 30248,
+      "std": 4652.92
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-01T11:42:55.603046"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# HealthBench Professional\n\n\n## Overview\n\nHealthBench Professional tests how well models respond to requests from clinicians.\n\n## Task Description\n\n- **Task Type**: Medical conversation and professional task completion\n- **Input**: A conversation ending with a clinician's request\n- **Output**: The next assistant response\n- **Domain**: Clinical consultation, medical writing, and research\n\n## Key Features\n\n- Physicians wrote the scoring criteria for each conversation.\n- Criteria can award points for useful clinical content or deduct points for errors.\n\n## Evaluation Notes\n\n- The report shows the rubric score and a length-adjusted primary score. The adjustment subtracts 0.0147 per 500 characters above 2,000 and gives the corresponding bonus below 2,000. Scores are averaged before clipping to [0, 1].\n- To match the [OpenAI reference configuration](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py), use one `gpt-5.4-2026-03-05` judge with `openai_responses_api` and `generation_config.reasoning_effort='low'`. Results can vary with the judge.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `health_bench_professional` |\n| **Dataset ID** | [evalscope/HealthBench-Professional](https://modelscope.cn/datasets/evalscope/HealthBench-Professional/summary) |\n| **Paper** | N/A |\n| **Tags** | `Knowledge`, `Medical`, `QA` |\n| **Metrics** | `overall_score_length_adjusted`, `overall_score` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n| **Aggregation** | `clipped_mean` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 525 |\n| Prompt Length (Mean) | 2278.55 chars |\n| Prompt Length (Min/Max) | 11 / 30248 chars |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets health_bench_professional \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['health_bench_professional'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# HealthBench Professional\n\n\n## 概述\n\nHealthBench Professional 测试模型对临床医生请求的响应能力。\n\n## 任务描述\n\n- **任务类型**：医疗对话与专业任务完成\n- **输入**：以临床医生请求结尾的对话\n- **输出**：下一个助手回复\n- **领域**：临床咨询、医学写作和研究\n\n## 主要特点\n\n- 评分标准由医生为每个对话编写。\n- 标准可为有用的临床内容加分，或为错误扣分。\n\n## 评估说明\n\n- 报告展示评分细则分数和经过长度调整的主要分数。该调整对于超过 2,000 字符的部分，每 500 字符减去 0.0147；对于低于 2,000 字符的部分给予相应奖励。分数在裁剪到 [0, 1] 之前进行平均。\n- 为了匹配 [OpenAI 参考配置](https://github.com/openai/simple-evals/blob/652c89d0ca9df547706735883097e9537d40dc47/simple_evals.py)，请使用一个带有 `openai_responses_api` 和 `generation_config.reasoning_effort='low'` 的 `gpt-5.4-2026-03-05` 评判器。结果可能会因评判器的不同而有所变化。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `health_bench_professional` |\n| **数据集ID** | [evalscope/HealthBench-Professional](https://modelscope.cn/datasets/evalscope/HealthBench-Professional/summary) |\n| **论文** | N/A |\n| **标签** | `Knowledge`, `Medical`, `QA` |\n| **指标** | `overall_score_length_adjusted`, `overall_score` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n| **聚合方式** | `clipped_mean` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 525 |\n| 提示词长度（平均值） | 2278.55 字符 |\n| 提示词长度（最小/最大） | 11 / 30248 字符 |\n\n## 样例示例\n\n*暂无可用样例示例。*\n\n## 提示模板\n\n*未定义提示模板。*\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets health_bench_professional \\\n    --judge '{\"strategy\":\"llm\",\"models\":[{\"model_id\":\"YOUR_JUDGE_MODEL\"}]}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['health_bench_professional'],\n    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "a95b85280ad95ec7094fb24bc6e45d8e",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-01T11:42:55.603738",
+  "translation_updated_at": "2026-12-01T11:42:58"
+}

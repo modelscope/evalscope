@@ -19,6 +19,17 @@ import pytest
 flask = pytest.importorskip('flask')  # noqa: F841  (service extra not installed → skip)
 
 
+def _chart_figure(html: str) -> tuple[list[dict], dict]:
+    """Read the trace data and layout Plotly receives in the chart iframe."""
+    args = html.split('Plotly.newPlot(', 1)[1].lstrip()
+    decoder = json.JSONDecoder()
+    _, end = decoder.raw_decode(args)  # chart div id
+    args = args[end:].lstrip(', \r\n\t')
+    traces, end = decoder.raw_decode(args)
+    layout, _ = decoder.raw_decode(args[end:].lstrip(', \r\n\t'))
+    return traces, layout
+
+
 def _write_json(path: str, obj: object) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
@@ -32,12 +43,17 @@ def _make_run(
     with_tokens: bool = True,
     with_pd: bool = False,
     sub_name: str = 'parallel_1_number_2',
+    args: dict | None = None,
+    summary_values: dict | None = None,
+    summary_payload: dict | None = None,
 ) -> None:
-    """Create a minimal perf-run directory with one parallel_* sub-run."""
+    """Create a run, using an exact summary payload when provided instead of merging fixture defaults."""
     sub = os.path.join(run_dir, sub_name)
     summary = {
         'Total Requests': 2,
         'Success Requests': 2,
+        'Avg Latency (s)': 0.5,
+        'Avg TTFT (ms)': 100.0,
     }
     if with_tokens:
         summary.update({
@@ -50,16 +66,19 @@ def _make_run(
             'Avg PD Handoff Latency (ms)': 30.0,
             'Avg PD Handoff Overhead (ms)': 5.0,
         })
-    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary)
+    if summary_values:
+        summary.update(summary_values)
+    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary if summary_payload is None else summary_payload)
     _write_json(os.path.join(sub, 'benchmark_percentile.json'), [])
-    _write_json(
-        os.path.join(sub, 'benchmark_args.json'), {
-            'model': 'my-model',
-            'api': 'openai',
-            'dataset': 'openqa',
-            'url': 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-        }
-    )
+    run_args = {
+        'model': 'my-model',
+        'api': 'openai',
+        'dataset': 'openqa',
+        'url': 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+    }
+    if args:
+        run_args.update(args)
+    _write_json(os.path.join(sub, 'benchmark_args.json'), run_args)
     if with_html:
         with open(os.path.join(run_dir, 'perf_report.html'), 'w', encoding='utf-8') as f:
             f.write('<html><body>perf report</body></html>')
@@ -89,8 +108,10 @@ def _make_db(sub_dir: str, *, n_success: int, n_failed: int) -> None:
         conn.close()
 
 
-# Avg and p99 columns of the optional generation metrics (PD handoff, steady ITL).
+# Avg and p99 columns of the optional generation metrics.
 _OPTIONAL_KEYS = (
+    'avg_tpot',
+    'p99_tpot',
     'avg_pd_handoff_latency',
     'p99_pd_handoff_latency',
     'avg_pd_handoff_overhead',
@@ -148,6 +169,27 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(cli_run['api_host'], 'dashscope.aliyuncs.com')
         self.assertEqual(cli_run['concurrency'], [1])
 
+    def test_open_loop_run_without_fixed_rate_is_served(self):
+        # `--open-loop` trace replay runs with --rate -1, so its sub-run is named rate_-1_number_<N>.
+        rel = os.path.join('20260104_120000', 'trace-model')
+        sub_name = 'rate_-1_number_2'
+        _make_run(os.path.join(self.tmp, rel), with_html=False, sub_name=sub_name)
+        _make_db(os.path.join(self.tmp, rel, sub_name), n_success=2, n_failed=0)
+        query = {'root_path': self.tmp, 'path': rel, 'run': sub_name}
+
+        listed = self.client.get('/api/v1/perf/list', query_string={'root_path': self.tmp}).get_json()
+        self.assertIn(rel, {run['path'] for run in listed['runs']})
+
+        runs = self.client.get('/api/v1/perf/runs', query_string=query).get_json()
+        self.assertEqual([run['dir_name'] for run in runs['runs']], [sub_name])
+
+        requests = self.client.get('/api/v1/perf/requests', query_string=query)
+        self.assertEqual(requests.status_code, 200)
+        self.assertEqual(requests.get_json()['total'], 2)
+
+        chart = self.client.get('/api/v1/perf/chart', query_string={**query, 'chart_type': 'req_latency'})
+        self.assertEqual(chart.status_code, 200)
+
     def test_detail_returns_summary_fields(self):
         res = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': self.cli_rel})
         self.assertEqual(res.status_code, 200)
@@ -177,6 +219,66 @@ class TestPerfArchive(unittest.TestCase):
         self.assertNotIn('metric_semantics', body)
         self.assertEqual(body['num_runs'], 1)
         self.assertEqual(body['basic_info']['API Host'], 'dashscope.aliyuncs.com')
+
+    def test_summary_preserves_each_runs_duration_in_api_and_html(self) -> None:
+        import re
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+        for api_type in ('openai', 'openai_embedding'):
+            with self.subTest(api=api_type):
+                rel = os.path.join('durations', api_type)
+                run_dir = os.path.join(self.tmp, rel)
+                for parallel, duration in enumerate((12.5, 0.0, None, float('nan'), float('inf'), -1.0), start=1):
+                    _make_run(
+                        run_dir,
+                        with_html=False,
+                        sub_name=f'parallel_{parallel}_number_2',
+                        args={'api': api_type},
+                        summary_values={} if duration is None else {'Test Duration (s)': duration},
+                    )
+
+                response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': rel})
+                self.assertEqual(response.status_code, 200)
+                body = response.get_json()
+                columns = body['summary_columns']
+                duration_column = next(column for column in columns if column['key'] == 'time_taken')
+                self.assertEqual(duration_column['label'], 'Test Duration (s)')
+                self.assertEqual(duration_column['semantics']['raw_unit'], 's')
+                self.assertEqual(duration_column['semantics']['kind'], 'diagnostic')
+                self.assertEqual(
+                    [row['values']['time_taken'] for row in body['summary_rows']], [12.5, 0.0, None, None, None, None]
+                )
+                self.assertEqual([row['sample_counts']['time_taken'] for row in body['summary_rows']], [1, 1, 0, 0, 0, 0])
+
+                report = gen_perf_html_report(run_dir, {}, SimpleNamespace(api=api_type))
+                html = Path(report).read_text(encoding='utf-8')
+                table = next(table for table in re.findall(r'<table>(.*?)</table>', html, re.S)
+                             if '<th>Test Duration (s)</th>' in table)
+                column_index = re.findall(r'<th>(.*?)</th>', table).index('Test Duration (s)')
+                cells = re.findall(r'<td class="num-cell">([^<]*)</td>', table)
+                self.assertEqual(cells[column_index::len(columns)], ['12.5', '0', '—', '—', '—', '—'])
+
+    def test_summary_omits_unrecorded_durations(self) -> None:
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': self.cli_rel})
+        body = response.get_json()
+        self.assertNotIn('time_taken', {column['key'] for column in body['summary_columns']})
+        self.assertNotIn('time_taken', body['summary_rows'][0]['values'])
+
+    def test_history_report_refreshes_before_duration_column(self) -> None:
+        from pathlib import Path
+
+        run_dir = os.path.join(self.tmp, self.cli_rel)
+        _make_run(run_dir, with_html=False, summary_values={'Test Duration (s)': 12.5})
+        Path(run_dir, 'perf_report.html').write_text(
+            '<!DOCTYPE html>\n<!-- evalscope-perf-render:v3 -->\n<html>old report</html>', encoding='utf-8'
+        )
+        response = self.client.get('/api/v1/perf/history/report', query_string={'root_path': self.tmp, 'path': self.cli_rel})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<th>Test Duration (s)</th>', response.get_data(as_text=True))
+        self.assertIn('<td class="num-cell">12.5</td>', response.get_data(as_text=True))
 
     def test_decision_reports_use_input_metrics_without_generation_timings(self) -> None:
         for api_type in ('systemone', 'autotrust'):
@@ -236,22 +338,161 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(values['avg_pd_handoff_latency'], 30.0)
         self.assertNotIn(None, list(values.values()))
 
-    def test_detail_prunes_pd_column_when_partially_measured(self):
-        # Mixed sweep: one run measured PD handoff, another did not. The column is
-        # dropped for the whole table so no row leaks a None the float contract rejects.
+    def test_detail_prunes_tpot_and_pd_columns_when_partially_measured(self):
+        # Only one run measured PD handoff and TPOT, so omit both groups from the table.
         mixed_rel = os.path.join('20260104_120000', 'mixed-model')
         mixed_dir = os.path.join(self.tmp, mixed_rel)
-        _make_run(mixed_dir, with_html=False, with_pd=True, sub_name='parallel_1_number_2')
+        _make_run(
+            mixed_dir,
+            with_html=False,
+            with_pd=True,
+            sub_name='parallel_1_number_2',
+            summary_values={'Avg TPOT (ms)': 30.0},
+        )
         _make_run(mixed_dir, with_html=False, with_pd=False, sub_name='parallel_2_number_4')
         res = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': mixed_rel})
         self.assertEqual(res.status_code, 200)
         body = res.get_json()
         column_keys = {column['key'] for column in body['summary_columns']}
         self.assertNotIn('avg_pd_handoff_latency', column_keys)
+        self.assertEqual(len(body['summary_rows']), 2)
         for row in body['summary_rows']:
             self.assertEqual(set(row['values']), column_keys)
             self.assertNotIn(None, list(row['values'].values()))
         self._assert_optional_columns_pruned(body)
+
+    def test_detail_keeps_measured_zero_tpot_in_a_sweep(self) -> None:
+        run_dir = os.path.join(self.tmp, self.svc_rel)
+        for parallel, avg, p99 in [(1, 0.0, 0.0), (2, 10.0, 15.0)]:
+            name = f'parallel_{parallel}_number_2'
+            _make_run(run_dir, with_html=False, sub_name=name, summary_values={'Avg TPOT (ms)': avg})
+            _write_json(os.path.join(run_dir, name, 'benchmark_percentile.json'), [
+                {'Percentiles': '99%', 'TPOT (ms)': p99},
+            ])
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': self.svc_rel})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertTrue({'avg_tpot', 'p99_tpot'} <= {col['key'] for col in body['summary_columns']})
+        rows = [row['values'] for row in body['summary_rows']]
+        self.assertEqual(sorted((row['avg_tpot'], row['p99_tpot']) for row in rows), [(0.0, 0.0), (10.0, 15.0)])
+
+    def test_detail_includes_itl_and_decode_columns(self) -> None:
+        path = 'generation-itl-decode'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(
+            run_dir,
+            with_html=False,
+            sub_name='parallel_1_number_2',
+            summary_values={'Avg TPOT (ms)': 20.0, 'Avg ITL (ms)': 18.0},
+        )
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        columns = {column['key']: column for column in body['summary_columns']}
+        self.assertIn('avg_itl', columns)
+        self.assertIn('decode_throughput', columns)
+        self.assertEqual(columns['decode_throughput']['label'], 'Decode (tok/s) @ Avg TPOT')
+        self.assertEqual(columns['decode_throughput']['semantics']['semantic_id'], 'perf.throughput.tokens_per_second')
+        self.assertEqual(columns['avg_itl']['semantics']['semantic_id'], 'perf.latency.milliseconds')
+        values = body['summary_rows'][0]['values']
+        self.assertEqual(values['avg_itl'], 18.0)
+        self.assertEqual(values['decode_throughput'], 50.0)
+        self.assertEqual(body['summary_rows'][0]['sample_counts']['decode_throughput'], 2)
+        self.assertEqual(body['summary_rows'][0]['sample_counts']['avg_itl'], 2)
+
+    def test_detail_prunes_decode_with_tpot_and_keeps_itl_partially_measured(self) -> None:
+        path = 'partial-itl-decode'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(
+            run_dir,
+            with_html=False,
+            sub_name='parallel_1_number_2',
+            summary_values={'Avg TPOT (ms)': 20.0, 'Avg ITL (ms)': 18.0},
+        )
+        _make_run(run_dir, with_html=False, sub_name='parallel_2_number_2')
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        column_keys = {column['key'] for column in body['summary_columns']}
+        # TPOT was not recorded by every run, so the TPOT group (decode included) is pruned.
+        for key in ('avg_tpot', 'p99_tpot', 'decode_throughput'):
+            self.assertNotIn(key, column_keys)
+        # ITL was recorded by one run, so its column survives with a missing cell.
+        self.assertIn('avg_itl', column_keys)
+        rows = body['summary_rows']
+        self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
+        self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [2, 0])
+
+    def test_detail_treats_zero_itl_sentinel_as_missing(self) -> None:
+        # Historical benchmark_summary.json files persisted 'Avg ITL (ms)': 0.0
+        # for runs with no inter-token interval. The 0 ms value is a sentinel,
+        # not a measurement, and must render as missing instead of a real 0 ms.
+        path = 'zero-itl-sentinel'
+        run_dir = os.path.join(self.tmp, path)
+        _make_run(run_dir, with_html=False, summary_values={'Avg ITL (ms)': 0.0})
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': path})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        column_keys = {column['key'] for column in body['summary_columns']}
+        self.assertNotIn('avg_itl', column_keys)
+        self.assertNotIn('avg_itl', body['summary_rows'][0]['values'])
+
+    def test_detail_keeps_token_averages_per_sub_run(self) -> None:
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        path = 'mixed-token-averages'
+        run_dir = os.path.join(self.tmp, path)
+        failed = MetricsAccumulator(concurrency=3, rate=-1, n_total=2).to_result().create_message(api_type='openai')
+        for parallel, token_values in (
+            (1, {Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: 0.0, Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: 300.0}),
+            (2, {Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: 250.0}),
+            (3, failed),
+        ):
+            _make_run(
+                run_dir,
+                with_html=False,
+                with_tokens=False,
+                sub_name=f'parallel_{parallel}_number_2',
+                summary_values={Metrics.NUMBER_OF_CONCURRENCY: parallel, Metrics.REQUEST_RATE: -1, **token_values},
+                summary_payload=failed if parallel == 3 else None,
+            )
+        query = {'root_path': self.tmp, 'path': path}
+        response = self.client.get('/api/v1/perf/detail', query_string=query)
+        self.assertEqual(response.status_code, 200)
+        rows = response.get_json()['summary_rows']
+        tokens = ('avg_input_tokens', 'avg_output_tokens')
+        self.assertEqual(
+            [tuple(row['values'][key] for key in tokens) for row in rows], [(0.0, 300.0), (250.0, None), (None, None)]
+        )
+        self.assertEqual([tuple(row['sample_counts'][key] for key in tokens) for row in rows], [(2, 2), (2, 0), (0, 0)])
+        self.assertIsNone(rows[2]['values']['avg_latency'])
+        self.assertIsNone(rows[2]['values']['avg_ttft'])
+        self.assertEqual(rows[2]['values']['success_rate'], 0.0)
+
+    def test_all_failed_report_has_no_latency_measurement(self) -> None:
+        from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+
+        path = 'all-failed'
+        failed = MetricsAccumulator(concurrency=1, rate=-1, n_total=2).to_result().create_message(api_type='openai')
+        _make_run(os.path.join(self.tmp, path), with_html=False, summary_payload=failed)
+        query = {'root_path': self.tmp, 'path': path}
+        response = self.client.get('/api/v1/perf/detail', query_string=query)
+        self.assertEqual(response.status_code, 200)
+        detail = response.get_json()
+        self.assertNotIn('Lowest Latency', detail['best_config'])
+        values = detail['summary_rows'][0]['values']
+        self.assertFalse({'avg_input_tokens', 'avg_output_tokens'}.intersection(values))
+        for metric, average in (('latency', 0.5), ('ttft', 100.0)):
+            with self.subTest(metric=metric):
+                single = self.client.get('/api/v1/perf/chart', query_string={**query, 'chart_type': metric})
+                self.assertEqual(single.status_code, 200)
+                traces, _ = _chart_figure(single.get_data(as_text=True))
+                self.assertEqual(traces[0]['y'], [None])
+                compare = self._compare([self.cli_rel, path], chart_type=metric)
+                self.assertEqual(compare.status_code, 200)
+                traces, _ = _chart_figure(compare.get_data(as_text=True))
+                self.assertEqual([trace['y'] for trace in traces], [[average], [None]])
 
     def test_history_report_serves_existing_html(self):
         res = self.client.get('/api/v1/perf/history/report', query_string={'root_path': self.tmp, 'path': self.cli_rel})
@@ -381,6 +622,161 @@ class TestPerfArchive(unittest.TestCase):
             res = self.client.delete('/api/v1/perf/run', query_string={'root_path': self.tmp, 'path': self.svc_rel})
         self.assertEqual(res.status_code, 409)
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, self.svc_rel)))
+
+    def _compare(self, rel_paths: list[str], **params):
+        query = {'root_path': self.tmp, 'paths': ';'.join(rel_paths), 'chart_type': 'latency'}
+        query.update(params)
+        return self.client.get('/api/v1/perf/compare/chart', query_string=query)
+
+    def _make_input_length_run(
+        self,
+        rel: str,
+        length: int = 1024,
+        *,
+        sub_name: str = 'parallel_1_number_2',
+        args: dict | None = None,
+    ) -> None:
+        run_args = {
+            'dataset': 'random',
+            'min_prompt_length': length,
+            'max_prompt_length': length,
+            'rate': -1,
+        }
+        if args:
+            run_args.update(args)
+        _make_run(os.path.join(self.tmp, rel), with_html=False, sub_name=sub_name, args=run_args)
+
+    def test_compare_chart_default_axis_is_backward_compatible(self):
+        default = self._compare([self.cli_rel, self.svc_rel])
+        explicit = self._compare([self.cli_rel, self.svc_rel], x_axis='workload')
+        self.assertEqual(default.status_code, 200)
+        self.assertEqual(default.data, explicit.data)
+        traces, _ = _chart_figure(default.get_data(as_text=True))
+        self.assertEqual(traces[0]['name'], 'R1 · my-model')
+        self.assertIn(b'connectgaps', default.data)
+
+        invalid = self._compare([self.cli_rel, self.svc_rel], x_axis='tokens')
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn('Unknown x_axis', invalid.get_json()['error'])
+
+    def test_workload_chart_separates_concurrency_and_rate_axes(self):
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        for path, sub, rate, latency in [
+            ('closed', 'parallel_8_number_2', 4.0, 0.4),
+            ('open', 'rate_8_number_2', 8.0, 0.8),
+            ('mixed', 'parallel_8_number_2', 4.0, 0.4),
+            ('mixed', 'rate_8_number_2', 8.0, 0.8),
+        ]:
+            _make_run(os.path.join(self.tmp, path), with_html=False, sub_name=sub,
+                      summary_values={Metrics.REQUEST_RATE: rate, Metrics.AVERAGE_LATENCY: latency})
+
+        for paths in (['closed', 'open'], ['open', 'closed'], ['mixed'], ['closed'], ['open']):
+            with self.subTest(paths=paths):
+                result = self._compare(paths)
+                self.assertEqual(result.status_code, 200)
+                traces, layout = _chart_figure(result.get_data(as_text=True))
+                axes = {}
+                for trace in traces:
+                    self.assertEqual(trace['x'], [8])
+                    self.assertEqual(trace.get('yaxis', 'y'), 'y')
+                    axis = trace.get('xaxis', 'x').replace('x', 'xaxis', 1)
+                    title = layout[axis]['title']['text']
+                    run_id = trace['name'].split(' · ', 1)[0]
+                    self.assertEqual(trace['hovertemplate'], f'%{{y}}<extra>{run_id}</extra>')
+                    axes[trace['y'][0]] = title
+
+                if paths in (['closed'], ['open']):
+                    self.assertNotIn('xaxis2', layout)
+                    self.assertEqual(axes, {0.4: 'Concurrency'} if paths == ['closed'] else {0.8: 'Rate (req/s)'})
+                else:
+                    self.assertEqual(axes, {0.4: 'Concurrency', 0.8: 'Rate (req/s)'})
+                    self.assertEqual(layout['xaxis']['title']['text'], 'Concurrency')
+                    self.assertEqual(layout['xaxis']['dtick'], 1)
+                    self.assertLess(layout['xaxis']['domain'][1], layout['xaxis2']['domain'][0])
+                    self.assertEqual(sum(trace.get('showlegend', True) for trace in traces), len(paths))
+
+    def test_compare_chart_input_length_mode(self):
+        rels = []
+        for length in (4096, 1024, 8192, 2048):
+            rel = f'input-{length}'
+            self._make_input_length_run(rel, length)
+            rels.append(rel)
+
+        response = self._compare(rels, x_axis='input_length')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Configured input length', response.data)
+        self.assertIn(b'C=1', response.data)
+        traces, _ = _chart_figure(response.get_data(as_text=True))
+        self.assertNotIn('R1 · my-model', [trace['name'] for trace in traces])
+
+    def test_compare_chart_input_length_accepts_rate_limited_concurrency_run(self):
+        self._make_input_length_run(
+            'rated-closed-loop',
+            1024,
+            sub_name='parallel_8_number_16',
+            args={'parallel': 8, 'rate': 10},
+        )
+
+        response = self._compare(['rated-closed-loop'], x_axis='input_length')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'C=8', response.data)
+
+    def test_compare_chart_input_length_rejects_ineligible_runs(self):
+        self._make_input_length_run('valid-input', 2048)
+        cases = (
+            ('non-random', {'dataset': 'openqa'}, 'parallel_1_number_2'),
+            ('range-length', {'max_prompt_length': 2048}, 'parallel_1_number_2'),
+            ('missing-length', {'min_prompt_length': None}, 'parallel_1_number_2'),
+            ('open-loop', {}, 'rate_10_number_2'),
+        )
+        for name, args, sub_name in cases:
+            with self.subTest(case=name):
+                self._make_input_length_run(name, 1024, sub_name=sub_name, args=args)
+                response = self._compare(['valid-input', name], x_axis='input_length')
+                self.assertEqual(response.status_code, 400)
+
+    def test_detail_exposes_mixed_sub_run_input_length_configuration(self):
+        self._make_input_length_run('mixed-config', 1024)
+        self._make_input_length_run('mixed-config', 2048, sub_name='parallel_2_number_2', args={'dataset': 'openqa'})
+        response = self.client.get(
+            '/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': 'mixed-config'}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        configuration = response.get_json()['configuration']
+        self.assertEqual(configuration['dataset'], 'random, openqa')
+        self.assertEqual(configuration['min_prompt_length'], '1024, 2048')
+        self.assertEqual(configuration['max_prompt_length'], '1024, 2048')
+
+        self._make_input_length_run('consistent-config', 1024)
+        self._make_input_length_run('consistent-config', 1024, sub_name='parallel_2_number_2')
+        response = self.client.get(
+            '/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': 'consistent-config'}
+        )
+        self.assertEqual(response.get_json()['configuration']['min_prompt_length'], '1024')
+
+    def test_compare_chart_input_length_rejects_duplicate_and_inconsistent_points(self):
+        self._make_input_length_run('duplicate-a', 1024)
+        self._make_input_length_run('duplicate-b', 1024)
+        duplicate = self._compare(['duplicate-a', 'duplicate-b'], x_axis='input_length')
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn('Duplicate input-length and concurrency', duplicate.get_json()['error'])
+
+        self._make_input_length_run('inconsistent', 1024)
+        self._make_input_length_run('inconsistent', 2048, sub_name='parallel_2_number_2')
+        inconsistent = self._compare(['inconsistent', 'duplicate-a'], x_axis='input_length')
+        self.assertEqual(inconsistent.status_code, 400)
+        self.assertIn('inconsistent within', inconsistent.get_json()['error'])
+
+    def test_compare_chart_input_length_preserves_input_only_rules(self):
+        self._make_input_length_run('decision-input', 1024, args={'api': 'systemone'})
+        self._make_input_length_run('decision-reference', 2048, args={'api': 'systemone'})
+        latency = self._compare(['decision-input', 'decision-reference'], x_axis='input_length')
+        self.assertEqual(latency.status_code, 200)
+        ttft = self._compare(['decision-input', 'decision-reference'], x_axis='input_length', chart_type='ttft')
+        self.assertEqual(ttft.status_code, 404)
 
 
 if __name__ == '__main__':

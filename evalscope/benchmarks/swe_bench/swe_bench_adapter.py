@@ -6,6 +6,7 @@ from evalscope.api.dataset import FieldSpec, RemoteDataLoader, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
+from evalscope.api.sandbox import SandboxEngine, resolve_task_engine
 from evalscope.constants import Tags
 from evalscope.utils.import_utils import check_import, is_build_doc
 from evalscope.utils.logger import get_logger
@@ -40,6 +41,7 @@ SWE-bench Verified is a human-validated subset of 500 samples from SWE-bench, de
 
 ## Evaluation Notes
 
+- Supports official E2B and Aliyun Agent Sandbox through `TaskConfig.sandbox.engine='e2b'`, avoiding local Docker and local image downloads. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
 - Requires `pip install swebench==4.1.0` before evaluation
 - Docker images are built/pulled automatically for each repository
 - Timeout of 1800 seconds (30 min) per instance
@@ -90,7 +92,7 @@ class SWEBenchVerifiedAdapter(DefaultDataAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        check_import('swebench', extra='swe_bench', raise_error=True, feature_name=self.pretty_name)
+        check_import(['swebench', 'ms_enclave'], extra='swe_bench', raise_error=True, feature_name=self.pretty_name)
 
         self.build_docker_images: bool = self.extra_params.get('build_docker_images', True)
         self.pull_remote_images_if_available: bool = self.extra_params.get('pull_remote_images_if_available', True)
@@ -150,7 +152,8 @@ class SWEBenchVerifiedAdapter(DefaultDataAdapter):
 
         samples = self.test_dataset[self.default_subset]
 
-        if self.build_docker_images:
+        engine = resolve_task_engine(self._task_config)
+        if self.build_docker_images and engine is SandboxEngine.DOCKER:
             # build images
             id_to_docker_image_map = build_images(
                 samples=samples,
@@ -173,6 +176,7 @@ class SWEBenchVerifiedAdapter(DefaultDataAdapter):
 
             docker_image_from_id = partial(
                 get_remote_docker_image_from_id,
+                engine=engine,
                 dockerhub_username=self.dockerhub_username,
                 force_arch=self.force_arch,
             )
@@ -203,6 +207,7 @@ class SWEBenchVerifiedAdapter(DefaultDataAdapter):
         result = eval_instance(
             instance=task_state.metadata,
             pred=filtered_prediction,
+            task_config=self._task_config,
             timeout=1800,
             log_dir=self._task_config.work_dir,
             dockerhub_username=self.dockerhub_username,
@@ -241,6 +246,7 @@ SWE-bench Verified Mini is a compact subset of SWE-bench Verified, containing 50
 
 ## Evaluation Notes
 
+- Supports official E2B and Aliyun Agent Sandbox through `TaskConfig.sandbox.engine='e2b'`, avoiding local Docker and local image downloads. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
 - Requires `pip install swebench==4.1.0` before evaluation
 - Docker images are built/pulled automatically
 - See the [usage documentation](https://evalscope.readthedocs.io/en/latest/third_party/swe_bench.html) for detailed setup
@@ -316,6 +322,7 @@ SWE-bench Lite is a focused subset of SWE-bench containing 300 Issue-Pull Reques
 
 ## Evaluation Notes
 
+- Supports official E2B and Aliyun Agent Sandbox through `TaskConfig.sandbox.engine='e2b'`, avoiding local Docker and local image downloads. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
 - Requires `pip install swebench==4.1.0` before evaluation
 - Docker images are built/pulled automatically for each repository
 - See the [usage documentation](https://evalscope.readthedocs.io/en/latest/third_party/swe_bench.html) for detailed setup instructions

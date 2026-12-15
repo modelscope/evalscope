@@ -25,4 +25,11 @@ class EvalCMD(CLICommand):
     def execute(self):
         from evalscope.run import run_task
 
+        # ``--analysis-config`` is not a TaskConfig field; fold it into ``analysis_report``.
+        analysis_config = vars(self.args).pop('analysis_config', None)
+        if analysis_config:
+            from evalscope.api.analysis import AnalysisReportConfig
+
+            self.args.analysis_report = AnalysisReportConfig.from_source(analysis_config)
+
         run_task(self.args)

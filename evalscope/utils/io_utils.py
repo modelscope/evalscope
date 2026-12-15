@@ -373,6 +373,28 @@ def jsonl_to_csv(jsonl_file: str, csv_file: str) -> None:
         writer.writerows(data)
 
 
+def _read_dict_rows(reader: csv.DictReader, path: str) -> List[Dict[str, str]]:
+    """Rows of a ``csv.DictReader``, rejecting rows that hold more values than the header.
+
+    ``DictReader`` keeps the surplus values of such a row under a ``None`` key, so every column after
+    an unquoted delimiter inside a value would silently shift by one. This holds even when the surplus
+    values are empty (``a, b,`` under a two-column header), so any surplus on a non-empty row is
+    rejected. Rows holding nothing but delimiters are skipped.
+    """
+    rows: List[Dict[str, str]] = []
+    for row in reader:
+        extra = row.pop(None, None)
+        if all(value in ('', None) for value in row.values()) and not any(extra or []):
+            continue
+        if extra is not None:
+            raise ValueError(
+                f'"{path}" line {reader.line_num}: {len(extra)} more value(s) than the header has columns '
+                f'({extra!r}). Quote values that contain the delimiter.'
+            )
+        rows.append(row)
+    return rows
+
+
 def csv_to_list(csv_file: str) -> List[Dict[str, str]]:
     """Read a CSV file into a list of dicts.
 
@@ -386,13 +408,9 @@ def csv_to_list(csv_file: str) -> List[Dict[str, str]]:
         ValueError: When the file cannot be read or parsed.
     """
     try:
-        res_list: List[Dict[str, str]] = []
         # Drop a UTF-8 BOM (Excel "CSV UTF-8") so the first header keeps its name.
         with open(csv_file, 'r', encoding='utf-8-sig') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                res_list.append(dict(row))
-        return res_list
+            return _read_dict_rows(csv.DictReader(f), csv_file)
     except (OSError, csv.Error) as e:
         raise ValueError(f'Failed to read CSV file "{csv_file}": {e}') from e
 
@@ -410,12 +428,8 @@ def tsv_to_list(tsv_file: str) -> List[Dict[str, str]]:
         ValueError: When the file cannot be read or parsed.
     """
     try:
-        res_list: List[Dict[str, str]] = []
         with open(tsv_file, 'r', encoding='utf-8-sig') as f:
-            reader = csv.DictReader(f, delimiter='\t')
-            for row in reader:
-                res_list.append(dict(row))
-        return res_list
+            return _read_dict_rows(csv.DictReader(f, delimiter='\t'), tsv_file)
     except (OSError, csv.Error) as e:
         raise ValueError(f'Failed to read TSV file "{tsv_file}": {e}') from e
 
@@ -473,7 +487,7 @@ def dict_to_yaml(d: dict, yaml_file: str) -> None:
 
 
 def json_to_dict(json_file: str) -> Any:
-    """Load a JSON file and return its contents as a Python object.
+    """Load a UTF-8 JSON file, accepting an optional leading BOM.
 
     Args:
         json_file (str): Path to the ``.json`` file.
@@ -484,7 +498,7 @@ def json_to_dict(json_file: str) -> Any:
     Raises:
         json.JSONDecodeError: When the file cannot be parsed.
     """
-    with open(json_file, 'r', encoding='utf-8') as f:
+    with open(json_file, 'r', encoding='utf-8-sig') as f:
         try:
             return json.load(f)
         except json.JSONDecodeError as e:

@@ -25,7 +25,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
-from evalscope.api.sandbox import merge_sandbox_config_dicts
+from evalscope.api.sandbox import merge_sandbox_config_dicts, task_sandbox_env_kwargs
 from evalscope.constants import Tags
 from evalscope.utils.import_utils import is_build_doc
 from evalscope.utils.logger import get_logger
@@ -164,9 +164,10 @@ SWE-bench_Pro is a challenging benchmark from Scale AI evaluating LLMs/Agents on
 
 ## Evaluation Notes
 
-- Requires `pip install evalscope[sandbox]` (provides Docker SDK via ms-enclave)
+- Supports official E2B and Aliyun Agent Sandbox through `TaskConfig.sandbox.engine='e2b'`, avoiding local Docker and local image downloads. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
+- Requires `pip install evalscope[sandbox]` (provides sandbox runtimes via ms-enclave)
 - Requires the `scaleapi/SWE-bench_Pro-os` repository for per-instance run scripts and Dockerfiles. By default this is auto-cloned to `~/.cache/evalscope/swe_bench_pro/SWE-bench_Pro-os` and pinned to commit `ca10a60`. To use an existing clone, set `extra_params.swe_bench_pro_repo_path`.
-- Both the agent loop and the per-instance evaluation share a single sandbox configuration via `TaskConfig.sandbox.default_config` (passed straight to ms_enclave `DockerSandboxConfig`). Set `memory_limit` / `cpu_limit` there to avoid OOM-Killed test runs (e.g. NodeBB); `platform` defaults to `linux/amd64` so amd64-only sweap-images work on Apple Silicon out of the box.
+- Both the agent loop and the per-instance evaluation share a single sandbox configuration via `TaskConfig.sandbox.default_config`, passed to ms-enclave for the selected engine. For Docker, set `memory_limit` / `cpu_limit` there to avoid OOM-Killed test runs (e.g. NodeBB); `platform` defaults to `linux/amd64` so amd64-only sweap-images work on Apple Silicon out of the box.
 
 See the [user guide](https://evalscope.readthedocs.io/en/latest/third_party/swe_bench_pro.html) for setup, parameters, and troubleshooting.
 """
@@ -197,6 +198,7 @@ _EXTRA_PARAMS: Dict[str, Any] = {
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_pro',
+        evaluation_version='v1.1',
         pretty_name='SWE-bench_Pro',
         tags=[Tags.CODING],
         description=_DESCRIPTION,
@@ -311,7 +313,7 @@ class SWEBenchProAgenticAdapter(AgentLoopAdapter):
         }
         sandbox_config = merge_sandbox_config_dicts(self._user_sandbox_config(), agent_required)
         return EnclaveAgentEnvironment(
-            engine='docker',
+            **task_sandbox_env_kwargs(self._task_config),
             sandbox_config=sandbox_config,
             timeout=self._native_command_timeout(),
             interpreter=_SWE_BENCH_PRO_INTERPRETER,
@@ -391,6 +393,7 @@ class SWEBenchProAgenticAdapter(AgentLoopAdapter):
         )
         md = task_state.metadata
         result = eval_instance(
+            task_config=self._task_config,
             metadata=md,
             pred=filtered_prediction,
             resources=md['_resources'],

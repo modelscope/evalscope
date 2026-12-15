@@ -301,13 +301,10 @@ class ConjunctionCountChecker(Instruction):
         """Checks if the response contains the expected number of different coordinating conjunctions."""
         # Split the text into words
         words = value.split()
-        # Count the number of coordinating conjunctions
-        conjunctions = [
-            word
-            for word in words
-            if word.strip(''.join(string.punctuation) + ' ').lower() in ['and', 'but', 'for', 'nor', 'or', 'so', 'yet']
-        ]
-        unique_conjunctions = set(conjunctions)
+        # Normalize case and punctuation before deduplicating, so "and", "And" and "and," count as one
+        # conjunction, not three.
+        normalized_words = {word.strip(''.join(string.punctuation) + ' ').lower() for word in words}
+        unique_conjunctions = normalized_words & {'and', 'but', 'for', 'nor', 'or', 'so', 'yet'}
         return len(unique_conjunctions) >= self._num_conjunctions
 
 
@@ -507,6 +504,8 @@ class AlphabetLoopChecker(Instruction):
         """Checks if each word of the response starts with the next letter of the alphabet."""
         value = value.translate(str.maketrans('', '', string.punctuation))
         words = value.strip(''.join(string.punctuation) + ' ').split()
+        if not words:  # a response with no words follows no word-order instruction
+            return False
         alphabet = string.ascii_lowercase
         correct_letter = words[0][0].lower()
         if correct_letter not in alphabet:  # numbers are fails
@@ -1107,10 +1106,13 @@ class IncludeKeywordChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the {N}th sentence of the response includes keyword {word}."""
+        # Match upstream: require a word-boundary match, not a substring
+        # (so "catalog" does not satisfy keyword "cat").
         sentences = instructions_util.split_into_sentences(value)
         if len(sentences) < self._keyword_position:
             return False
-        return self._keyword.lower() in sentences[int(self._keyword_position - 1)].lower()
+        pattern = r'\b{}\b'.format(re.escape(self._keyword))
+        return bool(re.search(pattern, sentences[int(self._keyword_position - 1)], re.IGNORECASE))
 
 
 class PronounCountChecker(Instruction):
@@ -1143,46 +1145,90 @@ class PronounCountChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response includes at least {N} pronouns."""
+        # Keep this set identical to the upstream IFBench checker. Beyond personal, possessive and reflexive
+        # pronouns it also counts demonstrative, interrogative and indefinite ones, so a response such as
+        # "This is good." satisfies `count:pronouns` with N=1 upstream.
         pronouns = set(
             [
+                # Personal (subject / object)
                 'i',
                 'me',
-                'my',
-                'mine',
-                'myself',
                 'we',
                 'us',
-                'our',
-                'ours',
-                'ourselves',
                 'you',
-                'your',
-                'yours',
-                'yourself',
-                'yourselves',
                 'he',
                 'him',
-                'his',
-                'himself',
                 'she',
                 'her',
-                'hers',
-                'herself',
                 'it',
-                'its',
-                'itself',
                 'they',
                 'them',
+                # Possessive (determiner + independent)
+                'my',
+                'mine',
+                'our',
+                'ours',
+                'your',
+                'yours',
+                'his',
+                'her',
+                'hers',
+                'its',
                 'their',
                 'theirs',
+                # Reflexive
+                'myself',
+                'ourselves',
+                'yourself',
+                'yourselves',
+                'himself',
+                'herself',
+                'itself',
                 'themselves',
+                # Demonstrative
+                'this',
+                'that',
+                'these',
+                'those',
+                # Interrogative
+                'who',
+                'whom',
+                'whose',
+                'which',
+                'what',
+                # Relative / compound interrogative
+                'whoever',
+                'whomever',
+                'whatever',
+                'whichever',
+                # Indefinite
+                'anybody',
+                'anyone',
+                'anything',
+                'everybody',
+                'everyone',
+                'everything',
+                'nobody',
+                'nothing',
+                'somebody',
+                'someone',
+                'something',
+                'each',
+                'either',
+                'neither',
+                'both',
+                'all',
+                'some',
+                'any',
+                'none',
             ]
         )
         value = value.replace(
             '/', ' '
         )  # to correctly count pronoun sets like she/her/hers, a common use case of pronouns
-        value = value.lower().translate(str.maketrans('', '', string.punctuation))
-        words = value.split()
+        # Match upstream tokenization: nltk.word_tokenize keeps "they" in "They're".
+        # Stripping punctuation first would turn "They're" into "theyre", which is not in the set.
+        words = nltk.word_tokenize(value.lower())
         pronoun_count = sum(1 for word in words if word in pronouns)
         return pronoun_count >= self._num_pronouns
 
@@ -1231,9 +1277,11 @@ class LastWordFirstNextChecker(Instruction):
         """Checks if the last word of each sentence in the response is the first word of the next sentence."""
         sentences = instructions_util.split_into_sentences(value)
         for i in range(len(sentences) - 1):
-            last_word = sentences[i].rstrip(''.join(string.punctuation) + ' ').split()[-1]
-            first_word = sentences[i + 1].lstrip(''.join(string.punctuation) + ' ').split()[0]
-            if last_word.lower() != first_word.lower():
+            last_words = sentences[i].rstrip(''.join(string.punctuation) + ' ').split()
+            first_words = sentences[i + 1].lstrip(''.join(string.punctuation) + ' ').split()
+            if not last_words or not first_words:  # a wordless sentence cannot satisfy a word-order rule
+                return False
+            if last_words[-1].lower() != first_words[0].lower():
                 return False
         return True
 
@@ -1363,10 +1411,9 @@ class IndentStairsChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response incrementally indents each new line."""
-        lines = value.split('\n')
-        for line in lines:
-            if not line.strip():
-                lines.remove(line)
+        # Build a new list: removing items from `lines` while iterating over it skipped the second of two
+        # consecutive blank lines.
+        lines = [line for line in value.split('\n') if line.strip()]
         for i in range(len(lines) - 1):
             if len(lines[i + 1]) - len(lines[i + 1].lstrip(' ')) <= len(lines[i]) - len(lines[i].lstrip(' ')):
                 return False
@@ -1397,7 +1444,8 @@ class QuoteExplanationChecker(Instruction):
         value = ''.join(value.split())  # remove all whitespace
         if '""' in value:
             return False
-        if value.strip(string.digits + string.punctuation.replace('"', ''))[-1] == '"':
+        stripped = value.strip(string.digits + string.punctuation.replace('"', ''))
+        if stripped and stripped[-1] == '"':
             return False
         return True
 
@@ -1431,7 +1479,9 @@ class SpecialBulletPointsChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response includes at least two instances of {sep} that start a new line."""
-        return len(re.findall(re.escape(self._bullet_marker), value)) >= 2
+        # Match upstream (allenai/IFBench#45): count only markers that start a line, so a marker
+        # inside a sentence (e.g. '-' in "well-known") or two markers on one line are not list items.
+        return sum(line.lstrip().startswith(self._bullet_marker) for line in value.splitlines()) >= 2
 
 
 class ItalicsThesisChecker(Instruction):
@@ -1778,6 +1828,7 @@ class EuropeanCapitalsSortChecker(Instruction):
             'Warsaw',
             'London',
             'Brussels',
+            'Kyiv',
             'Prague',
             'Luxembourg',
             'Paris',
@@ -2086,7 +2137,8 @@ class KeywordSpecificPositionChecker(Instruction):
         words = _word_tokens_without_punctuation(sentences[self._n - 1])
         if len(words) < self._m:
             return False
-        if words[self._m - 1] == self._keyword:
+        # Match upstream: compare the position case-insensitively.
+        if words[self._m - 1].lower() == self._keyword.lower():
             return True
         else:
             return False
@@ -2164,21 +2216,23 @@ class RepeatChangeChecker(Instruction):
         return ['prompt_to_repeat']
 
     def check_following(self, value):
-        """Checks if the response contains the repeated request.
+        """Checks if only the first word of the repeated request is changed.
 
         Args:
           value: A string representing the response.
 
         Returns:
-          True if the repeated request is found in the response;
+          True if the first word differs and all remaining words match;
           otherwise, False.
         """
-        if self._prompt_to_repeat == value:
+        # Match upstream (allenai/IFBench#41): the first word must actually change. Comparing the
+        # whole strings only rejected an exact copy, so the request repeated with an extra space
+        # or newline but the same first word still passed.
+        prompt_words = self._prompt_to_repeat.split()
+        response_words = value.split()
+        if not prompt_words or not response_words:
             return False
-        if ' '.join(self._prompt_to_repeat.split()[1:]) == ' '.join(value.split()[1:]):
-            return True
-        else:
-            return False
+        return prompt_words[0] != response_words[0] and prompt_words[1:] == response_words[1:]
 
 
 class RepeatSimpleChecker(Instruction):
@@ -2285,6 +2339,14 @@ class TitleCaseChecker(Instruction):
         """
         words = instructions_util.nltk.word_tokenize(value)
         for word in words:
+            # Match upstream: skip empty / non-alphabetic tokens (punctuation)
+            # and require a single-letter word to be uppercase ("a Cat" fails).
+            if not word or not word[0].isalpha():
+                continue
+            if len(word) == 1:
+                if word[0].islower():
+                    return False
+                continue
             if word[0].isupper() and word[1:].islower():
                 continue
             elif word[0].islower() and word[1:].isupper():

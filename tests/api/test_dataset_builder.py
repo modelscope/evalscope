@@ -1,4 +1,7 @@
-from typing import Any, ClassVar, Dict
+import math
+from typing import Any, ClassVar, Dict, Iterator
+
+import pytest
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import (
@@ -35,6 +38,78 @@ def test_build_dataset_from_records_applies_limit_repeats_and_reindex() -> None:
     assert [sample.group_id for sample in dataset] == [0, 0, 1, 1]
     assert dataset.name == 'subset'
     assert dataset.location == 'source'
+
+
+@pytest.mark.parametrize('repeats', [0, -1, 1.5, True, '1'])
+def test_build_dataset_from_records_rejects_invalid_repeats(repeats: object) -> None:
+    with pytest.raises(ValueError, match='Repeats must be a positive integer'):
+        build_dataset_from_records(
+            records=[{'value': 1}],
+            sample_fields=record_to_sample,
+            name='subset',
+            location='source',
+            limit=None,
+            repeats=repeats,
+            shuffle=False,
+            seed=None,
+        )
+
+
+@pytest.mark.parametrize('records', [[], [{'value': 1}, {'value': 2}]])
+@pytest.mark.parametrize('limit', [True, False, '2', [], -1, -0.1, 1.5, math.nan, math.inf])
+def test_build_dataset_from_records_rejects_invalid_limits(records: list[dict], limit: object) -> None:
+    with pytest.raises(ValueError, match='Limit must'):
+        build_dataset_from_records(
+            records=records,
+            sample_fields=record_to_sample,
+            name='subset',
+            location=None,
+            limit=limit,
+            repeats=1,
+            shuffle=False,
+            seed=None,
+        )
+
+
+@pytest.mark.parametrize('limit', [True, -1])
+def test_builder_rejects_invalid_limit_before_reading_records(limit: object) -> None:
+    reads: list[int] = []
+
+    def records() -> Iterator[dict]:
+        reads.append(1)
+        yield {'value': 1}
+
+    with pytest.raises(ValueError, match='Limit must'):
+        build_dataset_from_records(
+            records=records(),
+            sample_fields=record_to_sample,
+            name='subset',
+            location=None,
+            limit=limit,
+            repeats=1,
+            shuffle=False,
+            seed=None,
+        )
+
+    assert reads == []
+
+
+@pytest.mark.parametrize('limit, count', [(None, 4), (0, 0), (0.0, 0), (0.5, 2), (1.0, 4), (2, 2), (9, 4)])
+def test_builder_preserves_valid_limit_counts_and_repeat_groups(limit: int | float | None, count: int) -> None:
+    dataset = build_dataset_from_records(
+        records=[{'value': index} for index in range(4)],
+        sample_fields=record_to_sample,
+        name='subset',
+        location=None,
+        limit=limit,
+        repeats=2,
+        shuffle=False,
+        seed=None,
+    )
+
+    assert [sample.input for sample in dataset] == [str(index) for index in range(count) for _ in range(2)]
+    assert [sample.id for sample in dataset] == list(range(count * 2))
+    assert [sample.group_id for sample in dataset] == [index for index in range(count) for _ in range(2)]
 
 
 def test_build_dataset_from_records_filter_runs_before_reindex() -> None:
@@ -93,15 +168,34 @@ def make_adapter(dataset_id: str) -> DummyAdapter:
     )
 
 
-def test_resolve_snapshot_or_local_path_uses_adapter_hub(tmp_path) -> None:
+@pytest.mark.parametrize('allow_local_file', [False, True])
+def test_resolve_snapshot_or_local_path_uses_adapter_hub(tmp_path, allow_local_file: bool) -> None:
     dataset_dir = tmp_path / 'dataset'
     dataset_dir.mkdir()
     adapter = make_adapter(str(dataset_dir))
 
-    assert resolve_snapshot_or_local_path(adapter) == str(dataset_dir.resolve())
+    assert resolve_snapshot_or_local_path(adapter, allow_local_file=allow_local_file) == str(dataset_dir.resolve())
 
 
-def test_resolve_snapshot_passes_effective_revision(monkeypatch) -> None:
+def test_resolve_local_file_requires_explicit_opt_in(tmp_path) -> None:
+    path = tmp_path / 'collection.jsonl'
+    path.write_text('{"value": 1}\n', encoding='utf-8')
+    adapter = make_adapter(str(path))
+
+    with pytest.raises(FileNotFoundError, match='Local dataset directory was not found'):
+        resolve_snapshot_or_local_path(adapter)
+    assert resolve_snapshot_or_local_path(adapter, allow_local_file=True) == str(path.resolve())
+
+
+def test_resolve_missing_local_path_with_file_opt_in(tmp_path) -> None:
+    adapter = make_adapter(str(tmp_path / 'missing.jsonl'))
+    adapter.dataset_hub = 'local'
+    with pytest.raises(FileNotFoundError, match='missing.jsonl'):
+        resolve_snapshot_or_local_path(adapter, allow_local_file=True)
+
+
+@pytest.mark.parametrize('allow_local_file', [False, True])
+def test_resolve_snapshot_passes_effective_revision(monkeypatch, allow_local_file: bool) -> None:
     captured: Dict[str, Any] = {}
 
     class CapturingDatasetHub:
@@ -124,7 +218,9 @@ def test_resolve_snapshot_passes_effective_revision(monkeypatch) -> None:
     )
     monkeypatch.setattr(builder, 'DatasetHub', CapturingDatasetHub)
 
-    assert resolve_snapshot_or_local_path(adapter, allow_file_pattern='data/*') == '/tmp/snapshot'
+    assert resolve_snapshot_or_local_path(
+        adapter, allow_file_pattern='data/*', allow_local_file=allow_local_file,
+    ) == '/tmp/snapshot'
     assert captured['data_id_or_path'] == 'hf/data'
     assert captured['data_source'] == 'huggingface'
     assert captured['revision'] == 'hf-revision'
@@ -169,4 +265,20 @@ def test_load_local_file_dataset_passes_loader_args(monkeypatch) -> None:
         'limit': 5,
         'repeats': 2,
         'shuffle': True,
+        'shuffle_choices': None,
+        'seed': 42,
     }
+
+    captured.clear()
+    load_local_file_dataset(
+        adapter=adapter,
+        dataset_path='/tmp/data/file.jsonl',
+        subset='test',
+        split='validation',
+        sample_fields=record_to_sample,
+        limit=5,
+        repeats=2,
+        shuffle=False,
+        shuffle_choices=True,
+    )
+    assert captured['shuffle_choices'] is True

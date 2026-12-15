@@ -1,0 +1,1402 @@
+{
+  "aiofiles": {
+    "expected_tests": 211,
+    "image_digest": "sha256:c2c5990b82801b434d40d0be1fb21ae8b914a2336ff2486ebc7ea622924e4e7a",
+    "spec_digest": "2b5671ee2dde81f977c03cf7894494a5f7d68241979ab8c39b0ed570938c55d0",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "writable_resources": [
+      "tests/resources"
+    ],
+    "offline_wheels": [
+      "hatchling==1.27.0",
+      "pathspec==0.12.1",
+      "trove-classifiers==2025.8.26.11",
+      "editables==0.5"
+    ]
+  },
+  "arguably": {
+    "expected_tests": 70,
+    "image_digest": "sha256:93563ba710a490978afdb11275583ac8357492bd41821a28d8b5fb9eccb84751",
+    "spec_digest": "b612db8c449a6bfcc63747277ea7246972d60dd232d2f5d7e24bf23d14d9e12f",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test"
+    ]
+  },
+  "arxiv-mcp-server": {
+    "expected_tests": 23,
+    "image_digest": "sha256:1e8074506767811ba7445749212b1f4eece516b003766112ce76b07c4fc2f3c8",
+    "spec_digest": "5b7583cb0fbb3c984bdd52426a51e34bdf5a914302a182f6b81935640bd6586c",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "touch README.md && pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "asteval": {
+    "expected_tests": 227,
+    "image_digest": "sha256:7c9fd70a06c18ab0d5d3f806bbef2edd8484e7f6c01375033caecdb03d29468d",
+    "spec_digest": "abf0704a01aa9d8a5c68fb98393a0e85fcfac598b61decaa20fef340ecf340da",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "echo \"version = '0.0.1'\" > asteval/version.py",
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "autojump": {
+    "expected_tests": 23,
+    "image_digest": "sha256:85f4553300641c5771c1853dcf827857a7cde366f391383ba682d809f826a4e5",
+    "spec_digest": "6229221b75405bfe2759f0e21eaf73db2e21493d9ddd6e04c8b3f1202b242eb0",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "python install.py",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "autopep8": {
+    "expected_tests": 564,
+    "image_digest": "sha256:dbecf8fbccb83e9071ba33e16d127c2b0797c6f31372b9cbf40104b8ac9a66fe",
+    "spec_digest": "5b201c34a1d3e6129a5c2ece83dc5fd46c47435ca1223d743877de304bab4044",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test"
+    ]
+  },
+  "autorccar": {
+    "expected_tests": 13,
+    "image_digest": "sha256:fe7beae3a27817f6140f0129202cbb127cf687a1dd288a72318647edec12a72e",
+    "spec_digest": "5889b68892c91afe558271bd308f93916aa760bea85e39c8c1087ad96f64ada3",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test"
+    ]
+  },
+  "binaryalert": {
+    "expected_tests": 77,
+    "image_digest": "sha256:63d558916bbd258b98507ad99bcab5022dfc38f92e1b39eb66e3cb265f4dd392",
+    "spec_digest": "7d9463d69157d6773422cd61db55b89bbef981cb880191d26713d3c78756d0cb",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "set AWS_DEFAULT_REGION=us-east-1",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "bleach": {
+    "expected_tests": 448,
+    "image_digest": "sha256:87cabcf36717c72b75f2b2bedef2fee3f70db75864e09bb6c3a950a4fcc34941",
+    "spec_digest": "15c42460b5730ba71adbc7426879acddab86b1d89dba63264eb1f1165b23dc79",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "boltons": {
+    "expected_tests": 423,
+    "image_digest": "sha256:770deb94e716b3a1592900ab389ac628f7b2a41d360e55bdb633bbff4c948e52",
+    "spec_digest": "76f13a49d801f1e16192635d6f293066e7e158a883c3cbc0d74e84047a997e76",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "boto": {
+    "expected_tests": 1014,
+    "image_digest": "sha256:6a70abf3ae8807746d708ce0ab1de72e46f7b14e3f91d68c542a112523468c24",
+    "spec_digest": "60327292dbb1c3ca69611dafc3e03d0bf3cb5dcdfb68c0615774d55849cee001",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "echo 'This is sample RST text.' >> README.rst",
+      "pip install  -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "import_names": [
+      "boto3"
+    ],
+    "offline_wheels": [
+      "pytest==8.4.2",
+      "iniconfig==2.1.0",
+      "packaging==25.0",
+      "pluggy==1.6.0",
+      "pygments==2.19.2",
+      "botocore==1.40.52",
+      "jmespath==1.0.1",
+      "s3transfer==0.14.0",
+      "python-dateutil==2.9.0.post0",
+      "six==1.17.0",
+      "urllib3==2.5.0"
+    ]
+  },
+  "box": {
+    "expected_tests": 147,
+    "image_digest": "sha256:216814b130e1822af7721203bc14c3aa0bcc100a643659db6d29ec07f9b3bd3f",
+    "spec_digest": "1c1d240518a5923b6bd1e6a604dc6b26cb588b37b4ae5cdcc5d6b9672556ffe3",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test"
+    ]
+  },
+  "cachier": {
+    "expected_tests": 180,
+    "image_digest": "sha256:310c22efd29951e65bc94945448158fc8c79db716ae8954cbf0e5f1c3359d9cd",
+    "spec_digest": "969ca5c1234dd69f23ca16e8bd0b4d5420a23543daa61f725c327487ad5d62f6",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "cerberus": {
+    "expected_tests": 249,
+    "image_digest": "sha256:b097a72dfc814cc9cd26a418a4a413e2ea6bafafbef6e567413976ed70fba946",
+    "spec_digest": "ff3bb810b88f7d82410ee8ec012f9f328f0b5f7e2f3b3e84a281058a4b3ae1cf",
+    "test_files": [
+      "cerberus/tests",
+      "cerberus/benchmarks/test_overall_performance_1.py",
+      "cerberus/benchmarks/test_overall_performance_2.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors cerberus/tests cerberus/benchmarks/test_overall_performance_1.py cerberus/benchmarks/test_overall_performance_2.py"
+    ]
+  },
+  "cherry": {
+    "expected_tests": 34,
+    "image_digest": "sha256:a99b8029e934fc887491ef41cbdc950e8aa08ea182fa3f4ed4fa2a344421421d",
+    "spec_digest": "7efc587494e468c4d95bb1b6dc358ff242ac35187121309573e1142e882b9943",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "cookiecutter": {
+    "expected_tests": 381,
+    "image_digest": "sha256:fb42f82d4a45d9ac9856dfd81b61daaa620ed081508968ad75315b7f29060cb8",
+    "spec_digest": "7fd1f737aef01ac6482fb6e8ee2354598b18ae5ab8493429b77ecbd17c444278",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "coverage_shield": {
+    "expected_tests": 11,
+    "image_digest": "sha256:78b52f4c9cbf18b368a958cb3b933727c0a30b064b1fa33492e887129565f4c9",
+    "spec_digest": "95a873506d542282df730dbbf4fba42a1a574ca8bc952cc6e9449fcf5c377294",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "databases": {
+    "expected_tests": 154,
+    "image_digest": "sha256:dd74f0c7837985a4d6a122a9ddc7101f58cfdbc0114dd626a8a38ca841a12891",
+    "spec_digest": "9333e28f7d3f5e86ba11b51ceefdb604372b0c16273b9b399127bafac1c3cfb8",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "dbutils": {
+    "expected_tests": 140,
+    "image_digest": "sha256:8794762c4581cb6862818baacd9f684a687ad275822b99d0257657b3b199e5f9",
+    "spec_digest": "d3f9f227b0c8d32fbed2638dc9e05b7c18e9731d3af46b42333d3dccdd652fea",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "decouple": {
+    "expected_tests": 67,
+    "image_digest": "sha256:cb97d0b98c23641262708449c4de30d6294c90b139f7b01379c7e5b38ee553a6",
+    "spec_digest": "2bfee0380e492edc6813ed73b0e51f7438698da2dc2168ec6d7f3d0b93e51404",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "deepdiff": {
+    "expected_tests": 970,
+    "image_digest": "sha256:e643e3d13892f4bd3494eec93faa93799b259e38bdae44f4d3f39794d3c65173",
+    "spec_digest": "965f7952b2de20d1ec7c401ecc992deb66304d76731205074f14139af9d01dfd",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "deslib": {
+    "expected_tests": 532,
+    "image_digest": "sha256:a770394bb31e568ee05a607a6daf8b5d0b96d89e5ab45eac9fb4f6d48c0716f8",
+    "spec_digest": "f1145bee3eb3499c53ce65aaa3bfad08309c05e7f9c372d4fb2d4a39b1295a08",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "dictdatabase": {
+    "expected_tests": 594,
+    "image_digest": "sha256:823bcedc503f2cef1b47abe39c3a582d977376bd4b0343f011637de40dd80c7e",
+    "spec_digest": "13689fc88b7e6f3cbf8cbdc7c98209f94db7d33fbd4d5f0ddd6bc0d9f26c39d9",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "docopt-ng": {
+    "import_names": [
+      "docopt"
+    ],
+    "expected_tests": 614,
+    "image_digest": "sha256:d759e56c0c96c73e975f92d24a6464c3a99eb0832f94e4e5a4d092af37671c49",
+    "spec_digest": "9abe880eaded8be348016fb3c6986195148aa8012eafd72783b4c8b5e1575e67",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "pdm-backend==2.4.5",
+      "editables==0.5"
+    ]
+  },
+  "emoji": {
+    "expected_tests": 102,
+    "image_digest": "sha256:4b7b1ef33001317d8ebc54a7467e2ad1688d7a6d3ac0672911de770098037d0b",
+    "spec_digest": "26bcdca4d1ec51bbf83ca6355856a5e67dead48167e147688c956c3c592ed695",
+    "test_files": [
+      "tests",
+      "utils/testutils.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "fastapi-users": {
+    "expected_tests": 556,
+    "image_digest": "sha256:7d138cafb8b38642b53ab505c86e143ea257d808474314b41d7725bb9d259420",
+    "spec_digest": "25411723fd6040f8eb3b58a3cd9ee4a93cf8f018694e7bf8e50addbc51978b1d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "flask-restful": {
+    "expected_tests": 362,
+    "image_digest": "sha256:79d845aef38ea77517f3d4e6f7b38440d06c717d1cce2c1869bedaabe3856237",
+    "spec_digest": "0feba264feccfffca17fe8e1c5aac3deed7612a19e530145fa1506655d3b2306",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors"
+    ],
+    "offline_wheels": [
+      "flask==2.2.5",
+      "blinker==1.6.3"
+    ]
+  },
+  "flasky": {
+    "expected_tests": 34,
+    "image_digest": "sha256:dd7c1ab35038eb22f5637d7fb8d210d2a6bf080d65ca72c89b4ac31af3e0c342",
+    "spec_digest": "ea3afc5869896c2ac86dee75b5c5e32f3642cb13a7160721127ae6bd4b4d46af",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "freezegun": {
+    "expected_tests": 133,
+    "image_digest": "sha256:c3525ea5c356aea4bd8e2ebef5f44db9fe9e1fbe40173ae270057d8c7641e3d5",
+    "spec_digest": "17d408720cd3c6238853d5caacffa4fea7776f4c49366b92b819ee64e27def09",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "frontmatter": {
+    "expected_tests": 55,
+    "image_digest": "sha256:5e9697f2e453edaf6ba058444547515d11c17e2d7079e4e1d9c42851b8fed0b5",
+    "spec_digest": "bbe70efdae51c6c917901b08151d3940a5ae60a2253ecc4934046370ceb0c235",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors /workspace/tests"
+    ]
+  },
+  "ftfy": {
+    "expected_tests": 336,
+    "image_digest": "sha256:7b81cb54efc741a160aac403bdb672d6a724f0726cd9376d321d26efd4367afb",
+    "spec_digest": "e29c1b819ca6f112ef8eb9ac7b25e738b1728572017d690bb5a8a5c6a1761e21",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install  -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "funcy": {
+    "expected_tests": 203,
+    "image_digest": "sha256:76ebd62df511fa695050585d0d4a8222d742ba1a451349e683857815d0aa5189",
+    "spec_digest": "eb6fabfab6b68950392045009e93bdd84fc5f54becbab5ed67f2f2532acb4a2e",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "fuzzywuzzy": {
+    "expected_tests": 71,
+    "image_digest": "sha256:108be49ca52d07b24d49566a517556f906c6de4e3674f30fb992452efdd7c563",
+    "spec_digest": "fd7526128764d9cafa87af0d7e7e5ba7489e688bd3d4f8e47062cd530d8368ee",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "gitingest": {
+    "expected_tests": 133,
+    "image_digest": "sha256:bbd145dbf70464c96b4f085af13911b53e599ab79ca46e5c9c9a25a159a093a2",
+    "spec_digest": "4843c79021e4e13686b526b75a1ad133b3892d9b4d299f73e41e47c4694119d2",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pip install gitpython",
+      "pip install loguru strenum eval-type-backport",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "google-images-download": {
+    "expected_tests": 30,
+    "image_digest": "sha256:c09075194b5c1d42d719f5f25f00543507c96d6be1a5711314d0db77659d052c",
+    "spec_digest": "741982efaff9e00e90852078ddecd031d8e1c793f2bb193c921eb3c0f182695f",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "graphneuralnetwork": {
+    "expected_tests": 4,
+    "image_digest": "sha256:6388582535fd9c56af5a69eef057a136c3ec4ae54ae26156b6db843286d62152",
+    "spec_digest": "0445dbf713ce9499b3681935b9f4fb811efea3127e1a0d8a1f88773d2ab1e685",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "humanize": {
+    "expected_tests": 607,
+    "image_digest": "sha256:18407d80e95c1a277a5e6fb66c1174b7f2b3699ec10125adc7d6e180f2f6a626",
+    "spec_digest": "0d10d7ec05f81d1a49eba658fa09ddc95cfb15284226ec7a05b867c2b100f3da",
+    "test_files": [
+      "tests/test_filesize.py",
+      "tests/test_i18n.py",
+      "tests/test_lists.py",
+      "tests/test_number.py",
+      "tests/test_time.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "icecream": {
+    "expected_tests": 40,
+    "image_digest": "sha256:dde2856313cf8fb3bf009ae690aa06d23fd25a14fd52e12c7f5f801903942243",
+    "spec_digest": "bec5562e635e5b1bb39d391207ac56ff39dc6032c596491354206670e1419afe",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "executing==2.2.0",
+      "asttokens==3.0.0"
+    ]
+  },
+  "ipytest": {
+    "expected_tests": 74,
+    "image_digest": "sha256:2cf01b4aff01af5c56515be0a24d3abfe07e4d1cbfebef19b8d7b18e0d3acd09",
+    "spec_digest": "acf918728b54a36113125f4d957f68eaded879b3247b3421d3bf32f21b0690ca",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "jinja": {
+    "import_names": [
+      "jinja2"
+    ],
+    "expected_tests": 911,
+    "image_digest": "sha256:4143726f46dd7cd8a24f9894d665b4f4fbc7233787713fb5696810a60a8efe8c",
+    "spec_digest": "54795b9e1054579eee2ba29e474bc035a4fde5f96be925b738d1c30f6e062c0e",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "echo 'This is sample license text.' >> LICENSE.txt",
+      "echo 'This is sample README text.' >> README.md",
+      "pip install  -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "jsonlines": {
+    "expected_tests": 27,
+    "image_digest": "sha256:53d4f953222214651e979d00d81b8b10af86adec9a24982be0ce95e5ece2c246",
+    "spec_digest": "f50c66a0fcfbc47dea028d488f2c139734bde45e562addb60c63857563bb390c",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "justext": {
+    "expected_tests": 61,
+    "image_digest": "sha256:8f5f01415624b39a05c64ea288f714f8be74ea4d58c2e0149dc02b148da67082",
+    "spec_digest": "2d0d4c0e0d212d02b41ddbf2229c2cad6caea9ffb06a17a42be97fc378b57d89",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "markdownify": {
+    "expected_tests": 83,
+    "image_digest": "sha256:65c016ba9b1503f1c33cb01a732dc877fb43ed1a65e700f5cbab721bb06c499b",
+    "spec_digest": "427eebc3c4d0038d1e0d4213911253fa7a8e1ddd4ab43765c265e7a69781af45",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "setuptools==80.9.0",
+      "beautifulsoup4==4.13.5",
+      "soupsieve==2.7",
+      "six==1.17.0",
+      "typing-extensions==4.15.0"
+    ]
+  },
+  "markupsafe": {
+    "expected_tests": 39,
+    "image_digest": "sha256:9a385b240fa9430e853999c19e0bfe3a648287dd19f5c41e3d16ff18d3407d76",
+    "spec_digest": "373057ecc03d1552d99cbf1c24b0463e52cac22e36bab96e26b49ff1496aeb07",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "math-verify": {
+    "expected_tests": 192,
+    "image_digest": "sha256:09eeca141f24aa13c6b33dae1c255f086b4916f41cbd8cb99ca0541d7c63ce02",
+    "spec_digest": "8bf5695e0d6c62abe7e069fa48a9c7bc53545780f930e417344634137a5c2c58",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "python -m pytest --continue-on-collection-errors -n 0 tests/test_all.py  -v -s"
+    ]
+  },
+  "mechanicalsoup": {
+    "expected_tests": 121,
+    "image_digest": "sha256:54a9ee32015e3b67b09459f08ae752b7bd9f7920a78a2ffc5b2ba772ca8d60d6",
+    "spec_digest": "2b7792e9222e949350f36d5c2f731df9aacb0bb97f8888067658f4f36782ef17",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "mootdx": {
+    "expected_tests": 92,
+    "image_digest": "sha256:3250e7d6ef515f288f6307957d93b05a4d66889dbb2b3de3844f612f9457ddaf",
+    "spec_digest": "c2d17e68567c9e340685ab866da68bf5ef373f998e1e35dc9e6e6783034317cb",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pip install requests",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "more-itertools": {
+    "expected_tests": 682,
+    "image_digest": "sha256:a63479c4938b00cc4bc2ec636eed5c392325ac98dc11ce2f4212f9213b57dfde",
+    "spec_digest": "8341f40e811410fa427b0c6abaaaa31f628b4bcd3accaa031a448453d9915e86",
+    "test_files": [
+      "tests/test_more.py",
+      "tests/test_recipes.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pip install -r requirements/development.txt",
+      "pip install pytest",
+      "pytest --continue-on-collection-errors"
+    ],
+    "upstream_name": "more-Itertools"
+  },
+  "paillier": {
+    "import_names": [
+      "phe"
+    ],
+    "expected_tests": 234,
+    "image_digest": "sha256:914780b2b3429aa9bb1c441d3c223c380e389c529bcca436121674e37e0beb7a",
+    "spec_digest": "a3b11205c6837ee5e4d3d970b611dec633ad1de02db168041eeb15dd62d1da1d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pandarallel": {
+    "expected_tests": 217,
+    "image_digest": "sha256:f25336a4bdcab50fb33ef2cb008c10634915e98e7dcbe167750a5190fc46ed38",
+    "spec_digest": "8ff6a3eb734cf72fd52e32fdac39947b56e81272295ef2a9540aa940ea2fe065",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "parse": {
+    "expected_tests": 96,
+    "image_digest": "sha256:b62739aff75c836823bf0140ae6db4d329beb74cf79cdb170ed5adb85966ee18",
+    "spec_digest": "d6e283b3b6eb17124cda6faa3d7bf401101dec552dab96ccaabe56b98d25b642",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e . & pip install -r tests/requirements.txt",
+      "pytest --continue-on-collection-errors"
+    ]
+  },
+  "pathlib2": {
+    "expected_tests": 344,
+    "image_digest": "sha256:82a6649dd844244a64005c198148649222cac6f8792358a506c1f86f7a0948ba",
+    "spec_digest": "11dd14706a71d5eed2f694066f211546ce9fb0c192f8aa52dd0eaffff673ebe8",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pdfplumber-stable": {
+    "expected_tests": 171,
+    "image_digest": "sha256:5f1afa11a502918e9624cdc26b849d7c9351ec5ec0cd171c6118a8465e382f30",
+    "spec_digest": "7b8ceee236e0505830d58ba1e30d97e93ef48747c7cb3ad055c6b410de7e94f8",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "plac": {
+    "expected_tests": 28,
+    "image_digest": "sha256:300c6477c35e43d05021f07652dbad70adc3641472eafd02434df1e5df0449e1",
+    "spec_digest": "fe027755364e116ccc63d2308084acd0fad5c1a9458fe09abdd7d4c687f96528",
+    "test_files": [
+      "doc/test_ishelve.py",
+      "doc/test_ishelve_more.py",
+      "doc/test_pi.py",
+      "doc/test_plac.py",
+      "doc/test_runp.py",
+      "doc/test_server.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors doc"
+    ],
+    "writable_resources": [
+      "doc/conf.shelve.bak",
+      "doc/conf.shelve.dat",
+      "doc/conf.shelve.dir"
+    ]
+  },
+  "pss": {
+    "expected_tests": 46,
+    "image_digest": "sha256:38e0fcf6fb1a74781d6d57c524c750be9e56f0173193733c4a23cf6e8c8d1459",
+    "spec_digest": "c3184e68a707bb8f6196973fbe0cd50c0cc135a2b2d24aebd93f5c53efdf65e7",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test"
+    ]
+  },
+  "pyautogui": {
+    "expected_tests": 28,
+    "image_digest": "sha256:806aaeb2ed7a61abbdff6d1a9b6ba2dedd146bb6b345842b8c8d61ae75732259",
+    "spec_digest": "f10b25e0752d7be902fa372453b9c04dbfdabb273e9e1e5837d6489a50aac173",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install .",
+      "xvfb-run -a pytest --continue-on-collection-errors tests"
+    ],
+    "desktop": true,
+    "grading_assets": {
+      "libutempter0_1.2.1-4_amd64.deb": "https://deb.debian.org/debian/pool/main/libu/libutempter/libutempter0_1.2.1-4_amd64.deb#sha256=e0b2cac30eca88d6297c8fae18dcc5890ab61bf6e9a6321a975da31daf48e79e",
+      "xbitmaps_1.1.1-2.2_all.deb": "https://deb.debian.org/debian/pool/main/x/xbitmaps/xbitmaps_1.1.1-2.2_all.deb#sha256=734fe116a1f5c3fef110f3a2926619ce13ae4c9f7804fedf1d1cf9452fd35310",
+      "xterm_398-1_amd64.deb": "https://deb.debian.org/debian/pool/main/x/xterm/xterm_398-1_amd64.deb#sha256=633a43579b5d5445472fb01f897c10b33976ea27f54384848415cb706e74d381"
+    },
+    "grading_setup": [
+      "dpkg -i /inputs/assets/*.deb"
+    ],
+    "writable_directories": [
+      "tests"
+    ]
+  },
+  "pyjwt": {
+    "expected_tests": 299,
+    "image_digest": "sha256:b9a14097413982736072aef5831c10df3370b0127477bc13d4f55a46161760de",
+    "spec_digest": "37e715f5f1d65011475448ed497faea1d50a113fa3e11423a397b4df4029c786",
+    "test_files": [
+      "tests/test_advisory.py",
+      "tests/test_algorithms.py",
+      "tests/test_api_jwk.py",
+      "tests/test_api_jws.py",
+      "tests/test_api_jwt.py",
+      "tests/test_compressed_jwt.py",
+      "tests/test_exceptions.py",
+      "tests/test_jwks_client.py",
+      "tests/test_jwt.py",
+      "tests/test_utils.py",
+      "tests/utils.py",
+      "tests/keys/"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pylama": {
+    "expected_tests": 34,
+    "image_digest": "sha256:e7929131b1d143025731ebdbc1d413317a69cd43773d58e2abe2ce0df8510e77",
+    "spec_digest": "5c44173f80323b9ba4322366496ab58454656030b54690078356c46075229620",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests/"
+    ]
+  },
+  "pyperclip": {
+    "expected_tests": 2,
+    "image_digest": "sha256:a3cac678d154fc68b673495484f834c92daa4aa3db42e0008264a49c3f7d2769",
+    "spec_digest": "a217b18cf981606d5b16b759d8f1b8cde939f121ecc929d5899a5d07344b1a0c",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pypinyin": {
+    "expected_tests": 966,
+    "image_digest": "sha256:e6d86e2b150ea5ebe79ed78dff2a13f60f1a73cfe99e827ba100ce4da37d8f3e",
+    "spec_digest": "a5b2d7038624da7ad764e3e8399f55b28005caa7a93c6e36dc8dd165e397f256",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pyquery": {
+    "expected_tests": 74,
+    "image_digest": "sha256:55b0be41dfafa65c0251ebbb524f2ed6ec2064524113c41e83037782b0705343",
+    "spec_digest": "14195592d872e14638eb90e2b914e5939a1ad7de123ccea6c3b7b0b1cf29e750",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pysondb-v2": {
+    "expected_tests": 96,
+    "image_digest": "sha256:d54c22d710aaf1dbb3aee8894536e2fc3ca26b685c10a427f9b175b4d81e3c96",
+    "spec_digest": "fd2fa6e725737db82dda186719deab5b93326fbf4a34e74d691818225194a09d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pytest-cov": {
+    "expected_tests": 184,
+    "image_digest": "sha256:23e86c9c10233b812adfd98ec44c5847499c5e12e04e38f50dc90a3115513c18",
+    "spec_digest": "28d199700f71a8c33781e5893aadcb0e7e5757efd183dcdf97aa3080e5d71f85",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pytestify": {
+    "expected_tests": 122,
+    "image_digest": "sha256:2eba74e9ae27fa58dddeec96e287ec5405151e926379683fdee73272ce51423b",
+    "spec_digest": "a3020df1912c75918db8d75b92e72e177312f9a735835b6e6b0bc2d454581898",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-dotenv": {
+    "expected_tests": 209,
+    "image_digest": "sha256:f604ad8f1f95679d3d78463ca6c23be1a4ca92f6a55769c2f5d60f4031dae0a0",
+    "spec_digest": "b4882c804279716104eb4e641b7d9bcb2120d1b8a6372dfb0dcb5e70660b6750",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-fsutil": {
+    "expected_tests": 153,
+    "image_digest": "sha256:3094bacae5c910e6bdc2d72d76346bbef8d5fbbbc3e1b45594a0a708227e85b6",
+    "spec_digest": "5964f03fcea0f131f9f22d03efc52798d909f2e9df4cfb6f47020640615fe705",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install  -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-jose": {
+    "expected_tests": 458,
+    "image_digest": "sha256:f058417e9d37765bee5686e548fe6fb39aa486374fcaf79f8df88f71c168a776",
+    "spec_digest": "19f1e3ea7097a0aaca6ddab9933fceec4678b297b277a8f665fb5b736b68139d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-pathspec": {
+    "expected_tests": 119,
+    "image_digest": "sha256:8e05b4044ed04d3c6a39dd4a468be773baaed5fb06ce8fe6dd861d30198dcb43",
+    "spec_digest": "6dfac16ae6d848079fe5e0679632695bf33e3f4c8b0dd51aaf5ddae664706436",
+    "test_files": [
+      "tests/test_01_util.py",
+      "tests/test_02_gitwildmatch.py",
+      "tests/test_03_pathspec.py",
+      "tests/test_04_gitignore.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-patterns": {
+    "expected_tests": 68,
+    "image_digest": "sha256:edff5bb715056497181080dab11470d077748e40667093dfb432471df180e9ad",
+    "spec_digest": "56910e9f2cc3a74c153a85c08b4bf1fad724b115b5a6ee3ca6c8527d5b0e4487",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "python-pytest-cases": {
+    "expected_tests": 1372,
+    "image_digest": "sha256:327e70a15c0c033f5186e9b3e8575ddd16c7ae999e6d3b692d29e7384d90b68b",
+    "spec_digest": "15c3d7c423a6e66ad7ecd755520ed3ef72b16a2c83d1e4b1cd34af97852908dd",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors"
+    ]
+  },
+  "python-slugify": {
+    "expected_tests": 82,
+    "image_digest": "sha256:a5124fec018d540e2201a687ee16d5748be5ac9c38981cb7a9e746b0dc76a83c",
+    "spec_digest": "eb9e3d6e25679c8620c56e3de8634d18bcaf8b7a3ce6e5c1ed27083aaaefaab1",
+    "test_files": [
+      "test.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test.py"
+    ]
+  },
+  "pythonprojecttemplate": {
+    "expected_tests": 36,
+    "image_digest": "sha256:a5623b41263e82ee18f602b1cb5b2d511720dfcfd8c8db26d07ebbef97eb8f71",
+    "spec_digest": "a0047c55aad89b5bb62223e44a9e35d480af2d63a0d107ed615acf4e6dc5781c",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "pytorch-grad-cam": {
+    "expected_tests": 178,
+    "image_digest": "sha256:d706241fe9aecd394b172aa6ddd361c466d43678e8ee04063844152b25c410e6",
+    "spec_digest": "097752813581d71cbfa4f0481348d05bf75b4bc0b6a67c47462d0cb3174d1d11",
+    "test_files": [
+      "tests",
+      "examples"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "grading_assets": {
+      "resnet18-f37072fd.pth": "https://download.pytorch.org/models/resnet18-f37072fd.pth#sha256=f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",
+      "vgg11-8a719046.pth": "https://download.pytorch.org/models/vgg11-8a719046.pth#sha256=8a7190461cb581dbcbd2c3b58f43cf12a0bca3ccf92898f867e4a9e9b898c464"
+    },
+    "grading_setup": [
+      "mkdir -p /opt/nl2repobench-torch/hub/checkpoints",
+      "ln -s /inputs/assets/*.pth /opt/nl2repobench-torch/hub/checkpoints/"
+    ],
+    "grading_env": {
+      "TORCH_HOME": "/opt/nl2repobench-torch"
+    }
+  },
+  "pytz": {
+    "expected_tests": 235,
+    "image_digest": "sha256:c331cc311b7112b55f66e0eaa505f6a6e63fc97a40e963c5a4b21900341477fc",
+    "spec_digest": "986a8594ad31d3d9bff50286577e64630aa0192c920c92d6cfe3808fa683caee",
+    "test_files": [
+      "src/pytz/tests/test_docs.py",
+      "src/pytz/tests/test_lazy.py",
+      "src/pytz/tests/test_tzinfo.py",
+      "test_zdump.py",
+      "zdump.out"
+    ],
+    "commands": [
+      "pytest --continue-on-collection-errors -v"
+    ],
+    "required_image_files": [
+      "src/pytz/tests/test_docs.py",
+      "src/pytz/tests/test_lazy.py",
+      "src/pytz/tests/test_tzinfo.py",
+      "test_zdump.py",
+      "zdump.out"
+    ],
+    "grading_assets": {
+      "pytz-2025.2-source.tar.gz": "https://codeload.github.com/stub42/pytz/tar.gz/82e0891730a38fdcf8c9c680af34712d45a97fde#sha256=635932adac364d96820d86b94ebeb470c7e181385a8b332aefcacc4f0431daf8"
+    },
+    "grading_setup": [
+      "tar xzf /inputs/assets/pytz-2025.2-source.tar.gz --strip-components=1",
+      "make -C tz ZFLAGS=\"-b fat\" PACKRATDATA= TOPDIR=\"$PWD/build\" USRDIR= USRSHAREDIR=etc install",
+      "python gen_tests.py",
+      "echo \"838edae6185ab51f72d0ed08be889a631485915e73c0814c4b263208196cc247  zdump.out\" | sha256sum -c -",
+      "mkdir -p /workspace/src/pytz/tests",
+      "for test in test_docs.py test_lazy.py test_tzinfo.py; do cmp \"/workspace/$test\" \"src/pytz/tests/$test\"; mv \"/workspace/$test\" \"/workspace/src/pytz/tests/$test\"; done",
+      "cp test_zdump.py zdump.out /workspace"
+    ]
+  },
+  "records": {
+    "expected_tests": 31,
+    "image_digest": "sha256:03378b1619c4ddcfebb0f3941e8fd448fe2754cf9489f13594cb0b40551f5a2d",
+    "spec_digest": "34c8361648348a3358d93b3a561f888161cf4b2373cb779f3c1a415c6812073e",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "requests-html": {
+    "expected_tests": 41,
+    "image_digest": "sha256:1bf7a654410b6ca33899bf2a37fabed66113f97d5f36c8e4d3374dd3cb09b45d",
+    "spec_digest": "d0962405e29d987a413550fdf22d2b3e14d7213200c465483c46eae970ce17a4",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "retrying": {
+    "expected_tests": 23,
+    "image_digest": "sha256:1302235420db9d34955c42273ebaf23df8bbee31ceeaf3c336347f54b64146fe",
+    "spec_digest": "cd41306283b97f81d9cb8ec14985b47acf973dea92f492b53a4e1aaa796a4168",
+    "test_files": [
+      "test_retrying.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test_retrying.py"
+    ]
+  },
+  "rich-click": {
+    "expected_tests": 145,
+    "image_digest": "sha256:8f091fb134fce469a442c928a3a8494510e3ff68c7e88b2c1378aff8c813d241",
+    "spec_digest": "6795895efba326e409b594df3f446b63b788d61ad69aace7b8957dd5964421da",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install 'setuptools>=45'",
+      "pip install click",
+      "pip install --no-build-isolation -e .[dev]",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "schedule-master": {
+    "expected_tests": 81,
+    "image_digest": "sha256:903e864b08437cacb1dbf4305f6ecc1443d09c6af7a714e2d81c4c5fee2d6677",
+    "spec_digest": "bc3faaee2d22a11550e5cb541d47734ef7b3bcd6490bb658373dc4f0194ff971",
+    "test_files": [
+      "test_schedule.py"
+    ],
+    "commands": [
+      "pytest --continue-on-collection-errors test_schedule.py"
+    ]
+  },
+  "schema": {
+    "expected_tests": 118,
+    "image_digest": "sha256:39cc925630f3643f539c608e89942a01a8d9c208f2d358fa9d36aee9b49017a3",
+    "spec_digest": "f11391f866674a747dbc36e2088a706c492eabe92ddbef6cf2c471eb2a53dd9e",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test_schema.py"
+    ]
+  },
+  "six": {
+    "expected_tests": 200,
+    "image_digest": "sha256:403962b64fa09689196c6d29a82bf7a9525a95dbb4459f12cca4a920a056dc91",
+    "spec_digest": "5dd3947df2335ae7ac156a084abea1be15eff616844414ff12ed13752fc8cee6",
+    "test_files": [
+      "test_six.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors test_six.py"
+    ]
+  },
+  "sklearn": {
+    "expected_tests": 70,
+    "image_digest": "sha256:9fd839ad0484eec3b795f10acc725c22d8da85b4827c3aa436b23dfd52c7662a",
+    "spec_digest": "19828b897af3dfed2717ddaf5dfa08124709aea8ec30e596faef18348f56aa80",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "sortedcontainers": {
+    "expected_tests": 296,
+    "image_digest": "sha256:6958cd0d6a2c6cf84e84f3638633a3fc70c9f9392fddfa9f6385a6d6de91517a",
+    "spec_digest": "85ca9d0ea096936000349aeeabb7cac0d9e1b51201cefc55b4aa2cf2b188dfa4",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "sqlparse": {
+    "expected_tests": 461,
+    "image_digest": "sha256:fdc248879569aa72db0c14a15cafb5a57436879a530726d313de83b3c6061138",
+    "spec_digest": "cc7062beb6108a19ff0376fbc4694b6f1b625551376bf6582a4403e3a37b4d51",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "stable-baselines3": {
+    "expected_tests": 798,
+    "image_digest": "sha256:f099a531a115b93c5207db35ab49ff792f1c4e4d222a0991a41e19d0dc6b3295",
+    "spec_digest": "292eb484a24f98eebaf5ab4184406ad0d8c66a7265dc910d0cec67df66d8e0cf",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "stamina": {
+    "expected_tests": 129,
+    "image_digest": "sha256:21cbd1883da2af9c19dbf9ba0d4fe2a3780cc64279fa4e9bc8ae67d19e4122bf",
+    "spec_digest": "ffe5a44621ea515f2a687605bf86581209f3ed9805cac9a8c1c7f78fe5b1eb51",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "structlog": {
+    "expected_tests": 828,
+    "image_digest": "sha256:ad5c6ff2b6ddd2a7f463b9e31dcd8c201e6f17092eb9c28cd77a4c62421d9d1b",
+    "spec_digest": "d69a35a2f63112b77684d50d57662d6a5a4312650e94a700934f9f841033a4e2",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pip install colorama",
+      "pytest --continue-on-collection-errors tests"
+    ],
+    "offline_wheels": [
+      "hatchling==1.27.0",
+      "pathspec==0.12.1",
+      "trove-classifiers==2025.8.26.11",
+      "editables==0.5",
+      "hatch-fancy-pypi-readme==24.1.0",
+      "colorama==0.4.6"
+    ]
+  },
+  "synthetic": {
+    "expected_tests": 93,
+    "image_digest": "sha256:14e77546f0cfa817f1a01914bc4027ad6c82d7f09e45542a93b014012e1bdaaf",
+    "spec_digest": "769069bf0cbd92664b54d84e0c1d2b46d4e83a21c561fce495ae4434ecdda522",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "tablib": {
+    "expected_tests": 172,
+    "image_digest": "sha256:03b7d18dbf1c726305b417964ad657cfd6d6a0817593cb0cb98c968f66e89f48",
+    "spec_digest": "b92f14313bcd3b376d5e75ed057cc7e9e8c4d191bff64dcb2c773cf7c1f661b7",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "tenacity": {
+    "expected_tests": 124,
+    "image_digest": "sha256:d8de6dbe1756b785974c57baf2a033767a6fd0324ff2fd70c861940e6372cd2e",
+    "spec_digest": "fa037cab663ba83acdc978565deb99f9cfd964a4a59b16e519188487c3f220ae",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "tinydb": {
+    "expected_tests": 204,
+    "image_digest": "sha256:3db19fe6b19b93ed836def4c78e351fc95454018a3978057ffdf99e3bb2ff1cc",
+    "spec_digest": "77df3249f296f9e1f525393db2db15cc67ffeddbdc7936f10382508ace1643a4",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "tqdm": {
+    "expected_tests": 139,
+    "image_digest": "sha256:75c3dba71f588b7022445fcefc59ba03163a8161ca5e4ba9dcc556a8f5403fa9",
+    "spec_digest": "1199ab663bdcdd17ac1f52f2684a8edbae888632f681f17e5a3c22a1927446e0",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "echo \"__version__ = '0.0.1'\" > tqdm/version.py",
+      "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_TQDM=0.0.1 pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "trimming": {
+    "expected_tests": 10,
+    "image_digest": "sha256:c92870271733eac4093fba9d6738056dc458ee443f073127234e09e69f053db4",
+    "spec_digest": "9a2cc46f72fe6d7036a0e2e75c50263711555d70c0be660667ee7cc2ca38957d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "tsfresh": {
+    "expected_tests": 317,
+    "image_digest": "sha256:8f94130037f814033e7632fc4e3271b171e3c69b1d7fd795e7b3010ec477b950",
+    "spec_digest": "dc1689a734028b177cda85556ed8d95413206d3985c8476f783f341e3aa70c2e",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "typing_extensions": {
+    "expected_tests": 535,
+    "image_digest": "sha256:43d768b2998bf39f873319f2ac1ba13f42490e3c16013f497175fea5a736814c",
+    "spec_digest": "2cf572bd2c9b0285a2e1bf2f572d5a36f27d6b5b862f1eaa27747e87dee4bab7",
+    "test_files": [
+      "src/test_typing_extensions.py",
+      "test_typing_extensions.py"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors src"
+    ]
+  },
+  "uiautomator": {
+    "expected_tests": 101,
+    "image_digest": "sha256:ba270145e580c003d5a32c0c8c9db9e5a9285f8359ce1c5cc46dea908420c9fb",
+    "spec_digest": "8259abf353f5c38ab5ec7127dcc494541fb7f2afc82da25057cacbca586ab762",
+    "test_files": [
+      "test"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors"
+    ]
+  },
+  "unidecode": {
+    "expected_tests": 65,
+    "image_digest": "sha256:941e1824c14fd13d4d67c457badbd2eaf2ed39459ee75582e9f9bf31f340a795",
+    "spec_digest": "e56a329f69d59c4e3eb41f8f2004d17b79b0a48728d7a898252ea429a49a02b1",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "unittest-parametrize": {
+    "expected_tests": 26,
+    "image_digest": "sha256:fcc862e8f8ae0e6c279dc8075d4136f3713bdc72e5686626e284024e5259dacb",
+    "spec_digest": "f0667762e3e63f5aefb1ceceb70892edff15f4537852090a7259440b4afc6c90",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors /workspace/tests"
+    ]
+  },
+  "verifiers": {
+    "expected_tests": 171,
+    "image_digest": "sha256:5ddcda0b6a45293828ebb24688a848d90abbb1f54e76b40fd3c1f53065f00e17",
+    "spec_digest": "d811a2281c932452292c157109d1173eb1e1d2bd0605f08fdbb26a65cc5ff177",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install  -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "voluptuous": {
+    "expected_tests": 152,
+    "image_digest": "sha256:9d1deaa58ac3e73dc8de4b8d3fdc5c574830637753d71e93ce5b5cdbad0c05fd",
+    "spec_digest": "a8207cc580f09fdad8343e0000fd6104c3a78f4178bb9189a7a973f9dd7177a0",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "wifiphisher": {
+    "expected_tests": 43,
+    "image_digest": "sha256:d71879503213ed94bf6fed3c001dc5e9d75668a5cdc9853816195fa44fbab613",
+    "spec_digest": "059282385a4e9968017d44ab79405f44eed746b2647123de46a99bc3ad7d204d",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "wsgidav": {
+    "expected_tests": 36,
+    "image_digest": "sha256:3ef3a0a7dcd179b1d500493b560e9dfb98f4b3fad4c1f37c889f51160496cf29",
+    "spec_digest": "778692d89ee74e999a4dc2c279018a09329b8de0c7232afb9ee617b09058b57c",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "xlrd": {
+    "expected_tests": 84,
+    "image_digest": "sha256:caa59581e78ccd3f66d20d1edd160ccd6b41e60f85647c112e912fb49cda5b41",
+    "spec_digest": "bf19dee36d829e37c0fae56acb28503a7be62bbd6d58266acc664a9a7921bb23",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  },
+  "ydata-profiling": {
+    "expected_tests": 2182,
+    "image_digest": "sha256:baa1353a886ceaea1c411d3b88abe66adcd1407619922c874498260a7a708c15",
+    "spec_digest": "a6336471d5d289b4cebdd0a3ec2c64d836af4177acd42612893bcefdbf410a99",
+    "test_files": [
+      "tests"
+    ],
+    "commands": [
+      "pip install -e .",
+      "pytest --continue-on-collection-errors tests"
+    ]
+  }
+}

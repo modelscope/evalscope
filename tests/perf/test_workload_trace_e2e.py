@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import time
+from pathlib import Path
 
 from aiohttp import web
 
@@ -76,13 +77,13 @@ def _make_args(trace_path, port, **kwargs):
     )
 
 
-async def _run_e2e(records, tmp_path, dataset_args=None, warmup_num=0):
+async def _run_e2e(records, tmp_path, dataset_args=None, warmup_num=0, duration=None):
     """Spin up echo server, run full pipeline, return (server, results)."""
     server = EchoServer()
     await server.start()
     try:
         path = _make_trace_file(records, tmp_path)
-        extra = {}
+        extra = {'duration': duration}
         if dataset_args:
             extra['dataset_args'] = dataset_args
         if warmup_num:
@@ -291,3 +292,21 @@ class TestE2EWarmup:
         intervals = [server.arrivals[i + 1] - server.arrivals[i] for i in range(3)]
         for idx, interval in enumerate(intervals):
             assert abs(interval - 0.2) < 0.08, f'interval[{idx}]={interval:.3f}, expected ~0.2'
+
+    def test_duration_excludes_gap_before_measured_traffic(self, tmp_path: Path) -> None:
+        records = [
+            {'body': {'model': 'm', 'messages': [{'role': 'user', 'content': str(i)}]}, 'timestamp': timestamp}
+            for i, timestamp in enumerate([0.0, 0.8, 0.9, 1.3])
+        ]
+
+        async def go() -> None:
+            server, results = await _run_e2e(records, tmp_path, warmup_num=1, duration=0.3)
+            try:
+                assert [body['messages'][0]['content'] for body in server.bodies] == ['0', '1', '2']
+                assert all(result.success for result in results)
+                assert sum(result.is_warmup for result in results) == 1
+                assert len(results) == 3
+            finally:
+                await server.stop()
+
+        _run(go())

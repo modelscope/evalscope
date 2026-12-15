@@ -6,7 +6,7 @@ from collections import defaultdict
 import numpy as np
 
 from evalscope.api.metric import Aggregator, AggScore, SampleScore
-from evalscope.api.metric.decision import DecisionObservation
+from evalscope.api.metric.decision import DECISION_MEAN_LOSSES, DecisionObservation
 from evalscope.api.registry import register_aggregation
 from evalscope.metrics.utils.functions import auroc, average_ranks, ece
 
@@ -42,31 +42,44 @@ class DecisionAggregator(Aggregator):
             if len(groups) > 1:
                 for aggregate in Mean()([sample for sample, _ in entries]):
                     aggregate.dimensions = dimensions
-                    aggregate.aggregation = 'decision'
+                    # Per-response losses keep their mean across homogeneous and mixed subsets.
+                    if aggregate.metric_name not in DECISION_MEAN_LOSSES:
+                        aggregate.aggregation = 'decision'
                     result.append(aggregate)
 
-            def add(name: str, value: float, **extra_dimensions: str | float) -> None:
+            def add(
+                name: str, value: float, *, sample_ids: list[str | int] | None = None, **extra_dimensions: str | float
+            ) -> None:
                 if math.isfinite(float(value)):
+                    metric_ids = ids if sample_ids is None else sample_ids
                     result.append(
                         AggScore(
                             metric_name=name,
                             aggregation='decision',
                             score=float(value),
-                            num=len(rows),
-                            ids=ids,
+                            num=len(metric_ids),
+                            ids=metric_ids,
                             dimensions={**dimensions, **extra_dimensions},
                             metadata=diagnostics,
                         )
                     )
 
-            if not any(row.continuous for row in rows):
+            discrete = [(sample.sample_id, row) for sample, row in entries if not row.continuous]
+            if discrete:
                 calibration = [
                     (row.probabilities[row.labels.index('yes')], float(row.gold == 'yes'))
                     if kind == 'noul'
                     else (max(row.probabilities), row.correct)
-                    for row in rows
+                    for _, row in discrete
                 ]
-                add('ece', ece(calibration), bins=10, mode='binary' if kind == 'noul' else 'top_label')
+                add(
+                    'ece',
+                    ece(calibration),
+                    sample_ids=[sample_id for sample_id, _ in discrete],
+                    bins=10,
+                    mode='binary' if kind == 'noul' else 'top_label',
+                )
+            if len(discrete) == len(rows):
                 class_maps = [r.class_labels or {label: label for label in r.labels} for r in rows]
                 if all(r.fixed_classes for r in rows) and len({tuple(sorted(m.values())) for m in class_maps}) == 1:
                     f1s = []
@@ -107,13 +120,14 @@ class DecisionAggregator(Aggregator):
                 add(
                     'aurc',
                     area,
+                    sample_ids=[
+                        s.sample_id
+                        for s, row in entries
+                        if basis != 'provider_confidence' or row.confidence is not None
+                    ],
                     confidence=basis,
                     risk='normalized_mae' if kind == 'score' else 'classification_error',
                 )
-                result[-1].num = len(eligible)
-                result[-1].ids = [
-                    s.sample_id for s, row in entries if basis != 'provider_confidence' or row.confidence is not None
-                ]
                 diagnostics[f'risk_coverage_{basis}'] = curve
             if kind == 'noul':
                 y = [int(r.gold == 'yes') for r in rows]
@@ -131,13 +145,17 @@ class DecisionAggregator(Aggregator):
                 if sum(y):
                     p = [r.probabilities[r.labels.index('yes')] for r in rows]
                     positives = sum(y)
+                    # Count each threshold once; rescanning all rows per distinct probability is quadratic.
+                    counts = defaultdict(lambda: [0, 0])
+                    for probability, label in zip(p, y):
+                        counts[probability][0] += label
+                        counts[probability][1] += 1
                     tp = seen = 0
                     ap = 0.0
-                    for probability in sorted(set(p), reverse=True):
-                        indices = [i for i, value in enumerate(p) if value == probability]
-                        added = sum(y[i] for i in indices)
+                    for probability in sorted(counts, reverse=True):
+                        added, count = counts[probability]
                         tp += added
-                        seen += len(indices)
+                        seen += count
                         ap += added / positives * tp / seen
                     add('auprc', ap)
                 else:

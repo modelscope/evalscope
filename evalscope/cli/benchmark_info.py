@@ -38,6 +38,7 @@ Usage:
 """
 
 import json
+import sys
 from argparse import Namespace
 from typing import Any, Dict, List, Optional, Union
 
@@ -148,9 +149,9 @@ class BenchmarkInfoCMD(CLICommand):
 
         parser.add_argument(
             '--format',
-            choices=['text', 'json', 'markdown'],
+            choices=['text', 'json', 'markdown', 'jsonl'],
             default='text',
-            help='Output format for benchmark info (default: text)',
+            help='Output format (default: text). jsonl exports detailed metadata for explicit benchmark names only.',
         )
 
         parser.add_argument(
@@ -164,6 +165,32 @@ class BenchmarkInfoCMD(CLICommand):
 
     def execute(self):
         """Execute the benchmark-info command."""
+        if self.args.format == 'jsonl':
+            unsupported = [
+                flag
+                for flag in (
+                    'all',
+                    'list',
+                    'tag',
+                    'update',
+                    'compute_stats',
+                    'translate',
+                    'force',
+                    'generate_docs',
+                    'update_index',
+                )
+                if getattr(self.args, flag, None)
+            ]
+            message = None
+            if unsupported:
+                flags = ', '.join('--' + flag.replace('_', '-') for flag in unsupported)
+                message = f'--format jsonl cannot be combined with {flags}'
+            elif not self.args.benchmark:
+                message = '--format jsonl requires explicit benchmark names'
+            if message:
+                print(f'Error: {message}', file=sys.stderr)
+                raise SystemExit(2)
+
         import os
 
         from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
@@ -217,6 +244,9 @@ class BenchmarkInfoCMD(CLICommand):
                 adapter = get_benchmark(name)
                 self._display_info(adapter)
             except Exception as e:
+                if self.args.format == 'jsonl':
+                    print(f'Error processing {name}: {e}', file=sys.stderr)
+                    raise SystemExit(1) from e
                 logger.error(f'Error processing {name}: {e}')
                 if not self.args.all:
                     raise
@@ -237,7 +267,7 @@ class BenchmarkInfoCMD(CLICommand):
                         formatted.append(str(metric_name))
         return formatted
 
-    def _list_benchmarks(self):
+    def _list_benchmarks(self) -> None:
         """List all available benchmarks."""
         from tabulate import tabulate
 
@@ -250,6 +280,7 @@ class BenchmarkInfoCMD(CLICommand):
             filter_tags = {t.lower() for t in self.args.tag}
 
         rows = []
+        records = []
         for name, meta in sorted(BENCHMARK_REGISTRY.items()):
             tags = meta.tags or ['Other']
             # Apply tag filter (case-insensitive)
@@ -261,9 +292,24 @@ class BenchmarkInfoCMD(CLICommand):
             n_metrics = len(meta.metric_list) if meta.metric_list else 0
             n_subsets = len(meta.subset_list) if meta.subset_list else 0
             rows.append([name, meta.pretty_name or name, category, tags_str, n_metrics, n_subsets])
+            records.append(
+                {
+                    'name': name,
+                    'pretty_name': meta.pretty_name or name,
+                    'category': category,
+                    'tags': list(tags),
+                    'metrics': n_metrics,
+                    'subsets': n_subsets,
+                }
+            )
+
+        output_format = getattr(self.args, 'format', 'text')
+        if output_format == 'json':
+            print(json.dumps(records, ensure_ascii=False, indent=2))
+            return
 
         headers = ['Name', 'Pretty Name', 'Category', 'Tags', 'Metrics', 'Subsets']
-        print(tabulate(rows, headers=headers, tablefmt='simple'))
+        print(tabulate(rows, headers=headers, tablefmt='github' if output_format == 'markdown' else 'simple'))
         print(f'\nTotal: {len(rows)} benchmarks')
 
     def _update_benchmark_data(self, benchmark_names: list):
@@ -339,7 +385,7 @@ class BenchmarkInfoCMD(CLICommand):
         meta = adapter._benchmark_meta
         category = get_adapter_category(adapter)
 
-        if self.args.format == 'json':
+        if self.args.format in ('json', 'jsonl'):
             self._display_json(adapter, category)
         elif self.args.format == 'markdown':
             self._display_markdown(adapter)
@@ -419,8 +465,10 @@ class BenchmarkInfoCMD(CLICommand):
         print()
 
     def _display_json(self, adapter: DataAdapter, category: Optional[str] = None) -> None:
-        """Display info in JSON format."""
+        """Display the same metadata payload as indented JSON or one JSONL record."""
         from evalscope.utils.doc_utils import load_benchmark_data
+
+        indent = None if self.args.format == 'jsonl' else 2
 
         # Try to load from persisted data first
         try:
@@ -428,7 +476,7 @@ class BenchmarkInfoCMD(CLICommand):
             entry = data.get(adapter.name, {})
 
             if entry:
-                print(json.dumps(entry, indent=2, ensure_ascii=False))
+                print(json.dumps(entry, indent=indent, ensure_ascii=False))
                 return
         except Exception:
             pass
@@ -455,7 +503,7 @@ class BenchmarkInfoCMD(CLICommand):
             'extra_params': meta.extra_params,
             'sandbox_config': meta.sandbox_config if meta.sandbox_config else None,
         }
-        print(json.dumps(data, indent=2, ensure_ascii=False))
+        print(json.dumps(data, indent=indent, ensure_ascii=False))
 
     def _display_markdown(self, adapter: DataAdapter) -> None:
         """Display info in markdown format."""

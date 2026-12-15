@@ -13,12 +13,17 @@ from evalscope.api.messages import ChatMessage, messages_to_markdown
 from evalscope.api.tool import ToolInfo
 
 _LIMIT_ERROR = 'Limit must be a non-negative integer or a finite float between 0 and 1.'
+_REPEATS_ERROR = 'Repeats must be a positive integer.'
 
 
 def validate_dataset_limit(limit: Optional[Union[int, float]]) -> Optional[Union[int, float]]:
     """Validate a dataset sample count or fraction without changing its value."""
     if limit is None:
         return None
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)):
+        # bool is an int subclass: without this guard, limit=True passes the int
+        # branch below and samples[:True] silently slices to one sample.
+        raise ValueError(_LIMIT_ERROR)
     if isinstance(limit, int):
         if limit < 0:
             raise ValueError(_LIMIT_ERROR)
@@ -28,6 +33,13 @@ def validate_dataset_limit(limit: Optional[Union[int, float]]) -> Optional[Union
             raise ValueError(_LIMIT_ERROR)
         return limit
     raise ValueError(_LIMIT_ERROR)
+
+
+def validate_dataset_repeats(repeats: int) -> int:
+    """Validate a dataset repeat count without changing its value."""
+    if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats < 1:
+        raise ValueError(_REPEATS_ERROR)
+    return repeats
 
 
 def resolve_dataset_limit(limit: Optional[Union[int, float]], dataset_size: int) -> Optional[int]:
@@ -353,11 +365,13 @@ class DatasetDict:
             subset_list (List[str]): List of subset keys to include.
             limit (int | float | None): Optional limit on number of samples per subset.
                 If int, limits to that many samples. If float, limits to that fraction of samples.
+            repeats (int): Positive number of independent copies to create for each selected sample.
 
         Returns:
             DatasetDict: A new DatasetDict containing the provided dataset.
         """
         limit = validate_dataset_limit(limit)
+        repeats = validate_dataset_repeats(repeats)
         data_dict = defaultdict(list)
         dataset_dict = defaultdict(list)
         # init subset keys to prevent order issues
@@ -378,8 +392,7 @@ class DatasetDict:
             if limit is not None:
                 subset_limit = resolve_dataset_limit(limit, len(samples))
                 samples = samples[:subset_limit]
-            # Repeat k times; always deepcopy to avoid mutating the original dataset
-            # (repeats=0 yields empty list; repeats=1 yields one isolated copy per sample)
+            # Copy every generation independently to avoid mutating the original dataset.
             samples = [copy.deepcopy(sample) for sample in samples for _ in range(repeats)]
             cur_dataset = MemoryDataset(samples, name=dataset.name)
             # Reindex the dataset to ensure consistent IDs and group IDs

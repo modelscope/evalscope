@@ -19,75 +19,10 @@ import pytest
 from evalscope.perf import benchmark as benchmark_module
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.benchmark import run_benchmark
+from evalscope.perf.core.strategies import closed_loop
 from evalscope.perf.core.strategies.closed_loop import ClosedLoopStrategy
+from tests.perf.closed_loop_helpers import _make_args, _run, _stream
 from tests.perf.test_async_lifecycle import LocalOpenAIServer
-
-
-def _make_args(**kwargs: Any) -> Arguments:
-    """Build Arguments with scalar (already swept) number/parallel/rate."""
-    number = kwargs.pop('number', 6)
-    parallel = kwargs.pop('parallel', 3)
-    rate = kwargs.pop('rate', -1)
-    args = Arguments(model='test-model', api='openai', number=number, parallel=parallel, rate=rate, **kwargs)
-    args.number = number
-    args.parallel = parallel
-    args.rate = rate
-    return args
-
-
-class _RecordingClient:
-    """Client that records server occupancy at the moment each request starts.
-
-    Each request completes after a distinct number of event-loop ticks so the
-    completion order is deterministic and the warmup requests finish one at a
-    time, mirroring the output-length spread of a real server.
-    """
-
-    def __init__(self) -> None:
-        self.in_flight = 0
-        self.events: List[Dict[str, Any]] = []
-        self._seq = 0
-
-    async def post(self, request: Dict[str, Any]) -> SimpleNamespace:
-        seq = self._seq
-        self._seq += 1
-        self.events.append({
-            'request': request,
-            'occupancy_at_start': self.in_flight,
-            'order': seq,
-        })
-        self.in_flight += 1
-        try:
-            # Strictly increasing service times so completions never coincide,
-            # mirroring the output-length spread of a real server: slots free up
-            # one at a time and each frees exactly one waiting request.
-            for _ in range(2 * (seq + 1)):
-                await asyncio.sleep(0)
-        finally:
-            self.in_flight -= 1
-        return SimpleNamespace(is_warmup=False)
-
-
-def _run(args: Arguments, requests: List[Tuple[dict, bool]]) -> _RecordingClient:
-    """Drive ClosedLoopStrategy over ``requests`` and return the client."""
-    client = _RecordingClient()
-
-    async def generator() -> AsyncIterator[Tuple[dict, bool]]:
-        for item in requests:
-            yield item
-
-    async def main() -> None:
-        queue: asyncio.Queue = asyncio.Queue()
-        strategy = ClosedLoopStrategy(args, None, client, queue, generator())
-        await strategy.run()
-
-    asyncio.run(main())
-    return client
-
-
-def _stream(warmup: int, measured: int) -> List[Tuple[dict, bool]]:
-    return [({'id': i}, i < warmup) for i in range(warmup + measured)]
-
 
 # --- hand-off behaviour ---------------------------------------------------
 
@@ -216,6 +151,92 @@ def test_duration_budget_excludes_warmup_service_time() -> None:
     assert strategy.anchored_at >= client.first_warmup_done_at
 
 
+@pytest.mark.parametrize('rate', [-1, 1.0], ids=['in-flight-wait', 'paced-sleep'])
+@pytest.mark.parametrize('duration', [0.5, None], ids=['deadline', 'unlimited'])
+def test_duration_rechecked_after_dispatch_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    rate: float,
+    duration: Optional[float],
+) -> None:
+    """A dispatch wait must not start an extra request after the timed window."""
+    current_time = 0.0
+    real_sleep = asyncio.sleep
+    request_ids: List[int] = []
+
+    async def sleep(seconds: float) -> None:
+        nonlocal current_time
+        await real_sleep(0)
+        current_time += seconds
+        await real_sleep(0)
+
+    class Client:
+
+        async def post(self, request: Dict[str, int]) -> SimpleNamespace:
+            nonlocal current_time
+            request_ids.append(request['id'])
+            if rate == -1:
+                await real_sleep(0)
+                current_time += 1.0
+            return SimpleNamespace(is_warmup=False)
+
+    async def generator() -> AsyncIterator[Tuple[dict, bool]]:
+        for request_id in range(2):
+            yield {'id': request_id}, False
+
+    async def run() -> None:
+        args = _make_args(number=2, parallel=1, rate=rate, duration=duration, in_flight_task_multiplier=1)
+        queue: asyncio.Queue = asyncio.Queue()
+        strategy = ClosedLoopStrategy(args, None, Client(), queue, generator())
+        await strategy.run()
+        assert queue.qsize() == len(request_ids)
+
+    monkeypatch.setattr(closed_loop.time, 'perf_counter', lambda: current_time)
+    monkeypatch.setattr(closed_loop.asyncio, 'sleep', sleep)
+    monkeypatch.setattr(closed_loop.np.random, 'exponential', lambda *args, **kwargs: closed_loop.np.ones(2))
+
+    asyncio.run(run())
+
+    assert request_ids == ([0] if duration is not None else [0, 1])
+
+
+def test_request_queued_behind_the_semaphore_is_not_sent_after_the_deadline(tmp_path) -> None:
+    """With the default in_flight_task_multiplier=2, the next task is created while the first
+    request is in flight. Once that request outlives --duration, the queued task must not go out."""
+    output_dir = tmp_path / 'deadline'
+    output_dir.mkdir()
+
+    class SlowServer(LocalOpenAIServer):
+
+        async def handle(self, request: Any) -> Any:
+            await asyncio.sleep(0.5)
+            return await super().handle(request)
+
+    async def run() -> int:
+        server = SlowServer()
+        port = await server.start()
+        try:
+            args = _make_args(
+                number=10,
+                parallel=1,
+                duration=0.25,
+                url=f'http://127.0.0.1:{port}/v1/chat/completions',
+                prompt='hello',
+                stream=False,
+                no_test_connection=True,
+                outputs_dir=str(output_dir),
+            )
+            args.outputs_dir = str(output_dir)
+            assert args.in_flight_task_multiplier == 2
+            await run_benchmark(args)
+            return server.request_count
+        finally:
+            await server.close()
+
+    assert asyncio.run(run()) == 1
+    with sqlite3.connect(os.path.join(str(output_dir), 'benchmark_data.db')) as con:
+        assert con.execute('SELECT COUNT(*) FROM result').fetchone()[0] == 1
+
+
 def test_duration_none_dispatches_everything() -> None:
     args = _make_args(number=4, parallel=2)
     client = _run(args, _stream(warmup=2, measured=4))
@@ -258,6 +279,17 @@ def test_warns_when_warmup_smaller_than_parallel(monkeypatch: pytest.MonkeyPatch
     assert len(recorder.warnings) == 1
     assert 'only 3 of the 8 concurrency slots' in recorder.warnings[0]
     assert '5 measured requests' in recorder.warnings[0]
+
+
+@pytest.mark.parametrize(('warmup', 'expect_warning'), [(0, True), (3, False)])
+def test_overlap_warning_matches_measurement_boundary(
+    monkeypatch: pytest.MonkeyPatch, warmup: int, expect_warning: bool
+) -> None:
+    recorder = _capture_handoff_log(
+        monkeypatch,
+        _make_args(number=100, parallel=8, warmup_num=warmup, exclude_warmup_overlap=True),
+    )
+    assert bool(recorder.warnings) == expect_warning
 
 
 def test_no_warning_for_single_concurrency(monkeypatch: pytest.MonkeyPatch) -> None:
