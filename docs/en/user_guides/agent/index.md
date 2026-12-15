@@ -1,15 +1,16 @@
 # Agent Evaluation
 
-EvalScope's **Agent Evaluation** lets either the model itself or an off-the-shelf agent CLI complete an evaluation sample inside a controlled multi-turn tool-use loop. The full interaction is recorded for step-by-step replay in the Web UI.
+You can run a new evaluation or import existing agent traces to review tool calls and score the final answers.
 
-## Two modes
+## Choose an evaluation method
 
-| Mode | When to use | Docs |
-|------|-------------|------|
-| **Native AgentLoop** | Wrap a regular benchmark (GSM8K, AIME, SWE-bench, …) in a tool-use loop to evaluate the **model's own** tool-use ability | [Native AgentLoop Mode](native.md) |
-| **External Agent Bridge** | Evaluate **Claude Code / Codex / OpenCode / Gemini CLI / Hermes / DeepSeek Harness** and similar off-the-shelf agent CLIs; EvalScope forwards the CLI's LLM traffic to your evaluation model | [External Agent Bridge Mode](bridge.md) |
+| Goal | Method |
+|---|---|
+| Test how well a model uses tools on benchmarks such as GSM8K or AIME | [Native AgentLoop](native.md) |
+| Run an agent CLI such as Claude Code, Codex, OpenCode, Gemini CLI, Hermes or DeepSeek Harness and route its model requests to the model under test | [External Agent Bridge](bridge.md) |
+| Review existing OpenTelemetry traces or score past runs with a new rule | [Offline Agent Evaluation](../../advanced_guides/custom_dataset/recorded_agent.md) |
 
-Both modes are configured through `TaskConfig.agent_config`. A single evaluation picks exactly one mode.
+For a new run, use `TaskConfig.agent_config` to select AgentLoop or Agent Bridge. The offline example reads trace files directly and needs no `agent_config`.
 
 ## Trace visualization
 
@@ -19,7 +20,7 @@ After the evaluation, check which tools the model called for each sample and wha
 2. Open the report in the dashboard, choose a dataset and select **Samples**.
 3. Open a sample with a trace and follow its model responses, tool calls and results in the Agent Trace view.
 
-In chronological order the view shows:
+The timeline shows the following details when they are present in the trace.
 
 - **The model's reply at each step** (reasoning, latency, token usage)
 - **Tool calls and their observations** (multiple calls within one step are grouped)
@@ -49,6 +50,7 @@ For mode-specific issues, see each sub-page: [Native AgentLoop FAQ](native.md#fa
 
 native.md
 bridge.md
+../../advanced_guides/custom_dataset/recorded_agent.md
 ```
 
 After evaluation, use [Evaluation diagnostics](../diagnosis.md) to inspect facts, trace findings and example samples.

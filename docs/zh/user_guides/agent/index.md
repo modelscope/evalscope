@@ -1,15 +1,16 @@
 # Agent 评测
 
-EvalScope 提供 **Agent 评测**，允许模型或成品 Agent CLI 在受控的多轮工具调用循环中完成评测任务，并把完整交互过程录制下来，供 Web 界面回放与复盘。
+你可以让 EvalScope 运行评测任务，也可以导入已有的 Agent 轨迹，检查工具调用和最终回答。
 
-## 两种模式
+## 选择评测方式
 
-| 模式 | 适用场景 | 文档 |
-|------|---------|------|
-| **内置 AgentLoop** | 给常规 benchmark(GSM8K、AIME、SWE-bench 等)套上多轮工具调用循环，评测**模型自身**的工具使用能力 | [内置 AgentLoop 模式](native.md) |
-| **外部 Agent Bridge** | 直接评测 **Claude Code / Codex / OpenCode / Gemini CLI / Hermes / DeepSeek Harness** 等成品 Agent CLI，EvalScope 把 CLI 的 LLM 请求转发到你的评测模型 | [外部 Agent Bridge 模式](bridge.md) |
+| 你想做什么 | 使用方式 |
+|---|---|
+| 让模型在 GSM8K、AIME 等基准上调用工具，评测模型自身的工具使用能力 | [内置 AgentLoop](native.md) |
+| 运行 Claude Code、Codex、OpenCode、Gemini CLI、Hermes 或 DeepSeek Harness 等现成的 Agent CLI，把模型请求转发给被测模型 | [外部 Agent Bridge](bridge.md) |
+| 已有 OpenTelemetry 轨迹，想查看历史交互或用新的规则重新评分 | [Agent 离线评测](../../advanced_guides/custom_dataset/recorded_agent.md) |
 
-两种模式都通过 `TaskConfig.agent_config` 配置，一次评测只能选一种。
+运行新任务时，可通过 `TaskConfig.agent_config` 选择 AgentLoop 或 Agent Bridge。导入历史轨迹时，示例脚本直接读取文件，无需配置 `agent_config`。
 
 ## Trace 可视化
 
@@ -19,7 +20,7 @@ EvalScope 提供 **Agent 评测**，允许模型或成品 Agent CLI 在受控的
 2. 在仪表盘打开报告，选择数据集，进入**样本详情**。
 3. 选择带有轨迹的样本，在 Agent Trace 中按步骤查看模型回复、工具调用和返回结果。
 
-视图按时间顺序呈现:
+回放时，仪表盘按时间顺序展示轨迹中已记录的内容。
 
 - 每一步的**模型回复**(含推理过程、延迟与 token 用量)
 - **工具调用与观察结果**(聚合显示同一步内的多次调用)
@@ -49,6 +50,7 @@ Web 仪表盘的整体使用说明(报告对比、样本详情等)请参考 [可
 
 native.md
 bridge.md
+../../advanced_guides/custom_dataset/recorded_agent.md
 ```
 
 评测后可用[评测诊断](../diagnosis.md)批量查看评分事实、过程发现和代表样本。
