@@ -130,3 +130,24 @@ def test_legacy_omnidoc_aggregates_canonical_metrics() -> None:
     primary_matches = [score for score in aggregated if selector.matches(score.identity)]
     assert len(primary_matches) == 1
     assert primary_matches[0].score == pytest.approx(0.8)
+
+
+class _ScoresEmptyTablesOne:
+    """Stands in for the optional lynxteds accelerator, which scores two tables without cells 1.0."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def evaluate(self, pred: str, true: str) -> float:
+        return 1.0
+
+
+@pytest.mark.parametrize('accelerator', ['none', 'stand-in'])
+def test_legacy_teds_raises_on_two_empty_tables_with_or_without_the_accelerator(monkeypatch, accelerator) -> None:
+    """Two tables without cells make the TEDS formula divide by zero; the accelerator must not change that."""
+    from evalscope.benchmarks.omnidoc_bench.legacy import metrics
+
+    monkeypatch.setattr(metrics, '_FastTEDS', None if accelerator == 'none' else _ScoresEmptyTablesOne)
+    empty = '<html><body><table></table></body></html>'
+    with pytest.raises(ZeroDivisionError):
+        metrics.TEDS(structure_only=True).evaluate(empty, empty)
