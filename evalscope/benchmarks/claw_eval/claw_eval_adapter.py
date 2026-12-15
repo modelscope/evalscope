@@ -38,6 +38,12 @@ logger = get_logger()
 _DEFAULT_SPLITS = ['general', 'multimodal', 'multi_turn']
 
 _EXTRA_PARAMS = {
+    'environment_type': {
+        'type': 'str',
+        'description': 'Execution environment managed by Claw-Eval. Only Docker is supported.',
+        'value': 'docker',
+        'choices': ['docker'],
+    },
     'task_ids': {
         'type': 'list',
         'description': 'Optional exact Claw-Eval task ids to run after split filtering.',

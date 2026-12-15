@@ -88,7 +88,7 @@ The `--generation-config` parameter supports the following options (comma-separa
 | `--datasets` | `list[str]` | Dataset name list, space-separated<br>Refer to [Dataset List](./supported_dataset/llm.md) | - |
 | `--dataset-dir` | `str` | Dataset download path | `~/.cache/modelscope/datasets` |
 | `--dataset-hub` | `str` | Dataset source | `modelscope`<br>(Options: `huggingface`) |
-| `--limit` | `int`/`float` | Maximum samples to evaluate per dataset<br>• int: First N samples<br>• float: First N% of samples<br>Example: `100` or `0.1` | `None` (evaluate all) |
+| `--limit` | `int`/`float` | Limits each subset before `--repeats`. The integer `5` selects up to five samples per subset. The fraction `0.1` selects 10% of each subset, rounded down. `1` selects one sample per subset and `1.0` selects all samples. | `None` (evaluate all) |
 | `--repeats` | `int` | Number of times to repeat inference on the same sample | `1` |
 | `--dataset-args` | `str` | Dataset configuration parameters (JSON string), see table below | `{}` |
 
@@ -251,18 +251,22 @@ For full usage including local and remote manager examples, see [Sandbox Environ
 
 ## Agent Parameters
 
-`--agent-config` / `agent_config` enables [Agent Evaluation](../user_guides/agent/index.md): once set, all benchmarks based on `DefaultDataAdapter` switch to [native AgentLoop](../user_guides/agent/native.md) inference, or delegate to a third-party CLI such as Claude Code / Codex via the [external Agent Bridge](../user_guides/agent/bridge.md). `AgentLoopAdapter` subclasses (such as `swe_bench_*_agentic`) keep their benchmark defaults but accept supported explicit overrides such as strategy, step limit, and tools.
+Choose the [native AgentLoop](../user_guides/agent/native.md) or the [external Agent Bridge](../user_guides/agent/bridge.md) with `--agent-config` on the command line or `TaskConfig.agent_config` in Python. For example, use native mode to add tools to GSM8K or external mode to evaluate a CLI such as Codex.
+
+Benchmarks such as SWE-bench Agentic provide their own tools and let you change `strategy` and `max_steps`. In native mode, `tools` adds tools. When names match, the benchmark’s tool takes precedence.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `--agent-config` | `dict \| NativeAgentConfig` | Global Agent configuration (see below) | `None` (Agent mode disabled) |
+| `--agent-config` | JSON | `mode` defaults to `native`. For `external`, also specify `framework`. | `None` (use benchmark defaults) |
 
 ### agent-config Options
+
+The table lists common fields for native mode. In Python, pass a dictionary, `NativeAgentConfig` or `ExternalAgentConfig`.
 
 | Field | Type | Description | Default |
 |-------|------|-------------|---------|
 | `strategy` | `str` | Strategy name: `function_calling` / `react` / `swe_bench_toolcall` / `swe_bench_backticks` | `function_calling` |
-| `tools` | `list[str]` | Tool whitelist: `bash` / `python_exec` (`submit` is auto-injected by the strategy) | `[]` |
+| `tools` | `list[str]` | Tools to add, such as `bash` or `python_exec`. The strategy supplies `submit`. | `[]` |
 | `environment` | `str \| None` | Agent command environment, such as `local` or `docker` | `None` |
 | `environment_extra` | `dict` | Agent environment constructor options; Docker images belong in `sandbox_config.image` | `{}` |
 | `max_steps` | `int` | Hard upper bound of loop iterations | `10` |

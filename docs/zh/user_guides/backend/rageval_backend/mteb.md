@@ -19,7 +19,7 @@
 ## 环境准备
 
 ```bash
-pip install evalscope[rag] -U
+pip install -U 'evalscope[rag]'
 ```
 
 ## 场景一：评测本地 Embedding 模型（Quick Start）
@@ -45,7 +45,6 @@ task_cfg = {
         ],
         "eval": {
             "task_names": ["TNews", "CLSClusteringS2S", "T2Reranking", "T2Retrieval", "ATEC"],
-            "verbosity": 2,
             "overwrite_results": True,
             "top_k": 10,
             "limits": 500,
@@ -58,7 +57,7 @@ run_task(task_cfg=task_cfg)
 
 ### 结果解读
 
-评测完成后，结果保存在 `outputs/<model_name>/<revision>/<task_name>.json`，核心字段示例：
+评测完成后，结果保存在 `outputs/<时间戳>/<model_name>/<revision>/<task_name>.json`，核心字段示例：
 
 ```json
 {
@@ -87,7 +86,7 @@ run_task(task_cfg=task_cfg)
 | `model_kwargs` | `dict` | `{}` | 模型加载参数，如 `{"torch_dtype": "auto"}` |
 | `encode_kwargs` | `dict` | `{"batch_size": 32}` | 编码参数 |
 | `task_names` | `List[str]` | `None` | 要评测的任务列表 |
-| `limits` | `Optional[int]` | `None` | 限制样本数量（调试时建议设置） |
+| `limits` | `Optional[int]` | `None` | ModelScope 数据源的调试选项。检索任务可同时缩减查询和候选文档。不能用作 API 调用次数上限。 |
 
 ## 场景二：评测 API 模型（DashScope/OpenAI 等）
 
@@ -98,6 +97,8 @@ run_task(task_cfg=task_cfg)
 确保模型服务已部署并可访问，获取 API 地址和密钥。
 
 ### 配置与运行
+
+先设置 `DASHSCOPE_API_KEY`。本例使用 ModelScope 数据源，`limits=30` 用于试跑。检索时缩小候选文档集会改变任务难度，分数不宜与全量结果比较。切换到 Hugging Face 数据源后，`limits` 不生效，可能向服务发送全量数据。
 
 ```python
 import os
@@ -112,7 +113,7 @@ task_cfg = TaskConfig(
             {
                 'model_name': 'text-embedding-v3',
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                'api_key': os.environ.get('DASHSCOPE_API_KEY', 'EMPTY'),
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'dimensions': 1024,
                 'encode_kwargs': {
                     'batch_size': 10,
@@ -121,7 +122,6 @@ task_cfg = TaskConfig(
         ],
         'eval': {
             'task_names': ['T2Retrieval'],
-            'verbosity': 2,
             'overwrite_results': True,
             'limits': 30,
         },
@@ -198,7 +198,6 @@ task_cfg = {
         ],
         "eval": {
             "task_names": ["T2Retrieval"],
-            "verbosity": 2,
             "overwrite_results": True,
             "top_k": 5,
             "limits": 100,
@@ -213,7 +212,7 @@ run_task(task_cfg=task_cfg)
 
 两阶段评测分别输出阶段一（检索）和阶段二（重排）的结果：
 
-**阶段一**（`outputs/stage1/<embedding_model>/...`）：
+**阶段一**（`outputs/<时间戳>/stage1/<embedding_model>/...`）：
 ```json
 {
   "task_name": "T2Retrieval",
@@ -221,7 +220,7 @@ run_task(task_cfg=task_cfg)
 }
 ```
 
-**阶段二**（`outputs/stage2/<reranker_model>/...`）：
+**阶段二**（`outputs/<时间戳>/stage2/<reranker_model>/...`）：
 ```json
 {
   "task_name": "T2Retrieval",
@@ -269,8 +268,7 @@ task_cfg = {
             }
         ],
         "eval": {
-            "custom_tasks": ["path/to/your/custom_dataset"],
-            "verbosity": 2,
+            "custom_tasks": [{"data_path": "path/to/your/custom_dataset"}],
             "overwrite_results": True,
         },
     },
@@ -363,8 +361,8 @@ run_task(task_cfg=task_cfg)
 | `custom_tasks` | `Optional[List]` | `None` | 自定义任务配置列表，参见[场景四](#场景四自定义数据集评测) |
 | `top_k` | `int` | `10` | 检索任务选取前 K 个结果 |
 | `overwrite_results` | `bool` | `True` | 是否覆盖已有结果 |
-| `limits` | `Optional[int]` | `None` | 限制样本数量；检索任务同时限制 queries 和 corpus（仅保留被 qrels 引用的文档） |
-| `output_folder` | `str` | `"outputs"` | 结果输出目录 |
+| `limits` | `Optional[int]` | `None` | ModelScope 数据源的调试选项。检索任务可同时缩减查询和候选文档。不能用作 API 调用次数上限。 |
+| `output_folder` | `str` | `"outputs"` | 使用 `run_task` 时由顶层 `work_dir` 和运行时间决定。 |
 | `hub` | `str` | `"modelscope"` | 数据集来源，可选 `modelscope` 或 `huggingface` |
 
 ### 外层配置
@@ -384,8 +382,8 @@ run_task(task_cfg=task_cfg)
 **数据集下载失败**
 
 - 默认从 ModelScope 下载，确保网络可达 `modelscope.cn`
-- 可设置 `hub: "huggingface"` 切换到 HuggingFace 源
-- 本地已有数据集时，可通过 `model_name_or_path` 指定本地路径
+- 切换为 `eval.hub: "huggingface"` 会绕过 EvalScope 的 `limits` 限制。使用收费 API 时先核对完整数据规模。
+- 本地检索数据用 `eval.custom_tasks` 中的 `data_path` 指定，`model_name_or_path` 用于模型。
 
 **结果指标含义**
 

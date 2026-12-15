@@ -6,16 +6,14 @@
 
 ## Getting Started Guide
 
-To help users get started quickly, we recommend the following process:
+New to EvalScope? [Install EvalScope](get_started/installation.md), follow the [quick start](get_started/basic_usage.md) to evaluate five GSM8K math problems, then [open the dashboard](get_started/visualization.md) to inspect each answer and score.
 
-- For users who want to use EvalScope, we recommend reading the [Quick Start](get_started/introduction.md) section first to set up the environment and launch a mini experiment to familiarize yourself with the process.
-- For basic usage, we suggest users read the Tutorial section, including [How to Use Arena Mode for Evaluation](user_guides/arena.md), [How to Use Other Evaluation Backends](user_guides/backend/index.md), and [How to Use Model Service Stress Testing Tool](user_guides/stress_test/index.md).
-- If you want to customize more modules, such as adding datasets and models, we provide [Advanced Tutorials](advanced_guides/custom_dataset/index.md).
-- In addition, we provide [Third-party Tools](third_party/toolbench.md) to help users quickly evaluate models, such as using ToolBench for evaluation.
-- Finally, we provide [Best Practices](best_practice/swift_integration.md) to help users conduct evaluations, such as how to use Swift for evaluation.
+Read the [introduction](get_started/introduction.md) for an overview or choose a task below.
 
-We always welcome users' PRs and Issues to improve EvalScope.
-
+- **Compare models** with [Arena](user_guides/arena.md) on the same questions or choose [another evaluation backend](user_guides/backend/index.md).
+- **Test a model service** with a [load test](user_guides/stress_test/index.md) to measure latency and throughput at different concurrency levels.
+- **Use your own data or model** by preparing a [custom dataset](advanced_guides/custom_dataset/index.md) or [connecting a custom model](advanced_guides/custom_model.md).
+- **Use other tools** such as [ToolBench](third_party/toolbench.md) from the [third-party directory](third_party/index.md), or explore [best practices](best_practice/index.md) such as [Swift integration](best_practice/swift_integration.md).
 
 :::{toctree}
 :hidden:

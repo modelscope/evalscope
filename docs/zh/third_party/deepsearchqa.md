@@ -107,14 +107,14 @@ evalscope eval \
 
 ## 评分
 
-主指标是 `f1`，同时报告 `precision` 和 `recall`。EvalScope 还会按照官方 starter 逻辑输出评测流程健康度指标：
+先看主指标 `f1` 和参与评分的题数。若 `recall` 低，模型可能漏掉了部分标准答案。若 `precision` 低，模型可能给出了多余答案。打开 `outputs/<时间戳>/reviews/` 下的逐题记录，可以查看裁判判定命中的标准答案和多余答案。
 
-- `empty_model_response`
-- `empty_auto_rater_response`
-- `invalid_auto_rater_response`
+以下两项比率都以全部样本为分母：
 
-空模型回答、空 judge 回复和非法 judge 回复不会进入有效样本 mean precision/recall/F1 的分母，而是单独以 rate 报告。
-每条样本的 review 仍会保留 judge 细节，包括哪些标准答案被命中，以及检测到了哪些额外答案。
+- `empty_model_response` 表示模型未给出答案的比例。
+- `judge_parse_failure` 表示模型给出了答案，但裁判未能给出有效判定的比例，包括裁判回复为空或格式错误的情况。
+
+这两类样本都不参与 `precision`、`recall` 和 `f1` 的均值计算。例如，上面的 10 道题中，若 1 道没有模型回答，另 1 道没有有效判定，两项比率各为 10%，三个均值均按剩余 8 道题计算。
 
 ## 注意事项
 

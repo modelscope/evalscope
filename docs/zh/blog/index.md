@@ -15,7 +15,7 @@ RAG/multimodal_RAG.md
 :link: multimodal_rag
 :link-type: ref
 
-以最佳实践的方式介绍了多模态RAG整体流程和评测方式。
+用植物图册中的五道题理解图文检索和生成评分，并试评一条自己的图文记录。
 :::
 
 :::{card} OpenAI o1模型评测概述

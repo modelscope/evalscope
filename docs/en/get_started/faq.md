@@ -3,7 +3,7 @@
 This section compiles common issues and solutions encountered when using EvalScope.
 
 ```{important}
-We recommend updating to the latest `main` branch code when encountering issues. Many problems may have already been fixed in the latest version.
+Run `evalscope --version` and record the command, dataset and failing step. Reproduce the issue on the same version. Remove keys and sensitive inputs before sharing logs.
 ```
 
 ## Quick Navigation
@@ -37,7 +37,7 @@ We recommend updating to the latest `main` branch code when encountering issues.
 
 **Q: How to handle the `trust_remote_code=True` warning during evaluation?**
 
-**A:** This is an informational warning that doesn't affect the evaluation process. EvalScope framework has `trust_remote_code=True` set by default, so you can use it safely.
+**A:** This option allows Python code supplied by a model or dataset repository to run. Check the logs for the repository being loaded. The local ModelScope loader enables it for the model and tokenizer. Dataset behavior depends on the loader and library version. If you cannot verify the source and revision, stop loading and use a reviewed local copy.
 
 **Q: Error in Notebook environment: `RuntimeError: Cannot run the event loop while another loop is running`?**
 
@@ -102,7 +102,7 @@ task_config = TaskConfig(
 
 **Q: Error with `stream` parameter: `unrecognized arguments: --stream True`?**
 
-**A:** `--stream` is a switch parameter, use it directly without appending `True`. Correct usage: `--stream`.
+**A:** For `evalscope eval`, use `--generation-config '{"stream": true}'`. The deprecated `--stream` flag does not accept `True`. For load tests, `evalscope perf` enables streaming by default.
 
 ### Result Anomalies & Troubleshooting
 
@@ -155,7 +155,7 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 
 **Q: `Connection error` when evaluating `alpaca_eval`?**
 
-**A:** `alpaca_eval` requires a Judge Model for scoring. It uses OpenAI API by default, and connection will fail if related keys are not configured. Specify one through `--judge`.
+**A:** `alpaca_eval` needs a judge. If the error mentions missing `judge.models`, follow the [judge configuration guide](parameters.md#judge-parameters) to set the judge model ID, API URL and key in `--judge`. If requests have already started, check the logs to identify which model failed. Verify the URL, connectivity and credentials for that service. The judge and the model under test can use different endpoints.
 
 **Q: How to continue from checkpoint after evaluation interruption?**
 
@@ -264,7 +264,7 @@ You can also use `--data-source` to specify the data source (defaults to `models
 
 **Q: Why is TTFT (Time To First Token) the same as Latency (Total Latency)?**
 
-**A:** To accurately measure TTFT, you must add the `--stream` parameter in the stress test command to enable streaming output. Otherwise, TTFT will equal the total latency when receiving complete responses.
+**A:** `evalscope perf` enables streaming by default. Check for `--no-stream` and confirm that the server and any proxy forward chunks as they arrive. If the entire answer arrives at once, the client cannot measure the first token separately.
 
 **Q: TTFT metric is too high during stress testing, far exceeding single request response time?**
 

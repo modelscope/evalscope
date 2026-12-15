@@ -38,6 +38,10 @@ The Python entry points `evalscope.analysis.diagnose_run()` and `diagnose_benchm
 
 ## Reading the results
 
+In this simulated travel task, open **Invalid arguments** and expand the first step. The tool returned `destination required`. The request includes the origin but omits the destination.
+
+![The search_trains call is missing the destination argument](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-en.webp)
+
 Open **Diagnosis** in the Web report to generate or update basic analysis on saved results. To run model analysis for the current dataset, configure an OpenAI-compatible endpoint and model, choose the sample scope and limit, and start it explicitly. The form shows the maximum number of model requests and lets you omit intermediate steps and tool output. Web analysis supports up to 50 samples per request; use the CLI or Python for other configurations.
 
 The Web reuses the saved basic-analysis settings, including score thresholds, for both levels. When the basic settings change, the report shows the updated facts until model analysis uses the same settings. For older artifacts whose settings cannot be recovered, run `evalscope analyze` once with the original configuration.

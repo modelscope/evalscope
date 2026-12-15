@@ -13,6 +13,7 @@ interface ConfirmDialogProps {
   cancelLabel: string
   danger?: boolean
   busy?: boolean
+  confirmDisabled?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -27,6 +28,7 @@ export default function ConfirmDialog({
   cancelLabel,
   danger = false,
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -121,7 +123,7 @@ export default function ConfirmDialog({
           <Button
             variant="primary"
             size="sm"
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             onClick={onConfirm}
             className={
               danger

@@ -1,11 +1,11 @@
 <p align="center">
     <br>
-    <img src="docs/en/_static/images/evalscope_logo.png"/>
+    <img src="docs/en/_static/images/evalscope_logo.png" alt="EvalScope"/>
     <br>
-<p>
+</p>
 
 <p align="center">
-  <a href="README_zh.md">中文</a> &nbsp ｜ &nbsp English &nbsp
+  <a href="README_zh.md">中文</a> &nbsp; ｜ &nbsp; English &nbsp;
 </p>
 
 <p align="center">
@@ -16,71 +16,80 @@
 <a href="https://github.com/modelscope/evalscope"><img alt="GitHub stars" src="https://img.shields.io/github/stars/modelscope/evalscope?style=flat&logo=github"></a>
 <a href='https://evalscope.readthedocs.io/en/latest/?badge=latest'><img src='https://readthedocs.org/projects/evalscope/badge/?version=latest' alt='Documentation Status' /></a>
 <a href="https://modelscope.github.io/evalscope/"><img alt="EvalScope Website" src="https://img.shields.io/badge/Website-EvalScope-1D5EFF?style=flat&logo=googlechrome&logoColor=white"></a>
-<p>
+</p>
 
 <p align="center">
-<a href="https://evalscope.readthedocs.io/zh-cn/latest/"> 📖  中文文档</a> &nbsp ｜ &nbsp <a href="https://evalscope.readthedocs.io/en/latest/"> 📖  English Documentation</a> &nbsp ｜ &nbsp <a href="https://modelscope.github.io/evalscope/"> 🌐  Product Website</a>
-<p>
+<a href="https://evalscope.readthedocs.io/zh-cn/latest/"> 📖  中文文档</a> &nbsp; ｜ &nbsp; <a href="https://evalscope.readthedocs.io/en/latest/"> 📖  English Documentation</a> &nbsp; ｜ &nbsp; <a href="https://modelscope.github.io/evalscope/"> 🌐  Product Website</a>
+</p>
 
 
 > ⭐ If you like this project, please click the "Star" button in the upper right corner to support us. Your support is our motivation to move forward!
 
 ## 📝 Introduction
 
-EvalScope is a one-stop LLM evaluation framework built by the [ModelScope Community](https://modelscope.cn/). Just one command to start — it supports model capability evaluation, inference performance stress testing, and result visualization.
+**EvalScope** is an open-source framework from [ModelScope](https://modelscope.cn/) for evaluating language and multimodal models, agents, embedding models, rerankers and image generators.
 
-```bash
-pip install evalscope
-evalscope eval --model your-model-name --api-url $OPENAI_API_BASE_URL --api-key $OPENAI_API_KEY --eval-type openai_api --datasets gsm8k --limit 5
-```
+Compare models on public benchmarks or your own data, inspect which answers changed after training, and measure serving latency and throughput under load. The web dashboard shows individual responses, scores and agent tool calls.
+
+[Quick start](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html) · [Benchmarks](https://evalscope.readthedocs.io/en/latest/get_started/supported_dataset/index.html) · [Custom datasets](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/index.html) · [Load testing](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/index.html) · [Agent evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/agent/index.html)
 
 ## ✨ Key Features
 
-- **📚 Comprehensive Evaluation Benchmarks**: Built-in multiple industry-recognized evaluation benchmarks including MMLU, C-Eval, GSM8K, and more.
-- **🧩 Multi-modal and Multi-domain Support**: Supports evaluation of various model types including Large Language Models (LLM), Vision Language Models (VLM), Embedding, Reranker, AIGC, and more.
-- **🧭 System One Evaluation**: Evaluate text Choice decision models via `--eval-type systemone_api`, with task instructions, few-shot examples and structured probabilities/confidence. See the [usage guide](https://evalscope.readthedocs.io/en/latest/user_guides/systemone.html).
-- **🚀 Multi-backend Integration**: Seamlessly integrates multiple evaluation backends including OpenCompass, VLMEvalKit, RAGEval to meet different evaluation needs.
-- **🤖 Agent Evaluation Mode**: Drives benchmarks (e.g. GSM8K, AIME, SWE-bench Agentic) inside a controlled multi-turn AgentLoop with pluggable strategies and tools, plus Docker or [E2B remote sandboxes](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b); full per-sample Agent Trace is recorded and visualizable.
-- **🏢 Business Agent Evaluation**: Run externally generated eval sets for a local business Agent against its HTTP chat API, and inspect rubric evidence and end-state checks in the per-sample review evidence. See the [usage guide](https://evalscope.readthedocs.io/en/latest/user_guides/project_eval.html).
-- **⚡ Inference Performance Testing**: Provides powerful model service stress testing tools, supporting multiple performance metrics such as TTFT, TPOT.
-- **📊 Interactive Reports**: Provides a Web Dashboard for multi-dimensional model comparison, report overview and detailed inspection.
-- **⚔️ Arena Mode**: Supports multi-model battles (Pairwise Battle), intuitively ranking and evaluating models.
-- **🔧 Highly Extensible**: Developers can easily add custom datasets, models and evaluation metrics.
+- **📚 Benchmarks** cover knowledge, reasoning, coding and multimodal understanding with MMLU, GPQA, AIME, HumanEval, MMMU and more.
+- **🧩 Model access** supports local checkpoints and OpenAI-compatible services, as well as embedding, reranker and CLIP models for retrieval and image-text matching.
+- **🤖 Agent evaluation** lets you give a model tools or evaluate agents such as Claude Code and Codex. Run code in Docker or [E2B sandboxes](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b) and replay tool calls and results.
+- **🏢 Business agent evaluation** runs an externally generated eval set against a business Agent's HTTP chat API and scores from the end-state checks its harness returns. See the [usage guide](https://evalscope.readthedocs.io/en/latest/user_guides/project_eval.html).
+- **📝 Custom evaluations** let you supply your own data, prompts, answer extraction rules and metrics. Use a judge model to assess open-ended answers.
+- **⚡ Load testing** measures latency and throughput for multi-turn conversations or replayed traffic and finds concurrency levels that meet your service targets.
+- **📊 Result analysis** lets you compare scores and inspect failed samples alongside the original responses, reference answers and scoring records.
+- **⚔️ Arena** compares each candidate’s answer with a baseline on the same question and reports win rates and Elo rankings.
+- **🔧 Extensions and integrations** support custom models, benchmarks and metrics, as well as OpenCompass, VLMEvalKit and RAGEval backends.
 
 ## 📊 Visualization Preview
 
-EvalScope provides an interactive Web Dashboard for multi-dimensional model comparison and in-depth analysis.
+The screenshots use simulated data. Click any image to enlarge it.
 
 <table>
   <tr>
-    <td style="text-align: center;">
-      <img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/dashboard_overview.png" alt="Dashboard" style="width: 100%;" />
-      <p>Dashboard Overview</p>
+    <td align="center" width="50%">
+      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-en.webp" alt="Compare three models across six benchmarks" width="100%"></a>
+      <br>Compare three models across six benchmarks
     </td>
-    <td style="text-align: center;">
-      <img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/compare_score_tab.png" alt="Model Compare" style="width: 100%;" />
-      <p>Model Comparison</p>
+    <td align="center" width="50%">
+      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-en.webp" alt="Track ARC accuracy over 16 runs" width="100%"></a>
+      <br>Track ARC accuracy over 16 runs
     </td>
   </tr>
   <tr>
-    <td style="text-align: center;">
-      <img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/report_overview_tab.png" alt="Report Overview" style="width: 100%;" />
-      <p>Report Overview</p>
+    <td align="center" width="50%">
+      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-en.webp" alt="Find a missing tool argument in a failed sample" width="100%"></a>
+      <br>Find a missing tool argument in a failed sample
     </td>
-    <td style="text-align: center;">
-      <img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/report_predictions_tab.png" alt="Report Predictions" style="width: 90%;" />
-      <p>Prediction Details</p>
+    <td align="center" width="50%">
+      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp" alt="Inspect tool calls, results and the final answer" width="100%"></a>
+      <br>Inspect tool calls, results and the final answer
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp" alt="Compare request latency and time to first token at different concurrency levels" width="100%"></a>
+      <br>Compare request latency and time to first token at different concurrency levels
     </td>
   </tr>
 </table>
 
-For details, please refer to [📖 Visualizing Evaluation Results](https://evalscope.readthedocs.io/en/latest/get_started/visualization.html).
+Follow the [dashboard guide](https://evalscope.readthedocs.io/en/latest/get_started/visualization.html) to load the [sample reports](examples/viz). Select IFEval to compare how `qwen-plus` and `qwen3-max` responded to the same instruction without calling either model. To inspect tool calls, run the [agent trace example](examples/agent/otel_trace_import.py).
 
 ## 🎉 What's New
 
-- 🔥 **[2026.11.27]** Added **BBEH**, **HLE-Diamond**, **Global-MMLU** and other benchmarks; enhanced evaluation diagnostics and performance-run comparisons; fixed scoring, data loading and model compatibility.
+- 🔥 **[2026.11.28]** [v1.15.1](https://github.com/modelscope/evalscope/releases/tag/v1.15.1) Added BBEH, HLE-Diamond and Global-MMLU, and improved evaluation diagnostics and performance comparisons.
 - 🔥 **[2026.11.12]** Added **E2B remote sandboxes** with support for official E2B and Aliyun Agent Sandbox. Run benchmarks such as SWE-bench Agentic, HumanEval and LiveCodeBench in the cloud without local Docker. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
-- 🔥 **[2026.10.09]** Added **System One Choice evaluation** and **ANLI**, **BoolQ**, **BANKING77**, **ContractNLI**, **RewardBench v1** benchmarks. All five default to ModelScope and also support standard LLM evaluation. See [System One Evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/systemone.html).
+- 🔥 **[2026.10.09]** Added [System One evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/systemone.html) and support for ANLI, BoolQ, BANKING77, ContractNLI and RewardBench v1.
+
+[View all releases](https://github.com/modelscope/evalscope/releases)
+
+<details><summary>More historical updates</summary>
+
 - 🔥 **[2026.08.24] v1.11.0** Introduced published evaluation versions for reproducible benchmark results; improved report semantics and incomplete-run handling; strengthened multimodal media loading and task-config validation.
 - 🔥 **[2026.08.13]** Improved evaluation reports with unified metric semantics and more reliable Agent Trace step grouping and tool-call/result linking.
 - 🔥 **[2026.08.10]** Added **AutomationBench**, **JobBench**, **MiniWoB**, **OmniDocBench-v1.6**, **PerceptionBench**, **ScreenSpot-Pro**, **PLawBench**, **PMC-VQA**, **HiPhO**, **LogicVista**, and **CC-OCR-V2** benchmarks.
@@ -94,8 +103,6 @@ For details, please refer to [📖 Visualizing Evaluation Results](https://evals
 - 🔥 **[2026.05.26]** Added the [GAIA](https://evalscope.readthedocs.io/en/latest/third_party/gaia.html) agent benchmark (multi-turn ReAct + `bash` in a Docker sandbox, official rule-based scorer) and generic [MCP server](https://evalscope.readthedocs.io/en/latest/user_guides/agent/native.html#mcp-server-tools) support — any `NativeAgentConfig`-driven benchmark can now plug in stdio / HTTP / SSE MCP servers (`fetch`, web search, GitHub, ...) without per-benchmark wiring.
 - 🔥 **[2026.05.22]** Introduced the **External Agent Bridge** mode: evaluate off-the-shelf agent CLIs such as Anthropic's [Claude Code](https://github.com/anthropics/claude-code) and OpenAI's [Codex](https://github.com/openai/codex) directly through EvalScope. The bridge transparently forwards each CLI's LLM traffic (Anthropic Messages / OpenAI Chat / OpenAI Responses, including SSE streaming) to your evaluation model, while recording the full trajectory as an `agent_trace`. Bring-your-own-runner via `@register_runner`. See the [External Agent Bridge guide](https://evalscope.readthedocs.io/en/latest/user_guides/agent/bridge.html).
 - 🔥 **[2026.05.19]** Added support for [SWE-bench_Pro](https://evalscope.readthedocs.io/en/latest/third_party/swe_bench_pro.html) and [τ³-bench](https://evalscope.readthedocs.io/en/latest/third_party/tau3_bench.html): SWE-bench_Pro is a more challenging multilingual long-horizon software-engineering benchmark from Scale AI (recommended over the original SWE-bench for less data contamination and broader language coverage; per-instance Docker images are pulled directly from DockerHub, no local image build required); τ³-bench is the v1.0.0 release of the tau-bench family, extending τ²-bench with a new `banking_knowledge` retrieval domain (RAG), 75+ task fixes across existing domains, and pluggable retrieval pipelines (BM25 / embeddings / rerankers / sandbox shell).
-
-<details><summary>More historical updates</summary>
 
 - 🔥 **[2026.05.15]** Introduced **Agent Evaluation Mode**: any benchmark based on `DefaultDataAdapter` (GSM8K, AIME, IFEval, etc.) can now be driven through a multi-turn AgentLoop with pluggable strategies (`function_calling` / `react` / `swe_bench_*`), tools (`bash` / `python_exec` / `submit`) and `local` / `docker` environments. Per-sample `agent_trace` is recorded and rendered step-by-step in the dashboard's Predictions tab. See the [Agent Evaluation guide](https://evalscope.readthedocs.io/en/latest/user_guides/agent/native.html) for details.
 - 🔥 **[2026.05.08]** Partnered with [LightSeek](https://lightseek.org/) to launch [TokenSpeed](https://lightseek.org/blog/lightseek-tokenspeed.html), a speed-of-light LLM inference engine for agentic workloads. EvalScope provides the SWE-smith benchmarking pipeline — using real coding-agent traces to measure per-GPU throughput (TPM) and per-user latency (TPS) — serving as the official benchmark tool for TokenSpeed performance evaluation. Refer to the [SWE-smith usage guide](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/multi_turn.html#swe-smith) to get started.
@@ -128,7 +135,7 @@ For details, please refer to [📖 Visualizing Evaluation Results](https://evals
 - 🔥 **[2025.09.19]** Added support for multimodal image-text evaluation benchmarks including RealWorldQA, AI2D, MMStar, MMBench, and OmniBench, as well as pure text evaluation benchmarks such as Multi-IF, HealthBench, and AMC.
 - 🔥 **[2025.09.05]** Added support for vision-language multimodal model evaluation tasks, such as MathVista and MMMU.
 - 🔥 **[2025.09.04]** Added support for image editing task evaluation, including the [GEdit-Bench](https://modelscope.cn/datasets/stepfun-ai/GEdit-Bench) benchmark.
-- 🔥 **[2025.08.22]** Version 1.0 Refactoring. Break changes, please [refer to](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html#switching-to-version-v1-0).
+- 🔥 **[2025.08.22]** See the breaking changes in [the v1.0.0 release notes](https://github.com/modelscope/evalscope/releases/tag/v1.0.0).
 - 🔥 **[2025.07.18]** The model stress testing now supports randomly generating image-text data for multimodal model evaluation.
 - 🔥 **[2025.07.16]** Support for [τ-bench](https://github.com/sierra-research/tau-bench) has been added.
 - 🔥 **[2025.07.14]** Support for "Humanity's Last Exam" ([Humanity's-Last-Exam](https://modelscope.cn/datasets/cais/hle)).
@@ -178,175 +185,172 @@ For details, please refer to [📖 Visualizing Evaluation Results](https://evals
 
 ### Installation
 
-Requires **Python >= 3.11**.
+Use Python 3.11 or later.
 
-```shell
+```bash
 pip install evalscope
 ```
 
-> For detailed installation instructions (source install, extra dependencies, etc.), please refer to the [📖 Installation Guide](https://evalscope.readthedocs.io/en/latest/get_started/installation.html).
+See the [installation guide](https://evalscope.readthedocs.io/en/latest/get_started/installation.html) for source builds and optional dependencies.
 
-### Method 1. Evaluate an Online Model API (Recommended for beginners, no GPU required)
+Choose one of the three options below. Each evaluates GSM8K and ARC and downloads the datasets on the first run.
 
-Supports any OpenAI API-compatible model service. Just set `$OPENAI_API_BASE_URL` and `$OPENAI_API_KEY` and you are ready to go:
+### Method 1. Evaluate an online model API
+
+With an OpenAI-compatible service, you do not need a local GPU. This example uses DashScope. Set `DASHSCOPE_API_KEY` to your key first. For another provider, change the model ID, API base URL and key. Your provider may charge for requests.
+
+```bash
+export MODEL_NAME='qwen3.8-flash'
+export OPENAI_API_BASE_URL='https://dashscope.aliyuncs.com/compatible-mode/v1'
+export OPENAI_API_KEY="$DASHSCOPE_API_KEY"
+
+evalscope eval \
+  --model "$MODEL_NAME" \
+  --api-url "$OPENAI_API_BASE_URL" \
+  --api-key "$OPENAI_API_KEY" \
+  --eval-type openai_api \
+  --datasets gsm8k arc \
+  --limit 5
+```
+
+### Method 2. Evaluate a local model
+
+Install PyTorch and Accelerate for your hardware first. The first run downloads the model weights from ModelScope. You can also set `--model` to a local directory.
 
 ```bash
 evalscope eval \
- --model your-model-name \
- --api-url $OPENAI_API_BASE_URL \
- --api-key $OPENAI_API_KEY \
- --eval-type openai_api \
- --datasets gsm8k arc \
- --limit 5
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --datasets gsm8k arc \
+  --limit 5
 ```
 
-### Method 2. Evaluate a Local Model
+### Method 3. Use Python
 
-Evaluate a local model (auto-downloaded from ModelScope):
-
-```bash
-evalscope eval \
- --model Qwen/Qwen2.5-0.5B-Instruct \
- --datasets gsm8k arc \
- --limit 5
-```
-
-### Method 3. Using Python Code
+Set the three environment variables from Method 1, then submit the same evaluation from Python.
 
 ```python
-from evalscope import run_task, TaskConfig
+import os
 
-task_cfg = TaskConfig(
-    model='your-model-name',
-    api_url='https://your-openai-compatible-endpoint/v1',
-    api_key='your_api_key',
+from evalscope import TaskConfig, run_task
+
+run_task(TaskConfig(
+    model=os.environ['MODEL_NAME'],
+    api_url=os.environ['OPENAI_API_BASE_URL'],
+    api_key=os.environ['OPENAI_API_KEY'],
     eval_type='openai_api',
     datasets=['gsm8k', 'arc'],
-    limit=5
-)
-
-run_task(task_cfg)
+    limit=5,
+))
 ```
 
-<details><summary><b>💡 Tip:</b> <code>run_task</code> also supports dictionaries, YAML or JSON files as configuration.</summary>
-
-**Using Python Dictionary**
-
-```python
-from evalscope.run import run_task
-
-task_cfg = {
-    'model': 'Qwen/Qwen2.5-0.5B-Instruct',
-    'datasets': ['gsm8k', 'arc'],
-    'limit': 5
-}
-run_task(task_cfg=task_cfg)
-```
-
-**Using YAML File** (`config.yaml`)
-```yaml
-model: Qwen/Qwen2.5-0.5B-Instruct
-datasets:
-  - gsm8k
-  - arc
-limit: 5
-```
-```python
-from evalscope.run import run_task
-
-run_task(task_cfg="config.yaml")
-```
-</details>
+You can also configure a run with a [dictionary, YAML or JSON](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html).
 
 ### Output Results
-After evaluation completion, you will see a report in the terminal in the following format:
-```text
-┌───────────────────────┬───────────┬────────────┬───────────────┬───────┬─────────┐
-│ Model                 │ Dataset   │ Metric     │ Subset        │   Num │ Score   │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ gsm8k     │ Accuracy ↑ │ main          │     5 │ 40%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Easy      │     5 │ 80%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Challenge │     5 │ 40%     │
-└───────────────────────┴───────────┴────────────┴───────────────┴───────┴─────────┘
-```
 
-**Launch the visualization dashboard**:
+`--limit 5` selects up to five questions per subset. GSM8K has one subset and ARC has two, for a total of 15 questions. The table shows one local run of Method 2 to illustrate how to read the report.
+
+| Model | Dataset | Metric | Subset | Num | Correct | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Easy | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Challenge | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | OVERALL | 10 | 6 | 60% |
+| Qwen2.5-0.5B-Instruct | GSM8K | Accuracy ↑ | main | 5 | 2 | 40% |
+
+The ARC `OVERALL` row combines both subsets. The model answered six of ten ARC questions correctly. Remove `--limit 5` to evaluate the full test sets.
+
+Each run writes to `outputs/<timestamp>/`. Open `reports/report.html` for the summary, `predictions/` for responses and `reviews/` for scoring records. To compare runs in the dashboard, run these commands from the directory containing `outputs`.
+
 ```bash
 pip install 'evalscope[service]'
-evalscope service
+evalscope service --host 127.0.0.1 --outputs outputs
 ```
-Visit `http://127.0.0.1:9000` to open the visualization interface.
+
+Open the URL printed in the terminal. The default is [http://127.0.0.1:9000/dashboard](http://127.0.0.1:9000/dashboard).
 
 ## 📈 Advanced Usage
 
 ### Custom Evaluation Parameters
 
-You can fine-tune model loading, inference, and dataset configuration through command line parameters.
+This GSM8K run uses no few-shot examples, disables sampling and limits each response to 512 output tokens.
 
-```shell
+```bash
 evalscope eval \
- --model Qwen/Qwen3-0.6B \
- --model-args '{"revision": "master", "precision": "torch.float16", "device_map": "auto"}' \
- --generation-config '{"do_sample":true,"temperature":0.6,"max_tokens":512}' \
- --dataset-args '{"gsm8k": {"few_shot_num": 0, "few_shot_random": false}}' \
- --datasets gsm8k \
- --limit 10
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --datasets gsm8k \
+  --dataset-args '{"gsm8k": {"few_shot_num": 0}}' \
+  --generation-config '{"do_sample": false, "max_tokens": 512}' \
+  --limit 5
 ```
 
-- `--model-args`: Model loading parameters such as `revision`, `precision`, etc.
-- `--generation-config`: Model generation parameters such as `temperature`, `max_tokens`, etc.
-- `--dataset-args`: Dataset configuration parameters such as `few_shot_num`, etc.
-
-For details, please refer to [📖 Complete Parameter Guide](https://evalscope.readthedocs.io/en/latest/get_started/parameters.html).
+Use `--model-args` for model loading, `--generation-config` for generation settings and `--dataset-args` for dataset-specific options. [All parameters](https://evalscope.readthedocs.io/en/latest/get_started/parameters.html)
 
 ### ⚔️ Arena Mode
 
-Arena mode evaluates model performance through pairwise battles between models, providing win rates and rankings, perfect for horizontal comparison of multiple models.
+Collect answers from each model on the same questions. A judge compares each candidate’s answers against a baseline to calculate win rates and Elo rankings. [Arena guide](https://evalscope.readthedocs.io/en/latest/user_guides/arena.html)
 
 ```text
-# Example evaluation results
+# Example win rates
 Model           WinRate (%)  CI (%)
 ------------  -------------  ---------------
 qwen2.5-72b            69.3  (-13.3 / +12.2)
 qwen2.5-7b             50    (+0.0 / +0.0)
 qwen2.5-0.5b            4.7  (-2.5 / +4.4)
 ```
-For details, please refer to [📖 Arena Mode Usage Guide](https://evalscope.readthedocs.io/en/latest/user_guides/arena.html).
 
 ### 🖊️ Custom Dataset Evaluation
 
-EvalScope allows you to easily add and evaluate your own datasets. For details, please refer to [📖 Custom Dataset Evaluation Guide](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/index.html).
+Start with a JSONL file of questions and reference answers. In addition to question answering and multiple choice, you can evaluate multimodal inputs, embeddings, CLIP models and recorded agent traces. [Formats and examples](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/index.html)
+
+### More guides
+
+- [LLM as a judge](https://evalscope.readthedocs.io/en/latest/get_started/parameters.html#judge-parameters) — Choose a judge and scoring rules for open-ended answers.
+- [Agent evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/agent/index.html) — Configure tools, MCP servers and execution environments, then replay multi-turn tasks.
+- [Evaluation diagnostics](https://evalscope.readthedocs.io/en/latest/user_guides/diagnosis.html) — Find failed samples in saved reports and inspect answers, scores and tool calls.
+- [Dataset collections](https://evalscope.readthedocs.io/en/latest/advanced_guides/collection/index.html) — Sample from multiple datasets by weight and compute a combined score.
+- [Resume and re-score](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html) — Resume with `--use-cache`. Add `--rerun-review` to re-score saved responses.
+- [System One](https://evalscope.readthedocs.io/en/latest/user_guides/systemone.html) — Inspect choice probabilities and confidence for decision models.
 
 ## ⚡ Inference Performance Evaluation Tool
 
-EvalScope provides a powerful stress testing tool for evaluating the performance of large language model services.
+Use `evalscope perf` to measure latency and throughput at different concurrency levels. Reuse the environment variables from Method 1. The load test requires the full endpoint URL, so append `/chat/completions` to the API base URL.
 
-- **Key Metrics**: Supports throughput (Tokens/s), first token latency (TTFT), token generation latency (TPOT), etc.
-- **Result Recording**: Supports recording results to `wandb` and `swanlab`.
-- **Speed Benchmarks**: Can generate speed benchmark results similar to official reports.
+```bash
+pip install 'evalscope[perf]'
+evalscope perf \
+  --model "$MODEL_NAME" \
+  --url "${OPENAI_API_BASE_URL%/}/chat/completions" \
+  --api-key "$OPENAI_API_KEY" \
+  --api openai \
+  --parallel 1 4 \
+  --number 10 20 \
+  --prompt "Explain how a solar eclipse occurs." \
+  --max-tokens 128
+```
 
-For details, please refer to [📖 Performance Testing Usage Guide](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/index.html).
+The first round sends 10 requests at concurrency 1. The second sends 20 at concurrency 4. Each round also sends a connection check by default. This example repeats one prompt to check the service and explore the report. API charges may apply.
+
+Check the success rate first, then compare time to first token (TTFT), time per output token after the first (TPOT), inter-token latency (ITL) and throughput. Look for `performance_summary.txt` and `perf_report.html` in the run directory.
+
+For a representative workload, [vary input and output lengths, replay requests](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/examples.html) or [simulate multi-turn conversations](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/multi_turn.html). Use [SLA auto-tuning](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/sla_auto_tune.html) to find the highest concurrency that meets latency and success-rate targets.
+
+In this simulated example, doubling concurrency from 8 to 16 barely changes the number of requests completed per second. See the [load testing guide](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/quick_start.html) to compare multiple concurrency levels.
 
 <p align="center">
-    <img src="docs/en/user_guides/stress_test/images/multi_perf.png" style="width: 80%;">
+    <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp" alt="Request and token throughput by concurrency level" width="100%"></a>
 </p>
 
 ## 🧪 Other Evaluation Backends
-EvalScope supports launching evaluation tasks through third-party evaluation frameworks (we call them "backends") to meet diverse evaluation needs.
+EvalScope uses the Native backend by default. You can also reuse an existing evaluation workflow with one of the following backends.
 
-- **Native**: EvalScope's default evaluation framework with comprehensive functionality.
 - **OpenCompass**: Focuses on text-only evaluation. [📖 Usage Guide](https://evalscope.readthedocs.io/en/latest/user_guides/backend/opencompass_backend.html)
 - **VLMEvalKit**: Focuses on multi-modal evaluation. [📖 Usage Guide](https://evalscope.readthedocs.io/en/latest/user_guides/backend/vlmevalkit_backend.html)
 - **RAGEval**: Focuses on RAG evaluation, supporting Embedding and Reranker models. [📖 Usage Guide](https://evalscope.readthedocs.io/en/latest/user_guides/backend/rageval_backend/index.html)
-- **Third-party Evaluation Tools**: Supports evaluation tasks like [ToolBench](https://evalscope.readthedocs.io/en/latest/third_party/toolbench.html).
+- [Third-party tools](https://evalscope.readthedocs.io/en/latest/third_party/index.html) including [ToolBench](https://evalscope.readthedocs.io/en/latest/third_party/toolbench.html).
 
 <details><summary>🏛️ Overall Architecture</summary>
 
 <p align="center">
-    <img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/structure.png" style="width: 70%;">
-    <br>EvalScope Overall Architecture.
+    <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/architecture-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/architecture-en.webp" width="100%" alt="Inputs, execution and results for model evaluation, agent evaluation and load testing"></a>
 </p>
 
 1.  **Input Layer**
@@ -375,7 +379,7 @@ Welcome to join our community to communicate with other developers and get help.
 
 ## 👷‍♂️ Contributing
 
-We welcome any contributions from the community! If you want to add new evaluation benchmarks, models, or features, please refer to our [Contributing Guide](https://evalscope.readthedocs.io/en/latest/advanced_guides/add_benchmark.html).
+Read the [contribution guidelines](CONTRIBUTING.md) to get started. To add a benchmark, see [the benchmark guide](https://evalscope.readthedocs.io/en/latest/advanced_guides/add_benchmark.html).
 
 Thanks to all developers who have contributed to EvalScope!
 

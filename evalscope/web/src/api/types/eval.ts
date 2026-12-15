@@ -7,5 +7,7 @@ export type {
   BenchmarkEntry,
   BenchmarksResponse,
   EvalInvokeResponse,
+  EvalOptionsResponse,
+  EvalPreviewResponse,
   ProgressResponse,
 } from '@/api/generated/contracts'

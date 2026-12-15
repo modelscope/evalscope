@@ -85,7 +85,8 @@ class OutputsStructure:
             is_make (bool): Whether to create sub-directories on first
                 access.  Defaults to ``True``.
         """
-        self.outputs_dir = outputs_dir
+        # Cache writers expand ``~``, so every other output path must expand it too.
+        self.outputs_dir = os.path.expanduser(outputs_dir)
         self.is_make = is_make
         self._dirs: Dict[str, Optional[str]] = {
             'logs_dir': None,

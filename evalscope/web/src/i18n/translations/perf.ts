@@ -11,7 +11,6 @@ import type { Dict } from './types'
 
 export const en: Dict = {
   task: {
-    title: 'Performance Testing',
     config: 'Performance Config',
     apiType: 'API Type',
     apiHint: 'Use OpenAI-compatible, OpenAI Responses, or Anthropic Messages for hosted services; DashScope compatible mode uses OpenAI-compatible. Local Transformers loads the model on this server and ignores API URL / Key.',
@@ -22,6 +21,8 @@ export const en: Dict = {
     invalidPromptRange: 'Minimum prompt length cannot exceed maximum prompt length.',
     parallel: 'Concurrency (comma-separated)',
     number: 'Total Requests (comma-separated)',
+    concurrency: 'Concurrency',
+    totalRequests: 'Total Requests',
     rate: 'Rate Limit (req/s)',
     maxTokens: 'Max Tokens',
     minTokens: 'Min Tokens',
@@ -31,8 +32,6 @@ export const en: Dict = {
     moreParams: 'More Parameters',
     tokenizerPath: 'Tokenizer Path',
     startPerf: 'Start Performance Test',
-    status: 'Status & Logs',
-    ready: 'Status: Ready',
   },
   archive: {
     inputOnlyHint: 'Input-only decisions: TTFT, TPOT and ITL are not applicable. Inspect request latency, throughput and success rate.',
@@ -125,7 +124,6 @@ export const en: Dict = {
 
 export const zh: Dict = {
   task: {
-    title: '性能测试',
     config: '性能测试配置',
     apiType: 'API类型',
     apiHint: '在线服务使用 OpenAI-compatible、OpenAI Responses 或 Anthropic Messages；DashScope 兼容模式使用 OpenAI-compatible。本地 Transformers 在本机加载模型，不使用 API URL／Key。',
@@ -136,6 +134,8 @@ export const zh: Dict = {
     invalidPromptRange: '最小 Prompt 长度不能大于最大长度。',
     parallel: '并发数 (逗号分隔)',
     number: '总请求数 (逗号分隔)',
+    concurrency: '并发数',
+    totalRequests: '总请求数',
     rate: '速率限制 (请求/秒)',
     maxTokens: 'Max Tokens',
     minTokens: 'Min Tokens',
@@ -145,8 +145,6 @@ export const zh: Dict = {
     moreParams: '更多参数',
     tokenizerPath: 'Tokenizer 路径',
     startPerf: '开始性能测试',
-    status: '运行状态与日志',
-    ready: '当前状态: 准备就绪',
   },
   archive: {
     inputOnlyHint: '决策请求不逐字生成：TTFT、TPOT、ITL 不适用。请查看请求延迟、吞吐和成功率。',

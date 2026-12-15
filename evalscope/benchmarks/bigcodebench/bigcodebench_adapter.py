@@ -123,6 +123,7 @@ _SANDBOX_CONFIG = {
 @register_benchmark(
     BenchmarkMeta(
         name='bigcodebench',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='BigCodeBench',
         tags=[Tags.CODING],
         description=DESCRIPTION,
@@ -238,6 +239,7 @@ class BigCodeBenchAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
 @register_benchmark(
     BenchmarkMeta(
         name='bigcodebench_hard',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='BigCodeBench-Hard',
         tags=[Tags.CODING],
         description=HARD_DESCRIPTION,
