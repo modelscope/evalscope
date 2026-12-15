@@ -26,8 +26,8 @@ vi.mock('@/components/tasks/ActiveTasksPanel', () => ({
   ),
 }))
 vi.mock('@/components/tasks/TaskRunMonitor', () => ({
-  default: ({ taskId, submissionError }: { taskId: string; submissionError?: string }) => (
-    <div data-testid="monitor">{taskId} {submissionError}</div>
+  default: ({ taskId, submission }: { taskId: string; submission?: string }) => (
+    <div data-testid="monitor">{taskId} {submission}</div>
   ),
 }))
 
@@ -99,13 +99,37 @@ describe('TasksPage', () => {
     expect(screen.getByTestId('monitor')).toHaveTextContent(second)
   })
 
-  it('shows a rejected submission and restores the draft for editing', async () => {
-    submitEvalTask.mockRejectedValue(new DomainError('http-4xx', 'Unknown dataset', 400))
+  it.each([400, 422])('returns to the editable draft on HTTP %i without leaving a phantom task URL', async (status) => {
+    submitEvalTask.mockRejectedValue(new DomainError('http-4xx', 'Unknown dataset', status))
     renderAt()
-    fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'draft' } })
+    const draft = () => screen.getByLabelText('Eval draft')
+    fireEvent.change(draft(), { target: { value: 'draft' } })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })) })
-    expect(screen.getByTestId('monitor')).toHaveTextContent('Unknown dataset')
-    fireEvent.click(screen.getByRole('button', { name: 'Back to edit draft' }))
-    expect(screen.getByLabelText('Eval draft')).toHaveValue('draft')
+    expect(screen.getByText('Unknown dataset')).toHaveAttribute('role', 'alert')
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\?tab=eval$/)
+    expect(screen.queryByTestId('monitor')).not.toBeInTheDocument()
+    expect(draft()).toHaveValue('draft')
+    fireEvent.change(draft(), { target: { value: 'gsm8k' } })
+    expect(screen.queryByText('Unknown dataset')).not.toBeInTheDocument()
+    expect(draft()).toHaveValue('gsm8k')
+  })
+
+  it('keeps the selected task when a previous submission is rejected late', async () => {
+    let rejectFirst!: (error: Error) => void
+    submitEvalTask.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+    renderAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    fireEvent.click(screen.getByTestId('adopt-perf'))
+    await act(async () => { rejectFirst(new DomainError('http-4xx', 'Unknown dataset', 400)) })
+    expect(screen.getByTestId('monitor')).toHaveTextContent('perf_1')
+    expect(screen.queryByText('Unknown dataset')).not.toBeInTheDocument()
+  })
+
+  it('keeps the run ID for reconciliation after a network error', async () => {
+    submitEvalTask.mockRejectedValue(new DomainError('network', 'Disconnected'))
+    renderAt()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })) })
+    expect(screen.getByTestId('address')).toHaveTextContent(`task=${submitEvalTask.mock.calls[0][1]}`)
+    expect(screen.getByTestId('monitor')).toHaveTextContent('unconfirmed')
   })
 })

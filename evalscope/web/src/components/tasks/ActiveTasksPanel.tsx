@@ -4,7 +4,7 @@ import { listActiveTasks, listRecentTasks } from '@/api/tasks'
 import type { ActiveTaskInfo } from '@/api/types'
 import { useLocale } from '@/contexts/LocaleContext'
 import { usePolling } from '@/hooks/usePolling'
-import { formatTimestamp } from '@/utils/formatUtils'
+import { formatTaskId, formatTimestamp } from '@/utils/formatUtils'
 import DismissibleDetails from '@/components/ui/DismissibleDetails'
 
 interface ActiveTasksPanelProps {
@@ -24,6 +24,8 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
   const { t } = useLocale()
   const kindLabel = task.kind === 'perf' ? t('tasks.activeKindPerf') : t('tasks.activeKindEval')
   const name = task.alias || task.model || task.task_id
+  const shortId = formatTaskId(task.task_id)
+  const action = t(selected ? 'tasks.selected' : 'tasks.activeAdopt')
   let percent: number | null = null
   if (typeof task.percent === 'number' && Number.isFinite(task.percent)) {
     percent = Math.max(0, Math.min(100, task.percent))
@@ -39,25 +41,26 @@ function ActiveTaskRow({ task, onAdopt, selected }: ActiveTaskRowProps) {
         <span className="type-body-sm truncate font-semibold text-[var(--text)]" title={name}>
           {name}
         </span>
-        <span className="type-caption-mono truncate text-[var(--text-muted)]">
-          {[task.endpoint, task.task_id].filter(Boolean).join(' · ')}
+        <span className="type-caption-mono flex gap-2 text-[var(--text-muted)]">
+          <span className="shrink-0" title={task.task_id}>{shortId}</span>
+          <span className="truncate" title={task.endpoint ?? undefined}>{task.endpoint}</span>
         </span>
       </div>
-      <span className="shrink-0 text-xs text-[var(--text-muted)]">
+      <div className="shrink-0 text-xs text-[var(--text-muted)]">
         <span className="sm:hidden">{kindLabel} · </span>
         {t(`tasks.state.${task.status}`)}{running && percent !== null && ` ${Math.round(percent)}%`}
-      </span>
-      <span className="type-caption-mono hidden shrink-0 text-[var(--text-muted)] sm:block">
-        {formatTimestamp(task.started_at, 'seconds')}
-      </span>
+        <time dateTime={task.started_at} className="type-caption-mono hidden sm:block">
+          {formatTimestamp(task.started_at, 'seconds')}
+        </time>
+      </div>
       <button
         type="button"
         aria-pressed={selected}
-        aria-label={`${t('tasks.activeAdopt')}: ${name}`}
+        aria-label={`${action}: ${name} ${shortId}`}
         onClick={() => onAdopt(task.kind === 'perf' ? 'perf' : 'eval', task.task_id)}
         className="col-start-2 row-span-2 row-start-1 shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-md)] px-3 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-card2)] hover:text-[var(--text)]"
       >
-        {t(selected ? 'tasks.selected' : 'tasks.activeAdopt')}
+        {action}
       </button>
     </div>
   )

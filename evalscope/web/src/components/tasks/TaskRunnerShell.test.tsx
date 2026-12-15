@@ -144,18 +144,8 @@ describe('selected task monitor', () => {
   })
 })
 
-it('shows a rejected submission as failed with the server validation reason', async () => {
-  vi.mocked(getTask).mockRejectedValue(new DomainError('http-4xx', 'Task not found', 404))
-  render(<Runner selectedTaskId="eval_A" submissionRejected submissionError="Dataset is not registered" />)
-  expect(screen.getByText('Dataset is not registered')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
-  const calls = vi.mocked(getTask).mock.calls.length
-  await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
-  expect(getTask).toHaveBeenCalledTimes(calls)
-})
-
 it('keeps monitoring when the submit transport outcome is uncertain', async () => {
-  render(<Runner selectedTaskId="eval_A" submissionError="Submission could not be confirmed" />)
+  render(<Runner selectedTaskId="eval_A" submission="unconfirmed" />)
   await act(async () => {})
   expect(screen.getByText(/Submission could not be confirmed/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()

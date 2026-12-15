@@ -86,7 +86,7 @@ describe('ActiveTasksPanel', () => {
     render(<LocaleProvider><ActiveTasksPanel selectedTaskId="perf_1" onAdopt={vi.fn()} /></LocaleProvider>)
     openPanel()
     await settle()
-    expect(screen.getByRole('button', { name: 'View monitor: server-A' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Viewing: server-A #perf_1' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('Running')).toBeInTheDocument()
     expect(screen.queryByText('0%')).not.toBeInTheDocument()
   })
@@ -107,17 +107,22 @@ describe('ActiveTasksPanel', () => {
     await settle()
 
     expect(screen.getByText('server-A')).toBeInTheDocument()
-    expect(screen.getByText('10.0.0.2:8000 · perf_1')).toBeInTheDocument()
+    expect(screen.getByText('10.0.0.2:8000')).toBeInTheDocument()
     expect(screen.getByText('Running 42%')).toBeInTheDocument()
   })
 
-  it('hands the task over to its runner panel on Monitor', async () => {
-    vi.mocked(listActiveTasks).mockResolvedValue(RUNNING)
+  it('distinguishes simultaneous runs of the same model by their visible and accessible IDs', async () => {
+    const tasks = ['111111', '222222'].map((suffix) => ({
+      ...RUNNING.tasks[0], task_id: `perf_1797314997845_995133574_${suffix}`,
+    }))
+    vi.mocked(listActiveTasks).mockResolvedValue({ tasks, total: 2 })
     const onAdopt = renderPanel()
     await settle()
 
-    fireEvent.click(screen.getByRole('button', { name: 'View monitor: server-A' }))
-    expect(onAdopt).toHaveBeenCalledWith('perf', 'perf_1')
+    expect(screen.getByText('#111111')).toBeVisible()
+    expect(screen.getByText('#222222')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'View monitor: server-A #222222' }))
+    expect(onAdopt).toHaveBeenCalledWith('perf', tasks[1].task_id)
   })
 
   it('opens a failed task from the recent service list', async () => {
@@ -128,7 +133,7 @@ describe('ActiveTasksPanel', () => {
     const onAdopt = renderPanel()
     await settle()
     expect(screen.getByText('Failed')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'View monitor: Failed run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View monitor: Failed run #failed' }))
     expect(onAdopt).toHaveBeenCalledWith('perf', 'perf_failed')
   })
 

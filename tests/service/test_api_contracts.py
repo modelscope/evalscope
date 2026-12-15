@@ -27,6 +27,7 @@ from evalscope.service.api_models import (
     EvalInvokeResponse,
     ListActiveTasksResponse,
     ListPerfRunsResponse,
+    ListRecentTasksResponse,
     ListReportsGroupedResponse,
     ListReportsResponse,
     LoadReportResponse,
@@ -52,11 +53,9 @@ CONTRACT_REGISTRY = (
     ('ConfigResponse', 'evalscope/web/src/contexts/ReportsContext.tsx', 'evalscope/service/app.py'),
     ('BenchmarksResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
     ('EvalInvokeResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
-    ('ProgressResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('LogResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('TaskStatusResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('EvalInvokeResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
-    ('ProgressResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('LogResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('TaskStatusResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('ListReportsResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
@@ -74,6 +73,7 @@ CONTRACT_REGISTRY = (
     ('PerfRunsListResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('PerfRequestsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('ListActiveTasksResponse', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
+    ('ListRecentTasksResponse', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
     ('ActiveTaskInfo', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
 )
 
@@ -115,6 +115,7 @@ RESPONSE_MODELS = (
     PerfRunsListResponse,
     PerfRequestsResponse,
     ListActiveTasksResponse,
+    ListRecentTasksResponse,
     ActiveTaskInfo,
 )
 

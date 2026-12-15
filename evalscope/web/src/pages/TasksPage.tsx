@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useQueryParams } from '@/hooks/useQueryParams'
 import Tabs from '@/components/ui/Tabs'
@@ -28,6 +29,8 @@ import {
   type ModelConnection,
 } from '@/components/tasks/taskConfig'
 
+type Submission = 'pending' | 'unconfirmed' | { rejection: string }
+
 /**
  * Keeps drafts and outstanding submissions alive across the creation and
  * task detail views. Only the task ID and type are stored in the detail URL.
@@ -35,13 +38,17 @@ import {
 export default function TasksPage() {
   const { t } = useLocale()
   const { get, set } = useQueryParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const rejection = location.state?.rejection
   const tab = get('tab') === 'perf' ? 'perf' : 'eval'
   const taskId = get('task')
   const headerMenuGroup = useId()
   const taskFormId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const previousTaskId = useRef(taskId)
-  const [submissions, setSubmissions] = useState<Record<string, { pending?: boolean; error?: string; rejected?: boolean }>>({})
+  const [submissions, setSubmissions] = useState<Record<string, Submission>>({})
+  const submission = taskId ? submissions[taskId] : undefined
   const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
@@ -216,7 +223,7 @@ export default function TasksPage() {
     const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
     const id = `${tab}_${Date.now()}_${suffix}`
     const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
-    setSubmissions((previous) => ({ ...previous, [id]: { pending: true } }))
+    setSubmissions((previous) => ({ ...previous, [id]: 'pending' }))
     openTask(tab, id)
     try {
       await invoke({ ...payload, ...connectionPayload(workspace.connection, tab) }, id)
@@ -229,9 +236,14 @@ export default function TasksPage() {
       const rejected = isDomainError(error) && (error.status === 400 || error.status === 422)
       setSubmissions((previous) => ({
         ...previous,
-        [id]: { rejected, error: rejected ? error.message : t('tasks.submitUnconfirmed') },
+        [id]: rejected ? { rejection: error.message } : 'unconfirmed',
       }))
     }
+  }
+
+  // Only redirect the rejected run if it is still selected. Another launch may already be in view.
+  if (typeof submission === 'object') {
+    return <Navigate replace to={`?tab=${tab}`} state={submission} />
   }
 
   const tabs = [
@@ -240,7 +252,10 @@ export default function TasksPage() {
   ]
 
   return (
-    <div className="page-enter flex min-w-0 flex-col gap-4">
+    <div
+      className="page-enter flex min-w-0 flex-col gap-4"
+      onChangeCapture={rejection ? () => navigate(location.search, { replace: true }) : undefined}
+    >
       <div className="relative flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">
@@ -263,20 +278,19 @@ export default function TasksPage() {
       {taskId ? (
         <>
           <button type="button" className="self-start text-sm text-[var(--accent)] hover:underline" onClick={() => set('task', undefined)}>
-            {t(submissions[taskId]?.rejected ? 'tasks.editDraft' : 'tasks.backToCreate')}
+            {t('tasks.backToCreate')}
           </button>
           <TaskRunMonitor
             key={taskId}
             taskId={taskId}
-            pending={submissions[taskId]?.pending}
-            submissionError={submissions[taskId]?.error}
-            submissionRejected={submissions[taskId]?.rejected}
+            submission={submission}
             stopTask={tab === 'perf' ? stopPerfTask : stopEvalTask}
             getLog={tab === 'perf' ? getPerfLog : getEvalLog}
           />
         </>
       ) : (
         <>
+          {rejection && <p role="alert" className="break-words text-sm text-[var(--danger)]">{rejection}</p>}
           {message && (
             <p
               role={message === 'storageFailed' || message === 'invalidStorage' ? 'alert' : 'status'}

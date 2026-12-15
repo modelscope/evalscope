@@ -7,16 +7,14 @@ import { isDomainError } from '@/api/errors'
 import { usePolling } from '@/hooks/usePolling'
 import { useCopy } from '@/hooks/useCopy'
 import { useLocale } from '@/contexts/LocaleContext'
-import { formatTimestamp } from '@/utils/formatUtils'
+import { formatTaskId, formatTimestamp } from '@/utils/formatUtils'
 import TaskMonitor from '@/components/eval/TaskMonitor'
 import LogViewer from '@/components/ui/LogViewer'
 import { CONNECTION_APIS, isConnectionApi } from './taskConfig'
 
 interface Props {
   taskId: string
-  pending?: boolean
-  submissionError?: string
-  submissionRejected?: boolean
+  submission?: 'pending' | 'unconfirmed'
   stopTask: (taskId: string) => Promise<unknown>
   getLog: (taskId: string, tailLine: number) => Promise<LogResponse>
 }
@@ -42,8 +40,9 @@ const CONFIG_LABELS: Record<keyof TaskConfigSummary, string> = {
   min_prompt_length: 'perf.task.minPromptLen',
 }
 
-export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, submissionError, submissionRejected = false }: Props) {
+export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }: Props) {
   const { t } = useLocale()
+  const pending = submission === 'pending'
   const endpointCopy = useCopy()
   const taskIdCopy = useCopy()
   const title = useRef<HTMLHeadingElement>(null)
@@ -64,7 +63,6 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
   }, [])
 
   let status: ActiveTaskInfo['status'] = snapshot?.status ?? 'preparing'
-  if (submissionRejected) status = 'error'
   if (stopRequest === 'confirmed') status = 'stopped'
   const terminal = ['completed', 'stopped', 'error'].includes(status)
   const task = usePolling({
@@ -78,7 +76,7 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
   })
   usePolling({
     fn: () => getLog(taskId, logLine),
-    enabled: !submissionRejected && (!terminal || !logsComplete),
+    enabled: !terminal || !logsComplete,
     onData: (data) => {
       if (data.text) setLogText((previous) => previous + data.text)
       setLogLine(data.tail_line)
@@ -98,7 +96,7 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
   let verdict: EvalInvokeResponse | null = null
   if (status === 'completed' || status === 'stopped' || status === 'error') {
     verdict = { status, task_id: taskId }
-    if (status === 'error') verdict.error = submissionRejected ? submissionError : t('tasks.failedWithLogHint')
+    if (status === 'error') verdict.error = t('tasks.failedWithLogHint')
   }
 
   let progress: number | null = null
@@ -115,7 +113,10 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
   return (
     <div className="min-w-0 space-y-4">
       <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-5">
-        <h2 ref={title} tabIndex={-1} className="break-words text-lg font-semibold">{displayName}</h2>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h2 ref={title} tabIndex={-1} className="min-w-0 break-words text-lg font-semibold">{displayName}</h2>
+          {displayName !== taskId && <span className="type-caption-mono text-[var(--text-muted)]">{formatTaskId(taskId)}</span>}
+        </div>
         <div className="text-sm text-[var(--text-muted)]">
           <p className="flex flex-wrap items-center gap-2 break-all">
             {t('perf.archive.endpoint')}: {endpoint || '—'}
@@ -127,10 +128,10 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
         {status === 'unknown' && (
           <p role="status">{t(`tasks.state.${status}`)}</p>
         )}
-        {submissionError && !terminal && (
-          <p role="alert">{submissionError}</p>
+        {submission === 'unconfirmed' && !terminal && (
+          <p role="alert">{t('tasks.submitUnconfirmed')}</p>
         )}
-        {task.error && !submissionRejected && !(pending && taskNotFound) && (
+        {task.error && !(pending && taskNotFound) && (
           <div role="alert" className="text-[var(--danger)]">
             {t(taskNotFound ? 'tasks.notFound' : 'tasks.connectionError')}
             <button type="button" onClick={() => task.refresh()}>{t('common.retry')}</button>
@@ -140,7 +141,7 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
           <p role="alert" className="text-[var(--danger)]">{t('tasks.stopUnconfirmed')}</p>
         )}
         <TaskMonitor
-          running={!terminal && status !== 'unknown' && (!taskNotFound || Boolean(pending))}
+          running={!terminal && status !== 'unknown' && (!taskNotFound || pending)}
           progress={progress}
           result={verdict}
           statusLabel={t(`tasks.state.${status}`)}
@@ -164,46 +165,42 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, pending, subm
           </a>
         )}
       </div>
-      {!submissionRejected && (
-        <>
-          <details className="rounded border border-[var(--border)] p-3">
-            <summary className="cursor-pointer">{t('tasks.logs')}</summary>
-            {logText ? <LogViewer content={logText} /> : <p className="mt-2 text-sm text-[var(--text-muted)]">{t('tasks.noLogs')}</p>}
-          </details>
-          <details className="rounded border border-[var(--border)] p-3">
-            <summary className="cursor-pointer">{t('tasks.actualConfig')}</summary>
-            <div className="mt-2 space-y-2 text-sm text-[var(--text-muted)]">
-              {snapshot?.model && <p className="break-all">{t('eval.modelName')}: {snapshot.model}</p>}
-              <p className="flex flex-wrap items-center gap-2 break-all">
-                ID: {taskId}
-                <button type="button" className="rounded px-2 py-1 text-xs text-[var(--accent)]" aria-label={`${t('tasks.copy')}: ${taskId}`} onClick={() => taskIdCopy.copy(taskId)}>{t(taskIdCopy.copied ? 'tasks.copied' : 'tasks.copy')}</button>
-              </p>
-              {snapshot?.started_at && (
-                <p>{t('tasks.startedAt')}: <time dateTime={snapshot.started_at}>{formatTimestamp(snapshot.started_at, 'seconds')}</time></p>
-              )}
-              {config ? (
-                <dl className="grid max-w-3xl gap-2 sm:grid-cols-2">
-                  {(Object.keys(CONFIG_LABELS) as (keyof TaskConfigSummary)[]).map((key) => {
-                    const value = config[key]
-                    if (value === null || value === undefined) return null
-                    const label = key === 'api' && typeof value === 'string' && isConnectionApi(value)
-                      ? CONNECTION_APIS[value] : String(value)
-                    return (
-                      <div key={key} className="min-w-0 rounded bg-[var(--bg-card2)] px-3 py-2">
-                        <dt className="text-xs">{t(CONFIG_LABELS[key])}</dt>
-                        <dd className="break-words text-[var(--text)]">{Array.isArray(value) ? value.join(', ') : label}</dd>
-                      </div>
-                    )
-                  })}
-                </dl>
-              ) : <p>{t('tasks.configUnavailable')}</p>}
-              {snapshot?.report_url && snapshot.html_report_url && (
-                <a className="text-[var(--accent)]" href={snapshot.html_report_url} target="_blank" rel="noreferrer">{t('tasks.htmlReport')}</a>
-              )}
-            </div>
-          </details>
-        </>
-      )}
+      <details className="rounded border border-[var(--border)] p-3">
+        <summary className="cursor-pointer">{t('tasks.logs')}</summary>
+        {logText ? <LogViewer content={logText} /> : <p className="mt-2 text-sm text-[var(--text-muted)]">{t('tasks.noLogs')}</p>}
+      </details>
+      <details className="rounded border border-[var(--border)] p-3">
+        <summary className="cursor-pointer">{t('tasks.actualConfig')}</summary>
+        <div className="mt-2 space-y-2 text-sm text-[var(--text-muted)]">
+          {snapshot?.model && <p className="break-all">{t('eval.modelName')}: {snapshot.model}</p>}
+          <p className="flex flex-wrap items-center gap-2 break-all">
+            ID: {taskId}
+            <button type="button" className="rounded px-2 py-1 text-xs text-[var(--accent)]" aria-label={`${t('tasks.copy')}: ${taskId}`} onClick={() => taskIdCopy.copy(taskId)}>{t(taskIdCopy.copied ? 'tasks.copied' : 'tasks.copy')}</button>
+          </p>
+          {snapshot?.started_at && (
+            <p>{t('tasks.startedAt')}: <time dateTime={snapshot.started_at}>{formatTimestamp(snapshot.started_at, 'seconds')}</time></p>
+          )}
+          {config ? (
+            <dl className="grid max-w-3xl gap-2 sm:grid-cols-2">
+              {(Object.keys(CONFIG_LABELS) as (keyof TaskConfigSummary)[]).map((key) => {
+                const value = config[key]
+                if (value === null || value === undefined) return null
+                const label = key === 'api' && typeof value === 'string' && isConnectionApi(value)
+                  ? CONNECTION_APIS[value] : String(value)
+                return (
+                  <div key={key} className="min-w-0 rounded bg-[var(--bg-card2)] px-3 py-2">
+                    <dt className="text-xs">{t(CONFIG_LABELS[key])}</dt>
+                    <dd className="break-words text-[var(--text)]">{Array.isArray(value) ? value.join(', ') : label}</dd>
+                  </div>
+                )
+              })}
+            </dl>
+          ) : <p>{t('tasks.configUnavailable')}</p>}
+          {snapshot?.report_url && snapshot.html_report_url && (
+            <a className="text-[var(--accent)]" href={snapshot.html_report_url} target="_blank" rel="noreferrer">{t('tasks.htmlReport')}</a>
+          )}
+        </div>
+      </details>
     </div>
   )
 }
