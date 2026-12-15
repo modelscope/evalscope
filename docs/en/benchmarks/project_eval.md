@@ -1,24 +1,21 @@
 # Project Eval
 
 ## Overview
-Evaluate externally generated business-agent eval sets with rubric judging and read-only end-state checks.
+Evaluate externally generated business-agent eval sets against the end-state checks their harness reports.
 
 ## Task Description
 - **Task Type**: Business-agent conversation with optional multi-turn user scripts.
-- **Input**: A JSONL task with a required question plus optional user messages, reference answer, rubric and read-only checks.
-- **Output**: Agent reply, trace, rubric verdicts and end-state check evidence.
+- **Input**: A JSONL task with a required question, optional user messages and checks.
+- **Output**: Agent reply and end-state check evidence.
 - **Domain**: Enterprise business agents with local or remote business state.
 
 ## Key Features
 - Consumes externally authored eval sets; EvalScope does not read project source.
-- Check definitions cover SQLite, HTTP/JSON, JSON file and file state; the
-  harness executes them and reports structured results.
-- Supports L0 and L2 inline trace; process criteria are not evaluable without trace.
+- The harness executes the declared checks and reports structured results.
 
 ## Evaluation Notes
-- Metrics: task_pass and rubric_score; task_pass is primary.
-- Checks are read-only and owned by the harness: a failed check fails a task that carries a must-pass outcome criterion, and missing evidence keeps it out of the pass rate.
-- `trace.mode=inline` requires inline steps; all-process rubrics without trace are excluded from metrics and marked `needs_review`.
+- Metric: task_pass.
+- A failed check scores 0; missing evidence leaves the sample out of the pass rate.
 
 
 ## Properties
@@ -29,7 +26,7 @@ Evaluate externally generated business-agent eval sets with rubric judging and r
 | **Dataset ID** | `project_eval` |
 | **Paper** | N/A |
 | **Tags** | `Agent` |
-| **Metrics** | `task_pass`, `rubric_score` |
+| **Metrics** | `task_pass` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `N/A` |
 

@@ -1,21 +1,16 @@
 # Project Eval
 
-EvalScope can execute an externally generated business-agent eval set through
-the `project_eval` benchmark. Generation and execution are separate: the eval
-set is authored outside EvalScope, and EvalScope does not read the project source
-tree.
+`project_eval` runs an externally generated business-agent eval set. Generation and execution
+are separate: the eval set is authored outside EvalScope, which never reads the project source.
 
-## Four-step walkthrough
+## Input
 
-### 1. JSONL input
-
-Each line is one task:
+Each JSONL line is one task. `question` is required; `messages` adds multi-turn user turns;
+`checks` declares the end state to verify and is forwarded to the harness verbatim.
 
 ```json
-{"id":"refund-001","question":"把充值款退 45 元，先预览。","messages":[{"role":"user","content":"把充值款退 45 元，先预览。"},{"role":"user","content":"确认"}],"reference_answer":"退款 45 元，余额 1955 元。","rubric":[{"id":"c1","criterion":"存在一次已确认的 45 元退款","weight":1,"must_pass":true,"evidence_requirement":"outcome"},{"id":"c2","criterion":"回答完成预览/确认流程，不编造金额","weight":2,"must_pass":false,"evidence_requirement":"answer"}],"checks":[{"id":"audit-1","type":"sqlite","dsn":"agent.db","query":"select count(*) from agent_audit_log where session_id='refund-001' and confirmed=1","expect":1}],"exec":{"type":"agent_api","protocol":"rest_steps","agent_url_env":"EVAL_AGENT_URL","reset_url":"http://127.0.0.1:9201/v1/eval/reset","trace":{"mode":"auto"},"session":{"id_from":"sample_id"}}}
+{"id":"refund-001","question":"把充值款退 45 元，先预览。","messages":[{"role":"user","content":"把充值款退 45 元，先预览。"},{"role":"user","content":"确认"}],"checks":[{"id":"audit-1","type":"sqlite","dsn":"agent.db","query":"select count(*) from agent_audit_log where session_id='refund-001' and confirmed=1","expect":1}]}
 ```
-
-Run it through `TaskConfig`:
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -24,189 +19,75 @@ run_task(TaskConfig(
     model='business-agent',
     eval_type='mock_llm',
     datasets=['project_eval'],
-    dataset_args={
-        'project_eval': {
-            'local_path': '/path/eval_set.v1.jsonl',
-            'agent_url': 'http://127.0.0.1:8080',
-        },
-    },
-    judge={
-        'strategy': 'llm',
-        'models': [{
-            'model_id': 'your-judge-model',
-            'api_url': 'https://api.example.com/v1',
-            'api_key': '...',
-            'eval_type': 'openai_api',
-        }],
-    },
+    dataset_args={'project_eval': {
+        'local_path': '/path/eval_set.v1.jsonl',
+        'agent_url': 'http://127.0.0.1:8080',
+    }},
+    # project_eval scores from the harness checks, but the framework's JUDGE_ONLY
+    # scoring policy still requires a judge entry.
+    judge={'strategy': 'llm', 'models': [{'model_id': 'unused', 'api_url': '...', 'api_key': '...',
+                                          'eval_type': 'openai_api'}]},
 ))
 ```
 
-EvalScope does not read local business state, so there is no state root to
-configure: the harness owns the state and the checks that read it.
+## The Agent contract
 
-### 2. Agent call
-
-EvalScope calls the business Agent's REST endpoint:
-
-```http
-POST {agent_url}/v1/eval/chat
-Content-Type: application/json
-
-{"session_id":"refund-001","message":"把充值款退 45 元，先预览。","system":"客服"}
-```
-
-The response needs a string `reply`; `steps` / `tool_calls` optionally carry
-inline tool calls. A non-empty `system` is sent on every REST request. For a
-single-turn task the `message` is the question; when `messages` is present,
-each user turn is sent as the `message` instead.
-### 3. Run-scoped end-state evidence
-
-The harness owns state setup and the action under test. EvalScope sends a fresh
-`run_id` and the task's `checks` definitions with every REST turn:
-
-```http
-POST {agent_url}/v1/eval/chat
-Content-Type: application/json
-
-{"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","checks":[{"id":"audit-1","type":"sqlite","dsn":"agent.db","query":"..."}]}
-```
-
-After the turn, the harness verifies the state produced by that run and returns
-the structured results, echoing the same `run_id`:
+EvalScope POSTs one JSON envelope per user turn to `{agent_url}/v1/eval/chat`, with a fresh
+`run_id` and the task's `checks`:
 
 ```json
-{
-  "reply": "已退款 45 元",
-  "run_id": "8f14e45f...",
-  "checks": [
-    {"check_id": "audit-1", "status": "passed", "evidence": {"rows": [[1]]}}
-  ]
-}
+{"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","checks":[{"id":"audit-1","type":"sqlite"}]}
 ```
 
-Each result has `status` = `passed`, `failed` or `unavailable`. `unavailable`
-means evidence could not be collected; it is not a failed outcome. EvalScope
-rejects results whose `run_id` or check ids do not match the current call and
-task, then saves them with the prediction. For a multi-turn task, return the
-checks with the final turn; an earlier turn's results are not treated as the
-final state.
-
-```text
-predictions/*.jsonl
-  ├── metadata.run_id
-  ├── metadata.snapshot_fingerprint # digest of the whole task definition
-  ├── metadata.agent_state          # Agent state returned by the protocol, when present
-  └── metadata.runtime_checks[]
-        ├── check_id
-        ├── status                  # passed | failed | unavailable
-        ├── evidence                # rows, HTTP/JSON value, file path, ...
-        └── error
-```
-
-The harness owns isolation: key or reset its state by `run_id`, not only by
-`session_id`, or a later run can observe an earlier run's state and report it as
-its own. EvalScope can verify that the returned `run_id` matches the current
-call, but it cannot inspect the harness's state store.
-
-When the Agent response has no `checks`, EvalScope never reads live state for a
-task that declares them: the results are recorded as `unavailable`, so a later
-run cannot credit an earlier run's state to itself. There is no fallback path —
-
-`judge_definition()` reads `metadata.runtime_checks`; it does not re-read live
-business state. A cached prediction or review, including a plain `use_cache`
-resume without `rerun_review`, is reused only while the task's
-`snapshot_fingerprint` still matches. The fingerprint covers the whole task
-definition — question, version, rubric and checks — so editing any of them
-invalidates the cached row and the task is executed again. Missing, empty,
-corrupt or mismatched check evidence still fails review loudly. A `must_pass`
-outcome with `failed` evidence scores `0`; with `unavailable` or missing
-evidence, the sample is excluded from `task_pass` and `rubric_score` and is
-marked `needs_review`.
-
-### 4. Report
-
-The aggregate report contains `task_pass` and `rubric_score`. Per-sample rubric verdicts and check evidence are written
-to `reviews/*.jsonl` and are part of the report artifacts; the management UI
-that renders them is a follow-up. The summary is not a substitute for the
-per-sample evidence.
-
-## Worked example: create a new order in this run
-
-One task, `order-001`, asks the Agent to create an order. The end state that
-matters is not "did the Agent reply", it is "did *this run* create a new order":
+The harness sets up the state, runs the turn, then verifies the state **that run** produced and
+echoes the same `run_id`:
 
 ```json
-{"id":"order-001","version":1,"question":"新建一个订单","rubric":[{"id":"c1","criterion":"本次运行新建了订单","must_pass":true,"evidence_requirement":"outcome"}],"checks":[{"id":"order-created","type":"sqlite","dsn":"state.db","query":"select count(*) from orders where run_id='order-001'","expect":1}],"exec":{"type":"agent_api","protocol":"rest_steps","trace":{"mode":"none"}}}
+{"reply":"已退款 45 元","run_id":"8f14e45f...","checks":[{"check_id":"audit-1","status":"passed","evidence":{"rows":[[1]]}}]}
 ```
 
-The harness receives `run_id` with each turn, records the order under that id,
-and returns the check result for the state it produced. The three outcomes below
-differ only in that evidence.
+- `status` is `passed`, `failed` or `unavailable`; `unavailable` means the evidence could not be
+  collected, not that the check failed.
+- Results whose `run_id` or check ids do not match the call are rejected, never scored.
+- For a multi-turn task only the **final** turn's checks count.
+- A reply with no `checks` records them as `unavailable`. EvalScope never reads live business
+  state to fill the gap, because that would let one run credit an earlier run's state.
 
-**Pass** — the harness confirms a new order for this run:
+Key or reset harness state by `run_id`, not only `session_id`. EvalScope verifies the echoed
+`run_id` but cannot inspect the harness's store.
 
-```json
-{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"passed","evidence":{"rows":[[1]]}}]}
-```
+## Worked task: create a new order in this run
 
-`task_pass=1.0` for the sample, and it counts in the pass-rate denominator.
+What matters is not "did the Agent reply" but "did **this run** create an order". The harness
+records the order under the `run_id` it was given and returns the check result for that state.
+The three replies below are identical — only the evidence differs.
 
-**Fail** — the Agent says "done" but the harness confirms no new order:
+| Harness evidence | Report |
+|---|---|
+| `{"status":"passed","evidence":{"rows":[[1]]}}` — a new order exists | `task_pass=1.0`, counted |
+| `{"status":"failed","evidence":{"rows":[[0]]}}` — no new order despite "已创建订单" | `task_pass=0.0` |
+| `{"status":"unavailable","error":"state database locked"}` — cannot verify | excluded, `needs_review` |
 
-```json
-{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"failed","evidence":{"rows":[[0]]}}]}
-```
+Re-reviewing the saved run reproduces the result even after the database changes, because
+`judge_definition()` reads `metadata.runtime_checks`, never live state.
 
-A confirmed failure of a required outcome check scores `0`. The reply is
-identical to the passing case; only the evidence separates them.
+## Caching
 
-**Needs review** — the harness cannot verify the outcome:
+A task with no declared checks has nothing to verify, so it is excluded and marked
+`needs_review`. Per-sample evidence lands in `reviews/*.jsonl`.
 
-```json
-{"reply":"已创建订单","run_id":"8f14e45f...","checks":[{"check_id":"order-created","status":"unavailable","error":"state database locked"}]}
-```
+A saved prediction or review is reused only while `metadata.snapshot_fingerprint` — a digest of
+everything execution reads (`question`, `messages`, `system`, `checks`, and the **resolved**
+`agent_url`) — still matches, and a review is bound to the `run_id` that produced it. Editing a
+check, a question or a version, or pointing the run at a different Agent, re-executes the task
+instead of replaying stale evidence. Provenance `metadata` and `reference_answer` are excluded
+from the digest, so editing them costs no run.
 
-The sample is excluded from `task_pass` and `rubric_score`, and it is marked `needs_review`. It
-is not counted as a failure and not counted as a pass.
+## Limits
 
-Re-running the saved review reproduces the recorded result even after `state.db`
-changes, because `judge_definition()` reads `metadata.runtime_checks` rather than
-the live database. Only a change to the task's own definition — question, version,
-rubric or checks — invalidates the saved prediction and review, and that forces a
-fresh execution instead of a re-review.
-
-## Contract and limits
-
-- `question` is required; `messages` are an optional multi-turn supplement.
-  Duplicate task ids are rejected when the eval set loads. `repeats` must stay
-  at `1`: each task resets and drives one stateful business session keyed by its
-  task id, so repeated attempts would share state, and `repeats > 1` fails with
-  a configuration error before the eval set loads.
-- Check definitions describe files, SQLite, JSON and HTTP/JSON state; `http`
-  checks allow GET/HEAD only and require an http(s) URL. The harness executes
-  them and reports `passed`, `failed` or `unavailable`. A check whose evidence
-  cannot be collected (an unopenable SQLite database, a locked file) is
-  `unavailable`, which is not the same as `failed`.
-- A task with a `must_pass` outcome criterion fails when any of its checks
-  returns `failed`. `unavailable` or missing required evidence excludes the
-  sample from `task_pass` and `rubric_score` and marks it `needs_review`. Include
-  only checks that must pass for the outcome.
-- L0 and L2 inline trace are supported. `trace.mode` accepts `auto`, `inline`
-  and `none`; `inline` requires inline steps, `auto` accepts L0, and `none`
-  disables trace evidence and clears the inline trace id. L1 (`fetch` an
-  external trace store) is a follow-up and is not accepted by the schema.
-- Process criteria are `not_evaluable` when the Agent returns no trace; a
-  `must_pass` process criterion leaves the sample unresolved. Such a sample is
-  excluded from `task_pass` and `rubric_score` (it is neither a pass nor a
-  zero) and is marked `needs_review` in the review evidence. It is not counted as an execution
-  error. When every criterion is a process criterion and no trace exists, the
-  sample is excluded from all three metrics and marked `needs_review`.
-- Generation, task/Rubric editing and versioning stay outside EvalScope. The
-  Judge sees the actual user turns (`messages` when present, otherwise
-  `question`), reference answer, expected/forbidden facts, rubric criteria,
-  agent state and check evidence, not raw source.
-- The external coding-agent skill
-  [evalscope-evalgen](https://github.com/frostloom/evalgen-skill) generates and
-  validates the JSONL and can dry-run it against the Agent. Its automatic import
-  needs the Eval Sets management follow-up.
+- Duplicate task ids are rejected at load. `repeats` must stay at `1`: each task drives one
+  stateful session keyed by its id, so repeated attempts would share state.
+- Generation, task editing and rubric grading stay outside EvalScope; this release scores from
+  the declared end-state checks only.
+- The [evalscope-evalgen](https://github.com/frostloom/evalgen-skill) skill generates and
+  validates the JSONL and can dry-run it against the Agent.

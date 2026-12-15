@@ -2,27 +2,24 @@
 
 ## 概述
 
-评估外部生成的业务 Agent 评测集，使用 rubric 判定和只读终态检查。
+评估外部生成的业务 Agent 评测集，依据其 harness 上报的终态检查打分。
 
 ## 任务描述
 
 - **任务类型**：业务 Agent 对话，支持可选的 user 多轮脚本。
-- **输入**：包含必填 question、可选 user messages、参考答案、rubric 和只读检查的 JSONL 任务。
-- **输出**：Agent 回复、trace、rubric 判定和终态检查证据。
+- **输入**：包含必填 question、可选 user messages 和只读终态检查的 JSONL 任务。
+- **输出**：Agent 回复和终态检查证据。
 - **领域**：拥有本地或远程业务状态的企业业务 Agent。
 
 ## 主要特性
 
 - 消费外部编写的评测集；EvalScope 不读取项目源码。
-- 检查定义覆盖 SQLite、HTTP/JSON、JSON 文件和文件状态；由 harness 执行并回传结构化结果。
-- 支持 L0 和 L2 inline trace；没有 trace 时 process 判据不可评估。
+- 检查定义由 harness 执行，并回传结构化结果。
 
 ## 评测说明
 
-- 指标：task_pass、rubric_score；task_pass 为主指标。
-- 检查只读；带 must-pass outcome criterion 的任务，任意检查失败即失败。
-- 检查由 harness 执行；EvalScope 不读取本地业务状态。
-- `trace.mode=inline` 要求内联 steps；全 process rubric 且无 trace 的样本不计入指标并标记 `needs_review`。
+- 指标：task_pass。
+- 任意检查为 `failed` 记 0 分；证据缺失的样本不计入通过率。
 
 ## 属性
 
@@ -32,7 +29,7 @@
 | **数据集 ID** | `project_eval` |
 | **论文** | N/A |
 | **标签** | `Agent` |
-| **指标** | `task_pass`、`rubric_score` |
+| **指标** | `task_pass` |
 | **默认 Shots** | 0-shot |
 | **评测 Split** | `N/A` |
 

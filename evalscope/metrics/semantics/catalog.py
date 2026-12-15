@@ -262,7 +262,7 @@ _CANONICAL_NAMES_BY_BASELINE = {
     'quality.cer.ratio': ('cer',),
     'quality.per.ratio': ('per',),
     'quality.cider.unbounded': ('cider',),
-    'quality.coverage.ratio': ('coverage_score', 'evidence_coverage', 'required_coverage'),
+    'quality.coverage.ratio': ('coverage_score', 'required_coverage'),
     'quality.error_rate.ratio': (
         'display_formula_edit_dist',
         'distractor_leakage',
@@ -336,7 +336,6 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'overall_en',
         'overall_mrcr_score',
         'partial_credit',
-        'rubric_score',
         'simple_partial_credit',
         'submission_ready',
         'vqa_score',

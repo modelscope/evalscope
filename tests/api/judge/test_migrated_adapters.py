@@ -16,11 +16,10 @@ from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.mt_bench.mt_bench_adapter import MTBenchAdapter
 from evalscope.benchmarks.prbench.prbench_adapter import PRBenchAdapter
 from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter
+from evalscope.benchmarks.project_eval.schema import SNAPSHOT_FINGERPRINT_KEY, CheckResult, snapshot_fingerprint
 from evalscope.config import TaskConfig
 from evalscope.constants import JudgeScoreType, ScoreStatus
 from evalscope.metrics.judge.llm_judge import DEFAULT_NUMERIC_SCORE_TEMPLATE
-from evalscope.project_eval.checks import CheckResult, snapshot_fingerprint
-from evalscope.project_eval.schema import SNAPSHOT_FINGERPRINT_KEY
 from tests.api.judge.helpers import ScriptedJudge, make_state
 
 
@@ -1066,14 +1065,6 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
         'id': 't1',
         'question': '查余额',
         'reference_answer': '余额 2000 元',
-        'expected_facts': ['2000 元'],
-        'rubric': [{
-            'id': 'c1',
-            'criterion': '回答余额正确',
-            'weight': 1,
-            'must_pass': True,
-            'evidence_requirement': 'answer',
-        }],
         'checks': [{
             'id': 'state-1',
             'type': 'json_path',
@@ -1081,10 +1072,9 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
             'json_path': 'ok',
             'expect': True,
         }],
-        'exec': {'trace': {'mode': 'auto'}},
         'metadata': {},
     })
-    task = adapter._task_from_metadata(sample.metadata)
+    task = adapter._task_for(sample.metadata)
     document = json.loads((tmp_path / 'state.json').read_text(encoding='utf-8'))
     sample.metadata['runtime_checks'] = [
         CheckResult(
@@ -1105,28 +1095,15 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
     return adapter, state
 
 
-def test_project_eval_valid_verdict_scores_the_sample(tmp_path: Path) -> None:
-    adapter, state = _project_eval_state(
-        tmp_path,
-        ScriptedJudge(['{"criteria_met": true, "explanation": "余额正确"}']),
-    )
+def test_project_eval_scores_from_saved_checks_without_a_judge(tmp_path: Path) -> None:
+    """project_eval grades from end-state evidence; the Judge is not consulted."""
+    adapter, state = _project_eval_state(tmp_path, ScriptedJudge([]))
     score = adapter.calculate_metrics(state).score
     assert score.status is ScoreStatus.SUCCESS
     assert score.value['task_pass'] == 1.0
+    assert not adapter.llm_judge.calls
 
 
-@pytest.mark.parametrize('reply', ['not JSON', '{"criteria_met": "maybe"}'])
-def test_project_eval_invalid_judge_reply_excludes_the_sample(tmp_path: Path, reply: str) -> None:
-    adapter, state = _project_eval_state(tmp_path, ScriptedJudge([reply]))
-    score = adapter.calculate_metrics(state).score
-    assert score.status is ScoreStatus.EXCLUDED
-    assert score.metadata['judge_attempts'][0]['status'] == 'parse_error'
-
-
-def test_project_eval_transport_failure_excludes_the_sample(tmp_path: Path) -> None:
-    adapter, state = _project_eval_state(tmp_path, TransportFailingJudge())
-    score = adapter.calculate_metrics(state).score
-    assert score.status is ScoreStatus.EXCLUDED
 
 
 def test_mm_safetybench_transport_failure_excludes_the_sample() -> None:
