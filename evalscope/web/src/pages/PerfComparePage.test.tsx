@@ -350,6 +350,21 @@ describe('PerfComparePage', () => {
     expect(summary.queryByText(/Concurrency -1|closed-loop/)).not.toBeInTheDocument()
   })
 
+  it('keeps the summary but hides load charts for mixed prompt lengths', async () => {
+    mockDetails({
+      'run-a': makePerfDetail({ path: 'run-a' }),
+      'run-b': makePerfDetail({ path: 'run-b', mixed_prompt_lengths: true }),
+    })
+    await renderLoaded([compareUrl(['run-a', 'run-b'])])
+
+    expect(screen.queryByTestId('chart-Latency (s)')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('chart-Tokens/sec')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Input length' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Charts are hidden/)).toBeInTheDocument()
+    expect(screen.queryByTestId('sparse-hint')).not.toBeInTheDocument()
+    expect(screen.getByTestId('performance-summary-table')).toBeInTheDocument()
+  })
+
   it('disables input-length trends for non-random runs and keeps default chart URLs unchanged', async () => {
     mockDetails({
       'run-a': makePerfDetail({ path: 'run-a' }),

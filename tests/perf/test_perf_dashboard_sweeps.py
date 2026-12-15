@@ -1,6 +1,9 @@
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from evalscope.perf.arguments import Arguments
@@ -8,6 +11,7 @@ from evalscope.perf.main import run_multi_benchmark
 from evalscope.perf.utils.perf_constants import Metrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RunData
 from evalscope.perf.utils.report.summary import build_recommendations, build_summary_table, format_summary_rows
+from evalscope.perf.utils.rich_display import print_summary
 
 
 class TestPerfDashboardSweeps(unittest.TestCase):
@@ -105,6 +109,16 @@ class TestPerfDashboardSweeps(unittest.TestCase):
             )
 
         return runs
+
+    def test_prompt_lengths_in_console_and_saved_summary(self):
+        runs = self._prompt_runs()
+        results = {run.dir_name: {'metrics': run.summary} for run in runs}
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as console:
+            print_summary(results, Arguments(model='qwen', outputs_dir=tmp))
+            saved = (Path(tmp) / 'performance_summary.txt').read_text()
+        for report in (console.getvalue(), saved):
+            self.assertIn('Prompt length: 1024', report)
+            self.assertIn('Prompt length: 4096', report)
 
     def test_mixed_ranges_do_not_imply_a_load_trend(self):
         runs = self._prompt_runs()
