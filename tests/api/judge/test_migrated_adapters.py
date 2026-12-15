@@ -1069,6 +1069,7 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
         model='m',
         eval_type='mock_llm',
         datasets=['project_eval'],
+        dataset_args={'project_eval': {'agent_url': 'http://agent'}},
         judge={'strategy': 'llm', 'models': [{'model_id': 'scripted'}]},
         work_dir=str(tmp_path / 'evaluation'),
     )
@@ -1099,7 +1100,7 @@ def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter,
         ).model_dump()
         for check in task.checks
     ]
-    sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task)
+    sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task, 'http://agent')
     adapter.llm_judge = judge
     state = TaskState(
         model='m',
