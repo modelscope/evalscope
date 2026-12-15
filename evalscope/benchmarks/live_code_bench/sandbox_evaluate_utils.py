@@ -1,3 +1,4 @@
+import ast
 import json
 import secrets
 from typing import TYPE_CHECKING, Dict, Optional, Tuple
@@ -85,6 +86,8 @@ def _evaluate_call_based_in_sandbox(
     debug: bool,
 ) -> Tuple[bool, Dict]:
     """Evaluate call-based problems in sandbox."""
+    from .testing_util import call_based_output_matches
+
     try:
         all_passed = True
         passed_count = 0
@@ -155,14 +158,22 @@ try:
     else:
         result = method(test_input)
 
-    # Convert tuple to list for comparison
-    if isinstance(result, tuple):
-        result = list(result)
+    # Send repr() so the host sees tuples, sets and int keys as they are; the host
+    # rebuilds it with ast.literal_eval and applies the local grader's comparison.
+    # numpy scalars become plain Python numbers, which compare the same way.
+    def _lcb_plain(value):
+        if type(value).__module__ == 'numpy' and getattr(value, 'ndim', None) == 0:
+            return value.item()
+        if type(value) in (list, tuple, set, frozenset):
+            return type(value)(_lcb_plain(v) for v in value)
+        if type(value) is dict:
+            return {{_lcb_plain(k): _lcb_plain(v) for k, v in value.items()}}
+        return value
 
     try:
-        _lcb_payload = _lcb_json_dumps({{'status': 'ok', 'result': result}})
-    except TypeError:
-        _lcb_payload = _lcb_json_dumps({{'status': 'unserializable', 'repr': repr(result)}})
+        _lcb_payload = _lcb_json_dumps({{'status': 'ok', 'repr': repr(_lcb_plain(result))}})
+    except Exception as _lcb_e:
+        _lcb_payload = _lcb_json_dumps({{'status': 'error', 'error': 'repr() failed: ' + str(_lcb_e)}})
     _lcb_stdout.write('\\n' + {sentinel!r} + _lcb_payload + '\\n')
     _lcb_stdout.flush()
 
@@ -191,17 +202,20 @@ except Exception as e:
 
                 status = payload.get('status')
                 if status == 'ok':
-                    actual_result = payload.get('result')
-                    if actual_result == parsed_expected:
-                        passed_count += 1
-                    else:
-                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {actual_result}')
+                    result_repr = payload.get('repr')
+                    try:
+                        actual_result = ast.literal_eval(result_repr)
+                    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                        # Not a plain literal (e.g. a custom object): it cannot equal the JSON expected value
+                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {result_repr}')
                         all_passed = False
                         break
-                elif status == 'unserializable':
-                    failed_cases.append(f'Test {i}: expected {parsed_expected}, got {payload.get("repr")}')
-                    all_passed = False
-                    break
+                    if call_based_output_matches(actual_result, parsed_expected):
+                        passed_count += 1
+                    else:
+                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {result_repr}')
+                        all_passed = False
+                        break
                 elif status == 'error':
                     failed_cases.append(f'Test {i}: EXECUTION_ERROR: {payload.get("error", "")}')
                     all_passed = False

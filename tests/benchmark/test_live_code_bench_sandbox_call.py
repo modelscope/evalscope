@@ -210,3 +210,36 @@ def test_call_based_allows_debug_prints_and_tuple_returns() -> None:
 
     assert passed is True, details
     assert details == {'total_tests': 1, 'passed_tests': 1, 'failed_cases': []}
+
+
+@pytest.mark.parametrize(
+    ('returned', 'expected_json'),
+    [
+        pytest.param('[(1, 2)]', '[[1, 2]]', id='nested-tuple-vs-list'),
+        pytest.param('(1, 2)', '[1, 2]', id='top-level-tuple-vs-list'),
+        pytest.param('((1, 2), (3, 4))', '[[1, 2], [3, 4]]', id='top-level-tuple-of-tuples'),
+        pytest.param('{1: 2}', '{"1": 2}', id='int-key-vs-string-key'),
+        pytest.param('{1, 2}', '[1, 2]', id='set-vs-list'),
+        pytest.param('2.0', '2', id='float-vs-int'),
+        pytest.param('[__import__("numpy").int64(3)]', '[3]', id='numpy-scalar-in-list'),
+        pytest.param('__import__("numpy").float64(0.5)', '0.5', id='numpy-float'),
+    ],
+)
+def test_call_based_sandbox_matches_local_grader(returned: str, expected_json: str) -> None:
+    from evalscope.benchmarks.live_code_bench.testing_util import grade_call_based
+
+    code = f'class Solution:\n    def solve(self, value: int):\n        return {returned}\n'
+    local_results, _ = grade_call_based(code, ['1'], [expected_json], 'solve', timeout=5)
+    local_passed = local_results == [True]
+
+    sandbox_passed, details = _evaluate_call_based_in_sandbox(
+        _ExecutingSandbox(),
+        code=code,
+        inputs=['1'],
+        outputs=[expected_json],
+        fn_name='solve',
+        timeout=5,
+        debug=False,
+    )
+
+    assert sandbox_passed is local_passed, details
