@@ -12,6 +12,9 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.evaluator.cache import CacheManager, ModelResult, ReviewResult
 from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
+from evalscope.config import TaskConfig
+from evalscope.constants import EvalType
+from evalscope.run import setup_work_directory
 from evalscope.utils.io_utils import OutputsStructure
 
 
@@ -205,12 +208,24 @@ def test_filter_prediction_cache_keeps_last_valid_prediction(tmp_path: Path, inv
     assert [sample.id for sample in remaining_dataset] == [2]
 
 
-def test_home_relative_outputs_dir_resumes_from_its_own_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('resume', [False, True])
+def test_home_relative_work_dir_names_one_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resume: bool
+) -> None:
     home = tmp_path / 'home'
     monkeypatch.setenv('HOME', str(home))
     monkeypatch.setenv('USERPROFILE', str(home))
     monkeypatch.chdir(tmp_path)
-    manager = CacheManager(OutputsStructure(outputs_dir='~/run'), model_name='mock-model', benchmark_name='mock-bench')
+    expected = str(home / 'case')
+
+    def setup(**work_dir_args: Any):
+        task_cfg = TaskConfig(model='mock', eval_type=EvalType.MOCK_LLM, datasets=['gsm8k'], **work_dir_args)
+        outputs = setup_work_directory(task_cfg)
+        # Benchmarks build paths from task_cfg.work_dir, the cache from outputs: both must agree.
+        assert task_cfg.work_dir == outputs.outputs_dir == expected
+        return CacheManager(outputs, model_name='mock-model', benchmark_name='mock-bench')
+
+    manager = setup(work_dir='~/case', no_timestamp=True)
     state = _make_task_state(0)
     manager.save_prediction_cache('default', state)
     manager.delete_review_cache('default')
@@ -218,6 +233,8 @@ def test_home_relative_outputs_dir_resumes_from_its_own_cache(tmp_path: Path, mo
     manager.commit_review_reruns()
     manager.close()
 
+    if resume:
+        manager = setup(use_cache='~/case')
     dataset = MemoryDataset(samples=[Sample(id=0, input='question-0', target='answer')])
     cached_states, remaining_dataset = manager.filter_prediction_cache('default', dataset)
     cached_scores, _ = manager.filter_review_cache('default', cached_states)
