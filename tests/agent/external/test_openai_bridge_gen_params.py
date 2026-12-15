@@ -74,6 +74,27 @@ def _run(body: dict, endpoint: str = 'chat/completions') -> tuple[dict, dict]:
     return AsyncioLoopRunner.run(_go())
 
 
+def test_forwards_developer_instructions_in_message_order() -> None:
+    body = {
+        'model': 'mock-openai',
+        'messages': [
+            {'role': 'system', 'content': 'You are an assistant.'},
+            {'role': 'developer', 'content': 'Use the tools.'},
+            {'role': 'developer', 'content': [{'type': 'text', 'text': 'Cite sources.'}]},
+            {'role': 'user', 'content': 'Find the answer.'},
+        ],
+    }
+
+    _, upstream = _run(body)
+
+    assert [(m['role'], m['content']) for m in upstream['messages']] == [
+        ('system', 'You are an assistant.'),
+        ('system', 'Use the tools.'),
+        ('system', 'Cite sources.'),
+        ('user', 'Find the answer.'),
+    ]
+
+
 def test_forwards_penalty_and_logit_bias() -> None:
     body = {
         'model': 'mock-openai',

@@ -184,3 +184,37 @@ def test_generate_special_token_prefix(
     api.generate([ChatMessageUser(content='hi')], tools=[], tool_choice='none', config=GenerateConfig())
 
     assert encoded == [expected]
+
+
+@pytest.mark.parametrize('default,override', [(True, False), (False, True), (None, True), (True, None)])
+def test_generate_applies_thinking_override_only_to_current_prompt(
+    monkeypatch: Any, default: bool | None, override: bool | None
+) -> None:
+    class ThinkingTokenizer(_SpecialTokenTokenizer):
+        def apply_chat_template(self, conversation: List[Any], **kwargs: Any) -> str:
+            return str(kwargs.get('enable_thinking', 'unset'))
+
+    prompts = []
+
+    def fake_batched_generate(generate_input: Any) -> List[Any]:
+        prompts.append(generate_input.input)
+        assert 'enable_thinking' not in generate_input.generator.keywords
+        return [
+            modelscope_module.GenerateOutput(
+                output='ok', input_tokens=1, output_tokens=1, total_tokens=2, logprobs=None, time=0.1, stop_reason='stop'
+            )
+        ]
+
+    monkeypatch.setattr(modelscope_module, 'batched_generate', fake_batched_generate)
+    api = _make_api(ThinkingTokenizer(''))
+    api.model_name = 'test-model'
+    api.model = type('_Model', (), {'device': 'cpu', 'generate': lambda self, **kwargs: None})()
+    api.tokenizer_call_args = {}
+    api.enable_thinking = default
+    messages = [ChatMessageUser(content='hi')]
+
+    api.generate(messages, tools=[], tool_choice='none', config=GenerateConfig(extra_body={'enable_thinking': override}))
+    api.generate(messages, tools=[], tool_choice='none', config=GenerateConfig())
+
+    assert prompts == ['unset' if override is None else str(override), 'unset' if default is None else str(default)]
+    assert api.enable_thinking is default

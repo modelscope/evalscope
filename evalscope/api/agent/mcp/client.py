@@ -11,7 +11,7 @@ import datetime
 import inspect
 from contextlib import AsyncExitStack
 from types import TracebackType
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, List, Optional, Tuple, Type
 
 from evalscope.utils.import_utils import check_import
 from evalscope.utils.logger import get_logger
@@ -165,6 +165,11 @@ class MCPServer:
         error body is returned with an ``[error]`` prefix so the agent
         can react to it just like a normal tool failure.
         """
+        body, is_error = await self._call_tool(name, arguments)
+        return f'[error] {body}' if is_error else body
+
+    async def _call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
+        """Like :meth:`call_tool`, but return ``(text, CallToolResult.isError)`` without the prefix."""
         if self._session is None:
             raise RuntimeError('MCPServer not entered; use `async with MCPServer(cfg) as server:`')
 
@@ -183,9 +188,7 @@ class MCPServer:
                 text_parts.append(f'[{block_type or "non-text"} content omitted]')
 
         body = '\n'.join(p for p in text_parts if p) or '(empty MCP response)'
-        if result.isError:
-            return f'[error] {body}'
-        return body
+        return body, bool(result.isError)
 
 
 __all__ = ['MCPServer']

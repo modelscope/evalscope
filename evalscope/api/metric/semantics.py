@@ -44,6 +44,7 @@ KNOWN_AGGREGATIONS: FrozenSet[str] = frozenset(
         'bayes_at_n_sd',
         'max',
         # Benchmark-owned aggregations, computed inside an adapter's `aggregate_scores`.
+        'corpus',
         'official',
         'decision',
         'rate',

@@ -9,6 +9,7 @@ from PIL import Image
 
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
+from evalscope.api.judge import summarize_judge_runs
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageUser
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
@@ -747,6 +748,8 @@ def test_position_swap_off_keeps_one_official_pairwise_game():
     assert score.status is ScoreStatus.SUCCESS
     assert len(score.metadata['judge_attempts']) == 1
     assert score.metadata['battle_result']['games'] == [{'score': 'A>B'}]
+    assert score.judge_summary is not None
+    assert score.judge_summary.disagreement['position_consistency'] is None
 
 
 def test_arena_hard_preserves_each_placement_game_after_candidate_summary():
@@ -760,6 +763,9 @@ def test_arena_hard_preserves_each_placement_game_after_candidate_summary():
 
     assert score.value['score'] == 0.5
     assert score.metadata['battle_result']['games'] == [{'score': 'B>A'}, {'score': 'B>A'}]
+    assert score.judge_summary is not None
+    assert score.judge_summary.disagreement['position_consistency'] == 0.0
+    assert score.judge_summary.disagreement['swap_flip_count'] == 1
 
 
 def test_position_swap_on_is_ignored_for_non_pairwise_contracts():
@@ -800,6 +806,8 @@ def test_position_swap_on_overrides_alpaca_eval_official_single_pass():
     assert score.value['win_rate'] == 1.0
     assert len(score.metadata['judge_attempts']) == 2
     assert score.metadata['non_official_position_swap'] is True
+    assert score.judge_summary is not None
+    assert score.judge_summary.disagreement['position_consistency'] == 1.0
 
 
 @pytest.mark.parametrize(('reply', 'expected'), [('{"verdict": "M"}', 1.0), ('{"verdict": "m"}', 0.0)])
@@ -808,11 +816,18 @@ def test_alpaca_eval_counts_a_win_as_one_and_a_loss_as_zero(reply: str, expected
     adapter = get_benchmark('alpaca_eval', config)
     adapter.llm_judge = ScriptedJudge([reply])
 
-    score = adapter.calculate_metrics(make_state('candidate', 'baseline')).score
+    sample = adapter.calculate_metrics(make_state('candidate', 'baseline'))
+    score = sample.score
 
     assert score.status is ScoreStatus.SUCCESS
     assert score.value['win_rate'] == expected
     assert len(score.metadata['judge_attempts']) == 1
+    assert score.judge_summary is not None
+    assert score.judge_summary.disagreement['position_consistency'] is None
+
+    summary = summarize_judge_runs([[sample]])
+    assert summary is not None
+    assert summary.disagreement['position_consistency'] == {'mean': None, 'samples': 0, 'swap_flip_count': 0}
 
 
 def make_mt_bench_adapter() -> MTBenchAdapter:

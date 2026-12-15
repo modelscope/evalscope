@@ -47,6 +47,15 @@ def test_encode_basic(monkeypatch):
     assert result.shape == (2, 3)
 
 
+def test_embed_query_returns_a_single_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+    encoder = _make_encoder(monkeypatch)
+
+    query = encoder.embed_query('hello')
+
+    assert query == pytest.approx([0.1, 0.2, 0.3])
+    assert encoder.embed_documents(['hello']) == [query]
+
+
 def test_encode_truncates_long_texts(monkeypatch):
     encoder = _make_encoder(monkeypatch, max_seq_length=10)
     long_text = 'x' * 100
