@@ -350,3 +350,45 @@ def test_preview_respects_dataset_managed_environment(client) -> None:
     assert result.status_code == 200
     assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
     assert result.json['environment'] is None
+
+
+@pytest.mark.parametrize('name', ['deep_swe', 'claw_eval'])
+def test_adapter_managed_docker_requires_explicit_choice(client, name: str) -> None:
+    options = client.get('/api/v1/eval/options', query_string={'datasets': name})
+    assert options.json['dataset_environments'][name] == ['docker']
+    data = {'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': [name], 'sandbox': {'enabled': False}}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 400
+    data['dataset_args'] = {name: {'extra_params': {'environment_type': 'e2b'}}}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 400
+    data['dataset_args'][name]['extra_params']['environment_type'] = 'docker'
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.status_code == 200
+    assert result.json['environment'] is None
+    assert result.json['settings'][f'{name}.environment_type'] == 'docker'
+
+
+def test_harbor_ignores_inactive_sandbox_but_keeps_mixed_execution(client) -> None:
+    name = 'terminal_bench_v4_1'
+    data = {
+        'model': 'm',
+        'api_url': 'http://localhost/v1',
+        'datasets': [name, 'gsm8k'],
+        'dataset_args': {name: {'extra_params': {'environment_type': 'e2b'}}},
+        'sandbox': {'enabled': False},
+    }
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] is None
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+    data['datasets'].append('humaneval')
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] == 'host'
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+
+
+@pytest.mark.parametrize(('value', 'mode'), [(1, 'count'), ('1.0', 'percent'), (0.25, 'percent'), (0, 'count'), (None, 'all')])
+def test_task_manifest_preserves_sampling_mode(client, tmp_path: Path, value: str | int | float | None, mode: str) -> None:
+    config = _build_task_config({'model': 'm', 'limit': value})
+    info = log.build_task_info('eval_limit', 'eval', config, None)
+    assert info.config.limit_mode == mode
+    manifest = log.read_task_manifest(str(tmp_path / 'eval_limit'))
+    assert manifest['config']['limit_mode'] == mode

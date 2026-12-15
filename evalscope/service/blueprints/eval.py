@@ -220,7 +220,7 @@ def _execution_choices(names: list[str]) -> tuple[dict[str, tuple[str, ...]], di
             continue
         meta = BENCHMARK_REGISTRY[name]
         engines[name] = meta.execution_environments or ()
-        # Harbor uses dataset_args, independently of TaskConfig.sandbox.
+        # Adapter-managed environments use dataset_args independently of TaskConfig.sandbox.
         environment = meta.extra_params.get('environment_type')
         if isinstance(environment, dict) and environment.get('choices'):
             per_dataset[name] = environment['choices']
@@ -287,6 +287,9 @@ def _validate_web_fields(data: dict) -> None:
         elif sandbox.get('enabled') is True:
             selected = sandbox.get('engine')
     engines, per_dataset = _execution_choices(data.get('datasets', []))
+    if per_dataset and not any(engines.values()) and all(name in engines for name in data['datasets']):
+        # An inactive sandbox draft must not affect validation or the effective environment.
+        data.pop('sandbox', None)
     for name, environments in per_dataset.items():
         args = data.get('dataset_args')
         entry = args.get(name) if isinstance(args, dict) else None

@@ -4048,6 +4048,22 @@
           ],
           "default": null
         },
+        "limit_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "count",
+                "percent",
+                "all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "max_prompt_length": {
           "anyOf": [
             {

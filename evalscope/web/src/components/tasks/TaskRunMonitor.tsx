@@ -21,7 +21,7 @@ interface Props {
 
 type StopRequestState = 'idle' | 'pending' | 'confirmed' | 'failed'
 
-const CONFIG_LABELS: Record<keyof TaskConfigSummary, string> = {
+const CONFIG_LABELS: Record<Exclude<keyof TaskConfigSummary, 'limit_mode'>, string> = {
   datasets: 'eval.datasets',
   limit: 'eval.limit',
   eval_batch_size: 'eval.batchSize',
@@ -182,8 +182,13 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }:
           )}
           {config ? (
             <dl className="grid max-w-3xl gap-2 sm:grid-cols-2">
-              {(Object.keys(CONFIG_LABELS) as (keyof TaskConfigSummary)[]).map((key) => {
-                const value = config[key]
+              {(Object.keys(CONFIG_LABELS) as (keyof typeof CONFIG_LABELS)[]).map((key) => {
+                let value = config[key]
+                if (key === 'limit') {
+                  if (config.limit_mode === 'all') value = t('eval.all')
+                  if (config.limit_mode === 'percent' && typeof value === 'number')
+                    value = value.toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 12 })
+                }
                 if (value === null || value === undefined) return null
                 const label = key === 'api' && typeof value === 'string' && isConnectionApi(value)
                   ? CONNECTION_APIS[value] : String(value)

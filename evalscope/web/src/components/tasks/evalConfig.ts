@@ -159,6 +159,10 @@ export function groupError(group: Group, fields: Fields, options?: EvalOptionsRe
     return 'eval.invalidGroup'
 }
 
+function singleJudge(judge: Fields) {
+  return Array.isArray(judge.models) && judge.models.length === 1 ? objectField(judge.models[0]) : undefined
+}
+
 export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): EvalDraft {
   const next = { ...draft, [group]: fields, omitted: draft.omitted.filter((name) => name !== group) }
   if (group === 'sandbox') {
@@ -169,7 +173,20 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
     }
     next.customE2B = fields.engine === 'e2b' && Boolean(after.api_url || after.domain || draft.customE2B)
   }
-  if (group === 'judge' && fields.models !== draft.judge.models) next.judgeKey = ''
+  if (group === 'judge' && draft.judgeKey) {
+    const before = singleJudge(draft.judge)
+    const after = singleJudge(fields)
+    if (
+      !before ||
+      !after ||
+      before.api_url !== after.api_url ||
+      before.eval_type !== after.eval_type ||
+      before.model_id !== after.model_id ||
+      JSON.stringify(before.model_args) !== JSON.stringify(after.model_args)
+    ) {
+      next.judgeKey = ''
+    }
+  }
   return next
 }
 
@@ -238,8 +255,9 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     const error = groupError(group, draft[group], options)
     if (error) errors[group] = error
   }
-  if (Array.isArray(draft.judge.models) && draft.judge.models.length === 1) {
-    const judgeUrl = String(objectField(draft.judge.models[0]).api_url ?? '')
+  const judge = singleJudge(draft.judge)
+  if (judge) {
+    const judgeUrl = String(judge.api_url ?? '')
     const error = validateApiUrl(judgeUrl, false)
     if (error) errors.judgeUrl = error
   }
@@ -272,8 +290,9 @@ export function buildEvalPayload(draft: EvalDraft): Fields {
       manager_config: { ...objectField(draft.sandbox.manager_config), api_key: draft.sandboxE2BKey.trim() },
     }
   }
-  if (draft.judgeKey && Array.isArray(draft.judge.models) && draft.judge.models.length === 1) {
-    payload.judge = { ...draft.judge, models: [{ ...draft.judge.models[0], api_key: draft.judgeKey }] }
+  const judge = singleJudge(draft.judge)
+  if (draft.judgeKey && judge) {
+    payload.judge = { ...draft.judge, models: [{ ...judge, api_key: draft.judgeKey }] }
   }
   return payload
 }

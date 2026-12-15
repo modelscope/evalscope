@@ -32,6 +32,17 @@ function Runner({ selectedTaskId, ...props }: Partial<ComponentProps<typeof Task
 async function click(name: string) { await act(async () => { fireEvent.click(screen.getByRole('button', { name })) }) }
 
 describe('selected task monitor', () => {
+  it.each([
+    ['count', 1, '1'],
+    ['percent', 1, '100%'],
+    ['percent', 0.29, '29%'],
+    ['all', null, 'All samples'],
+  ] as const)('shows %s sampling for limit %s', async (mode, limit, label) => {
+    vi.mocked(getTask).mockResolvedValue({ ...TASK, config: { limit_mode: mode, limit } })
+    render(<Runner />)
+    await click('View A')
+    expect(screen.getByText(label, { selector: 'dd' })).toBeInTheDocument()
+  })
   it('uses the selected task identity', async () => {
     render(<Runner />)
     await click('View A')

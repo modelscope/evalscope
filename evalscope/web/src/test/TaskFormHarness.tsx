@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
+import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import {
   connectionPayload,
@@ -20,6 +21,7 @@ interface Props {
 function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) {
   const [connection, setConnection] = useState({ ...DEFAULT_CONNECTION })
   const [evalDraft, setEvalDraft] = useState({ ...DEFAULT_EVAL })
+  const selection = useEvalSelection(evalDraft, kind === 'eval')
   const [perfDraft, setPerfDraft] = useState({ ...DEFAULT_PERF })
   const [errors, setErrors] = useState<FieldErrors>({})
   function checkConnection() {
@@ -50,6 +52,7 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         <EvalConfigForm
           onSubmit={submit}
           draft={evalDraft}
+          selection={selection}
           onChange={setEvalDraft}
           onValidateConnection={checkConnection}
           disabled={connection.api === 'local'}

@@ -25,6 +25,13 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
   const [openAbove, setOpenAbove] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
   const [saving, setSaving] = useState<{ name: string; asNew: boolean; rememberKey: boolean } | null>(null)
+  const [retry, setRetry] = useState<{ id: string; name: string; asNew: boolean } | null>(null)
+
+  function openSave(asNew: boolean) {
+    const name = retry?.id === selectedId && retry.asNew === asNew ? retry.name : asNew ? '' : selected?.name ?? ''
+    setSaving({ name, asNew, rememberKey: !asNew && Boolean(rememberKey) })
+    setRetry(null)
+  }
 
   function replace(action: () => void) {
     if (dirty) setPending(() => action)
@@ -54,7 +61,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
         aria-label={saveLabel}
         className="coarse-target min-h-8 shrink-0 gap-1.5 px-1 text-[var(--text-muted)] hover:text-[var(--accent)]"
         size="sm"
-        onClick={() => setSaving({ name: selected?.name ?? '', asNew: !selected, rememberKey: Boolean(selected && rememberKey) })}
+        onClick={() => openSave(!selected)}
       >
         <Save size={14} aria-hidden="true" />
         <span className="sm:hidden">{t('tasks.library.save')}</span>
@@ -76,7 +83,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
         <div className={`absolute right-0 z-30 flex w-52 flex-col rounded border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)] ${openAbove ? 'bottom-full' : 'top-full'}`}>
           {selected && (
             <>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setSaving({ name: '', asNew: true, rememberKey: false })}>{t('tasks.library.saveAs')}</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => openSave(true)}>{t('tasks.library.saveAs')}</Button>
               <Button type="button" variant="ghost" size="sm" disabled={!dirty} onClick={() => replace(() => onLoad(selectedId))}>{t('tasks.library.restoreSaved')}</Button>
             </>
           )}
@@ -104,7 +111,9 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
         onCancel={() => setSaving(null)}
         onConfirm={() => {
           if (saving?.name.trim()) {
-            onSave(saving.name.trim(), saving.asNew, saving.rememberKey)
+            if (!onSave(saving.name.trim(), saving.asNew, saving.rememberKey)) {
+              setRetry({ id: selectedId, name: saving.name, asNew: saving.asNew })
+            }
             setSaving(null)
           }
         }}

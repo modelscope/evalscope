@@ -30,7 +30,7 @@ vi.mock('@/api/tasks', () => ({
 }))
 
 import { DomainError } from '@/api/errors'
-import { submitEvalTask, previewEval } from '@/api/eval'
+import { evalOptions, submitEvalTask, previewEval } from '@/api/eval'
 import { submitPerfTask } from '@/api/perf'
 
 afterEach(async () => {
@@ -297,6 +297,65 @@ describe('Task workspace', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }))
     expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [], selectedEval: '' } })
     expect(document.getElementById('eval-datasets')).toHaveValue('gsm8k')
+  })
+  it('saves only the active environment and preserves the other draft when switching back', async () => {
+    const name = 'terminal_bench_v4_1'
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: [name, 'humaneval'],
+      environments: { [name]: [], humaneval: ['host', 'docker'] },
+      group_fields: {},
+      dataset_environments: { [name]: ['docker', 'e2b'] },
+    })
+    await act(async () => { mount() })
+    change('eval-datasets', 'humaneval')
+    change('eval-sandboxEngine', 'docker')
+    change('eval-sandboxUrl', 'invalid')
+    change('eval-datasets', name)
+    change('eval-environment-' + name, 'e2b')
+    save('Harbor', 'Evaluation template')
+    const state = readWorkspace()
+    if (!state.ok) throw new Error('Expected saved workspace')
+    const template = state.value.evalTemplates[0].value
+    expect(template.sandbox).toEqual({})
+    expect(template.dataset_args[name]).toEqual({ extra_params: { environment_type: 'e2b' } })
+    change('eval-datasets', 'humaneval')
+    expect(document.getElementById('eval-sandboxUrl')).toHaveValue('invalid')
+  })
+  it('restores a failed template name after the form is corrected', () => {
+    mount()
+    save('First run', 'Evaluation template')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    change('eval-datasets', 'gsm8k')
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
+    const dialog = within(screen.getByRole('alertdialog'))
+    expect(dialog.getByRole('textbox')).toHaveValue('First run')
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ name: 'First run' }] } })
+  })
+  it('keeps a temporary judge key across JSON edits until the destination changes', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
+    fireEvent.click(screen.getByText('Judge and agent settings'))
+    change('eval-judgeModel', 'judge')
+    change('eval-judgeUrl', 'https://judge.example/v1')
+    change('eval-judgeKey', 'temporary-test-key')
+    fireEvent.click(document.getElementById('eval-judge')!)
+    const text = (document.getElementById('eval-editor') as HTMLTextAreaElement).value
+    expect(text).not.toContain('temporary-test-key')
+    change('eval-editor', JSON.stringify({ ...JSON.parse(text), repeats: 2 }))
+    fireEvent.click(screen.getByText('Apply'))
+    fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({
+      judge: { models: [{ model_id: 'judge', api_url: 'https://judge.example/v1', api_key: 'temporary-test-key' }], repeats: 2 },
+    }), expect.any(String))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to create' }))
+    fireEvent.click(screen.getByRole('button', { name: /More Parameters/ }))
+    change('eval-judgeUrl', 'https://another.example/v1')
+    expect(document.getElementById('eval-judgeKey')).toHaveValue('')
+    await flushDraft()
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('temporary-test-key')
   })
   it('keeps arbitrary dataset extensions in memory only and blocks unfinished template edits', () => {
     mount()

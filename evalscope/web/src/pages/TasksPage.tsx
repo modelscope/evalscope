@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
 import EvalTaskPanel from '@/components/tasks/EvalTaskPanel'
 import PerfTaskPanel from '@/components/tasks/PerfTaskPanel'
+import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
 import ConfigLibraryTools from '@/components/tasks/ConfigLibraryTools'
@@ -50,6 +51,7 @@ export default function TasksPage() {
   const [submissions, setSubmissions] = useState<Record<string, Submission>>({})
   const submission = taskId ? submissions[taskId] : undefined
   const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
+  const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
     if (previousTaskId.current && !taskId) {
@@ -122,8 +124,12 @@ export default function TasksPage() {
       document.getElementById('eval-editor')?.focus()
       return false
     }
-    const template = persistableEvalDraft(workspace.eval)
-    if (Object.keys(validateEvalDraft(workspace.eval)).length || Object.keys(validateEvalDraft(template)).length) {
+    const { effective, options } = selection
+    const template = persistableEvalDraft(effective)
+    if (
+      Object.keys(validateEvalDraft(effective, options)).length ||
+      Object.keys(validateEvalDraft(template, options)).length
+    ) {
       setMessage('invalidTemplate')
       return false
     }
@@ -344,6 +350,7 @@ export default function TasksPage() {
                 <EvalTaskPanel
                   formId={taskFormId}
                   draft={workspace.eval}
+                  selection={selection}
                   connection={workspace.connection}
                   rejection={location.state ?? undefined}
                   toolbar={evalToolbar}

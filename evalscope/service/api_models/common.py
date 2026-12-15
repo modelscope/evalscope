@@ -34,6 +34,7 @@ class TaskStatusResponse(ApiResponseModel):
 class TaskConfigSummary(ApiResponseModel):
     datasets: Optional[List[str]] = None
     limit: Optional[float] = None
+    limit_mode: Optional[Literal['count', 'percent', 'all']] = None
     eval_batch_size: Optional[int] = None
     repeats: Optional[int] = None
     temperature: Optional[float] = None

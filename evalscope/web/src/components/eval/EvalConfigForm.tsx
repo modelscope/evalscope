@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
-import { useAsyncResource } from '@/hooks/useAsyncResource'
-import { evalOptions, previewEval } from '@/api/eval'
+import type { EvalSelection } from '@/components/tasks/useEvalSelection'
+import { previewEval } from '@/api/eval'
 import type { EvalPreviewResponse } from '@/api/types'
 import { isDomainError } from '@/api/errors'
 import Field from '@/components/ui/Field'
@@ -10,7 +10,6 @@ import {
   buildEvalPayload,
   connectionPayload,
   datasetEnvironment,
-  datasetNames,
   DEFAULT_CONNECTION,
   GROUPS,
   objectField,
@@ -33,6 +32,7 @@ interface Props {
   onSubmit: (config: Fields) => void
   disabled?: boolean
   draft: EvalDraft
+  selection: EvalSelection
   connection?: ModelConnection
   rejection?: { rejection: string; field?: string }
   onChange: (draft: EvalDraft) => void
@@ -92,6 +92,7 @@ export default function EvalConfigForm({
   onSubmit,
   disabled,
   draft,
+  selection,
   connection = DEFAULT_CONNECTION,
   rejection,
   onChange,
@@ -99,15 +100,7 @@ export default function EvalConfigForm({
 }: Props) {
   const { t } = useLocale()
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
-  const datasets = datasetNames(draft.datasets)
-  const names = datasets.join(',')
-  const [lookup, setLookup] = useState(names)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLookup(names), 150)
-    return () => window.clearTimeout(timer)
-  }, [names])
-  const { data: options, error: lookupError } = useAsyncResource((signal) => evalOptions(lookup, signal), [lookup])
-  const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => datasets.includes(name))
+  const { options, lookupFailed, environments, useSandbox, effective } = selection
   const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
     domOrder: order,
@@ -156,7 +149,7 @@ export default function EvalConfigForm({
     }
   }
   function validate() {
-    const errors = validateEvalDraft(draft, options)
+    const errors = validateEvalDraft(effective, options)
     return {
       ...onValidateConnection(),
       ...Object.fromEntries(Object.entries(errors).map(([id, msg]) => ['eval-' + id, msg])),
@@ -164,7 +157,7 @@ export default function EvalConfigForm({
   }
   const submit = (previewOnly: boolean) =>
     submitHandler(validate, () => {
-      const payload = buildEvalPayload(draft)
+      const payload = buildEvalPayload(effective)
       if (previewOnly) void check(payload)
       else if (preview?.invalid) {
         if (focusId && MORE.includes(focusId)) setShowMore(true)
@@ -431,7 +424,14 @@ export default function EvalConfigForm({
         const entry = objectField(draft.dataset_args[name])
         const extra = objectField(entry.extra_params)
         return (
-          <Field key={id} id={id} name={name} labelKey="eval.datasetEnvironment" error={error(id)} required>
+          <Field
+            key={id}
+            id={id}
+            name={name}
+            labelKey={choices.length === 1 ? 'eval.sandbox' : 'eval.datasetEnvironment'}
+            error={error(id)}
+            required
+          >
             {(aria) => (
               <>
                 <span className="block break-all text-xs" id={id + '-name'}>
@@ -464,12 +464,12 @@ export default function EvalConfigForm({
           </Field>
         )
       })}
-      {(!environments.length || environments.length !== datasets.length || Object.keys(draft.sandbox).length > 0) && (
-        <EvalSandboxFields {...{ draft, options, onChange }} errorFor={error} lookupFailed={Boolean(lookupError)} />
+      {(useSandbox || draft.editor?.group === 'sandbox') && (
+        <EvalSandboxFields {...{ draft, options, onChange, lookupFailed }} errorFor={error} />
       )}
-      {draft.omitted.length > 0 && (
+      {effective.omitted.length > 0 && (
         <p className="break-words text-xs md:col-span-2">
-          {t('eval.omitted')} {draft.omitted.join(', ')}
+          {t('eval.omitted')} {effective.omitted.join(', ')}
         </p>
       )}
       {errorFor('eval-editor') && (
@@ -495,12 +495,13 @@ export default function EvalConfigForm({
                     ? draft.limit + '%'
                     : result.limit}{' '}
                 ·{' '}
-                {result.environment === 'host'
-                  ? t('eval.host')
-                  : result.environment ||
-                    (environments.length
-                      ? environments.map(([name]) => result.settings[name + '.environment_type']).join(', ')
-                      : t('eval.sandboxOff'))}
+                {[
+                  result.environment === 'host' ? t('eval.host') : result.environment,
+                  ...result.datasets.map((name) => {
+                    const engine = result.settings[name + '.environment_type']
+                    return engine && (result.datasets.length === 1 ? engine : `${name} (${engine})`)
+                  }),
+                ].filter(Boolean).join(' · ') || t('eval.sandboxOff')}
               </p>
               <p>
                 {t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats} ·{' '}

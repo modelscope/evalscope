@@ -73,6 +73,7 @@ describe('EvalConfigForm sandbox payload', () => {
     fireEvent.change(input, { target: { value: 'humaneval,mbpp,custom' } })
     expect(screen.getByText(/Unknown execution requirements for custom/)).toBeVisible()
     expect(screen.queryByRole('option', { name: 'Service host' })).toBeNull()
+    expect(screen.queryByText(/without sandbox isolation/)).not.toBeInTheDocument()
     submit()
     expect(onSubmit).toHaveBeenCalledOnce()
     fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
@@ -85,7 +86,7 @@ describe('EvalConfigForm sandbox payload', () => {
     const name = 'terminal_bench_v4_1'
     vi.mocked(evalOptions).mockResolvedValueOnce({
       datasets: [name],
-      environments: { [name]: [] },
+      environments: { [name]: [], humaneval: ['host', 'docker'], gsm8k: [] },
       group_fields: {},
       dataset_environments: { [name]: ['docker', 'e2b'] },
     })
@@ -94,7 +95,11 @@ describe('EvalConfigForm sandbox payload', () => {
     await act(async () => {
       await Promise.resolve()
     })
-    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: name } })
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'host' } })
+    const datasets = screen.getByLabelText(/^Datasets/)
+    fireEvent.change(datasets, { target: { value: name } })
+    expect(screen.queryByText(/without sandbox isolation/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Engine/)).not.toBeInTheDocument()
     submit()
     expect(onSubmit).not.toHaveBeenCalled()
     const field = screen.getByRole('combobox', { name: /Harbor/ })
@@ -102,6 +107,16 @@ describe('EvalConfigForm sandbox payload', () => {
     submit()
     expect(onSubmit.mock.calls[0][0].dataset_args[name].extra_params.environment_type).toBe('e2b')
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('sandbox')
+    fireEvent.change(datasets, { target: { value: name + ',humaneval' } })
+    expect(screen.getByText(/without sandbox isolation/)).toBeVisible()
+    submit()
+    expect(onSubmit.mock.calls[1][0].sandbox).toEqual({ enabled: false })
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
+    fireEvent.change(screen.getByLabelText('Manager URL'), { target: { value: 'invalid' } })
+    fireEvent.click(screen.getByRole('button', { name: /Remove humaneval/ }))
+    fireEvent.change(datasets, { target: { value: 'gsm8k' } })
+    submit()
+    expect(onSubmit.mock.calls[2][0]).not.toHaveProperty('sandbox')
   })
 
   it('omits the sandbox key entirely when sandbox is disabled', () => {

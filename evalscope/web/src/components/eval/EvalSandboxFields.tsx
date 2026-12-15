@@ -196,7 +196,7 @@ export default function EvalSandboxFields({ draft, options, onChange, errorFor, 
           )}
         </EvalGroup>
       </details>
-      {selected === 'host' && (
+      {!missing && selected === 'host' && (
         <p role="status" className="text-sm text-[var(--danger)]">
           {t('eval.hostWarning')}
         </p>

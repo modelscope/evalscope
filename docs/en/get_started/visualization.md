@@ -219,6 +219,7 @@ Enter the connection details, then search for datasets or paste comma-separated 
 - **More Parameters** groups the controls by purpose. JSON edits update the same fields. Apply or cancel edits before saving, previewing, or starting. Leave generation parameters unset to use the selected protocol's defaults.
 - **Preview settings** shows a redacted summary resolved by the service. Previewing is optional and makes no model calls or sandbox connections. Starting an evaluation always validates the configuration again.
 - **Execution environment** lists the choices shared by the selected benchmarks. For HumanEval, choose a sandbox or explicitly select the service host. Host execution runs generated code without sandbox isolation. MBPP requires a sandbox. For an unknown custom benchmark, check its execution requirements before starting.
+- DeepSWE and Claw-Eval manage their own Docker environments. Select Docker before starting either benchmark.
 - For Terminal-Bench, choose a Harbor environment for each version. Harbor uses its own server-side E2B connection settings.
 - For [remote E2B](../user_guides/sandbox.md), use the service defaults or enter the API URL and domain for a custom connection. Supply a temporary key when the destination differs from the service defaults.
 

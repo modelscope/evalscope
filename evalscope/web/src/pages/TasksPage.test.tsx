@@ -7,7 +7,7 @@ import type { EvalInvokeResponse } from '@/api/types'
 import TasksPage from './TasksPage'
 
 const { submitEvalTask, submitPerfTask } = vi.hoisted(() => ({ submitEvalTask: vi.fn(), submitPerfTask: vi.fn() }))
-vi.mock('@/api/eval', () => ({ submitEvalTask, getEvalLog: vi.fn(), stopEvalTask: vi.fn() }))
+vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(), submitEvalTask, getEvalLog: vi.fn(), stopEvalTask: vi.fn() }))
 vi.mock('@/api/perf', () => ({ submitPerfTask, getPerfLog: vi.fn(), stopPerfTask: vi.fn() }))
 vi.mock('@/components/tasks/EvalTaskPanel', () => ({
   default: ({ draft, onChange, onSubmit }: {
