@@ -120,13 +120,24 @@ def test_grading_environments() -> None:
         make_adapter(grading_envs='2026')
 
 
-def run_wrapper(script: str, timeout: int = 30) -> subprocess.CompletedProcess:
+def run_wrapper(script: str, timeout: int = 30, *, workspace: Path = Path('/workspace')) -> subprocess.CompletedProcess:
     wrapper = OR_WRAPPER.format(
         b64=base64.b64encode(script.encode()).decode(),
         envs=[('2024', sys.executable), ('2025', sys.executable)],
         timeout=timeout,
+        workspace=str(workspace),
     )
     return subprocess.run([sys.executable, '-c', wrapper], capture_output=True, text=True, timeout=60)
+
+
+def test_or_wrapper_imports_helpers_without_inherited_pythonpath(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('PYTHONPATH', raising=False)
+    (tmp_path / 'scicode_helper.py').write_text('VALUE = 42\n', encoding='utf-8')
+
+    result = run_wrapper('from scicode_helper import VALUE\nassert VALUE == 42', workspace=tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert re.findall(r'SCV_ENV (\S+) (PASS|FAIL)', result.stdout) == [('2024', 'PASS')]
 
 
 def test_or_wrapper_passes_on_the_first_passing_environment() -> None:

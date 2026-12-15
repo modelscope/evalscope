@@ -19,7 +19,9 @@ SciCode-Verified evaluates scientific code generation using expert-corrected Sci
 
 ## Evaluation Notes
 
-- Requires Docker. Each step has up to 1,800 seconds per Python environment and passes if either environment succeeds.
+- Use Docker or an E2B template with the two Python environments, grading scripts, and v2.2 HDF5 targets in
+  `/workspace`. Set `sandbox.default_config.template` for E2B. Each step has up to 1,800 seconds per Python environment
+  and passes if either environment succeeds.
 - Reports the fraction of solved steps and the fraction of problems with every scored step solved.
 - Report results with and without problem background separately to match the paper.
 
@@ -53,11 +55,11 @@ SciCode-Verified evaluates scientific code generation using expert-corrected Sci
 {
   "input": [
     {
-      "id": "ccd84b40",
+      "id": "9a8de7ca",
       "content": "\nPROBLEM DESCRIPTION:\nYou will be provided with a description of a scientific problem. You will solve these problems by solving a sequence of *subproblems*. The solution to each subproblem may be implemented using your solutions to earlier su ... [TRUNCATED 570 chars] ... olve it as follows:\n 1. Generate scientific background required for the next step, in a comment\n 2. Implement a function to solve the problem provided, using the provided header and return line\n\nThe response must be formatted as ```python```\n"
     },
     {
-      "id": "49e10587",
+      "id": "2a9205c8",
       "content": "5"
     }
   ],

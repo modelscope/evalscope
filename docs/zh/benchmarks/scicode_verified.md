@@ -1,9 +1,8 @@
 # SciCode-Verified
 
-
 ## 概述
 
-SciCode-Verified 使用经专家修正的 SciCode 任务和测试来评估科学代码生成能力。
+SciCode-Verified 使用专家修正后的 SciCode 任务和测试来评估科学代码生成能力。
 
 ## 任务描述
 
@@ -14,15 +13,14 @@ SciCode-Verified 使用经专家修正的 SciCode 任务和测试来评估科学
 
 ## 主要特点
 
-- 2.2 版本包含 64 个问题和 287 个计分步骤。其中 3 个参考步骤为后续步骤提供上下文。
+- 版本 2.2 包含 64 个问题和 287 个评分步骤。三个参考步骤为后续步骤提供上下文。
 - 默认提示词包含先前步骤的描述和提取的代码。
 
 ## 评估说明
 
-- 需要 Docker。每个步骤在每个 Python 环境中的时间上限为 1,800 秒，只要任一环境成功即视为通过。
-- 报告已解决步骤的比例，以及所有计分步骤均已解决的问题的比例。
-- 为了与论文保持一致，请分别报告包含和不包含问题背景的结果。
-
+- 使用 Docker 或包含两个 Python 环境、评分脚本以及 `/workspace` 中 v2.2 HDF5 目标的 E2B 模板。对于 E2B，请设置 `sandbox.default_config.template`。每个步骤在单个 Python 环境中最多运行 1,800 秒，只要任一环境执行成功即视为通过。
+- 报告已解决步骤的比例，以及所有计分步骤均已解决的问题比例。
+- 分别报告包含和不包含问题背景的结果，以与论文保持一致。
 
 ## 属性
 
@@ -30,34 +28,33 @@ SciCode-Verified 使用经专家修正的 SciCode 任务和测试来评估科学
 |----------|-------|
 | **基准测试名称** | `scicode_verified` |
 | **数据集ID** | [evalscope/SciCode-Verified](https://modelscope.cn/datasets/evalscope/SciCode-Verified/summary) |
-| **论文** | [论文](https://arxiv.org/abs/2608.04975) |
+| **论文** | [Paper](https://arxiv.org/abs/2608.04975) |
 | **标签** | `Coding` |
 | **指标** | `main_problem_pass_rate`, `subproblem_pass_rate` |
-| **默认 Shots** | 0-shot |
+| **默认示例数** | 0-shot |
 | **评估划分** | `test` |
-
 
 ## 数据统计
 
 | 指标 | 值 |
 |--------|-------|
 | 总样本数 | 64 |
-| 提示词长度（平均） | 1055.95 字符 |
+| 提示词长度（平均值） | 1055.95 字符 |
 | 提示词长度（最小/最大） | 1055 / 1056 字符 |
 
 ## 样例示例
 
-**子集**：`default`
+**子集**: `default`
 
 ```json
 {
   "input": [
     {
-      "id": "ccd84b40",
+      "id": "9a8de7ca",
       "content": "\nPROBLEM DESCRIPTION:\nYou will be provided with a description of a scientific problem. You will solve these problems by solving a sequence of *subproblems*. The solution to each subproblem may be implemented using your solutions to earlier su ... [TRUNCATED 570 chars] ... olve it as follows:\n 1. Generate scientific background required for the next step, in a comment\n 2. Implement a function to solve the problem provided, using the provided header and return line\n\nThe response must be formatted as ```python```\n"
     },
     {
-      "id": "49e10587",
+      "id": "2a9205c8",
       "content": "5"
     }
   ],
@@ -101,7 +98,7 @@ SciCode-Verified 使用经专家修正的 SciCode 任务和测试来评估科学
 }
 ```
 
-*注：为便于展示，部分内容已截断。*
+*注意：为便于显示，部分内容已截断。*
 
 ## 提示模板
 
@@ -131,16 +128,16 @@ The response must be formatted as ```python```
 
 ## 额外参数
 
-| 参数 | 类型 | 默认值 | 说明 |
+| 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `provide_background` | `bool` | `False` | 在模型提示词中包含科学家为该问题撰写的科学背景信息。 |
-| `prompt_mode` | `str` | `official` | “official”：使用官方 SciCode 模板的单轮提示词（SciCode-Verified harness）；“multi_turn”：一次对话，每个子问题一轮（evalscope scicode）。 |
-| `grading_envs` | `str` | `or` | “or”：如果步骤在 numpy 1.26.4/scipy 1.13.1 或 numpy 2.4.2/scipy 1.17.1 任一环境中通过，则视为通过（SciCode-Verified）；“2024” 或 “2025”：仅使用该环境。 |
+| `provide_background` | `bool` | `False` | 在模型提示词中包含由科学家为问题撰写的科学背景信息。 |
+| `prompt_mode` | `str` | `official` | 'official'：使用官方 SciCode 模板的单轮提示词（SciCode-Verified harness）；'multi_turn'：一次对话，每个子问题一轮（evalscope scicode）。 |
+| `grading_envs` | `str` | `or` | 'or'：如果步骤在 numpy 1.26.4/scipy 1.13.1 或 numpy 2.4.2/scipy 1.17.1 环境下通过则视为通过（SciCode-Verified）；'2024' 或 '2025'：仅在该特定环境下评估。 |
 | `problem_ids` | `list[str]` | `[]` | 仅评估这些问题 ID（例如 ["5", "12"]）；为空时评估所有问题。 |
 
 ## 沙箱配置
 
-该基准测试需要一个沙箱环境来执行代码。
+此基准测试需要一个用于代码执行的沙箱环境。
 
 ```json
 {
@@ -163,7 +160,7 @@ evalscope eval \
     --api-key EMPTY_TOKEN \
     --datasets scicode_verified \
     --sandbox '{"enabled": true}' \
-    --limit 10  # Remove this line for formal evaluation
+    --limit 10  # 正式评估时请删除此行
 ```
 
 ### 使用 Python
@@ -180,10 +177,10 @@ task_cfg = TaskConfig(
     sandbox={'enabled': True},
     dataset_args={
         'scicode_verified': {
-            # extra_params: {}  # uses default extra parameters
+            # extra_params: {}  # 使用默认额外参数
         }
     },
-    limit=10,  # Remove this line for formal evaluation
+    limit=10,  # 正式评估时请删除此行
 )
 
 run_task(task_cfg=task_cfg)

@@ -17,7 +17,7 @@ from evalscope.api.messages import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
-from evalscope.api.sandbox import DockerImageSpec
+from evalscope.api.sandbox import DockerImageSpec, SandboxEngine
 from evalscope.constants import DEFAULT_EVALSCOPE_CACHE_DIR, HubType, Tags
 from evalscope.utils.logger import get_logger
 
@@ -46,6 +46,7 @@ ENV_LINE_RE = re.compile(r'^SCV_ENV (\S+) (PASS|FAIL) ([0-9.]+)s$', flags=re.MUL
 # (versioned files only, no overlap). matplotlib is installed in both (problem 80).
 GRADING_ENVS = (('2024', '/opt/env2024/bin/python'), ('2025', '/opt/env2025/bin/python'))
 ENV_TIMEOUT = 1800  # seconds per environment, as the SciCode-Verified harness
+GRADING_WORKSPACE = '/workspace'
 DOCKERFILE = """FROM python:3.11-slim AS py311
 
 FROM python:3.12-slim
@@ -71,12 +72,15 @@ OR_WRAPPER = """import base64, os, subprocess, sys, tempfile, time
 _src = base64.b64decode('{b64}').decode()
 _fd, _path = tempfile.mkstemp(suffix='.py', dir='/tmp'); os.write(_fd, _src.encode()); os.close(_fd)
 _env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1', NUMEXPR_NUM_THREADS='1')
+_workspace = {workspace!r}
+_cwd = _workspace if os.path.isdir(_workspace) else None
+if _cwd is not None:
+    _env['PYTHONPATH'] = os.pathsep.join(filter(None, (_cwd, _env.get('PYTHONPATH'))))
 _last = None
 for _label, _py in {envs!r}:
     _t0 = time.time()
     try:
-        _p = subprocess.run([_py, _path], capture_output=True, text=True, timeout={timeout}, env=_env,
-                            cwd='/workspace' if os.path.isdir('/workspace') else None)
+        _p = subprocess.run([_py, _path], capture_output=True, text=True, timeout={timeout}, env=_env, cwd=_cwd)
         _ok, _out = _p.returncode == 0, (_p.stdout or '') + (_p.stderr or '')
     except subprocess.TimeoutExpired:
         _ok, _out = False, 'Timeout: step exceeded {timeout} s'
@@ -114,7 +118,9 @@ SciCode-Verified evaluates scientific code generation using expert-corrected Sci
 
 ## Evaluation Notes
 
-- Requires Docker. Each step has up to 1,800 seconds per Python environment and passes if either environment succeeds.
+- Use Docker or an E2B template with the two Python environments, grading scripts, and v2.2 HDF5 targets in
+  `/workspace`. Set `sandbox.default_config.template` for E2B. Each step has up to 1,800 seconds per Python environment
+  and passes if either environment succeeds.
 - Reports the fraction of solved steps and the fraction of problems with every scored step solved.
 - Report results with and without problem background separately to match the paper.
 """,
@@ -220,7 +226,9 @@ class SciCodeVerifiedAdapter(SciCodeAdapter):
         source_path = hub.download_file('test_data_cleaned.h5')
         src = Path(source_path).resolve()
         h5_md5 = self._md5(src)
-        self._prepare_sandbox_context(src, h5_md5)
+        sandbox = self._task_config.sandbox if self._task_config is not None else None
+        if not (sandbox and sandbox.enabled and sandbox.engine == SandboxEngine.E2B):
+            self._prepare_sandbox_context(src, h5_md5)
         jsonl_path = hub.download_file(PROBLEMS_FILE)
         self.dataset_info = {
             'dataset_id': self.dataset_id,
@@ -364,7 +372,9 @@ class SciCodeVerifiedAdapter(SciCodeAdapter):
         script = script.replace('from scicode.compare.cmp import cmp_tuple_or_list', '')
         script = script.replace('from scicode.compare.cmp import are_dicts_close', '')
         b64 = base64.b64encode(script.encode()).decode()
-        return OR_WRAPPER.format(b64=b64, envs=list(self.grading_envs), timeout=ENV_TIMEOUT)
+        return OR_WRAPPER.format(
+            b64=b64, envs=list(self.grading_envs), timeout=ENV_TIMEOUT, workspace=GRADING_WORKSPACE
+        )
 
     def _verify_subproblem(self, subproblem: Dict[str, Any], state: TaskState) -> Score:
         """Grade one step (SciCodeAdapter) and record, from the wrapper's output, the verdict and grading time of
