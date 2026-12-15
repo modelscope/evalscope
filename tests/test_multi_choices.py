@@ -687,4 +687,3 @@ def test_parse_answers_zh_accepts_lowercase_multi_select_labels(completion: str,
 def test_parse_answers_rejects_lowercase_prose_words(completion: str) -> None:
     assert parse_answers(_make_state(completion), multiple_correct=False) == set(), completion
     assert parse_answers(_make_state(completion), multiple_correct=True) == set(), completion
-
