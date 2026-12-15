@@ -1,9 +1,10 @@
 # Needle in a Haystack
 
 ## Description
-The "Needle in a Haystack" task involves identifying specific, often minimal, relevant information within a text filled with a large amount of irrelevant data.
 
-The implementation logic of this code is inspired by [LLMTest_NeedleInAHaystack](https://github.com/gkamradt/LLMTest_NeedleInAHaystack).
+Can a model retrieve a fact as reliably from the beginning of a long document as from its end? This test inserts facts at different depths and compares retrieval across document lengths.
+
+Method [LLMTest_NeedleInAHaystack](https://github.com/gkamradt/LLMTest_NeedleInAHaystack)
 
 ## Dataset
 
@@ -15,103 +16,54 @@ Dataset [link](https://modelscope.cn/datasets/AI-ModelScope/Needle-in-a-Haystack
 
 ### Single Needle Task
 
-Run the following code to initiate the Needle in a Haystack task. The example below evaluates the qwen-plus model on a range of 1k-128k lengths for the single needle task.
+Run `pip install 'evalscope[needle_haystack]'` and set `DASHSCOPE_API_KEY`. The example uses `qwen3.8-flash` for both answering and judging. The first run downloads the corpus and tokenizer. `tokenizer_path` determines the context lengths, which may differ from the service’s token counts.
 
-**Note: You must set the judge model, otherwise the evaluation will fail.**
+Try retrieving a fact from an English document at two target lengths (1,000 and 2,000 tokens) and two depths (25% and 75%). The four samples each require a model response and a judge score.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
+api_url = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+api_key = os.environ['DASHSCOPE_API_KEY']
 task_cfg = TaskConfig(
-    model='qwen-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # Using API model service
+    model='qwen3.8-flash',
+    api_url=api_url,
+    api_key=api_key,
     datasets=['needle_haystack'],
-    eval_batch_size=10,
     dataset_args={
         'needle_haystack': {
-            'subset_list': ['chinese', 'english'],  # Optional, specify to use Chinese or English subset
-            # Supported configuration parameters
-            'extra_params':{
-                # Question
+            'subset_list': ['english'],
+            'extra_params': {
                 'retrieval_question': 'What is the best thing to do in San Francisco?',
-                # Inserted text (can be multiple)
-                'needles':['\nThe best thing to do in San Francisco is eat a sandwich and sit in Dolores Park on a sunny day.\n'],
-                # Minimum length of the corpus
+                'needles': [
+                    ' The best thing to do in San Francisco is eat a sandwich in Dolores Park. ',
+                ],
                 'context_lengths_min': 1000,
-                # Maximum length of the corpus
-                'context_lengths_max': 128000,
-                # Number of intervals for corpus length
-                'context_lengths_num_intervals': 20,
-                # Minimum position for inserted text (percentage)
-                'document_depth_percent_min': 0,
-                # Maximum position for inserted text (percentage)
-                'document_depth_percent_max': 100,
-                # Number of intervals for inserted text position
-                'document_depth_percent_intervals': 10,
-                # Path to tokenizer (can specify modelscope ID)
+                'context_lengths_max': 2000,
+                'context_lengths_num_intervals': 2,
+                'document_depth_percent_min': 25,
+                'document_depth_percent_max': 75,
+                'document_depth_percent_intervals': 2,
                 'tokenizer_path': 'Qwen/Qwen3-0.6B',
-                'show_score': True,  # Whether to display scores on the heatmap
-            }
-        }
+                'show_score': True,
+            },
+        },
     },
-    generation_config={
-        'max_tokens': 512,  # Maximum number of tokens to generate
-    },
-    eval_batch_size=5,
+    generation_config={'max_tokens': 512},
+    eval_batch_size=1,
     judge={'models': {
-        'model_id': 'qwen2.5-72b-instruct',
-        'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        'api_key': os.getenv('DASHSCOPE_API_KEY'),
+        'model_id': 'qwen3.8-flash',
+        'api_url': api_url,
+        'api_key': api_key,
     }},
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
 
-The output is as follows (truncated):
-```text
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| Model     | Dataset         | Metric                   | Subset   |   Num |   Score | Cat.0   |
-+===========+=================+==========================+==========+=======+=========+=========+
-| qwen-plus | needle_haystack | Context#128000 Depth#33  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#11  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#11  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#121316 Depth#56  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#121316 Depth#56  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#44  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#44  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#67  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#67  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#0   | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#0   | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#22  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#22  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#100 | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#100 | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#89  | chinese  |     1 |     1   | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+
-| qwen-plus | needle_haystack | Context#128000 Depth#89  | english  |     1 |     0.1 | default |
-+-----------+-----------------+--------------------------+----------+-------+---------+---------+ 
-```
+Look for `needle_haystack_heatmap_english.png` under `outputs/<timestamp>/reports/qwen3.8-flash/`. Columns show context lengths and rows show insertion depths. Each cell shows the judge rating from 1 to 10 divided by 10. Read across a row to see how scores change with length.
 
-Evaluation reports and corresponding heatmaps will be generated in the outputs/xxx/reports directory, as shown below:
+The charts below illustrate a larger bilingual run. Set `subset_list` to `['chinese', 'english']` and adjust the length and depth ranges to expand the test. Two languages, 20 lengths and 10 depths produce 400 samples. Leave room for the prompt, question and answer in the model’s context window.
 
 ![needle_haystack_report](./images/needle_haystack_heatmap_chinese.png)
 *Chinese Test*
@@ -119,54 +71,51 @@ Evaluation reports and corresponding heatmaps will be generated in the outputs/x
 ![needle_haystack_report](./images/needle_haystack_heatmap_english.png)
 *English Test*
 
-It can be observed that the model's performance varies with different context lengths and insertion positions, and it performs better in the Chinese context.
-
 ### Multi-Needle Task
-The multi-needle task is similar to the single needle task, with the only difference being that you set multiple texts in `extra_params` under `needles`. Below is a 3-needle test conducted over a context length of 1k-32k.
+
+Insert several facts into each document and ask for all of them in one question. This example still generates four samples, each requiring three ingredients.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
+api_url = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+api_key = os.environ['DASHSCOPE_API_KEY']
 task_cfg = TaskConfig(
-    model='qwen-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # Using API model service
+    model='qwen3.8-flash',
+    api_url=api_url,
+    api_key=api_key,
     datasets=['needle_haystack'],
-    eval_batch_size=10,
     dataset_args={
         'needle_haystack': {
-            'subset_list': ['chinese', 'english'],  # Optional, specify to use Chinese or English subset
-            'extra_params':{
-                'retrieval_question': 'What is the secret ingredient needed to build the perfect pizza?',
+            'subset_list': ['english'],
+            'extra_params': {
+                'retrieval_question': 'What are the three secret ingredients for the pizza?',
                 'needles': [
-                    " Figs are one of the secret ingredients needed to build the perfect pizza. ", 
-                    " Prosciutto is one of the secret ingredients needed to build the perfect pizza. ", 
-                    " Goat cheese is one of the secret ingredients needed to build the perfect pizza. "
+                    ' Figs are one of the secret ingredients for the pizza. ',
+                    ' Prosciutto is one of the secret ingredients for the pizza. ',
+                    ' Goat cheese is one of the secret ingredients for the pizza. ',
                 ],
                 'context_lengths_min': 1000,
-                'context_lengths_max': 32000,
-                'context_lengths_num_intervals': 10,
-                'document_depth_percent_min': 0,
-                'document_depth_percent_max': 100,
-                'document_depth_percent_intervals': 10,
+                'context_lengths_max': 2000,
+                'context_lengths_num_intervals': 2,
+                'document_depth_percent_min': 25,
+                'document_depth_percent_max': 75,
+                'document_depth_percent_intervals': 2,
                 'tokenizer_path': 'Qwen/Qwen3-0.6B',
                 'show_score': True,
-            }
-        }
+            },
+        },
     },
-    generation_config={
-        'max_tokens': 512,  # Maximum number of tokens to generate
-    },
-    eval_batch_size=5,
+    generation_config={'max_tokens': 512},
+    eval_batch_size=1,
     judge={'models': {
-        'model_id': 'qwen2.5-72b-instruct',
-        'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        'api_key': os.getenv('DASHSCOPE_API_KEY'),
+        'model_id': 'qwen3.8-flash',
+        'api_url': api_url,
+        'api_key': api_key,
     }},
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
 
-The output example is similar to the one above.
+Inspect low-scoring cases in `reviews/` to see which ingredients the model missed.

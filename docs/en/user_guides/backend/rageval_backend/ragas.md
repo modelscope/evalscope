@@ -8,7 +8,7 @@
 |--------|-------------|
 | Faithfulness | Whether the answer is grounded in the retrieved context without hallucination |
 | AnswerRelevancy | Whether the answer directly addresses the user's question |
-| ContextPrecision | Proportion of relevant information in the retrieved context |
+| ContextPrecision | Whether useful passages rank ahead of less relevant ones |
 | ContextRecall | Whether all information needed to answer was successfully retrieved |
 | AnswerCorrectness | Degree of agreement between generated answer and ground truth |
 
@@ -17,7 +17,7 @@ Additionally, RAGAS supports automatic test dataset generation from documents an
 ## Environment Setup
 
 ```shell
-pip install evalscope[rag] -U
+pip install -U 'evalscope[rag]'
 ```
 
 ## Scenario 1: Evaluate RAG with Existing Dataset (Quick Start)
@@ -35,7 +35,7 @@ The evaluation data is a JSON file where each record contains the following fiel
 | `retrieved_contexts` | List of retrieved context passages |
 | `reference` | Ground truth answer |
 
-Example:
+Create `outputs/` and save this array as `outputs/rag_predictions.json`. The example expects an OpenAI-compatible judge at `http://127.0.0.1:8000/v1`. Set the model name, endpoint and key for your service. The judge must support structured output. Use `EMPTY` only for a local service without authentication. The current version requires an `embeddings` configuration, though neither of these two text metrics calls the embedding service. Configure a working embedding model before adding `AnswerRelevancy` or `AnswerCorrectness`.
 
 ```json
 [
@@ -60,20 +60,20 @@ eval_task_cfg = {
     "eval_config": {
         "tool": "RAGAS",
         "eval": {
-            "testset_file": "outputs/testset.json",
+            "testset_file": "outputs/rag_predictions.json",
             "critic_llm": {
                 "model_name": "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4",
                 "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
             "embeddings": {
-                "model_name_or_path": "AI-ModelScope/m3e-base",
+                "provider": "openai",
+                "model_name_or_path": "text-embedding-3-small",
+                "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
-            "metrics": [
-                "Faithfulness",
-                "AnswerRelevancy",
-                "ContextPrecision",
-                "AnswerCorrectness",
-            ],
+            "metrics": ["Faithfulness", "ContextPrecision"],
+            "raise_exceptions": True,
             "language": "english",
         },
     },
@@ -84,14 +84,7 @@ run_task(task_cfg=eval_task_cfg)
 
 ### Understanding Results
 
-After evaluation completes, results are displayed as follows:
-
-```{figure} images/eval_result.png
-
-Evaluation Results
-```
-
-Each data entry will include scores for each metric, and the overall report shows the average across all metrics.
+Inspect answers, retrieved passages and scores in `outputs/rag_predictions_score.json`. The log shows the mean for each metric. For low faithfulness, check whether the passages support the answer. For low context precision, check whether useful passages appear early in the ranking.
 
 ### Key Parameters for This Scenario
 
@@ -133,6 +126,7 @@ generate_testset_task_cfg = {
             "generator_llm": {
                 "model_name": "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4",
                 "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
             "embeddings": {
                 "model_name_or_path": "AI-ModelScope/m3e-base",
@@ -145,7 +139,12 @@ generate_testset_task_cfg = {
 run_task(task_cfg=generate_testset_task_cfg)
 ```
 
-Once generation completes, data is saved to the path specified by `output_file`, in the same format as Scenario 1's input.
+Generation creates two files. Choose the input based on what you want to measure.
+
+- `outputs/testset.json` contains generated questions, reference contexts and reference answers. To evaluate your own RAG system, send it each `user_input`, keep `reference`, and record the actual passages in `retrieved_contexts` and the actual answer in `response`. Save the records as `outputs/rag_predictions.json` in the format from Scenario 1.
+- `outputs/testset_with_answer.json` contains answers from the generator using reference contexts. To check the scoring pipeline, point `testset_file` in Scenario 1 at this file. These scores cannot tell you how well your system retrieves or answers.
+
+Inspect a few records before scoring. If you pass the raw test set, missing responses and retrieved passages are read as empty values.
 
 ### Key Parameters for This Scenario
 
@@ -163,11 +162,11 @@ Once generation completes, data is saved to the path specified by `output_file`,
 **LLM Output Format Errors**
 
 ````{note}
-`generator_llm` requires a model with strong instruction-following capabilities. Models with 7B or fewer parameters may encounter the following error:
+Inspect the first error when generation stops. For example:
 ```
 ragas.testset.transforms.engine - ERROR - unable to apply transformation: 'Generation' object has no attribute 'message'
 ```
-This happens because smaller models produce outputs in an unexpected format, causing parsing failures. Solution: use a larger model (e.g. `Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4`) or a proprietary model (e.g. `GPT-4o`).
+Check compatibility between RAGAS, LangChain and the model response format. This error identifies a missing field and does not establish that the model is too small.
 ````
 
 **Document Too Short**
@@ -182,87 +181,28 @@ Solution: ensure your source documents have sufficient content, or preprocess th
 
 ## Scenario 3: Multi-Modal Text-Image RAG Evaluation
 
-> Use when: Evaluating RAG systems that involve image understanding, where the context may include images.
-
 ### Data Format
 
-Same format as Scenario 1, except that `retrieved_contexts` can include image paths (local paths or URLs):
-
-```json
-[
-    {
-        "user_input": "What is the brand of the car in the image?",
-        "retrieved_contexts": [
-            "custom_eval/multimodal/images/tesla.jpg"
-        ],
-        "response": "Tesla is a car brand.",
-        "reference": "The car brand in the image is Tesla."
-    }
-]
-```
+Keep the question, actual response and retrieved images together. If you store only local paths, convert the images to data URIs with the correct media type so the remote judge can read them.
 
 ### Configuration and Execution
 
-```python
-from evalscope.run import run_task
-
-multi_modal_task_cfg = {
-    "eval_backend": "RAGEval",
-    "eval_config": {
-        "tool": "RAGAS",
-        "eval": {
-            "testset_file": "outputs/testset_multi_modal.json",
-            "critic_llm": {
-                "model_name": "gpt-4o",
-                "api_base": "http://127.0.0.1:8088/v1",
-                "api_key": "EMPTY",
-            },
-            "embeddings": {
-                "model_name_or_path": "AI-ModelScope/bge-large-zh",
-            },
-            "metrics": [
-                "MultiModalFaithfulness",
-                "MultiModalRelevance",
-            ],
-        },
-    },
-}
-
-run_task(task_cfg=multi_modal_task_cfg)
-```
-
-Example output:
-
-```json
-[
-    {
-        "user_input": "What is the brand of the car in the image?",
-        "retrieved_contexts": ["custom_eval/multimodal/images/tesla.jpg"],
-        "response": "Tesla is a car brand.",
-        "reference": "The car brand in the image is Tesla.",
-        "faithful_rate": true,
-        "relevance_rate": true
-    }
-]
-```
+Follow the [multimodal RAG example](../../../blog/RAG/multimodal_RAG.md) to set up a vision judge. `MultiModalFaithfulness` checks whether the evidence supports the answer. `MultiModalRelevance` checks whether the answer addresses the question in context.
 
 ### Notes for This Scenario
 
-- `critic_llm` must use a model that supports multi-modal interleaved text-image input (e.g. `gpt-4o`).
-- Multi-modal specific metrics are `MultiModalFaithfulness` and `MultiModalRelevance`.
-- General metrics not involving images (e.g. `AnswerCorrectness`) can also be used. Refer to the [metrics list](https://docs.ragas.io/en/latest/concepts/metrics/index.html).
-- `embeddings` is optional and may be omitted.
+With Ragas 0.4.4, these metrics raise `unexpected keyword argument 'n'` through EvalScope’s default `InstructorLLM`. The linked example passes `ChatOpenAI` to the metrics directly. The configuration reference below applies to text evaluation.
 
 ## Complete Parameter Reference
 
 ### General Configuration
 
-```python
+```text
 task_cfg = {
     "eval_backend": "RAGEval",       # Fixed value
     "eval_config": {
         "tool": "RAGAS",             # Fixed value
-        "eval": { ... },             # Evaluation config (Scenario 1/3)
+        "eval": { ... },             # Evaluation config (Scenario 1)
         "testset_generation": { ... } # Generation config (Scenario 2)
     },
 }
@@ -325,7 +265,7 @@ task_cfg = {
 |--------|---------------------|-------------------|
 | `Faithfulness` | Whether the answer is grounded in context (no hallucination) | No |
 | `AnswerRelevancy` | Whether the answer is relevant to the question | No |
-| `ContextPrecision` | Proportion of relevant information in context | Yes |
+| `ContextPrecision` | Whether useful passages rank ahead of less relevant ones | Yes |
 | `ContextRecall` | Completeness of retrieved information for answering | Yes |
 | `AnswerCorrectness` | Agreement between answer and ground truth | Yes |
 | `MultiModalFaithfulness` | Whether multi-modal answer is grounded in text-image context | No |
@@ -333,6 +273,6 @@ task_cfg = {
 
 ### Model Selection Guide
 
-- **Evaluation model (critic_llm)**: Recommended to use 70B+ parameter instruction models or proprietary models (e.g. GPT-4o) for stable and reliable scoring.
-- **Generator model (generator_llm)**: Also recommended 70B+ parameters; smaller models are prone to output format errors causing generation failures.
+- **Evaluation model (critic_llm)**: test one supported and one unsupported answer. Check the response format and inspect the evidence for each score.
+- **Generator model (generator_llm)**: check that generated questions can be answered from the source and that each reference answer matches the passages.
 - **Embedding model (embeddings)**: Lightweight models such as `AI-ModelScope/m3e-base` or `AI-ModelScope/bge-large-zh` work well.

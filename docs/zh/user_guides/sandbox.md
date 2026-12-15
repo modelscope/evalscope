@@ -86,7 +86,7 @@ export E2B_API_KEY='<your-sandbox-api-key>'
 
 示例使用 DashScope，模型密钥通过 `DASHSCOPE_API_KEY` 传入。你也可以使用任意 OpenAI 兼容服务，将下方的 `model`、`api_url` 和 `api_key` 替换为对应配置。`E2B_API_KEY` 用于创建沙箱，需填写所选沙箱服务商提供的密钥。
 
-如果运行其他代码评测基准，可将安装命令中的 `[swe_bench]` 换成 `[sandbox]`；无需再单独安装 `ms-enclave[e2b]`。
+只需沙箱依赖时，可把 `[swe_bench]` 换成 `[sandbox]`。需要专用依赖的基准请使用对应的安装选项，例如 [ProgramBench](#programbench-e2b) 使用 `[programbench]`。
 
 ### 运行评测
 
@@ -168,20 +168,33 @@ SWE-bench 单镜像实测：新建模板约需 10–22 秒，复用后约 1–2 
 (programbench-e2b)=
 ### 配置 ProgramBench 判分沙箱
 
-安装 `evalscope[programbench]`。在所选 E2B 服务商准备一个 x86-64 模板，确保 Docker 守护进程已启动、
-已安装 `programbench==1.2.5`，并能访问任务镜像仓库和测试依赖。阿里云的判分模板需要使用第二代 Agent Sandbox 运行时。
+[ProgramBench](../benchmarks/programbench.md) 让 Agent 根据一个可执行程序及其文档重建程序。Agent 在一个沙箱里编写代码，另一个沙箱负责编译并运行官方测试。Docker 只需在远端运行，本机也可以使用 ARM 架构。
 
-将上方 `TaskConfig(...)` 示例中的数据集改为 `datasets=['programbench']`，并加入以下参数。
-如果 ProgramBench 使用的 Python 命令不是 `python3`，在 `grader_template` 同级设置 `grader_python`。
+在本机运行 `pip install -U 'evalscope[programbench]'`，并按上文设置 `DASHSCOPE_API_KEY` 和 `E2B_API_KEY`。在沙箱服务商处准备一个 x86-64 判分模板，启动 Docker 服务，安装 `programbench==1.2.5`，并确保能访问任务镜像仓库和测试依赖。阿里云需使用第二代 Agent Sandbox 运行时。
+
+下面用官方 E2B 试跑一个任务。将 `YOUR_GRADER_TEMPLATE` 换成你的判分模板名。使用阿里云时，还要把 `manager_config` 换成上文的阿里云配置。
 
 ```python
-dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+import os
+
+from evalscope import TaskConfig, run_task
+
+task_config = TaskConfig(
+    model='qwen3.8-flash',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['programbench'],
+    limit=1,
+    agent_config={'mode': 'native', 'strategy': 'function_calling', 'max_steps': 200},
+    sandbox={'enabled': True, 'engine': 'e2b', 'manager_config': {'max_sandboxes': 2}},
+    dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+)
+run_task(task_config)
 ```
 
-评测客户端可以运行在 ARM 上。Docker 在远端判分沙箱内运行，提交压缩包和官方判分报告保存在本次评测目录的 `artifacts/programbench` 下。
-测试包较大的任务需要在客户端和判分沙箱都预留磁盘空间，并根据任务耗时和服务商限制调整 `grader_timeout` 和
-`sandbox.default_config.sandbox_timeout`。
-使用同一份提交时，带单项超时限制的测试在不同服务商上也可能得到不同结果。
+查看报告中的 `resolved` 判断任务是否全部通过，`test_pass_rate` 表示通过的测试比例。提交压缩包和官方判分报告保存在运行目录的 `artifacts/programbench/` 下。
+
+如果模板中运行 ProgramBench 的命令不是 `python3`，在 `grader_template` 同级设置 `grader_python`。测试包较大时，请为本机和判分沙箱预留磁盘空间，按需调整 `grader_timeout` 和 `sandbox.default_config.sandbox_timeout`。带单项超时限制的测试在不同服务商上可能得到不同结果。
 
 ### 调整并发和运行时长
 

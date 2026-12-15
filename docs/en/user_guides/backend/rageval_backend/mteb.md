@@ -19,7 +19,7 @@ If you are upgrading from an older version, please note:
 ## Environment Setup
 
 ```bash
-pip install evalscope[rag] -U
+pip install -U 'evalscope[rag]'
 ```
 
 ## Scenario 1: Evaluate Local Embedding Models (Quick Start)
@@ -45,7 +45,6 @@ task_cfg = {
         ],
         "eval": {
             "task_names": ["TNews", "CLSClusteringS2S", "T2Reranking", "T2Retrieval", "ATEC"],
-            "verbosity": 2,
             "overwrite_results": True,
             "top_k": 10,
             "limits": 500,
@@ -58,7 +57,7 @@ run_task(task_cfg=task_cfg)
 
 ### Understanding Results
 
-Results are saved to `outputs/<model_name>/<revision>/<task_name>.json`. Key fields:
+Results are saved to `outputs/<timestamp>/<model_name>/<revision>/<task_name>.json`. Key fields:
 
 ```json
 {
@@ -87,7 +86,7 @@ The `main_score` is the primary metric for each task (accuracy for classificatio
 | `model_kwargs` | `dict` | `{}` | Model loading args, e.g. `{"torch_dtype": "auto"}` |
 | `encode_kwargs` | `dict` | `{"batch_size": 32}` | Encoding args |
 | `task_names` | `List[str]` | `None` | List of tasks to evaluate |
-| `limits` | `Optional[int]` | `None` | Limit sample count (recommended for debugging) |
+| `limits` | `Optional[int]` | `None` | Debugging option for ModelScope datasets. Retrieval may restrict both queries and candidate documents. It does not cap API requests. |
 
 ## Scenario 2: Evaluate API Models (DashScope/OpenAI, etc.)
 
@@ -98,6 +97,8 @@ The `main_score` is the primary metric for each task (accuracy for classificatio
 Ensure the model service is deployed and accessible. Obtain the API endpoint and key.
 
 ### Configuration and Running
+
+Set `DASHSCOPE_API_KEY` first. This trial uses ModelScope with `limits=30`. A smaller candidate corpus changes retrieval difficulty, so compare scores only on the same corpus. Switching the dataset source to Hugging Face bypasses `limits` and may send the entire dataset to the API.
 
 ```python
 import os
@@ -112,7 +113,7 @@ task_cfg = TaskConfig(
             {
                 'model_name': 'text-embedding-v3',
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                'api_key': os.environ.get('DASHSCOPE_API_KEY', 'EMPTY'),
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'dimensions': 1024,
                 'encode_kwargs': {
                     'batch_size': 10,
@@ -121,7 +122,6 @@ task_cfg = TaskConfig(
         ],
         'eval': {
             'task_names': ['T2Retrieval'],
-            'verbosity': 2,
             'overwrite_results': True,
             'limits': 30,
         },
@@ -198,7 +198,6 @@ task_cfg = {
         ],
         "eval": {
             "task_names": ["T2Retrieval"],
-            "verbosity": 2,
             "overwrite_results": True,
             "top_k": 5,
             "limits": 100,
@@ -213,7 +212,7 @@ run_task(task_cfg=task_cfg)
 
 Two-stage evaluation outputs results for both stage 1 (retrieval) and stage 2 (reranking):
 
-**Stage 1** (`outputs/stage1/<embedding_model>/...`):
+**Stage 1** (`outputs/<timestamp>/stage1/<embedding_model>/...`):
 ```json
 {
   "task_name": "T2Retrieval",
@@ -221,7 +220,7 @@ Two-stage evaluation outputs results for both stage 1 (retrieval) and stage 2 (r
 }
 ```
 
-**Stage 2** (`outputs/stage2/<reranker_model>/...`):
+**Stage 2** (`outputs/<timestamp>/stage2/<reranker_model>/...`):
 ```json
 {
   "task_name": "T2Retrieval",
@@ -269,8 +268,7 @@ task_cfg = {
             }
         ],
         "eval": {
-            "custom_tasks": ["path/to/your/custom_dataset"],
-            "verbosity": 2,
+            "custom_tasks": [{"data_path": "path/to/your/custom_dataset"}],
             "overwrite_results": True,
         },
     },
@@ -363,8 +361,8 @@ For retrieval tasks, a sample of 100,000 candidates (including the ground truth)
 | `custom_tasks` | `Optional[List]` | `None` | Custom task configuration list, see [Scenario 4](#scenario-4-custom-dataset-evaluation) |
 | `top_k` | `int` | `10` | Select top K results for retrieval tasks |
 | `overwrite_results` | `bool` | `True` | Whether to overwrite existing results |
-| `limits` | `Optional[int]` | `None` | Limit on number of samples; for retrieval tasks, limits both queries and corpus (only keeps documents referenced by qrels) |
-| `output_folder` | `str` | `"outputs"` | Output directory for results |
+| `limits` | `Optional[int]` | `None` | Debugging option for ModelScope datasets. Retrieval may restrict both queries and candidate documents. It does not cap API requests. |
+| `output_folder` | `str` | `"outputs"` | With `run_task`, the top-level `work_dir` and run timestamp determine this path. |
 | `hub` | `str` | `"modelscope"` | Dataset source: `modelscope` or `huggingface` |
 
 ### Top-Level Configuration
@@ -384,8 +382,8 @@ For retrieval tasks, a sample of 100,000 candidates (including the ground truth)
 **Dataset download failure**
 
 - Default source is ModelScope; ensure `modelscope.cn` is reachable
-- Set `hub: "huggingface"` to switch to HuggingFace source
-- For locally available datasets, specify a local path via `model_name_or_path`
+- Switching to `eval.hub: "huggingface"` bypasses EvalScope’s `limits`. Check the full dataset size before using a paid API.
+- Set `data_path` in `eval.custom_tasks` for a local retrieval dataset. `model_name_or_path` selects the model.
 
 **Understanding result metrics**
 

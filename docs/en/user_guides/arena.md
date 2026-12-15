@@ -290,19 +290,8 @@ qwen2.5-0.5b            7.5  (-5.0 / +1.6)
 
 ## Visualization of Battle Results
 
-To intuitively display the results of the battles between candidate models and the baseline, EvalScope provides a visualization feature, allowing you to compare the results of each candidate model against the baseline model for each sample.
+[Start the dashboard](../get_started/visualization.md), open the `general_arena` report in **Evaluations**, and select **Samples**. Choose a matchup from the subset list. The two model names after `@` identify the candidate and baseline, in that order.
 
-Run the command below to launch the visualization interface:
-```shell
-evalscope service
-```
-Open `http://localhost:9000` in your browser to view the visualization page.
+**Assistant** shows the candidate answer and **Expected Answer** shows the baseline. A sample score above 0.5 favors the candidate, a score below 0.5 favors the baseline, and 0.5 is a tie. Here the candidate explains how rainbows form. The 100% score applies to this sample alone. See the aggregate report for the win rate.
 
-Workflow:
-1. Select the latest `general_arena` evaluation report and click the "Load and View" button.
-2. Click dataset details and select the battle results between your candidate model and the baseline.
-3. Adjust the threshold to filter battle results (normalized scores range from 0-1; 0.5 indicates a tie, scores above 0.5 indicate the candidate is better than the baseline, below 0.5 means worse).
-
-Example below: a battle between `qwen2.5-72b` and `qwen2.5-7b`. The model judged the 72b as better:
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/arena_example.jpg)
+![Candidate answer, baseline answer and score for one simulated matchup](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/arena-en.webp)

@@ -1,13 +1,13 @@
 # SLA Auto-Tuning
 
-SLA (Service Level Agreement) auto-tuning tests request pressure (concurrency or request rate) against service quality metrics. It reports the best tested value for each constraint group or optimization objective.
+How many requests can a service handle concurrently while keeping P99 latency at or below two seconds? Set this service level agreement (SLA) with `evalscope perf --sla-auto-tune`. EvalScope tests several concurrency levels and reports the highest one that met your target.
 
 ## Features
 
-- **Automatic Detection**: Uses exponential bracketing and binary search to locate a qualifying concurrency (`parallel`) or request rate (`rate`).
-- **Multi-Metric Support**: Supports end-to-end latency (Latency), time to first token (TTFT), time per output token (TPOT), as well as request throughput (RPS) and token throughput (TPS).
-- **Flexible Constraints**: Supports setting upper limits (e.g., `p99_latency <= 2s`) or finding extremes (e.g., `tps: max`).
-- **Stable Results**: Each test point runs multiple times by default and takes the average to reduce network fluctuation interference.
+- **Find a limit for a latency or success rate target.** Set `--sla-variable parallel` to tune concurrency or `--sla-variable rate` to tune requests sent per second. Compare several groups of targets in one test.
+- **Optimize throughput.** Use `{"tps":"max"}` to find the tested concurrency level with the highest output token throughput.
+
+Start with the [commands and sample results](#usage-examples). Set `--sla-upper-bound` to a level your service can handle. By default, the request count per run is twice the value under test, with three runs per value. At concurrency 64, that adds up to 384 requests for that level alone.
 
 ## Parameter Description
 
@@ -15,7 +15,7 @@ SLA (Service Level Agreement) auto-tuning tests request pressure (concurrency or
 |------|------|------|--------|
 | `--sla-auto-tune` | `bool` | Whether to enable SLA auto-tuning mode | `False` |
 | `--sla-variable` | `str` | Variable for auto-tuning<br>Options: `parallel` (concurrency), `rate` (request rate) | `parallel` |
-| `--sla-params` | `str` | SLA constraint conditions, JSON string, supports multiple constraint groups (AND/OR logic), see [description below](#sla-params-logic) | `None` |
+| `--sla-params` | `str` | One or more [groups of targets](#sla-params-logic) in JSON | `None` |
 | `--sla-upper-bound` | `int` | Upper bound of the tuned SLA variable search range | `65536` |
 | `--sla-lower-bound` | `int` | Lower bound of the tuned SLA variable search range | `1` |
 | `--sla-fixed-parallel` | `int` | Fixed parallel workers used when `--sla-variable=rate`; defaults to `--sla-upper-bound` for backward compatibility | `None` |
@@ -26,30 +26,21 @@ SLA (Service Level Agreement) auto-tuning tests request pressure (concurrency or
 
 | Metric Category | Metric Name | Description | Supported Operators |
 |----------|----------|------|------------|
-| **Latency** | `avg_latency` | Average request latency | `<=`, `<`, `min` |
-| | `p99_latency` | 99th percentile request latency | `<=`, `<`, `min` |
-| | `avg_ttft` | Average time to first token | `<=`, `<`, `min` |
-| | `p99_ttft` | 99th percentile time to first token | `<=`, `<`, `min` |
-| | `avg_tpot` | Average time per output token | `<=`, `<`, `min` |
-| | `p99_tpot` | 99th percentile time per output token | `<=`, `<`, `min` |
-| **Throughput** | `rps` | Requests per second | `>=`, `>`, `max` |
-| | `tps` | Tokens per second | `>=`, `>`, `max` |
+| **Latency** | `avg_latency`, `p95_latency`, `p99_latency` | Mean, P95 and P99 end-to-end latency | `<=`, `<`, `min` |
+| | `avg_ttft`, `p50_ttft`, `p90_ttft`, `p95_ttft`, `p99_ttft` | Time from sending a request to receiving the first token | `<=`, `<`, `min` |
+| | `avg_tpot`, `p50_tpot`, `p90_tpot`, `p95_tpot`, `p99_tpot` | Time per output token after the first token | `<=`, `<`, `min` |
+| **Throughput** | `rps` | Successful requests per second | `>=`, `>`, `max` |
+| | `tps` | Output tokens per second | `>=`, `>`, `max` |
+| **Success rate** | `success_rate` | Percentage of requests that succeeded, from 0 to 100 | `>=`, `>`, `max` |
 
-> **Note**: Latency thresholds accept an `s` or `ms` suffix, e.g. `{"avg_ttft": "<=2s"}` or `{"avg_tpot": "<=50ms"}`. A bare number is read in the unit the reports use for that metric (`Avg TTFT (ms)` is milliseconds, `Avg Latency (s)` is seconds), so a value can be copied off a report as-is. Every check logs the unit it resolved, e.g. `avg_ttft = 40 ms | Expect <= 2000 ms | PASSED`.
+Include `s` or `ms` in time thresholds. Without a suffix, `latency` uses seconds and `ttft` and `tpot` use milliseconds. For a 50 ms limit, use `<=50ms` or `<=0.05s`. An older configuration such as `"avg_tpot":"<=0.05"` sets a limit of just 0.05 ms.
 
-Embedding and rerank APIs support only `avg_latency`, `p99_latency`, and `rps` in SLA mode. Other metric/API combinations fail before benchmarking. A metric missing or non-finite in any repeated run makes that tested pressure ineligible; a real numeric zero remains valid. When a `success_rate` criterion accepts failed requests, latency, TTFT, and TPOT metrics only need a value in the repeats that had a successful request (see Run Validation below).
-
-If you copied an earlier example such as `{"avg_ttft": "<=2", "avg_tpot": "<=0.05"}` intending **seconds**, add the unit suffixes: `{"avg_ttft": "<=2s", "avg_tpot": "<=0.05s"}`. Without suffixes, those TTFT/TPOT thresholds are read as milliseconds. The same applies to earlier `p99_ttft` examples such as `<0.05`: write `<0.05s` or `<50ms`.
+Embedding and rerank APIs support only `avg_latency`, `p95_latency`, `p99_latency`, `rps` and `success_rate`. Other metrics cause an error before the test starts.
 
 (sla-params-logic)=
 ## `--sla-params` Logic
 
-`--sla-params` accepts a **JSON array**, where each element is an **object (group)**. Logic rules are as follows:
-
-- **Multiple metrics within the same object**: **AND** (must all be satisfied simultaneously)
-- **Between different objects**: **OR** (any one group satisfied is sufficient)
-
-The overall semantics are: `(Group1 ConditionA AND Group1 ConditionB) OR (Group2 ConditionC AND Group2 ConditionD) OR ...`
+Pass a JSON array to `--sla-params`. Each object defines a group of targets that must all pass together. EvalScope searches each group independently and reports a separate result for each.
 
 ### AND Example: Satisfy TTFT and TPOT Simultaneously
 
@@ -69,7 +60,7 @@ Write each metric in a **different object** so each group of conditions is evalu
 --sla-params '[{"p99_ttft": "<50ms"}, {"p99_ttft": "<10ms"}]'
 ```
 
-Meaning: Find the maximum request rate satisfying **`p99_ttft < 50ms`** and satisfying **`p99_ttft < 10ms`** separately, each outputting results independently.
+With `--sla-variable rate`, the results show the highest tested request rate for each P99 time-to-first-token target, one under 50 ms and one under 10 ms.
 
 ### AND + OR Combined Example
 
@@ -96,24 +87,32 @@ Meaning: Find the concurrency corresponding to maximum TPS (token throughput).
 
 ## Workflow
 
-1. **Baseline Test**: Start testing with the user-specified initial `parallel` or `rate` (recommended to set a small value, such as 1 or 2).
-2. **Boundary Detection**:
-   - If current metrics meet SLA, double the pressure until SLA is first violated or `--sla-upper-bound` is reached.
-   - If initial metrics violate SLA, halve the pressure to find a lower bound that satisfies conditions.
-3. **Binary Search**: Constraint mode searches the pass/fail boundary. Extremum mode compares adjacent values to locate a peak inside the bracket; if the initial value is ineligible, it first searches below that value.
-4. **Run Validation**: Each pressure is tested `--sla-num-runs` times (default 3). Every run must have successful requests and every requested metric; metric values are then averaged. If a `success_rate` criterion accepts failed requests, latency, TTFT, and TPOT metrics (averages and percentiles) are averaged over the runs with at least one successful request; a run with successful requests that lacks one of them still fails the rule. Success counts are summed exactly across runs.
-5. **Run Statistics**. The CLI summary and Web task result show statistics for pressure points where all requests succeeded, or where a `success_rate` criterion accepted the failed requests. A metric must be present in every run to appear in the table; latency, TTFT, and TPOT metrics only need to be present in every run with a successful request. The `Runs` column counts the runs each metric was summarized over, so a timing metric can show 9 runs while `success_rate` shows 10. One run produces no statistics table. Two runs show the mean and sample standard deviation. Three or more also show a two-sided 95% confidence interval for the mean. For P99, the interval is for the **mean of the per-run P99 values**. Fewer than five runs trigger one warning per tuning session about the limited evidence for run-to-run variability.
-6. **Report Output**: The result contains tested pressure points and one final selection per group.
+EvalScope starts at the value of `--parallel` or `--rate` and tests each value three times by default. It increases the load after a pass, decreases it after a failure and searches between the two. If performance fluctuates or throughput has several peaks, the selection reflects only the values tested.
 
-> **Note**: Unless a criterion group sets its own `success_rate` threshold, a request success rate below 100% makes that test point fail the group (violating SLA).
->
-> When `--sla-variable=rate`, use `--sla-fixed-parallel` to explicitly control the fixed concurrency. If not set, the implementation falls back to `--sla-upper-bound` for backward compatibility.
+### Allow some requests to fail
 
-The search assumes SLA satisfaction decreases monotonically as pressure rises, or a single peak for `max`/`min` within a valid low-pressure prefix. Non-monotonic or multi-peak behavior can be missed. Selections are labelled **best observed**, not guaranteed global optima. Equal adjacent optimization scores are probed across the flat region to establish a direction; a long flat region can require testing many pressure values. A high `--sla-upper-bound` can still be expensive: at the default bound of 65536, the default multiplier requests 131072 responses per run at that point, repeated three times by default. Set a practical upper bound for the service under test.
+By default, a single failed request fails the group. To tolerate some failures, include the success rate and latency target in the same group. For example, to require at least 90% success and a mean per-run P95 latency of at most two seconds, replace the `--sla-params` argument with the following.
+
+```bash
+--sla-params '[{"success_rate": ">=90%", "p95_latency": "<=2s"}]'
+```
+
+Suppose you test ten runs of ten requests each. All requests succeed in nine runs and all fail in one.
+
+- The success rate includes every request. The result is 90 / 100 = 90%, meeting the threshold.
+- The failed run has no measurable response latency. The latency row shows 9 in `Runs` because only those nine P95 values contribute to the mean. The group passes only if that mean is also at most two seconds.
+
+TTFT and TPOT also use runs with at least one successful request. If such a run lacks a required metric, a group that needs it still fails. For example, a one-token response has no decode interval to measure TPOT. Missing values do not count as zeros.
 
 ## Result Contract
 
-The Python return value and `sla_summary.json` keep the existing pressure-keyed dictionary shape. No version field or top-level metadata is added. Each `parallel_N` (or `rate_N`) maps to a result containing `metrics` and `percentiles`, so existing pressure-keyed readers continue to work.
+Start with `Selected` under `Selections` for each group. `best_observed` identifies the best value found and `none` means no tested value qualified. Then check the success counts and `Groups` under `Probes`. A row showing both `VALID` and `1:FAIL` means the measurement was valid but missed the first group's target.
+
+For `FAILED` rows, check `Reason` for failed requests and missing metrics by run. Groups are independent, so a missing metric in one group may still allow another group to select that value. If a group with a `success_rate` criterion passes, the row can show `VALID` while retaining the failure details.
+
+The CLI and web dashboard show how many runs contributed to each metric. A single run has no statistics table. With two runs, the table shows the mean and sample standard deviation. With three or more, it also shows a two-sided 95% confidence interval for the mean. For P99, the interval applies to the mean of per-run P99 values. EvalScope warns when you use fewer than five runs.
+
+`sla_summary.json` groups results by concurrency or request rate. For example, `parallel_2` represents concurrency 2. The following excerpt shows a few fields.
 
 ```json
 {
@@ -124,14 +123,11 @@ The Python return value and `sla_summary.json` keep the existing pressure-keyed 
 }
 ```
 
-The returned Python dictionary has `probes` and `selections` attributes for execution-order details and the final choice for each criterion group. These attributes are neither written to JSON nor added as dictionary keys. The service `result` field also keeps the existing shape; its `table` field displays the selections.
-
-Console and service tables display the exact `succeeded_requests/total_requests` count. A pressure with failed requests or a missing metric is marked `FAILED`, even if a rounded percentage would appear to be 100%, unless a group with a `success_rate` criterion passes at that pressure. The reason column still lists each run's failed requests and missing metrics.
-`valid` means all requested metrics were present across all groups. Groups are still evaluated independently: a missing metric in one group does not prevent another group from selecting the same pressure when its own metrics are present.
+In Python, use the return value's `probes` attribute for individual tests and `selections` for each group's final choice. These attributes are omitted from JSON. The service API returns the selections in `table`.
 
 ## Usage Examples
 
-The log excerpts below show representative probe rows; an actual run may test additional pressure values.
+These commands assume a local OpenAI-compatible service. Substitute your model name, tokenizer path and service URL. The logs show a selection of tested values.
 
 ### 1. Find Maximum Concurrency Meeting P99 Latency <= 2s
 
@@ -178,6 +174,8 @@ Selections:
 └──────────────────┴────────────┴───────────────┴───────────────────────────────────────────┘
 ```
 
+At concurrency 5, all 30 requests succeeded and P99 latency met the target. At concurrency 6, all 36 requests succeeded but P99 latency missed the target. The selected value is therefore 5.
+
 ### 2. Find Concurrency with Maximum TPS
 
 ```bash
@@ -194,7 +192,8 @@ evalscope perf \
  --sla-auto-tune \
  --sla-variable parallel \
  --sla-params '[{"tps": "max"}]' \
- --parallel 4
+ --parallel 4 \
+ --sla-upper-bound 512
 ```
 
 Example output:
@@ -241,7 +240,7 @@ evalscope perf \
  --sla-auto-tune \
  --sla-variable rate \
  --sla-params '[{"p99_ttft": "<50ms"}, {"p99_ttft": "<10ms"}]' \
- --rate 2 \
+ --rate 10 \
  --sla-num-runs 1 \
  --sla-fixed-parallel 40 \
  --sla-lower-bound 10 \

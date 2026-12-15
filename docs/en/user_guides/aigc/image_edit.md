@@ -1,6 +1,6 @@
 # Image Editing Evaluation
 
-The image editing task evaluates the model's ability to comprehend and generate image content. By inputting an image and a directive, the model generates a corresponding image based on the instruction. The EvalScope framework supports the evaluation of various image editing models, including Qwen-Image-Edit and FLUX.1-Kontext. Users can assess these models through the EvalScope framework to obtain performance metrics.
+Image editing evaluation checks whether a model followed the edit instruction and whether the result looks natural and clear. This guide uses GEdit-Bench to generate and score one image. If you already have edited images, go to [Custom Evaluation](#existing-images).
 
 ## Supported Evaluation Datasets
 
@@ -8,20 +8,23 @@ Please refer to the [documentation](../../get_started/supported_dataset/aigc.md#
 
 ## Installation of Dependencies
 
-Users can install the necessary dependencies using the following command:
+Install the evaluation dependencies and set your DashScope key in the current terminal for the vision judge.
 
 ```bash
-pip install evalscope[aigc] -U
+pip install -U 'evalscope[aigc,service]'
+export DASHSCOPE_API_KEY='<your-api-key>'
+```
+
+```{warning}
+Both workflows send images to the judge and may incur charges. Expect two requests per sample. The semantic consistency check sends the source image, edited image and instruction. The perceptual quality check sends the edited image with a scoring prompt. Confirm that you may share these inputs with the service.
 ```
 
 ## End-to-End Evaluation
 
-Users can configure image editing models and complete model downloading, dataset downloading, model inference, and automatic evaluation with a single command. Taking the `Qwen-Image-Edit` model and `gedit` evaluation benchmark as an example:
+Run Qwen-Image-Edit on one Chinese instruction from `color_alter`. The first run downloads the weights and dataset. Allow roughly 60 GB of GPU memory for bfloat16 and change `cuda:0` to your GPU. The `limit` applies per subset. Selecting all 11 subsets with a limit of 5 can generate up to 55 images.
 
 ```python
-from dotenv import dotenv_values
-
-env = dotenv_values('.env')
+import os
 
 from evalscope import TaskConfig, run_task
 from evalscope.constants import EvalType, ModelTask
@@ -31,7 +34,7 @@ task_config = TaskConfig(
     model_args={
         'pipeline_cls': 'QwenImageEditPipeline',  # Pipeline class in diffusers
         'precision': 'bfloat16',  # Model precision
-        'device_map': 'cuda:2'  # Device mapping, Qwen Image Edit requires approximately 60G of VRAM
+        'device_map': 'cuda:0',
     },
     model_task=ModelTask.IMAGE_GENERATION,  # Model task type
     eval_type=EvalType.IMAGE_EDITING,  # Evaluation task type
@@ -41,21 +44,22 @@ task_config = TaskConfig(
         'negative_prompt': ' ',
     },
     datasets=['gedit'],  # Benchmark used
-    dataset_args={  # Specific parameters for the benchmark
-        'gedit':{
-            'extra_params':{
+    dataset_args={
+        'gedit': {
+            'subset_list': ['color_alter'],
+            'extra_params': {
                 'language': 'cn', # Use Chinese instructions
             }
         }
     },
-    eval_batch_size=5,
-    limit=5,
+    eval_batch_size=1,
+    limit=1,
     judge={
         'strategy': 'auto',
         'models': {  # Configure a VLM model for automatic scoring
-            'model_id': 'qwen2.5-vl-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'api_key': os.environ['DASHSCOPE_API_KEY'],
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
         },
     },
@@ -64,100 +68,21 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-Example output:
-```text
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Model           | Dataset   | Metric               | Subset            |   Num |   Score | Cat.0   |
-+=================+===========+======================+===================+=======+=========+=========+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | background_change |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | color_alter       |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | material_alter    |     5 |  6.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | motion_change     |     5 |  5.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | ps_human          |     5 |  6.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | style_change      |     5 |  6.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-add       |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-remove    |     5 |  8.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | subject-replace   |     5 |  8.4    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | text_change       |     5 |  8.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | tone_transfer     |     5 |  7.6    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Semantic Consistency | OVERALL           |    55 |  7.4545 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | background_change |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | color_alter       |     5 |  6.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | material_alter    |     5 |  7.6    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | motion_change     |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | ps_human          |     5 |  6.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | style_change      |     5 |  8      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-add       |     5 |  7      | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-remove    |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | subject-replace   |     5 |  7.8    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | text_change       |     5 |  7.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | tone_transfer     |     5 |  6.2    | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Perceptual Quality   | OVERALL           |    55 |  7.3455 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | background_change |     5 |  7.8967 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | color_alter       |     5 |  7.317  | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | material_alter    |     5 |  6.7933 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | motion_change     |     5 |  6.5765 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | ps_human          |     5 |  5.6765 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | style_change      |     5 |  6.2967 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-add       |     5 |  7.3798 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-remove    |     5 |  8.0908 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | subject-replace   |     5 |  8.0827 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | text_change       |     5 |  7.9547 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | tone_transfer     |     5 |  6.7417 | default |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-| Qwen-Image-Edit | gedit     | Overall              | OVERALL           |    55 |  7.1642 | -       |
-+-----------------+-----------+----------------------+-------------------+-------+---------+---------+
-```
+Check the subset and number of scored samples under `outputs/<timestamp>/reports/`. The `semantic_consistency` score measures adherence to the instruction. The `perceptual_similarity` score measures perceptual quality. Both range from 0 to 10, with higher scores indicating better results. Each image’s `normalized_score` is their geometric mean. For example, scores of 4 and 9 give a combined score of 6.
 
+(existing-images)=
 ## Custom Evaluation
 
-Given the complexity of current AIGC model usage, some developers rely on visual workflow tools like ComfyUI for multi-module generation or use API interfaces to call cloud model services (such as Stable Diffusion WebUI, commercial API platforms). For these scenarios, EvalScope supports a "model-free" evaluation mode, where users only need to provide the storage path of the generated images and the corresponding benchmark `id` to start the evaluation process without downloading model weights or performing inference locally.
+If you generated images with ComfyUI or another service, skip the local editing model. EvalScope still loads the source images and instructions from GEdit-Bench and calls the vision judge above.
 
 ### Data Format
 
-For `gedit`, you need to provide the following jsonl file:
+Save one record per line in `outputs/example_edit.jsonl`. Replace the example ID with the `key` for your Chinese instruction in `color_alter` and supply the actual image path.
 
 ```json
-{"id": "c18278ee2b0b3d8bd18c5279f4a8c636", "image_path": "Qwen-Image-Edit/images/c18278ee2b0b3d8bd18c5279f4a8c636_3.png"}
-{"id": "15f01f7d55ad4f8695218594277e451f", "image_path": "Qwen-Image-Edit/images/15f01f7d55ad4f8695218594277e451f_0.png"}
-{"id": "d83dad4db56f5c6c1270708a74311725", "image_path": "Qwen-Image-Edit/images/d83dad4db56f5c6c1270708a74311725_3.png"}
-{"id": "caabd082c0ed1757df58db3eaea5ac73", "image_path": "Qwen-Image-Edit/images/caabd082c0ed1757df58db3eaea5ac73_1.png"}
-{"id": "4a7d36259ad94d238a6e7e7e0bd6b643", "image_path": "Qwen-Image-Edit/images/4a7d36259ad94d238a6e7e7e0bd6b643_0.png"}
+{"id": "replace_with_source_key", "image_path": "images/result.png"}
 ```
+
 Where:
 - `id` is the unique sample ID in the evaluation benchmark
 - `image_path` is the storage path of the generated image
@@ -171,9 +96,7 @@ When `local_file` is set, only benchmark samples with matching manifest IDs and 
 Use the following script to load local data for evaluation:
 
 ```python
-from dotenv import dotenv_values
-
-env = dotenv_values('.env')
+import os
 
 from evalscope import TaskConfig, run_task
 from evalscope.constants import EvalType, ModelTask
@@ -183,23 +106,23 @@ task_config = TaskConfig(
     model_task=ModelTask.IMAGE_GENERATION,  # Model task type
     eval_type=EvalType.IMAGE_EDITING,  # Evaluation task type
     datasets=['gedit'],  # Benchmark used
-    dataset_args={  # Specific parameters for the benchmark
-        'gedit':{
-            'subset_list': ['color_alter', 'material_alter'], # Select evaluation subsets
-            'extra_params':{
+    dataset_args={
+        'gedit': {
+            'subset_list': ['color_alter'], # Select evaluation subsets
+            'extra_params': {
                 'language': 'cn', # Use Chinese instructions
                 'local_file': 'outputs/example_edit.jsonl' # Use locally generated images
             }
         }
     },
-    eval_batch_size=5,
-    limit=5,
+    eval_batch_size=1,
+    limit=1,
     judge={
         'strategy': 'auto',
         'models': {  # Configure a VLM model for automatic scoring
-            'model_id': 'qwen2.5-vl-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'api_key': os.environ['DASHSCOPE_API_KEY'],
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
         },
     },
@@ -208,45 +131,12 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-Example output:
-```text
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| Model         | Dataset   | Metric               | Subset         |   Num |   Score | Cat.0   |
-+===============+===========+======================+================+=======+=========+=========+
-| offline-model | gedit     | Semantic Consistency | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Semantic Consistency | material_alter |     1 |       2 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Semantic Consistency | OVERALL        |     2 |       5 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | material_alter |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Perceptual Quality   | OVERALL        |     2 |       8 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | color_alter    |     1 |       8 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | material_alter |     1 |       4 | default |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-| offline-model | gedit     | Overall              | OVERALL        |     2 |       6 | -       |
-+---------------+-----------+----------------------+----------------+-------+---------+---------+
-```
+Check that the image path in the per-sample review under `reviews/` points to your file. If no samples are selected, check the ID, subset and language.
 
 ## Visualization
 
-The EvalScope framework supports visualization of evaluation results, allowing users to generate visual reports for easy comparison of the image editing effects of models:
+[Start the dashboard](../../get_started/visualization.md), open the report in **Evaluations**, select the dataset, and go to **Samples**. For GEdit-Bench, choose the `color_alter` subset. Read the instruction and inspect the original image in the user message. Then check the image in the assistant response. Click either image to enlarge it.
 
-```bash
-evalscope service
-```
+In this simulated sample, the mainsail changed from red to yellow. Check that the hull, the other sail, and the background stayed the same.
 
-For documentation, please refer to the [visualization documentation](../../get_started/visualization.md).
-
-Examples:
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/scores.png)
-*Score Distribution*
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/compare.png)
-*Effect Comparison*
+![Source and edited images showing a change in the mainsail color](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/edit-en.webp)

@@ -14,7 +14,7 @@ Questions are split into three difficulty levels:
 
 Each level provides a public `validation` split (with answers) and a private `test` split (answers withheld for the [official leaderboard](https://huggingface.co/spaces/gaia-benchmark/leaderboard)). EvalScope currently supports **`validation` only**.
 
-GAIA's evalscope integration drives a multi-turn ReAct agent loop inside a per-sample Docker container, with a single `bash` tool. The official rule-based scorer (number / list / string normalization) is ported verbatim from the GAIA leaderboard.
+Each question runs in its own Docker container. By default the model can use `bash` to read attachments, process data or access web pages.
 
 ## Install Dependencies
 
@@ -23,7 +23,7 @@ GAIA evaluation runs the agent inside Docker:
 1. **Install Docker**: see the [Docker Installation Guide](https://docs.docker.com/engine/install/). Make sure the daemon is running.
 2. **Install evalscope**:
    ```bash
-   pip install evalscope
+   pip install 'evalscope[sandbox]'
    ```
 
 The first run will pull the `python:3.11` image (~1.1GB) and download the GAIA dataset snapshot from ModelScope (~110MB) — these are cached for subsequent runs.
@@ -46,117 +46,92 @@ About 1/3 of GAIA questions reference an attachment file (PDF / xlsx / image / a
 
 ## Run Example
 
-The example below mirrors `test_gaia` in [tests/benchmark/test_agent.py](https://github.com/modelscope/evalscope/blob/main/tests/benchmark/test_agent.py):
+Set `DASHSCOPE_API_KEY` and try one Level 1 validation question to check the model service and Docker setup. The limit applies to each selected level.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
+from evalscope.api.agent import NativeAgentConfig
+from evalscope.config import SandboxTaskConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['gaia'],
-    dataset_args={
-        'gaia': {
-            'subset_list': ['2023_level1'],            # Pick which level(s) to run
-            'extra_params': {
-                'max_steps': 50,                       # Maximum agent loop steps per sample
-                'command_timeout': 180.0,              # Per-bash-command timeout in seconds
-                'docker_image': 'python:3.11',         # Sandbox image; full image bundles curl/wget/git
-                'network_enabled': True,               # Required: most questions need network access
-            }
-        }
-    },
-    eval_batch_size=5,  # Number of parallel sandboxes
-    limit=5,            # Limit samples for quick testing; remove for the full validation set
-    generation_config={
-        'temperature': 0.7,
-        'parallel_tool_calls': True,
-        'stream': True,
-    }
+    dataset_args={'gaia': {'subset_list': ['2023_level1']}},
+    agent_config=NativeAgentConfig(
+        max_steps=50,
+        command_timeout=180,
+    ),
+    sandbox=SandboxTaskConfig(default_config={'image': 'python:3.11', 'network_enabled': True}),
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
 
-Example final result:
-
-```text
-+-----------+---------+----------+-------------+-------+---------+---------+
-| Model     | Dataset | Metric   | Subset      |   Num |   Score | Cat.0   |
-+===========+=========+==========+=============+=======+=========+=========+
-| qwen3-max | gaia    | Accuracy ↑ | 2023_level1 |     5 |     20% | default |
-+-----------+---------+----------+-------------+-------+---------+---------+
-```
+Check accuracy for `2023_level1` under `outputs/<timestamp>/reports/`. A score of 1 means the answer matched. For a 0, compare the reference in `reviews/` with the response and check `predictions/` for tool calls that read the relevant files or pages.
 
 ## Parameters
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `max_steps` | int | `50` | Maximum agent loop steps per sample. Mirrors inspect_ai's `message_limit=100` (~50 ReAct turns). |
-| `command_timeout` | float | `180.0` | Per-bash-command timeout in seconds. |
-| `docker_image` | str | `python:3.11` | Sandbox image. The full `python:3.11` ships `curl` / `wget` / `git`; use `python:3.11-slim` (~130MB) only if you bake your own tools. |
-| `network_enabled` | bool | `True` | Allow the sandbox to access the network. Most GAIA questions need it. |
-
-```{note}
-GAIA spawns one Docker container per sample. Each container is destroyed once the sample completes. Tune `eval_batch_size` according to your machine resources — each in-flight sample holds a container open.
-```
+| Where to set it | Example value | Effect |
+| --- | --- | --- |
+| `agent_config` | `max_steps=50` | Maximum interaction steps per question. |
+| `agent_config` | `command_timeout=180` | Allow 180 seconds per command unless the call specifies another timeout. |
+| `sandbox.default_config` | `image='python:3.11'` | Check that any replacement image includes the tools you need. |
+| `sandbox.default_config` | `network_enabled=True` | Allow network access for questions that require the web. |
+| `TaskConfig` | `eval_batch_size=1` | Run one question at a time. Check host capacity before running several containers in parallel. |
 
 ## Scoring
 
-The scorer is a verbatim port of the [official GAIA leaderboard scorer](https://huggingface.co/spaces/gaia-benchmark/leaderboard/blob/main/scorer.py) (Apache 2.0):
+Answers are compared with the reference using the [official GAIA rules](https://huggingface.co/spaces/gaia-benchmark/leaderboard/blob/main/scorer.py) (Apache 2.0).
 
 - **Numeric ground truth**: strip `$` / `%` / `,`, parse as float, compare for exact equality.
 - **List ground truth** (contains `,` or `;`): split on those delimiters, compare element-wise (number-aware).
 - **String ground truth**: strip whitespace, lowercase, remove punctuation, compare for equality.
 
-No LLM judge is involved. The agent must produce an answer that **exactly matches** the canonical normalization above — typically by calling the auto-injected `submit(answer=...)` tool.
+The model submits its answer with `submit(answer=...)`. Scoring checks the normalized answer directly and needs no judge model.
 
 ## Adding web access via MCP
 
-GAIA's bash-only sandbox can `curl` / `wget` raw HTML, but cannot run a JS-rendered browser or hit gated search APIs. The simplest way to give the agent real browsing power is to plug an MCP server (e.g. `mcp-server-fetch` for HTTP, `mcp-server-brave-search` for keyword search) — the host-side MCP servers run **outside** the per-sample Docker, no sandbox image change needed.
+Add Fetch MCP to read known URLs. It runs on the host with the host’s network access. It does not search for URLs or render JavaScript.
 
 ```bash
-pip install evalscope[mcp]
+pip install 'evalscope[sandbox,mcp]'
 ```
 
-`evalscope[mcp]` ships with `mcp-server-fetch` already bundled, so no further install is needed for the example below.
-
 ```python
+import os
 import sys
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.agent.mcp import MCPServerConfigStdio
+from evalscope.config import SandboxTaskConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    eval_type='openai_api',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['gaia'],
     dataset_args={'gaia': {'subset_list': ['2023_level1']}},
     agent_config=NativeAgentConfig(
+        max_steps=50,
+        command_timeout=180,
         mcp_servers=[
-            MCPServerConfigStdio(
-                command=sys.executable,
-                # ``--ignore-robots-txt`` avoids stalling when the upstream
-                # robots.txt request is intermittently blocked.
-                args=['-m', 'mcp_server_fetch', '--ignore-robots-txt'],
-                name='fetch',
-            ),
+            MCPServerConfigStdio(name='fetch', command=sys.executable, args=['-m', 'mcp_server_fetch']),
         ],
     ),
-    limit=5,
+    sandbox=SandboxTaskConfig(default_config={'image': 'python:3.11', 'network_enabled': True}),
+    eval_batch_size=1,
+    limit=1,
 )
 run_task(task_cfg)
 ```
-
-The agent now sees `bash`, `submit` and `fetch` as tools and can call `fetch(url=...)` to read web pages directly — no docker-side library install, no `curl` plumbing.
 
 See [Native Agent Loop → MCP server tools](../user_guides/agent/native.md#mcp-server-tools) for the full configuration reference (stdio / HTTP transports, tool whitelist, env vars, etc.).
 
 ## Known Limitations
 
-- **No `web_search` / `web_browser` tool yet**: GAIA Phase-1 ships only the `bash` tool. The agent can `curl` / `wget` and parse HTML with `python3`, but JavaScript-rendered pages and gated search APIs cannot be reached. Browsing-heavy questions will score significantly lower than implementations with a real browser tool.
+- Record the tool list for each run. Search capabilities and page availability can affect results.
 - **No support for `test` split**: only `validation` (which has public answers) is supported. To submit to the official leaderboard you'll need to capture model predictions and format them yourself.
-- **Long bash outputs may exceed model input length**: a `curl` of a large HTML page accumulates fast in the agent's message history and can hit the model's max input length on harder samples. Set `ignore_errors=True` on `TaskConfig` (or in the test) so the rest of the run continues when that happens.
