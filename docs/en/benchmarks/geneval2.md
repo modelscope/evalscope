@@ -18,6 +18,9 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 - 800 official prompts with 3-10 atoms each and per-question skill labels.
 - Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
   with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
+- Default source: the `shi-labs/GenEval2` Hugging Face dataset at pinned revision
+  `f54cd910012a5476120ed82706fac964689eda9f` (parquet mirror of the official v1.0 data),
+  loaded through the shared dataset loader. No ModelScope mirror of the official data exists.
 
 ## Evaluation Notes
 
@@ -25,8 +28,9 @@ probability scoring, addressing the benchmark drift of the original GenEval.
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
 - Set `metric_list` to ``[{'SoftTIFAScore': {'aggregation': 'am'}}]`` for the
   arithmetic-mean variant of the paper.
-- The ModelScope mirror includes the exact prompts. For a local file, point
-  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.
+- For offline runs or an exact official copy, point `dataset_args.dataset_id` at the
+  official ``geneval2_data.jsonl`` (github.com/facebookresearch/GenEval2) and it is loaded
+  in memory without any hub download.
 
 
 ## Properties
@@ -34,7 +38,7 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `geneval2` |
-| **Dataset ID** | [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2/summary) |
+| **Dataset ID** | [shi-labs/GenEval2](https://modelscope.cn/datasets/shi-labs/GenEval2/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2512.16853) |
 | **Tags** | `TextToImage` |
 | **Metrics** | `SoftTIFAScore` |
@@ -44,11 +48,66 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 
 ## Data Statistics
 
-*Statistics not available.*
+| Metric | Value |
+|--------|-------|
+| Total Samples | 800 |
+| Prompt Length (Mean) | 50.82 chars |
+| Prompt Length (Min/Max) | 13 / 93 chars |
 
 ## Sample Example
 
-*Sample example not available.*
+**Subset**: `default`
+
+```json
+{
+  "input": [
+    {
+      "id": "f5a3b5ee",
+      "content": "a green backpack and a pig"
+    }
+  ],
+  "target": "",
+  "id": 0,
+  "group_id": 0,
+  "metadata": {
+    "prompt": "a green backpack and a pig",
+    "atom_count": 3,
+    "vqa_list": [
+      [
+        "How many backpacks are in the image?",
+        "one"
+      ],
+      [
+        "Is the backpack green?",
+        "Yes"
+      ],
+      [
+        "Are there any backpacks in the image?",
+        "Yes"
+      ],
+      [
+        "How many pigs are in the image?",
+        "one"
+      ],
+      [
+        "Are there any pigs in the image?",
+        "Yes"
+      ]
+    ],
+    "skills": [
+      "count",
+      "attribute",
+      "object",
+      "count",
+      "object"
+    ],
+    "category": "",
+    "tags": [],
+    "id": "",
+    "image_path": ""
+  }
+}
+```
 
 ## Prompt Template
 

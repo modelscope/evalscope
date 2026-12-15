@@ -7,12 +7,15 @@ pipeline test; no real VQA model or paid API is involved.
 """
 import base64
 import json
+import os
+import sys
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from scipy.stats import gmean
 
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score, SingletonMetric
@@ -94,6 +97,67 @@ class TestGeneval2Adapter:
         assert len(data) == 4
         assert data[0].metadata['skills'][0] == 'count'
         assert data[0].input[0].content == 'a green backpack and a pig'
+
+    def test_default_load_routes_to_pinned_hf_source(self, monkeypatch):
+        """Without a local override the shared loader resolves the pinned HF revision."""
+        from evalscope.api.dataset.loader import RemoteDataLoader
+        from evalscope.benchmarks.text2image import geneval2_adapter
+
+        captured = {}
+        rows = [
+            json.loads(line)
+            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
+        ]
+
+        def fake_load(self):
+            captured['data_id'] = self.data_id_or_path
+            captured['data_source'] = self.data_source
+            captured['version'] = self.version
+            captured['split'] = self.split
+            return geneval2_adapter.DictDataLoader(
+                dict_list=rows,
+                subset=self.subset,
+                sample_fields=self.sample_fields,
+            ).load()
+
+        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
+        adapter = get_benchmark('geneval2', TaskConfig(model='test', eval_type='mock_llm'))
+        data = adapter.load_dataset()['default']
+
+        assert captured['data_id'] == geneval2_adapter._HF_DATASET_ID
+        assert captured['data_source'] == 'huggingface'
+        assert captured['version'] == geneval2_adapter._HF_DATASET_REVISION
+        assert captured['split'] == 'test'
+        assert len(data) == 4
+        assert data[0].metadata['vqa_list'] == rows[0]['vqa_list']
+
+    def test_hf_hub_setting_uses_base_loader(self, monkeypatch):
+        """An explicit dataset_hub='huggingface' goes through the standard base flow."""
+        from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
+        from evalscope.benchmarks.text2image import geneval2_adapter
+        from evalscope.constants import HubType
+
+        adapter = get_benchmark('geneval2', TaskConfig(model='test', eval_type='mock_llm'))
+        recorded = {}
+        rows = [
+            json.loads(line)
+            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
+        ]
+
+        def fake_base_load_subset(self, subset, data_loader):
+            recorded['args'] = (self.dataset_hub, subset)
+            return geneval2_adapter.DictDataLoader(
+                dict_list=rows,
+                subset=subset,
+                sample_fields=self.record_to_sample,
+            ).load()
+
+        monkeypatch.setattr(DefaultDataAdapter, 'load_subset', fake_base_load_subset)
+        adapter.dataset_hub = HubType.HUGGINGFACE
+        result = adapter.load_dataset()
+
+        assert recorded['args'] == (HubType.HUGGINGFACE, 'default')
+        assert len(result['default']) == 4
 
     def test_convert_geneval2_jsonl_skips_blank_lines(self, tmp_path: Path):
         import evalscope.benchmarks.text2image.geneval2_adapter as module
@@ -298,3 +362,126 @@ class TestGeneval2SkillLabelIntegrity:
         statuses = [r['sample_score']['score']['status'] for r in records]
         assert statuses.count(ScoreStatus.EXCLUDED) == 1
         assert statuses.count(ScoreStatus.SUCCESS) == len(statuses) - 1
+
+
+class TestOfficialReferenceComparison:
+    """End-to-end score parity with the official facebookresearch/GenEval2 evaluator.
+
+    Opt-in: export ``GENEVAL2_OFFICIAL_REPO`` pointing at a local clone of the
+    official repository. The official module is imported with stubbed
+    ``transformers``/``torch`` (its model load happens at import time), then its
+    ``send_message_with_image`` is replaced with the same scripted judge that
+    drives the evalscope pipeline, so both implementations score identical
+    inputs without a real VQA model.
+    """
+
+    @pytest.mark.parametrize('aggregation,method', [('gm', 'soft_tifa_gm'), ('am', 'soft_tifa_am')])
+    def test_scores_match_official_implementation(self, tmp_path, monkeypatch, capsys, aggregation, method):
+        repo_env = os.environ.get('GENEVAL2_OFFICIAL_REPO')
+        if not repo_env:
+            pytest.skip('set GENEVAL2_OFFICIAL_REPO to a local facebookresearch/GenEval2 clone')
+        from evalscope.metrics.vision.metrics import SoftTIFAScore
+
+        official = _load_official_evaluation(Path(repo_env))
+        official.send_message_with_image = lambda prompt, image_filepath, answer_list=None: (
+            'Yes', _scripted_probabilities(prompt, answer_list or []))
+
+        fixture = [json.loads(line) for line in (FIXTURES / 'geneval2_data.jsonl').read_text(
+            encoding='utf-8').splitlines()]
+        image_dir = tmp_path / 'images'
+        image_dir.mkdir()
+        image_map = {}
+        for index, record in enumerate(fixture):
+            image_path = image_dir / f'{index}.png'
+            image_path.write_bytes(_PNG_1PX)
+            image_map[record['prompt']] = str(image_path)
+        map_file = tmp_path / 'image_filepath_data.json'
+        map_file.write_text(json.dumps(image_map), encoding='utf-8')
+        out_file = tmp_path / 'official_scores.json'
+
+        argv = sys.argv
+        sys.argv = [
+            'evaluation.py',
+            '--benchmark_data', str(FIXTURES / 'geneval2_data.jsonl'),
+            '--image_filepath_data', str(map_file),
+            '--method', method,
+            '--output_file', str(out_file),
+        ]
+        try:
+            official.main()
+        finally:
+            sys.argv = argv
+        official_score_lists = json.loads(out_file.read_text(encoding='utf-8'))
+        official_total = float(capsys.readouterr().out.strip().split('Score: ')[1]) / 100
+
+        _stub_metric_init(monkeypatch, aggregation)
+        monkeypatch.setattr(SoftTIFAScore, '_answer_probability',
+                            lambda self, image_path, question, variants: _scripted_probabilities(question, variants))
+        with _api_service() as api_url:
+            run_task(TaskConfig(
+                model='test-image-model',
+                model_task=ModelTask.IMAGE_GENERATION,
+                eval_type=EvalType.TEXT2IMAGE,
+                api_url=api_url,
+                api_key='test-key',
+                work_dir=str(tmp_path),
+                datasets=['geneval2'],
+                dataset_args={'geneval2': {
+                    'dataset_id': str(FIXTURES / 'geneval2_data.jsonl'),
+                    'metric_list': [{'SoftTIFAScore': {'aggregation': aggregation}}],
+                }},
+            ))
+
+        rows = _read_report_scores(tmp_path, 'geneval2')
+        overall_key = 'soft_tifa_score' + json.dumps({'scope': 'overall'}, sort_keys=True)
+        evalscope_total = rows[overall_key]
+
+        reviews = next(tmp_path.glob('*/reviews/*/geneval2_default.jsonl'))
+        evalscope_soft_scores = [
+            review['sample_score']['score']['metadata']['metric_metadata']['soft_tifa_score']['soft_scores']
+            for review in map(json.loads, reviews.read_text(encoding='utf-8').splitlines())
+        ]
+        per_prompt_official = [
+            gmean(scores) if aggregation == 'gm' else sum(scores) / len(scores)
+            for scores in official_score_lists
+        ]
+        per_prompt_evalscope = [prompt_score(scores, aggregation) for scores in evalscope_soft_scores]
+
+        # The official CLI reduces per-atom probabilities exactly like the evalscope core.
+        assert sorted(per_prompt_official) == pytest.approx(sorted(per_prompt_evalscope), abs=1e-12)
+        # The report rounds scores to 4 decimals; the official CLI prints 100 * mean(per-prompt).
+        assert official_total == pytest.approx(evalscope_total, abs=1e-4)
+
+
+def _load_official_evaluation(repo: Path):
+    """Import the official evaluation.py without loading the real Qwen3-VL judge."""
+    import importlib.util
+    import types as module_types
+
+    stub_torch = module_types.ModuleType('torch')
+    stub_torch.nn = module_types.SimpleNamespace(functional=module_types.SimpleNamespace(softmax=lambda *args, **kwargs: None))  # noqa: E501
+    stub_transformers = module_types.ModuleType('transformers')
+
+    class _StubPretrained:
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            return cls()
+
+    for name in ('AutoModelForCausalLM', 'AutoProcessor', 'AutoTokenizer', 'Qwen3VLForConditionalGeneration'):
+        setattr(stub_transformers, name, type(name, (_StubPretrained,), {}))
+    stub_transformers.GenerationConfig = type('GenerationConfig', (), {})
+
+    saved = {name: sys.modules.get(name) for name in ('torch', 'transformers')}
+    sys.modules['torch'] = stub_torch
+    sys.modules['transformers'] = stub_transformers
+    try:
+        spec = importlib.util.spec_from_file_location('official_geneval2_evaluation', repo / 'evaluation.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        for name, original in saved.items():
+            if original is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = original
+    return module

@@ -16,10 +16,17 @@ from evalscope.api.dataset import DataLoader, Dataset, DictDataLoader
 from evalscope.api.metric import MetricSelector, Score
 from evalscope.api.registry import get_metric, register_benchmark
 from evalscope.benchmarks.text2image.corpus_aggregation import CorpusAggregationMixin
-from evalscope.constants import FileConstants, Tags
+from evalscope.constants import FileConstants, HubType, Tags
 from evalscope.utils.function_utils import thread_safe
 
 _SCORER = 'SoftTIFAScore'
+
+# The official benchmark data ships only as `geneval2_data.jsonl` in the
+# facebookresearch/GenEval2 GitHub repo (no ModelScope mirror exists). The
+# shi-labs/GenEval2 Hugging Face dataset mirrors that file as a `test` parquet
+# split; the revision below pins the mirrored copy of the official v1.0 data.
+_HF_DATASET_ID = 'shi-labs/GenEval2'
+_HF_DATASET_REVISION = 'f54cd910012a5476120ed82706fac964689eda9f'
 
 
 def convert_geneval2_jsonl(path: str) -> List[Dict[str, Any]]:
@@ -49,7 +56,9 @@ def convert_geneval2_jsonl(path: str) -> List[Dict[str, Any]]:
         name='geneval2',
         pretty_name='GenEval 2',
         paper_url='https://arxiv.org/abs/2512.16853',
-        dataset_id='evalscope/GenEval2',
+        dataset_id=_HF_DATASET_ID,
+        hf_dataset_id=_HF_DATASET_ID,
+        hf_dataset_revision=_HF_DATASET_REVISION,
         description="""
 ## Overview
 
@@ -68,6 +77,9 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 - 800 official prompts with 3-10 atoms each and per-question skill labels.
 - Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
   with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
+- Default source: the `shi-labs/GenEval2` Hugging Face dataset at pinned revision
+  `f54cd910012a5476120ed82706fac964689eda9f` (parquet mirror of the official v1.0 data),
+  loaded through the shared dataset loader. No ModelScope mirror of the official data exists.
 
 ## Evaluation Notes
 
@@ -75,8 +87,9 @@ probability scoring, addressing the benchmark drift of the original GenEval.
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
 - Set `metric_list` to ``[{'SoftTIFAScore': {'aggregation': 'am'}}]`` for the
   arithmetic-mean variant of the paper.
-- The ModelScope mirror includes the exact prompts. For a local file, point
-  `dataset_args.dataset_id` at the official ``geneval2_data.jsonl``.
+- For offline runs or an exact official copy, point `dataset_args.dataset_id` at the
+  official ``geneval2_data.jsonl`` (github.com/facebookresearch/GenEval2) and it is loaded
+  in memory without any hub download.
 """,
         tags=[Tags.TEXT_TO_IMAGE],
         subset_list=['default'],
@@ -94,19 +107,47 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
     corpus_metrics = {'soft_tifa_score': 'components'}
 
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
-        """Convert a local official ``geneval2_data.jsonl`` in memory before loading."""
-        if not os.path.isfile(self.dataset_id) or not self.dataset_id.lower().endswith('.jsonl'):
+        """Load through the shared dataset loader from the pinned Hugging Face mirror.
+
+        A local official ``geneval2_data.jsonl`` (``dataset_args.dataset_id``) is still
+        converted in memory without any hub download. When the task explicitly selects
+        the Hugging Face hub, the base loader already resolves the pinned revision.
+        """
+        if os.path.isfile(self.dataset_id) and self.dataset_id.lower().endswith('.jsonl'):
+            return DictDataLoader(
+                dict_list=convert_geneval2_jsonl(self.dataset_id),
+                subset=subset,
+                sample_fields=self.record_to_sample,
+                limit=self.limit,
+                repeats=self.repeats,
+                shuffle=self.shuffle,
+                seed=self.seed,
+                filter_func=self.sample_filter,
+            ).load()
+        if os.path.exists(self.dataset_id) or self.dataset_hub == HubType.HUGGINGFACE:
+            # Local directories keep the base disk flow; an explicit Hugging Face hub
+            # setting already resolves ``hf_dataset_id`` with the pinned revision.
             return super().load_subset(subset, data_loader)
-        return DictDataLoader(
-            dict_list=convert_geneval2_jsonl(self.dataset_id),
-            subset=subset,
+
+        # Default source: no ModelScope mirror of the official data exists, so the
+        # shared loader resolves the pinned Hugging Face revision directly.
+        split = subset if self.split_as_subset else self.eval_split
+        subset_name = self.default_subset if self.split_as_subset else subset
+        loader = data_loader(
+            data_id_or_path=_HF_DATASET_ID,
+            split=split,
+            subset=subset_name,
             sample_fields=self.record_to_sample,
-            limit=self.limit,
-            repeats=self.repeats,
+            filter_func=self.sample_filter,
+            limit=self.limit if not self.reformat_subset else None,
+            repeats=1 if self.reformat_subset else self.repeats,
             shuffle=self.shuffle,
             seed=self.seed,
-            filter_func=self.sample_filter,
-        ).load()
+            data_source=HubType.HUGGINGFACE,
+            version=_HF_DATASET_REVISION,
+            dataset_dir=self.dataset_dir,
+        )
+        return loader.load()
 
     @thread_safe
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:
