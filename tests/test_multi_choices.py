@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import textwrap
+from typing import Optional
 
 import pytest
 
@@ -14,6 +15,7 @@ from evalscope.utils.multi_choices import (
     extract_answer_line,
     parse_answers,
     parse_answers_zh,
+    parse_single_choice,
 )
 
 CHOICES = ['first', 'second', 'third', 'fourth']
@@ -509,10 +511,29 @@ def test_bold_placeholder_does_not_hide_an_earlier_choice() -> None:
     assert parse_answers(_make_state('ANSWER: A\n**Answer**: [LETTER]')) == {'A'}
 
 
-@pytest.mark.parametrize('name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_vista', 'math_vision', 'mmmu'])
+@pytest.mark.parametrize(
+    'name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_verse', 'math_vista', 'math_vision', 'mmmu']
+)
 def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
     adapter = get_benchmark(name, TaskConfig(datasets=[name]))
     assert adapter.answer_parser_version == MULTI_CHOICE_ANSWER_PARSER_VERSION
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [
+        ('Work.\nANSWER: C. A prime number', 'C'),
+        ('ANSWER: (D)', 'D'),
+        ('ANSWER: B, not C', 'B'),
+        ('ANSWER: C, D', None),
+        ('ANSWER: A and B', None),
+        ('ANSWER: F', None),
+        ('The answer is C', None),
+        ('', None),
+    ],
+)
+def test_parse_single_choice(text: str, expected: Optional[str]) -> None:
+    assert parse_single_choice(text, {'A', 'B', 'C', 'D', 'E'}) == expected
 
 
 def test_fallback_accepts_single_letter() -> None:

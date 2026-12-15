@@ -275,6 +275,21 @@ def _last_labelled_answer(
     return None
 
 
+def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
+    """The one option label on the last 'ANSWER:' line, or None.
+
+    Reads the line as `parse_answers` does for a single-answer question, for adapters whose options
+    are part of the question text rather than `Sample.choices`.  A line listing several labels
+    ('C, D', 'A and B') is not a single choice and gives None, as does a reply without the line.
+    Adapters that score with it should set `answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION`.
+    """
+    matched = _last_labelled_answer(text or '', _ANSWER_MARKER_RE, _PLAIN_LABEL_RE, allowed_options)
+    if matched is None:
+        return None
+    matched = matched.strip().rstrip('.')
+    return matched if matched in allowed_options else None
+
+
 def parse_answers(state: TaskState, multiple_correct: bool = False, completion: Optional[str] = None) -> set[str]:
     """
     Convenience function for extracting answers from the state output.
