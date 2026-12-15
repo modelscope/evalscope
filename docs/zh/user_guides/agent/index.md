@@ -26,7 +26,9 @@ EvalScope 提供 **Agent 评测**，允许模型或成品 Agent CLI 在受控的
 - **沙箱内执行的命令**(bash、python_exec 或外部 CLI 实际下发的命令行)
 - **系统提醒与异常**(模型未调用工具时的 nudge、解析或工具执行错误)
 
-![Agent Trace 概览](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/trace_view.png)
+下图用模拟行程展示一次完整调用。展开 `get_weather`，对照城市、日期和天气结果，检查最终回答中带伞的建议是否有依据。
+
+![Agent 查询车次、规划路线并根据天气结果给出建议](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-zh.webp)
 
 ```{seealso}
 Web 仪表盘的整体使用说明(报告对比、样本详情等)请参考 [可视化](../../get_started/visualization.md)。

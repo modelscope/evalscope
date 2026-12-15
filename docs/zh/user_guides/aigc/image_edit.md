@@ -135,18 +135,8 @@ run_task(task_config)
 
 ## 可视化
 
-EvalScope框架支持对评测结果进行可视化，用户可以通过以下命令生成可视化报告，方便对比模型的图像编辑效果：
+[启动仪表盘](../../get_started/visualization.md)后，在**评估**中打开报告，选择数据集并进入**样本详情**。以 GEdit-Bench 的 `color_alter` 子集为例，先看用户消息中的指令和原图，再看助手返回的图片。点击图片可放大。
 
-```bash
-evalscope service
-```
+下图是模拟样本。主帆从红色变成了黄色。还要检查船体、另一面帆和背景是否保持不变。
 
-使用文档请参考[可视化文档](../../get_started/visualization.md)。
-
-示例如下：
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/scores.png)
-*打分分布*
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/compare.png)
-*效果对比*
+![对比原图和编辑结果，检查主帆颜色和应保留的细节](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/edit-zh.webp)

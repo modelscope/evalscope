@@ -6,7 +6,7 @@
 
 ## 整体架构
 
-![EvalScope 架构图](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/structure.png)
+![模型评测、Agent 评测和压测的输入、运行过程与结果](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/architecture-zh.webp)
 
 1. **选择模型和数据**。连接模型 API 或加载本地权重，选择[内置数据集](supported_dataset/index.md)或[准备自己的样本](../advanced_guides/custom_dataset/index.md)。
 2. **运行评测**。能力评测按任务规则或裁判模型给回答打分。[性能压测](../user_guides/stress_test/index.md)则统计请求成功率、首个 token 的等待时间（TTFT）、首个 token 之后平均每个输出 token 的生成时间（TPOT）和吞吐量。

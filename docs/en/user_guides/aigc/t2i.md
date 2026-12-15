@@ -315,14 +315,8 @@ Use `limit=1` to check the image and per-tag scores. Remove the limit once you c
 
 ## Visualization
 
-The EvalScope framework supports visualization of evaluation results. Users can generate a visual report using the following command:
+[Start the dashboard](../../get_started/visualization.md), open the report in **Evaluations**, select the dataset, and go to **Samples**. Compare the prompt in the user message with the image in the assistant response. Scroll down to see the score.
 
-```bash
-evalscope service
-```
+In this simulated sample, check the image for each requested detail, including a red sail, a blue lake, mountains, and the sun.
 
-For usage documentation, please refer to the [visualization documentation](../../get_started/visualization.md).
-
-An example is shown below:
-
-![image](./images/example.jpg)
+![Checking the colors and objects in the sailboat illustration against the prompt](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/t2i-en.webp)

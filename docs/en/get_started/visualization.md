@@ -50,152 +50,85 @@ cd evalscope
 evalscope service --host 127.0.0.1 --outputs examples/viz
 ```
 
-Open the URL printed in the terminal and find `qwen-plus` and `qwen3-max` in the report list. Select both reports, click Compare, choose a shared dataset such as GSM8K, and compare the two answers to one problem in the prediction view. If the list is empty, check that `examples/viz/qwen-plus/reports` exists under your current directory.
+1. Open the URL printed in the terminal and go to **Evaluations**. Select the `qwen-plus` and `qwen3-max` reports and click **Compare**.
+2. Open **Prediction Comparison**, choose **IFEval**, and select the `default` subset.
+3. Keep the threshold at 0.99. Choose **Above** for `qwen-plus` and **Below** for `qwen3-max`. In the sample reports, only sample #8 matches. Compare the capitalization in the two letters and check the scores.
+
+If the list is empty, check that `examples/viz/qwen-plus/reports` exists under your current directory. The report list, results, and model comparison screenshots below use these two sample reports.
 
 ## Feature Introduction
 
 ### Dashboard
 
-The dashboard is the homepage of the visualization tool, providing a macro overview of evaluation results.
+If you don't see the runs you expect, enter the parent directory of the runs at the top of the **Dashboard** and click **Scan**. The summary shows the number of evaluations, performance runs, and models evaluated, plus the time of the latest run.
 
-![Dashboard overview](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/dashboard_overview.png)
+Under **Eval**, search for a model or benchmark. Expand a row to see how the same metric changed across runs. In this simulated example, Model A's ARC accuracy rose from 89% to 93% in the last of 16 runs, a gain of 4 percentage points.
 
-**Directory Scan**: Enter the root directory where evaluation reports are located in the path bar at the top of the page, and click the scan button to automatically discover all evaluation reports in that directory.
+![Model A's ARC accuracy over 16 runs](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-en.webp)
 
-**KPI Cards**: After scanning, four key metric cards are displayed:
-
-- **Total Evaluations**: The number of discovered evaluation reports. Click to switch to timeline view.
-- **Models Evaluated**: The number of different models involved. Click to switch to group by model view.
-- **Datasets**: The number of different datasets involved. Click to switch to group by dataset view.
-- **Latest Evaluation**: The timestamp of the most recent evaluation. Click to jump to that report details.
-
-**Evaluation List**: Supports three view mode switches:
-
-- **Timeline View**: Displays each evaluation record in chronological order, with each card showing model name, overall score, timestamp, and dataset score tags.
-- **Group by Model**: Folds evaluation records by model name, displaying the best score and evaluation count for each group.
-- **Group by Dataset**: Folds evaluation records by dataset name, displaying the best score and evaluation count for each group.
-
-Additionally, the list area provides a search box (search by model name or dataset name) and sorting options (sort by time, score, or model name).
-
-**Compare selected runs**: Expand an evaluation result's history on the dashboard, select the runs to compare, and click **Compare** in the bottom toolbar. You can select repeated runs of one model or runs from different models. Each selection keeps its run ID and model ID rather than substituting the latest result. Search and tab changes preserve the selection; changing the output directory or rescanning clears it. The comparison page retains its dataset and metric alignment rules. Performance runs are excluded from this evaluation comparison.
+To compare specific runs, select the checkboxes next to the history entries and click **Compare** at the bottom. Searching or switching tabs preserves the selection. Rescanning or changing directories clears it. Compare [performance runs](#compare-performance-runs) separately.
 
 ### Evaluation Report List
 
-The report list page provides more refined report management and filtering capabilities, supporting multi-select reports for comparative analysis.
+Open **Evaluations** to filter by model or dataset, or group runs by model. Click a row to open it. Select one report to view its HTML version or select two or more to compare scores.
 
-![Report list overview](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/reports_page.png)
-
-**Filter Conditions**: The following filter dimensions are provided:
-
-- **Keyword Search**: Fuzzy search by report name.
-- **Model Filter**: Multi-select dropdown to filter by model name.
-- **Dataset Filter**: Multi-select dropdown to filter by dataset name.
-- **Score Range**: Set minimum and maximum score intervals.
-- **Sort By**: Sort by time, score, model name, or dataset name, with ascending/descending toggle.
-
-**Multi-select and Compare**: Each report card has a checkbox on the left. After selecting, you can perform the following actions:
-
-- **Compare**: After selecting 2-3 reports, click the compare button to enter the multi-model comparison page.
-- **View HTML Report**: After selecting 1 report, you can open the HTML version of the report in a new browser tab.
-
-**Pagination**: The report list supports paginated browsing, displaying 20 records per page.
+![The qwen-plus and qwen3-max reports selected for comparison](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/reports-en.webp)
 
 ### Single Model Evaluation Details
 
-Click any evaluation report to enter the details page and view a single model's detailed performance on each dataset. The details page consists of a report header, dataset navigation, and three functional tabs.
-
-The header shows the model and sample count. The dataset sidebar stays visible while switching tabs.
+Select a dataset on the left. It stays selected as you switch between Results, Diagnosis, and Samples.
 
 #### Results tab
 
-- **Dataset metrics** show the current dataset's official scores. Click a subset to browse its saved samples.
-- **Latency and usage** show latency and token statistics when recorded.
-- **Task configuration** shows how the run was configured.
+Start with the subset scores and sample counts. When the run includes timing and usage data, you can also check average latency, time to first token (TTFT), and input and output token counts. This example shows the IFEval results for `qwen-plus`.
 
-(diagnostics-tab)=
+![Four IFEval metrics and the timing and token usage for this run](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/results-en.webp)
+
 #### Diagnosis tab
 
-Open a pattern to inspect matching samples or recorded Agent steps. If the source data changed, refresh the basic analysis. It uses the recorded results without additional model calls. For suggestions with supporting examples, configure an analysis model. See [Evaluation diagnosis](../user_guides/diagnosis.md).
+Select an issue to inspect the relevant sample or tool call. If no diagnosis is available, generate a basic analysis from the saved results. See [Evaluation diagnosis](../user_guides/diagnosis.md).
 
 #### Samples tab
 
-Browse the saved samples for the selected dataset and inspect the original scores and responses.
-
-**Filter and Navigation**:
-
-- **Subset Selector**: Dropdown to select the subset of the current dataset.
-- **Score Threshold**: Set the pass/fail score threshold, default 0.99.
-- **Pass Status Filter**: All / Pass / Fail buttons for quick sample filtering, each button displaying the corresponding count.
-- **Sample Search**: Supports precise search and jump by sample index number (Index) and message ID (Message ID).
-- **Sample Pagination**: Left/right arrow buttons or keyboard arrow keys to browse one by one, displaying current page number and total pages.
-
-**Conversation View**: Each sample is displayed in chat bubble format, supporting the following content types:
-
-- **System Prompt**: A collapsible top banner displaying the System Prompt content.
-- **User Message**: Blue bubble, supporting text, images (click to enlarge), audio and other rich media content. Round labels are displayed for multi-turn conversations.
-- **Assistant Reply**: Green bubble, supporting text, reasoning process (collapsible), tool calls (collapsible), and performance metrics. Round labels are displayed for multi-turn conversations.
-- **Tool Result**: A collapsible tool return result area.
-- **Message ID**: Each message displays a copyable message ID tag in the upper right corner.
-- **Content Copy**: Each message provides a one-click copy button.
-
-**Evaluation Result Panel**: Below the conversation view, evaluation judgment details are displayed:
-
-- **Extracted Answer**: The predicted answer extracted from the model output (displayed when different from the generated content).
-- **Gold Answer**: The expected correct answer.
-- **Score**: Numerical score and pass/fail indicator.
-- **Scoring Details**: A collapsible JSON view showing the complete information of the score calculation.
-- **Metadata**: A collapsible JSON view showing the sample's additional metadata.
-
-```{tip}
-When [Agent Evaluation](../user_guides/agent/index.md) is enabled, the Samples tab automatically detects the sample's `agent_trace` and renders an Agent Trace view grouped by `step` (with tool calls, environment commands, nudges, errors, etc.). See [Agent Evaluation → Trace Visualization](../user_guides/agent/index.md#trace-visualization) for the full description and a screenshot.
-```
+Choose a subset and use the arrows to move between samples. Compare the question, response, and expected answer, then expand the score details to check how the response was graded. Click an image to enlarge it. For samples with [agent traces](../user_guides/agent/index.md), expand a step to see the tool arguments, result, and duration.
 
 #### Dataset Navigation
 
-Select a dataset in the sidebar to use it across Results, Diagnosis, and Samples.
+After switching datasets on the left, check the subset and sample ID. The same ID in another dataset usually refers to a different question.
 
 ### Multi-Model Comparison
 
-After selecting 2-3 reports on the report list page, click the "Compare" button to enter the multi-model comparison page. The comparison page supports side-by-side comparison analysis of up to 3 models.
-
 #### Score Comparison
 
-![Score comparison tab](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/compare_score_tab.png)
+The radar chart compares models across benchmarks. Each row in the table represents a report, and each column shows a metric for a dataset. Choose **Absolute** for raw scores or **Vs Baseline** to see how each report differs from a reference report.
 
-- **Radar Chart**: Intuitively displays each model's capability dimension comparison across different datasets using a polygon radar chart.
-- **Score Comparison Table**: A table with datasets as rows and models as columns, each cell displaying the score percentage with color coding, and the highest score highlighted. The bottom of the table calculates the average score for each model.
+![Scores on four benchmarks with qwen-plus as the baseline](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/scores-en.webp)
 
 #### Prediction Comparison
 
-![Prediction comparison tab](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/compare_prediction_tab.png)
+Choose a dataset and subset shared by two or three reports. Set a separate filter for each model. The filters in [Quick Experience](#quick-experience) show how two models answered the same instruction. Clear the filters to browse other samples.
 
-- **Dataset and Subset Selection**: Select common datasets and subsets for sample-by-sample comparison.
-- **Score Threshold**: Set the pass/fail threshold.
-- **Filter by Model**: Each model independently sets an Any / Pass / Fail three-state filter, supporting quick presets like All Pass, All Fail, etc.
-- **Pass Rate Tag**: Each model displays the pass rate percentage under the current filter conditions.
-- **Side-by-Side Conversation View**: Displays prediction results for each model on the same question in a multi-column layout side by side, with each column identified by a different color and the model name and score displayed at the top. Supports keyboard arrow key pagination.
-- **Statistics Bar**: Displays the number of filtered samples and total samples, and provides pagination controls.
+![IFEval sample 8 with a score of 100% on the left and 0% on the right](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/predictions-en.webp)
 
 #### Model Management
 
-The model management area at the top of the comparison page supports the following actions:
-
-- **View Selected Models**: Displays the models currently participating in the comparison as tags.
-- **Remove Model**: Click the remove button on the tag to remove a model (at least 2 must be kept).
-- **Add Model**: Click the add button and enter a report name to add a new model (up to 3).
-
+Add reports under **Selected Reports** on the left. Score comparison uses all selected reports. For prediction comparison, select two or three of them at a time.
 
 ### Benchmark Browser
 
-The benchmark page provides browsing and search functionality for all evaluation datasets supported by EvalScope.
+Open **Benchmarks** and filter by task type or tag. Search for `gsm8k` and open a card to check the task description, sample count, and metrics. GSM8K uses text, while GSM8K-V requires image inputs.
 
-![Benchmarks page](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/benchmarks_page.png)
+![Search results for gsm8k, including text and multimodal tasks](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/benchmarks-en.webp)
 
-- **Category Tabs**: Switch between All / Text / Multimodal tabs to view text or multimodal datasets.
-- **Keyword Search**: Search datasets by name or description.
-- **Tag Filter**: Click tag buttons to filter datasets by capability dimension (e.g., math, reasoning, code, etc.).
-- **Dataset Cards**: Each card displays the dataset name, identifier, description summary, sample count, subset count, few-shot count, tags, and metrics.
-- **Details Modal**: Click a card to open a modal window displaying the dataset's complete Markdown description, paper links, and other detailed information.
+### Compare performance runs
+
+Open **Performance**, select the runs, and click **Compare**. Check success rates first, then compare latency and throughput at matching input and output lengths. These charts show simulated results for three services.
+
+![Request latency and time to first token at different concurrency levels](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp)
+
+![Requests and generated tokens per second level off at a concurrency of 8](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp)
+
+In this example, increasing concurrency from 8 to 16 barely changes throughput, but latency continues to rise. See the [load testing guide](../user_guides/stress_test/quick_start.md) to test your own service.
 
 ### Online Evaluation and Stress Test
 
@@ -213,6 +146,10 @@ Evaluation and stress testing share the model connection. Select **API Type**, t
 | Local Transformers | No API URL required | Stress testing |
 
 For the DashScope Anthropic-compatible endpoint, select **Anthropic Messages** and use `https://dashscope.aliyuncs.com/apps/anthropic`. The `evalscope[service]` installation includes the Anthropic SDK.
+
+Open **Tasks** and choose **Evaluation** or **Performance**. The example below uses a local endpoint. Enter the model name and URL provided by your service.
+
+![Model connection and evaluation settings in the task workspace](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/tasks-en.webp)
 
 #### Evaluation Task
 

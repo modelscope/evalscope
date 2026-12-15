@@ -26,7 +26,9 @@ In chronological order the view shows:
 - **Sandbox commands** (bash, python_exec, or the external CLI's actual command line)
 - **System reminders and errors** (nudges when the model fails to call a tool, plus parse / tool-execution errors)
 
-![Agent Trace overview](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/trace_view.png)
+In this simulated trip, expand `get_weather` and check the city, date, and forecast. Does the tool result support the suggestion to bring an umbrella?
+
+![An agent checks trains, plans a route and uses the weather forecast in its reply](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp)
 
 ```{seealso}
 For the Web dashboard in general (report comparison, sample details, …), see [Visualization](../../get_started/visualization.md).

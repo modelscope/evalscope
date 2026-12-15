@@ -307,14 +307,8 @@ run_task(task_cfg=task_cfg)
 
 ## 可视化
 
-EvalScope框架支持对评测结果进行可视化，用户可以通过以下命令生成可视化报告：
+[启动仪表盘](../../get_started/visualization.md)后，在**评估**中打开报告，选择数据集并进入**样本详情**。将用户消息中的提示词与助手返回的图片逐项对照，再向下滚动查看得分。
 
-```bash
-evalscope service
-```
+下图是模拟样本。提示词要求红帆、蓝色湖面、远山和太阳，检查这些元素是否都出现在画面中。
 
-使用文档请参考[可视化文档](../../get_started/visualization.md)。
-
-示例如下：
-
-![image](./images/example.jpg)
+![对照提示词检查帆船插画中的颜色和物体](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/t2i-zh.webp)

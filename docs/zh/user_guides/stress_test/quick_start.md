@@ -98,7 +98,9 @@ results = run_perf_benchmark(task_cfg)
 3. **Per-Trace Metrics**：多轮对话模式下的对话级指标（仅多轮模式输出）
 4. **Workload Throughput**：全局时间维度的 token 吞吐率（Overall / Last 30s / Steady）
 
-![multi_perf](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/stress_test/multi_perf.jpg)
+下图用模拟数据展示命令行中的 **Performance Overview**。先看 **Success** 列的成功率，再比较 **RPS**（每秒完成的请求数）和 **Gen/s**（每秒生成的 Token 数）。
+
+![并发数分别为 1、10、50、100 和 200 时的请求数、吞吐量和成功率](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/performance.webp)
 
 ```{note}
 - 以上汇总报告针对多个并发数的压测结果，方便用户对比不同并发数下的模型性能表现。单个并发数不会生成该汇总报告。

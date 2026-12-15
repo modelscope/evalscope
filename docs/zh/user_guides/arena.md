@@ -293,19 +293,8 @@ qwen2.5-0.5b            7.5  (-5.0 / +1.6)
 
 ## 对战结果可视化
 
-为了直观的展现候选模型与baseline模型的对战结果，EvalScope提供了可视化功能，可以对比每个候选模型与baseline模型在每个样本上的对战结果。
+[启动仪表盘](../get_started/visualization.md)后，在**评估**中打开 `general_arena` 报告，进入**样本详情**。选择要查看的对战子集。子集名称中 `@` 后的两个模型依次是候选模型和基线模型。
 
-运行下面命令启动可视化界面：
-```shell
-evalscope service
-```
-在浏览器中打开`http://localhost:9000`，即可看到可视化界面。
+**助手**展示候选回答，**标准答案**展示基线回答。单题得分高于 0.5 表示裁判更偏好候选回答，低于 0.5 表示更偏好基线回答，0.5 表示平局。下图中候选回答解释了彩虹的成因，获得 100% 的单题得分。该分数不代表整场对战的胜率。
 
-使用流程为：
-1. 选择最近的`general_arena`评测报告，点击`加载并查看`按钮
-2. 点击数据集详情，选择候选模型与baseline模型的对战结果
-3. 调整阈值可筛选对战结果（归一化的分数为0-1分，0.5表示持平，分数越高表明候选模型比baseline更优秀，反之更差）
-
-示例如下，对比了`qwen2.5-72b`与`qwen2.5-7b`的一次对战结果，模型判断结果为72b模型更优：
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/arena_example.jpg)
+![模拟对战中，同一问题的候选回答、基线回答和单题得分](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/arena-zh.webp)

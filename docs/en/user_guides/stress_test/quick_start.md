@@ -98,7 +98,9 @@ The output test report summary includes basic information (model, dataset, API t
 3. **Per-Trace Metrics**: Trace-level metrics for multi-turn conversations (only shown in multi-turn mode)
 4. **Workload Throughput**: Global token throughput rates across time windows (Overall / Last 30s / Steady)
 
-![multi_perf](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/stress_test/multi_perf.jpg)
+The **Performance Overview** below uses simulated data. Check **Success** first, then compare **RPS** (completed requests per second) and **Gen/s** (generated tokens per second).
+
+![Request counts, throughput and success rates at concurrency levels 1, 10, 50, 100 and 200](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/performance.webp)
 
 ```{note}
 - The summary report covers test results across multiple concurrency levels, allowing users to compare model performance under different concurrency settings. No summary report is generated for a single concurrency level.

@@ -135,18 +135,8 @@ Check that the image path in the per-sample review under `reviews/` points to yo
 
 ## Visualization
 
-The EvalScope framework supports visualization of evaluation results, allowing users to generate visual reports for easy comparison of the image editing effects of models:
+[Start the dashboard](../../get_started/visualization.md), open the report in **Evaluations**, select the dataset, and go to **Samples**. For GEdit-Bench, choose the `color_alter` subset. Read the instruction and inspect the original image in the user message. Then check the image in the assistant response. Click either image to enlarge it.
 
-```bash
-evalscope service
-```
+In this simulated sample, the mainsail changed from red to yellow. Check that the hull, the other sail, and the background stayed the same.
 
-For documentation, please refer to the [visualization documentation](../../get_started/visualization.md).
-
-Examples:
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/scores.png)
-*Score Distribution*
-
-![image](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/image_edit/compare.png)
-*Effect Comparison*
+![Source and edited images showing a change in the mainsail color](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/edit-en.webp)
