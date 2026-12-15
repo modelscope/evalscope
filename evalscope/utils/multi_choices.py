@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.3'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -211,14 +211,18 @@ def extract_answer_line(text: str) -> Optional[str]:
 
 
 def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Optional[set[str]]:
-    stripped = completion.strip()
+    stripped = completion.strip().upper()
     if stripped in allowed_options:
         return {stripped}
     return None
 
 
 def _is_label_word(word: str, allowed_options: set[str]) -> bool:
-    return word in allowed_options or set(word).issubset(allowed_options)
+    if word in allowed_options or set(word).issubset(allowed_options):
+        return True
+    # Accept single lower-case option letters ('b' -> 'B'), but do not split multi-letter
+    # lower-case words (e.g. 'bad', 'cab', 'add') into character sets of choice labels.
+    return len(word) == 1 and word.islower() and word.upper() in allowed_options
 
 
 def _label_prefix(capture: str, allowed_options: set[str]) -> str:
@@ -247,6 +251,13 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     return capture[:end]
 
 
+_LATEX_LABEL_CLOSE_RE = re.compile(r'\s*(?:\}+|\$+|\\\))')
+
+
+def _has_lowercase_label_token(prefix: str) -> bool:
+    return any(len(tok.group(0)) == 1 and tok.group(0).islower() for tok in _LABEL_TOKEN_RE.finditer(prefix))
+
+
 def _labels_after_marker(
     tail: str,
     plain_label_re: re.Pattern,
@@ -254,17 +265,37 @@ def _labels_after_marker(
     bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
 ) -> str:
     """Labels the text after one answer marker starts with, past any math wrapper; '' without one."""
-    tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
+    latex_match = _LATEX_LABEL_PREFIX_RE.match(tail)
+    has_latex_wrapper = latex_match.end() > 0
+    tail = tail[latex_match.end() :]
     for label_re in (bracketed_label_re, plain_label_re):
         label = label_re.match(tail)
         if label is None:
             continue
         # Check the whole first label before _label_prefix can treat its digits as separate choices.
-        if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
+        if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'].upper() not in allowed_options:
             continue
-        prefix = _label_prefix(label.group(1), allowed_options)
-        if prefix:
-            return prefix
+        capture = label.group(1)
+        prefix = _label_prefix(capture, allowed_options)
+        if not prefix:
+            continue
+        if _has_lowercase_label_token(prefix):
+            if label_re is bracketed_label_re:
+                # Reject prose starting with a lower-case article inside brackets (e.g. '[a dog]').
+                remainder_in_brackets = capture[len(prefix) :].lstrip(' \t')
+                if remainder_in_brackets and remainder_in_brackets[0].isalpha():
+                    continue
+            else:
+                after = tail[label.start(1) + len(prefix) :]
+                if has_latex_wrapper:
+                    if not _LATEX_LABEL_CLOSE_RE.match(after):
+                        continue
+                else:
+                    # Reject plain lower-case prose such as 'a dog' or 'i think so'.
+                    after_spaces = after.lstrip(' \t')
+                    if after_spaces and after_spaces[0].isascii() and after_spaces[0].isalpha():
+                        continue
+        return prefix
     return ''
 
 
@@ -311,7 +342,7 @@ def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
     lower = _LOWERCASE_LABEL_RE.match(line)
     if lower:
         line = lower[0][:-1] + lower[0][-1].upper() + line[lower.end() :]
-    matched = _labels_after_marker(line, _PLAIN_LABEL_RE, allowed_options).strip().rstrip('.')
+    matched = _labels_after_marker(line, _PLAIN_LABEL_RE, allowed_options).strip().rstrip('.').upper()
     return matched if matched in allowed_options else None
 
 
@@ -348,9 +379,9 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
     if matched is None:
         return _fallback_parse_answer(text, allowed_options) or set()
 
-    # Strip trailing period / full stop
+    # Strip trailing period / full stop and normalize case to match upper-case option labels.
     matched = matched.strip()
-    matched = matched.rstrip('.')
+    matched = matched.rstrip('.').upper()
 
     if multiple_correct:
         # Match must contain only the allowed choices
@@ -414,7 +445,7 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
     if matched is None:
         return _fallback_parse_answer(text, allowed_options) or set()
 
-    matched = matched.strip().rstrip('。.')
+    matched = matched.strip().rstrip('。.').upper()
 
     if multiple_correct:
         # Handle comma-separated or continuous letters. Mirror the English path: an ideographic

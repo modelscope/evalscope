@@ -587,3 +587,104 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'The key distinction is that C applies only in edge cases.'
     )
     assert parse_answers(_make_state(reasoning)) == set()
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'ANSWER: b',
+        'ANSWER: b.',
+        'ANSWER: **b**',
+        'ANSWER: **b**.',
+        'ANSWER: [b]',
+        'ANSWER: (b)',
+        'ANSWER: (b) because it is larger.',
+        'ANSWER: $\\boxed{b}$',
+        'ANSWER: \\boxed{b}',
+        'ANSWER: $b$',
+        'ANSWER: \\(\\text{b}\\)',
+        'reasoning\nANSWER: b\n\nI hope this helps.',
+        'ANSWER: b, not c',
+        'b',
+        ' b ',
+    ],
+)
+def test_parse_answers_accepts_lowercase_single_label(completion: str) -> None:
+    assert parse_answers(_make_state(completion)) == {'B'}, completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        '答案：b',
+        '答案：b。',
+        '答案：**b**',
+        '答案：[b]',
+        '答案：（b）',
+        '答案：（b）36 千克',
+        '答案：$\\boxed{b}$',
+        '推理过程\n答案：b，因为能量守恒',
+        '推理过程\n答案：b是正确的',
+        'b',
+    ],
+)
+def test_parse_answers_zh_accepts_lowercase_single_label(completion: str) -> None:
+    assert parse_answers_zh(_make_state(completion)) == {'B'}, completion
+
+
+@pytest.mark.parametrize(
+    ('completion', 'expected'),
+    [
+        ('ANSWER: b, d', {'B', 'D'}),
+        ('ANSWER: b,d', {'B', 'D'}),
+        ('ANSWER: b and d', {'B', 'D'}),
+        ('ANSWER: b or d', {'B', 'D'}),
+        ('ANSWER: b/d', {'B', 'D'}),
+        ('ANSWER: b、d', {'B', 'D'}),
+        ('ANSWER: b，d', {'B', 'D'}),
+        ('ANSWER: [b, d]', {'B', 'D'}),
+        ('ANSWER: (b, d)', {'B', 'D'}),
+        ('ANSWER: A, b', {'A', 'B'}),
+        ('ANSWER: a and B', {'A', 'B'}),
+        ('ANSWER: $\\boxed{b, d}$', {'B', 'D'}),
+        ('ANSWER: A and B are both right', {'A', 'B'}),
+    ],
+)
+def test_parse_answers_accepts_lowercase_multi_select_labels(completion: str, expected: set[str]) -> None:
+    assert parse_answers(_make_state(completion), multiple_correct=True) == expected, completion
+
+
+@pytest.mark.parametrize(
+    ('completion', 'expected'),
+    [
+        ('答案：b, d', {'B', 'D'}),
+        ('答案：b，d', {'B', 'D'}),
+        ('答案：b、d', {'B', 'D'}),
+        ('答案：b/d', {'B', 'D'}),
+        ('答案：（b，d）', {'B', 'D'}),
+        ('答案：[b, d]', {'B', 'D'}),
+    ],
+)
+def test_parse_answers_zh_accepts_lowercase_multi_select_labels(completion: str, expected: set[str]) -> None:
+    assert parse_answers_zh(_make_state(completion), multiple_correct=True) == expected, completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'ANSWER: a dog',
+        'ANSWER: a cat is sitting on the mat',
+        'ANSWER: bad',
+        'ANSWER: cab',
+        'ANSWER: add',
+        'ANSWER: [a dog]',
+        'ANSWER: \\boxed{a dog}',
+        'ANSWER: f',
+        'bad',
+        'a dog',
+    ],
+)
+def test_parse_answers_rejects_lowercase_prose_words(completion: str) -> None:
+    assert parse_answers(_make_state(completion), multiple_correct=False) == set(), completion
+    assert parse_answers(_make_state(completion), multiple_correct=True) == set(), completion
+
