@@ -1,6 +1,7 @@
 import json
 import pickle
 import sqlite3
+from contextlib import closing
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -261,22 +262,33 @@ def test_missing_latency_in_a_successful_run_stays_missing_in_the_summary() -> N
     assert not check_sla(result['parallel_1'], parse_sla_params(criteria))
 
 
-def _measured_run(latency: float, *, succeeded: int, total: int, tokens: int = 2) -> dict:
+def _measured_run(latency: float, *, succeeded: int, total: int, tokens: int = 2, ttft: float | None = None) -> dict:
     accumulator = MetricsAccumulator(concurrency=2)
     with TemporaryDirectory() as output_dir:
         db = f'{output_dir}/benchmark.db'
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             create_result_table(con.cursor())
             for i in range(total):
                 data = BenchmarkData(
                     start_time=i, completed_time=i + latency, success=i < succeeded, is_stream=True,
-                    query_latency=latency, first_chunk_latency=latency / 2, prompt_tokens=2, completion_tokens=tokens,
+                    query_latency=latency, first_chunk_latency=latency / 2 if ttft is None else ttft,
+                    prompt_tokens=2, completion_tokens=tokens,
                 )
                 accumulator.update(data, api_plugin=None)
                 insert_benchmark_data(con.cursor(), data)
         percentiles = get_percentile_results(db)
     summary = BenchmarkSummary.from_dict(accumulator.to_result().create_message())
     return {'metrics': summary, 'percentiles': percentiles}
+
+
+@pytest.mark.parametrize(('tokens', 'expected_ms', 'selected'), [(1, None, None), (4, 0.0, 1)])
+def test_single_chunk_tpot_percentiles(tokens: int, expected_ms: float | None, selected: int | None) -> None:
+    # A single SSE event can carry several tokens. Only a one-token reply lacks a TPOT sample.
+    run = _measured_run(0.125, succeeded=1, total=1, tokens=tokens, ttft=0.125)
+    values = get_metric_values(run)
+    assert values.get('avg_tpot') == values.get('p99_tpot') == expected_ms
+    result = _tune({1: run}, [{'p99_tpot': '<=1ms'}])
+    assert result.selections[0].selected_value == selected
 
 
 @pytest.mark.parametrize('failed_first', [False, True])
