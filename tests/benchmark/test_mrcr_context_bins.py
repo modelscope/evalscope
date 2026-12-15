@@ -80,6 +80,42 @@ def test_all_outliers_still_produce_overall(adapter: OpenAIMRCRAdapter) -> None:
     assert summarize(adapter, scores) == [({'scope': 'overall'}, 0.5, 2)]
 
 
+@pytest.mark.parametrize(
+    ('extra_params', 'leading_whitespace_score'),
+    [({}, 0.0), ({'prefix_filter': '\n '}, 1.0)],
+    ids=['default', 'explicit-filter'],
+)
+def test_mrcr_requires_hash_at_response_start_by_default(
+    adapter: OpenAIMRCRAdapter, extra_params: dict[str, str], leading_whitespace_score: float
+) -> None:
+    config = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=['openai_mrcr'],
+        dataset_args={'openai_mrcr': {'extra_params': extra_params}},
+    )
+    configured_adapter = get_benchmark('openai_mrcr', config)
+    configured_adapter.tik_enc = adapter.tik_enc
+    sample = configured_adapter.record_to_sample({
+        'prompt': json.dumps([{'role': 'user', 'content': 'tokens:5000'}]),
+        'answer': 'Ab12answer',
+        'random_string_to_prepend': 'Ab12',
+    })
+    predictions = ('Ab12answer', '\n Ab12answer', 'XAb12answer')
+    dataset = MemoryDataset([sample.model_copy(update={'id': index}) for index in range(len(predictions))])
+    scores = []
+    for index, prediction in enumerate(predictions):
+        state = TaskState(
+            model='mock', sample=dataset[index], output=ModelOutput.from_content('mock', prediction), completed=True
+        )
+        saved = ModelResult.from_task_state(state).model_dump_json()
+        restored = ModelResult.model_validate_json(saved).to_task_state(dataset)
+        scores.append(configured_adapter.calculate_metrics(restored))
+
+    assert [score.score.value['mrcr_score'] for score in scores] == [1.0, leading_whitespace_score, 0.0]
+    assert summarize(configured_adapter, scores)[0] == ({'scope': 'overall'}, (1 + leading_whitespace_score) / 3, 3)
+
+
 @pytest.mark.parametrize('metadata', [None, {}, {'bin_index': None}, {'bin_index': -1}, {'bin_index': 8}])
 def test_missing_or_unknown_bin_does_not_drop_a_scored_sample(adapter: OpenAIMRCRAdapter, metadata: dict | None) -> None:
     scores = [SampleScore(sample_id=0, score=Score(value={'mrcr_score': 0.25}, metadata=metadata)),
@@ -114,7 +150,7 @@ def test_rereview_repairs_legacy_prediction_bin_and_survives_concurrency(
         expected.append(({'min_tokens': bounds[0], 'max_tokens': bounds[1]}, 1.0, 1))
     assert all(result == expected for result in results)
     assert restored.metadata['bin_index'] == 0
-    assert adapter._benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.2'
 
 
 def test_context_filters_remain_based_on_input_length(adapter: OpenAIMRCRAdapter) -> None:
@@ -189,5 +225,5 @@ def test_native_run_and_legacy_cache_rereview(
     assert report['metrics'] == first_report['metrics']
     assert prediction_path.read_text() == legacy_predictions
     identity = yaml_to_dict(str(snapshot_path))['evaluation_identity']['benchmarks']['openai_mrcr']
-    assert identity['evaluation_version'] == 'v1.1'
+    assert identity['evaluation_version'] == 'v1.2'
     assert identity['cache_source']['evaluation_version'] == 'v1.0'
