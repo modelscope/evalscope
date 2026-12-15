@@ -2,25 +2,25 @@
 
 ## 概述
 
-SciCode-Verified 使用专家修正后的 SciCode 任务和测试来评估科学代码生成能力。
+SciCode-Verified 评估在专家修正后的 SciCode 问题上的科学代码生成能力。
 
 ## 任务描述
 
 - **任务类型**：科学代码生成
-- **输入**：包含子问题的多步科学问题
-- **输出**：解决每个子问题的 Python 代码
+- **输入**：以分步形式呈现的科学问题
+- **输出**：每个步骤对应的 Python 代码
 - **领域**：物理、数学、材料科学、生物学和化学
 
 ## 主要特点
 
-- 版本 2.2 包含 64 个问题和 287 个评分步骤。三个参考步骤为后续步骤提供上下文。
-- 默认提示词包含先前步骤的描述和提取的代码。
+- 版本 2.2 包含 64 个问题和 287 个评分步骤。
+- 后续步骤基于先前步骤的解决方案构建。
 
 ## 评估说明
 
-- 使用 Docker 或包含两个 Python 环境、评分脚本以及 `/workspace` 中 v2.2 HDF5 目标的 E2B 模板。对于 E2B，请设置 `sandbox.default_config.template`。每个步骤在单个 Python 环境中最多运行 1,800 秒，只要任一环境执行成功即视为通过。
-- 报告已解决步骤的比例，以及所有计分步骤均已解决的问题比例。
-- 分别报告包含和不包含问题背景的结果，以与论文保持一致。
+- 如果某一步骤在任一评分环境中测试通过，则该步骤视为通过。如果所有计分步骤均通过，则该问题视为通过。
+- 请分别比较包含和不包含科学背景知识的运行得分。
+- 使用 Docker 或预配置的 [E2B 评分模板](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#e2b)。
 
 ## 属性
 
@@ -50,11 +50,11 @@ SciCode-Verified 使用专家修正后的 SciCode 任务和测试来评估科学
 {
   "input": [
     {
-      "id": "9a8de7ca",
+      "id": "85ba5d1a",
       "content": "\nPROBLEM DESCRIPTION:\nYou will be provided with a description of a scientific problem. You will solve these problems by solving a sequence of *subproblems*. The solution to each subproblem may be implemented using your solutions to earlier su ... [TRUNCATED 570 chars] ... olve it as follows:\n 1. Generate scientific background required for the next step, in a comment\n 2. Implement a function to solve the problem provided, using the provided header and return line\n\nThe response must be formatted as ```python```\n"
     },
     {
-      "id": "2a9205c8",
+      "id": "e84e5098",
       "content": "5"
     }
   ],
@@ -130,9 +130,9 @@ The response must be formatted as ```python```
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `provide_background` | `bool` | `False` | 在模型提示词中包含由科学家为问题撰写的科学背景信息。 |
+| `provide_background` | `bool` | `False` | 在模型提示词中包含科学家为问题撰写的科学背景信息。 |
 | `prompt_mode` | `str` | `official` | 'official'：使用官方 SciCode 模板的单轮提示词（SciCode-Verified harness）；'multi_turn'：一次对话，每个子问题一轮（evalscope scicode）。 |
-| `grading_envs` | `str` | `or` | 'or'：如果步骤在 numpy 1.26.4/scipy 1.13.1 或 numpy 2.4.2/scipy 1.17.1 环境下通过则视为通过（SciCode-Verified）；'2024' 或 '2025'：仅在该特定环境下评估。 |
+| `grading_envs` | `str` | `or` | 'or'：如果步骤在 numpy 1.26.4/scipy 1.13.1 或 numpy 2.4.2/scipy 1.17.1 环境下通过则视为成功（SciCode-Verified）；'2024' 或 '2025'：仅在该特定环境下评估。 |
 | `problem_ids` | `list[str]` | `[]` | 仅评估这些问题 ID（例如 ["5", "12"]）；为空时评估所有问题。 |
 
 ## 沙箱配置

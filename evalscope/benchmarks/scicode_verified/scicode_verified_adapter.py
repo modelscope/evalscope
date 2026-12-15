@@ -102,27 +102,25 @@ sys.exit(1)
         description="""
 ## Overview
 
-SciCode-Verified evaluates scientific code generation using expert-corrected SciCode tasks and tests.
+SciCode-Verified evaluates scientific code generation on expert-corrected SciCode problems.
 
 ## Task Description
 
 - **Task Type**: Scientific Code Generation
-- **Input**: Multi-step scientific problem with subproblems
-- **Output**: Python code solving each subproblem
+- **Input**: A scientific problem presented in sequential steps
+- **Output**: Python code for each step
 - **Domain**: Physics, Mathematics, Materials Science, Biology, and Chemistry
 
 ## Key Features
 
-- Version 2.2 has 64 problems and 287 scored steps. Three reference steps provide context for later steps.
-- The default prompt includes prior step descriptions and extracted code.
+- Version 2.2 contains 64 problems and 287 scored steps.
+- Later steps build on solutions to earlier steps.
 
 ## Evaluation Notes
 
-- Use Docker or an E2B template with the two Python environments, grading scripts, and v2.2 HDF5 targets in
-  `/workspace`. Set `sandbox.default_config.template` for E2B. Each step has up to 1,800 seconds per Python environment
-  and passes if either environment succeeds.
-- Reports the fraction of solved steps and the fraction of problems with every scored step solved.
-- Report results with and without problem background separately to match the paper.
+- A step passes if its tests succeed in either grading environment. A problem passes if all its scored steps pass.
+- Compare scores separately for runs with and without scientific background.
+- Use Docker or a prepared [E2B grading template](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
 """,
         dataset_id='evalscope/SciCode-Verified',
         dataset_revision=MODELSCOPE_DATASET_REVISION,
