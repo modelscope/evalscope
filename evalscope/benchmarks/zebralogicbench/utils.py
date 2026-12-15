@@ -79,35 +79,23 @@ def process_results(prediction: str, reference: str) -> Dict[str, int]:
     for i in range(num_houses):
         reference_table[f'House {i + 1}'] = {columns[j]: reference_obj['rows'][i][j] for j in range(1, len(columns))}
 
-    prediction_table = prediction_obj.get('solution', None)
+    prediction_table = prediction_obj.get('solution') if isinstance(prediction_obj, dict) else None
 
-    if prediction_table:
-        reason = prediction_obj.get('reasoning', '')
-        reason_lens.append(len(reason))
+    if isinstance(prediction_table, dict) and prediction_table:
+        reason = prediction_obj.get('reasoning')
+        if isinstance(reason, str):
+            reason_lens.append(len(reason))
 
         this_correct_cells = 0
         for house, col_map in reference_table.items():
+            predicted_house = prediction_table.get(house)
+            if not isinstance(predicted_house, dict):
+                continue
             for column, truth in col_map.items():
-                # Check existence in prediction
-                if house not in prediction_table or column not in prediction_table[house]:
-                    continue
-
-                truth_cell = truth.lower().strip()
-                pred_val = prediction_table[house][column]
-                if pred_val is None:
-                    continue
-
-                if isinstance(pred_val, list):
-                    if not pred_val:
-                        continue
-                    predicted_cell = str(pred_val[0]).lower().strip()
-                elif isinstance(pred_val, str):
-                    predicted_cell = pred_val.lower().strip()
-                else:
-                    # Preserve original behavior to fail fast on unknown types
-                    raise ValueError(f'Unknown type: {type(pred_val)}')
-
-                if truth_cell == predicted_cell:
+                cell = predicted_house.get(column)
+                if isinstance(cell, list) and cell:
+                    cell = str(cell[0])
+                if isinstance(cell, str) and cell.strip().lower() == truth.strip().lower():
                     this_correct_cells += 1
 
         correct_cells += this_correct_cells
