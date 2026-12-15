@@ -19,7 +19,6 @@ interface TaskFormShellProps {
   onToggleMore: () => void
   submitLabel: string
   disabled?: boolean
-  toolbar?: ReactNode
 }
 
 /**
@@ -45,11 +44,9 @@ export default function TaskFormShell({
   onToggleMore,
   submitLabel,
   disabled,
-  toolbar,
 }: TaskFormShellProps) {
   return (
     <form id={formId} onSubmit={onSubmit} className="space-y-4" noValidate>
-      {toolbar}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{children}</div>
 
       {moreParams && (

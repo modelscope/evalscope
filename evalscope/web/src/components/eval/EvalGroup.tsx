@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Braces } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Button from '@/components/ui/Button'
 import { inputClass } from '@/components/ui/formStyles'
@@ -49,9 +50,10 @@ export default function EvalGroup({ draft, onChange, options, group, issue, chil
     close(next)
   }
   const keys = Object.keys(draft[group])
+  const label = t('eval.editOptions') + ' ' + t(`eval.${group}`) + ' JSON'
   return (
     <section className="min-w-0 space-y-3 md:col-span-2" aria-labelledby={id + '-label'}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <h3 id={id + '-label'} className={group === 'sandbox' ? 'sr-only' : 'text-sm font-semibold'}>
           {t(`eval.${group}`)}
         </h3>
@@ -59,17 +61,20 @@ export default function EvalGroup({ draft, onChange, options, group, issue, chil
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="coarse-target ml-auto min-h-8 min-w-8 gap-1 px-2 text-[var(--text-muted)] hover:text-[var(--accent)]"
             id={id}
             disabled={Boolean(draft.editor)}
-            aria-label={t(`eval.${group}`) + ' JSON'}
+            aria-label={label}
+            title={label}
             onClick={() => {
               setError('')
               onChange({ ...draft, editor: { group, text: JSON.stringify(draft[group], null, 2) } })
               requestAnimationFrame(() => document.getElementById('eval-editor')?.focus())
             }}
           >
-            JSON{keys.length ? ' · ' + keys.length : ''}
+            <Braces size={15} aria-hidden="true" />
+            {!children && t('eval.editOptions')}
           </Button>
         )}
       </div>

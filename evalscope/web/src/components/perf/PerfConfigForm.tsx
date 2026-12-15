@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Field from '@/components/ui/Field'
 import { inputClass } from '@/components/ui/formStyles'
@@ -12,7 +11,6 @@ interface Props {
   disabled?: boolean
   draft: PerfDraft
   onChange: (draft: PerfDraft) => void
-  toolbar?: ReactNode
   onValidateConnection: () => Record<string, string>
 }
 
@@ -46,7 +44,7 @@ const DOM_ORDER = [
   ...ADVANCED_IDS,
 ]
 
-export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onChange, toolbar, onValidateConnection }: Props) {
+export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onChange, onValidateConnection }: Props) {
   const { t } = useLocale()
   const random = draft.dataset.trim() === 'random'
   const { errorFor, clearError, showMore, toggleMore, submitHandler } = useTaskForm({
@@ -101,7 +99,6 @@ export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onCh
       onToggleMore={toggleMore}
       submitLabel={t('perf.task.startPerf')}
       disabled={disabled}
-      toolbar={toolbar}
       moreParams={
         <>
           {field('rate', { type: 'number' })}

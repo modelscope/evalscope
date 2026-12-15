@@ -36,7 +36,6 @@ interface Props {
   connection?: ModelConnection
   rejection?: { rejection: string; field?: string }
   onChange: (draft: EvalDraft) => void
-  toolbar?: ReactNode
   onValidateConnection: () => Record<string, string>
 }
 
@@ -96,7 +95,6 @@ export default function EvalConfigForm({
   connection = DEFAULT_CONNECTION,
   rejection,
   onChange,
-  toolbar,
   onValidateConnection,
 }: Props) {
   const { t } = useLocale()
@@ -384,7 +382,6 @@ export default function EvalConfigForm({
       disabled={disabled}
       moreParams={advanced}
       moreParamsColumns={2}
-      toolbar={toolbar}
     >
       <DatasetPicker
         value={draft.datasets}

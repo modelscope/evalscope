@@ -52,7 +52,7 @@ function mount(search = '', expandConnection = true) {
       </MemoryRouter>
     </LocaleProvider>,
   )
-  const edit = screen.queryByRole('button', { name: 'Edit connection' })
+  const edit = screen.queryByRole('button', { name: 'Model connection · Edit connection' })
   if (expandConnection && edit) fireEvent.click(edit)
   return view
 }
@@ -112,11 +112,11 @@ describe('Task workspace', () => {
 
   it('dismisses More actions on outside click or Escape', () => {
     mount()
-    expect(screen.queryByText('More actions')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/ · More actions$/)).not.toBeInTheDocument()
     fillConnection()
     change('eval-datasets', 'gsm8k')
     const title = screen.getByRole('heading', { name: 'New task' })
-    const triggers = screen.getAllByText('More actions', { selector: 'summary' })
+    const triggers = screen.getAllByLabelText(/ · More actions$/)
     expect(triggers.length).toBeGreaterThan(1)
 
     for (const trigger of triggers) {
@@ -141,17 +141,17 @@ describe('Task workspace', () => {
     state.eval.datasets = 'gsm8k'
     writeWorkspace(state)
     mount('', false)
-    expect(screen.getByRole('button', { name: 'Edit connection' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Model connection · Edit connection' })).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('connection-model')).not.toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Model connection · Edit connection' }))
     change('connection-model', '')
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
-    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Model connection · Collapse' })).toHaveAttribute('aria-expanded', 'true')
     expect(document.getElementById('connection-model')).toBeVisible()
     expect(submitEvalTask).not.toHaveBeenCalled()
     change('connection-model', 'review-model')
     expect(document.getElementById('connection-model')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Collapse' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Model connection · Collapse' })).toBeEnabled()
   })
   it('submits evaluation and performance with one shared connection', () => {
     mount()
@@ -264,12 +264,12 @@ describe('Task workspace', () => {
     change('eval-limit', '5')
     const controls = within(screen.getByLabelText('Evaluation template', { selector: 'div[role="group"]' }))
     expect(controls.getByRole('combobox')).toHaveValue(id)
-    fireEvent.click(controls.getByText('More actions', { selector: 'summary' }))
+    fireEvent.click(controls.getByLabelText('Evaluation template · More actions'))
     fireEvent.click(controls.getByRole('button', { name: 'Restore saved version' }))
     expect(screen.getByRole('alertdialog')).toHaveTextContent('current draft will be replaced')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(document.getElementById('eval-limit')).toHaveValue(5)
-    fireEvent.click(controls.getByText('More actions', { selector: 'summary' }))
+    fireEvent.click(controls.getByLabelText('Evaluation template · More actions'))
     fireEvent.click(controls.getByRole('button', { name: 'Restore saved version' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(document.getElementById('eval-limit')).toHaveValue(25)

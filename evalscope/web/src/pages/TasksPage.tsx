@@ -264,7 +264,7 @@ export default function TasksPage() {
 
   return (
     <div
-      className="page-enter flex min-w-0 flex-col gap-4"
+      className="page-enter flex min-w-0 flex-col gap-3 sm:gap-4"
       onChangeCapture={rejection ? () => navigate(location.search, { replace: true }) : undefined}
     >
       <div className="relative flex flex-wrap items-start justify-between gap-3">

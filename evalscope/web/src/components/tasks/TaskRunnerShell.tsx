@@ -5,6 +5,7 @@ type Submit = (payload: Record<string, unknown>) => Promise<void>
 
 interface Props {
   configTitle: string
+  toolbar?: ReactNode
   onSubmit: Submit
   renderForm: (submit: Submit) => ReactNode
 }
@@ -13,7 +14,7 @@ function TaskForm({ renderForm, onSubmit }: Pick<Props, 'renderForm' | 'onSubmit
   return renderForm(onSubmit)
 }
 
-export default function TaskRunnerShell({ configTitle, onSubmit, renderForm }: Props) {
+export default function TaskRunnerShell({ configTitle, toolbar, onSubmit, renderForm }: Props) {
   const submitted = useRef(false)
 
   async function submit(payload: Record<string, unknown>): Promise<void> {
@@ -26,5 +27,13 @@ export default function TaskRunnerShell({ configTitle, onSubmit, renderForm }: P
     }
   }
 
-  return <Card title={configTitle}><TaskForm renderForm={renderForm} onSubmit={submit} /></Card>
+  return (
+    <Card className="max-sm:[&>div]:p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="text-base font-semibold">{configTitle}</h2>
+        {toolbar}
+      </div>
+      <TaskForm renderForm={renderForm} onSubmit={submit} />
+    </Card>
+  )
 }

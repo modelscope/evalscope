@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Eye, EyeOff, PlugZap } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Card from '@/components/ui/Card'
 import Field from '@/components/ui/Field'
@@ -58,40 +58,39 @@ export default function ModelConnectionEditor({
   }
 
   return (
-    <Card>
-      <div className="mb-3 flex items-start gap-3">
-        <PlugZap size={20} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold">{t('tasks.library.connection')}</h2>
-          <p className="mt-1 break-words text-xs text-[var(--text-muted)]">
-            {showFields ? t('tasks.library.sharedHint') : [selected?.name, connection.model, connection.api === 'local' ? 'Local Transformers' : displayEndpoint(connection.url)].filter(Boolean).join(' · ')}
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={hasErrors}
-          aria-expanded={showFields}
-          aria-controls="model-connection-fields"
-          onClick={() => setExpanded(!showFields)}
-          className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs text-[var(--accent)]"
-        >
-          {t(showFields ? 'tasks.library.hideConnection' : 'tasks.library.editConnection')}
-          <ChevronDown size={14} className={showFields ? 'rotate-180' : ''} />
-        </button>
+    <Card className="max-sm:[&>div]:p-4">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="text-base font-semibold">
+          <button
+            type="button"
+            disabled={hasErrors}
+            aria-label={`${t('tasks.library.connection')} · ${t(showFields ? 'tasks.library.hideConnection' : 'tasks.library.editConnection')}`}
+            aria-expanded={showFields}
+            aria-controls="model-connection-fields"
+            onClick={() => setExpanded(!showFields)}
+            className="coarse-target flex cursor-pointer items-center gap-1.5 rounded hover:text-[var(--accent)]"
+          >
+            {t('tasks.library.connection')}
+            <ChevronDown size={16} className={showFields ? 'rotate-180' : ''} />
+          </button>
+        </h2>
+        <PresetToolbar
+          label={t('tasks.library.connection')}
+          saveLabel={t('tasks.library.saveConnection')}
+          entries={entries}
+          selectedId={selectedId}
+          dirty={dirty}
+          onLoad={load}
+          onSave={onSave}
+          rememberKey={canRememberKey ? remembersCurrentKey : undefined}
+          onReset={reset}
+        />
       </div>
-      <PresetToolbar
-        label={t('tasks.library.connection')}
-        saveLabel={t('tasks.library.saveConnection')}
-        entries={entries}
-        selectedId={selectedId}
-        dirty={dirty}
-        onLoad={load}
-        onSave={onSave}
-        rememberKey={canRememberKey ? remembersCurrentKey : undefined}
-        onReset={reset}
-      />
+      <p className="mt-1 break-words text-xs text-[var(--text-muted)]">
+        {showFields ? t('tasks.library.sharedHint') : [selected?.name, connection.model, connection.api === 'local' ? 'Local Transformers' : displayEndpoint(connection.url)].filter(Boolean).join(' · ')}
+      </p>
       <div id="model-connection-fields" hidden={!showFields} onChangeCapture={() => setExpanded(true)}>
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Field id="connection-api" name="api" labelKey="perf.task.apiType" hintKey="perf.task.apiHint">
             {(aria) => (
               <select

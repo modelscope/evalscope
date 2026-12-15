@@ -29,6 +29,7 @@ export default function EvalTaskPanel({
 
   return (
     <TaskRunnerShell
+      toolbar={toolbar}
       configTitle={t('eval.config')}
       onSubmit={onSubmit}
       renderForm={(submit) => (
@@ -39,7 +40,6 @@ export default function EvalTaskPanel({
           connection={connection}
           rejection={rejection}
           onChange={onChange}
-          toolbar={toolbar}
           onValidateConnection={onValidateConnection}
         />
       )}

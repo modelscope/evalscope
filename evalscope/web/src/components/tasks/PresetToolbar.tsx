@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Save } from 'lucide-react'
+import { Ellipsis, Save } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Button from '@/components/ui/Button'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
@@ -22,6 +22,7 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
   const { t } = useLocale()
   const id = useId()
   const selected = entries.find((entry) => entry.id === selectedId)
+  const [openAbove, setOpenAbove] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
   const [saving, setSaving] = useState<{ name: string; asNew: boolean; rememberKey: boolean } | null>(null)
 
@@ -31,13 +32,13 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
   }
 
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+    <div role="group" aria-label={label} className="ml-auto flex min-w-0 max-w-full items-center justify-end gap-2">
       {entries.length > 0 && <>
       <label htmlFor={id} className="sr-only">{label}</label>
       <select
         id={id}
         value={selectedId}
-        className={`${FORM_INPUT_CLASS} !w-auto min-w-0 max-w-full text-sm`}
+        className={`${FORM_INPUT_CLASS} !w-auto min-w-0 max-w-full truncate text-sm sm:max-w-56`}
         onChange={(event) => {
           const next = event.target.value
           replace(() => onLoad(next))
@@ -49,17 +50,30 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
       </>}
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
+        aria-label={saveLabel}
+        className="coarse-target min-h-8 shrink-0 gap-1.5 px-1 text-[var(--text-muted)] hover:text-[var(--accent)]"
         size="sm"
         onClick={() => setSaving({ name: selected?.name ?? '', asNew: !selected, rememberKey: Boolean(selected && rememberKey) })}
       >
-        <Save size={14} /> {saveLabel}
+        <Save size={14} aria-hidden="true" />
+        <span className="sm:hidden">{t('tasks.library.save')}</span>
+        <span className="hidden sm:inline">{saveLabel}</span>
       </Button>
-      {(dirty || selected) && <DismissibleDetails className="relative">
-        <summary aria-label={`${label} · ${t('tasks.library.actions')}`} className="coarse-target cursor-pointer px-2 py-2 text-xs text-[var(--text-muted)]">
-          {t('tasks.library.actions')}
+      {(dirty || selected) && <DismissibleDetails
+        className="relative shrink-0"
+        onToggle={({ currentTarget }) => {
+          if (currentTarget.open) setOpenAbove(currentTarget.getBoundingClientRect().top > window.innerHeight / 2)
+        }}
+      >
+        <summary
+          aria-label={`${label} · ${t('tasks.library.actions')}`}
+          title={t('tasks.library.actions')}
+          className="coarse-target flex size-8 scroll-my-20 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--accent)]"
+        >
+          <Ellipsis size={18} aria-hidden="true" />
         </summary>
-        <div className="absolute z-30 w-48 rounded border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)]">
+        <div className={`absolute right-0 z-30 flex w-52 flex-col rounded border border-[var(--border)] bg-[var(--bg-card)] p-2 shadow-[var(--shadow)] ${openAbove ? 'bottom-full' : 'top-full'}`}>
           {selected && (
             <>
               <Button type="button" variant="ghost" size="sm" onClick={() => setSaving({ name: '', asNew: true, rememberKey: false })}>{t('tasks.library.saveAs')}</Button>

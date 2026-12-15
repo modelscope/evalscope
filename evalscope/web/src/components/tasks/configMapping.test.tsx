@@ -101,7 +101,7 @@ describe('Evaluation form → TaskConfig payload', () => {
   it('synchronizes JSON and controls without losing nested keys', () => {
     const submit = evalForm()
     change('eval-temperature', '0.2')
-    fireEvent.click(document.getElementById('eval-generation_config')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Generation JSON' }))
     expect(JSON.parse((document.getElementById('eval-editor') as HTMLTextAreaElement).value)).toEqual({ temperature: 0.2 })
     change('eval-editor', '{"temperature":0.5,"stop_seqs":["END"]}')
     fireEvent.click(screen.getByText('Apply'))

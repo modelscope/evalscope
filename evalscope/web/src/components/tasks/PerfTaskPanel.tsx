@@ -24,6 +24,7 @@ export default function PerfTaskPanel({
   const { t } = useLocale()
   return (
     <TaskRunnerShell
+      toolbar={toolbar}
       configTitle={t('perf.task.config')}
       onSubmit={onSubmit}
       renderForm={(submit) => (
@@ -32,7 +33,6 @@ export default function PerfTaskPanel({
           onSubmit={submit}
           draft={draft}
           onChange={onChange}
-          toolbar={toolbar}
           onValidateConnection={onValidateConnection}
         />
       )}
