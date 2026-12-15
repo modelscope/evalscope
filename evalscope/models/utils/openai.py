@@ -98,8 +98,8 @@ _NON_RETRYABLE_GATEWAY_CODES = {'400', '401', '402', '403', '404', '422'}
 
 
 def raise_if_error_payload(completion: ChatCompletion) -> None:
-    """Reject an error payload that the SDK deserialized as a completion."""
-    if completion.choices is not None:
+    """Reject a completion with no choices before converting it to model output."""
+    if completion.choices:
         return
     error = (completion.model_extra or {}).get('error')
     detail = f': {error}' if error else ' (no error detail in body)'
