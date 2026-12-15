@@ -202,6 +202,15 @@ def get_stripped_lines(val: str):
     return [val_line.strip() for val_line in val.split('\n')]
 
 
+def call_based_output_matches(prediction, expected) -> bool:
+    """Comparison rule for call-based problems, shared by the local and sandbox graders."""
+    # don't penalize model if it produces tuples instead of lists
+    # ground truth sequences are not tuples
+    if isinstance(prediction, tuple):
+        prediction = list(prediction)
+    return prediction == expected
+
+
 def grade_call_based(code: str, all_inputs: list, all_outputs: list, fn_name: str, timeout: int):
     # call-based clean up logic
     # need to wrap in try-catch logic after to catch the correct errors, but for now this is fine.
@@ -232,12 +241,9 @@ def grade_call_based(code: str, all_inputs: list, all_outputs: list, fn_name: st
             total_execution += time.time() - start
             _set_alarm(0)
 
-            # don't penalize model if it produces tuples instead of lists
-            # ground truth sequences are not tuples
+            tmp_result = call_based_output_matches(prediction, gt_out)
             if isinstance(prediction, tuple):
                 prediction = list(prediction)
-
-            tmp_result = prediction == gt_out
 
             # handle floating point comparisons
 

@@ -90,36 +90,24 @@ def macro_mean(items):
         return 0.0
 
 
-def bleu_ngram_one_sample(predict: str, reference: str):
-    """
-    Calculate cumulative BLEU-1, BLEU-2, BLEU-3, and BLEU-4 scores.
-
-    Args:
-        predict: predicted text
-        reference: reference text
-
-    Returns:
-        {
-            'bleu-1': 0.8,
-            'bleu-2': 0.45,
-            'bleu-3': 0.0,
-            'bleu-4': 0.0
-        }
-
-    """
+def tokenize_for_bleu(text: str) -> list[str]:
+    """Tokenize a segment using the same language rule for sentence and corpus BLEU."""
     import jieba
     from nltk import word_tokenize
+
+    return list(jieba.cut(text)) if any('\u4e00' <= char <= '\u9fa5' for char in text) else word_tokenize(text)
+
+
+def bleu_ngram_one_sample(predict: str, reference: str) -> dict[str, float]:
+    """Calculate cumulative sentence BLEU-1 through BLEU-4."""
+    return sentence_bleu_scores(tokenize_for_bleu(predict), tokenize_for_bleu(reference))
+
+
+def sentence_bleu_scores(predict: list[str], reference_tokens: list[str]) -> dict[str, float]:
+    """Score a tokenized translation against a single tokenized reference."""
     from nltk.translate.bleu_score import sentence_bleu
 
-    def is_contains_chinese(strs):
-        for _char in strs:
-            if '\u4e00' <= _char <= '\u9fa5':
-                return True
-        return False
-
-    predict = list(jieba.cut(predict)) if is_contains_chinese(predict) else word_tokenize(predict)
-    reference = [list(jieba.cut(reference))] if is_contains_chinese(reference) else [word_tokenize(reference)]
-
+    reference = [reference_tokens]
     result = dict()
     result['bleu-1'] = sentence_bleu(reference, predict, weights=(1, 0, 0, 0))
     result['bleu-2'] = sentence_bleu(reference, predict, weights=(0.5, 0.5))

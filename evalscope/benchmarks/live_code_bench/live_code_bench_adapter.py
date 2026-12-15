@@ -21,7 +21,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='live_code_bench',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='Live-Code-Bench',
         tags=[Tags.CODING],
         description="""
