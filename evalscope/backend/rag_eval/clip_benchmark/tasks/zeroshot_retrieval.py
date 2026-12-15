@@ -132,10 +132,10 @@ def recall_at_k(scores: torch.Tensor, positive_pairs: torch.Tensor, k: int) -> t
     num_queries, num_candidates = scores.shape
     topk_indices = torch.topk(scores, min(k, num_candidates), dim=1)[1]
     nb_positive = positive_pairs.sum(dim=1)
-    topk_indices_onehot = torch.nn.functional.one_hot(topk_indices, num_classes=num_candidates)
-    positive_pairs_reshaped = positive_pairs.view(num_queries, 1, num_candidates)
-    # a true positive means a positive among the topk
-    nb_true_positive = (topk_indices_onehot * positive_pairs_reshaped).sum(dim=(1, 2))
+    # gather relevance values at the top-k indices instead of expanding a dense one-hot tensor.
+    # this avoids a (queries, k, candidates) allocation and keeps peak memory proportional to
+    # the input tensors regardless of gallery size.
+    nb_true_positive = positive_pairs.gather(dim=1, index=topk_indices).sum(dim=1)
     # compute recall at k
     recall_at_k = nb_true_positive / nb_positive
     return recall_at_k

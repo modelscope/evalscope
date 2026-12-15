@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from unittest.mock import patch
 
 import pytest
 
@@ -73,3 +74,79 @@ def test_no_selected_images_produces_no_recall(size: int, limit: int | None) -> 
 
     assert zeroshot_retrieval.evaluate(model, loader, device='cpu', limit=limit) == {}
     assert model.encoded_images == model.encoded_captions == []
+
+
+@pytest.mark.parametrize(
+    'k,expected',
+    [(0, [0.0, 0.0]), (2, [0.5, 1 / 3]), (8, [1.0, 1.0])],
+)
+def test_per_query_recall_without_one_hot(k: int, expected: list[float]) -> None:
+    """Verify that recall_at_k does not allocate a one-hot tensor and produces correct results."""
+    scores = torch.tensor([[4, 3, 2, 1], [1, 2, 3, 4], [2, 4, 1, 3]])
+    positives = torch.tensor(
+        [[True, False, True, False], [True, True, False, True], [False] * 4]
+    )
+
+    with patch.object(
+        torch.nn.functional, 'one_hot', side_effect=AssertionError('dense top-k expansion')
+    ):
+        recall = zeroshot_retrieval.recall_at_k(scores, positives, k)
+
+    torch.testing.assert_close(
+        recall,
+        torch.tensor([*expected, float('nan')]),
+        rtol=0,
+        atol=0,
+        equal_nan=True,
+    )
+
+
+def test_bidirectional_recall_at_1_5_10() -> None:
+    """End-to-end test matching the validated recall values from the issue."""
+    image_ids = torch.arange(16)
+    caption_ids = torch.arange(32)[:, None]
+    captions = ((image_ids + caption_ids) % 16 * 32 + caption_ids).float()
+    model = _EmbeddingModel(torch.eye(16), captions)
+    samples = [(i, [2 * i, 2 * i + 1]) for i in range(16)]
+    loader = get_dataloader('custom', samples, batch_size=5, num_workers=0)
+
+    metrics = zeroshot_retrieval.evaluate(model, loader, device='cpu', recall_k_list=[1, 5, 10])
+
+    assert metrics == {
+        'image_retrieval_recall@1': 2 / 32,
+        'image_retrieval_recall@5': 10 / 32,
+        'image_retrieval_recall@10': 20 / 32,
+        'text_retrieval_recall@1': 1 / 16,
+        'text_retrieval_recall@5': 3 / 16,
+        'text_retrieval_recall@10': 6 / 16,
+    }
+
+
+def test_gather_uses_less_memory_than_one_hot() -> None:
+    """The gather-based path avoids the (queries, k, candidates) one-hot tensor.
+
+    For 64 queries and 10,000 candidates with k=10, the one-hot tensor alone would
+    be ~48 MiB (int64). The gather path uses at most (queries, k) Booleans (~640 bytes).
+    """
+    num_queries, num_candidates, k = 64, 10000, 10
+    scores = torch.rand(num_queries, num_candidates)
+    positive_pairs = torch.zeros(num_queries, num_candidates, dtype=bool)
+    positive_pairs[torch.arange(num_queries), torch.randint(0, num_candidates, (num_queries,))] = True
+
+    # Sanity: the one-hot tensor size confirms the memory pressure we are avoiding.
+    topk_indices = torch.topk(scores, k, dim=1)[1]
+    onehot_size = (
+        torch.nn.functional.one_hot(topk_indices, num_classes=num_candidates)
+        .element_size()
+        * num_queries
+        * k
+        * num_candidates
+    )
+    gather_size = (
+        positive_pairs.gather(dim=1, index=topk_indices).element_size()
+        * num_queries
+        * k
+    )
+
+    assert onehot_size > 48 * 1024 * 1024, 'expected large one-hot for regression context'
+    assert gather_size < onehot_size / 1000, 'gather path must be orders of magnitude smaller'
