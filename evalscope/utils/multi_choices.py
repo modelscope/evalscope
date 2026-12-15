@@ -275,15 +275,28 @@ def _last_labelled_answer(
     return None
 
 
+# A lone lower-case letter after a marker ('ANSWER: b', 'ANSWER: (b)'), with nothing but a closing
+# bracket, emphasis or a full stop after it before the line ends.
+_LONE_LOWERCASE_LABEL_RE = re.compile(
+    _ANSWER_MARKER_RE.pattern
+    + _LATEX_LABEL_PREFIX_RE.pattern
+    + r'[\(\[（【]?\s*[a-z](?=\s*[\)\]）】]?[ \t.*]*(?:\n|$))'
+)
+
+
 def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
     """The one option label on the last 'ANSWER:' line, or None.
 
     Reads the line as `parse_answers` does for a single-answer question, for adapters whose options
     are part of the question text rather than `Sample.choices`.  A line listing several labels
     ('C, D', 'A and B') is not a single choice and gives None, as does a reply without the line.
+    A lone lower-case label ('ANSWER: b', 'ANSWER: (b)') names its option as plainly as 'ANSWER: B', so
+    a final correction written that way is not skipped for an earlier answer; prose such as 'a dog'
+    is not upper-cased.
     Adapters that score with it should set `answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION`.
     """
-    matched = _last_labelled_answer(text or '', _ANSWER_MARKER_RE, _PLAIN_LABEL_RE, allowed_options)
+    text = _LONE_LOWERCASE_LABEL_RE.sub(lambda m: m[0][:-1] + m[0][-1].upper(), text or '')
+    matched = _last_labelled_answer(text, _ANSWER_MARKER_RE, _PLAIN_LABEL_RE, allowed_options)
     if matched is None:
         return None
     matched = matched.strip().rstrip('.')

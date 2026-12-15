@@ -179,6 +179,8 @@ def test_mixed_benchmarks_keep_categorical_scores(name: Any, metadata: Any, pred
     ('Angle AED is 60°.\nANSWER: C\n\nAngle CED is a supplementary angle of angle AED.', 'C'),
     ('ANSWER: (D)', 'D'),
     ('Checked twice.\nANSWER: E', 'E'),
+    ('ANSWER: A\nCorrection.\nANSWER: (b)', 'B'),
+    ('ANSWER: A\nCorrection.\nANSWER: b', 'B'),
     (r'So the answer is \boxed{B}', 'B'),
     ('the answer is c', 'C'),
     # Several labels on the answer line are not a single choice: the legacy cleanup decides, as before.
