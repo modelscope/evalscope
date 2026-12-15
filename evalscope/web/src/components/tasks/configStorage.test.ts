@@ -191,13 +191,13 @@ describe('Browser configuration storage', () => {
   })
   it('saves drafts as explicit independent templates', () => {
     const draft = { ...DEFAULT_EVAL, datasets: 'gsm8k' }
-    const saved = savePreset([], '', 'QA', draft, false)
+    const saved = savePreset([], { id: '', name: 'QA', value: draft }, false)
     draft.datasets = 'arc'
     expect(saved.entries[0].value.datasets).toBe('gsm8k')
-    const replaced = savePreset(saved.entries, saved.selectedId, 'QA2', draft, false)
+    const replaced = savePreset(saved.entries, { id: saved.selectedId, name: 'QA2', value: draft }, false)
     expect(replaced.entries).toHaveLength(1)
     expect(replaced.selectedId).toBe(saved.selectedId)
-    expect(savePreset(replaced.entries, replaced.selectedId, 'Copy', draft, true).entries).toHaveLength(2)
+    expect(savePreset(replaced.entries, { id: replaced.selectedId, name: 'Copy', value: draft }, true).entries).toHaveLength(2)
   })
   it.each(['api', 'value', 'id'])('rejects an invalid connection %s', (field) => {
     const raw = JSON.parse(exportLibrary(savedWorkspace(), true))

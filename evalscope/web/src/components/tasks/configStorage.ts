@@ -3,7 +3,7 @@ import {
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
-  endpointOrigin,
+  sameConnectionTarget,
   isConnectionApi,
   GROUPS,
   settingsKeys,
@@ -62,8 +62,8 @@ export function emptyWorkspace(): Workspace {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid object')
-  return value as Record<string, unknown>
+  if (!isObject(value)) throw new Error('Invalid object')
+  return value
 }
 
 function exactKeys(value: Record<string, unknown>, keys: string[]): void {
@@ -183,12 +183,7 @@ export function readWorkspace(): StorageResult<Workspace> {
       if (typeof raw.restoreSavedKey !== 'boolean') throw new Error('Invalid credential restore')
       state.connection.apiKey = ''
       const selected = state.connections.find((entry) => entry.id === state.selectedConnection)
-      if (
-        raw.restoreSavedKey &&
-        selected?.rememberKey &&
-        selected.value.api === state.connection.api &&
-        endpointOrigin(selected.value.url) === endpointOrigin(state.connection.url)
-      ) {
+      if (raw.restoreSavedKey && selected?.rememberKey && sameConnectionTarget(selected.value, state.connection)) {
         state.connection.apiKey = selected.value.apiKey
       }
       return { ok: true, value: state }
@@ -288,8 +283,7 @@ export function storageSnapshot(workspace: Workspace): Workspace {
       selected?.rememberKey &&
       selected.value.apiKey &&
       selected.value.apiKey === workspace.connection.apiKey &&
-      selected.value.api === workspace.connection.api &&
-      endpointOrigin(selected.value.url) === endpointOrigin(workspace.connection.url),
+      sameConnectionTarget(selected.value, workspace.connection),
     ),
   }
 }
@@ -333,24 +327,18 @@ function uniqueName(name: string, existing: string[]): string {
   return result
 }
 
-export function createPresetId(): string {
+function createPresetId(): string {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, '0')).join('')
 }
 
-export function savePreset<T extends object>(
-  entries: Preset<T>[],
-  selectedId: string,
-  name: string,
-  value: T,
-  asNew: boolean,
-): { entries: Preset<T>[]; selectedId: string } {
-  const id = !asNew && entries.some((entry) => entry.id === selectedId) ? selectedId : createPresetId()
-  const entry = { id, name, value: { ...value } }
-  return { entries: [...entries.filter((item) => item.id !== id), entry], selectedId: id }
+export function savePreset<T extends Preset<object>>(entries: T[], preset: T, asNew: boolean) {
+  const id = !asNew && entries.some((entry) => entry.id === preset.id) ? preset.id : createPresetId()
+  const saved = { ...preset, id, value: { ...preset.value } }
+  return { entries: [...entries.filter((entry) => entry.id !== id), saved], selectedId: id }
 }
 
 export function mergeLibrary(workspace: Workspace, imported: ConfigLibrary): Workspace {
-  function append<T>(existing: Preset<T>[], incoming: Preset<T>[]): Preset<T>[] {
+  function append<T extends Preset<object>>(existing: T[], incoming: T[]): T[] {
     const result = [...existing]
     for (const entry of incoming) {
       result.push({
@@ -364,20 +352,9 @@ export function mergeLibrary(workspace: Workspace, imported: ConfigLibrary): Wor
     }
     return result
   }
-  const connections = [...workspace.connections]
-  for (const entry of imported.connections) {
-    connections.push({
-      ...entry,
-      id: createPresetId(),
-      name: uniqueName(
-        entry.name,
-        connections.map((item) => item.name),
-      ),
-    })
-  }
   return {
     ...workspace,
-    connections,
+    connections: append(workspace.connections, imported.connections),
     evalTemplates: append(workspace.evalTemplates, imported.evalTemplates),
     perfTemplates: append(workspace.perfTemplates, imported.perfTemplates),
   }

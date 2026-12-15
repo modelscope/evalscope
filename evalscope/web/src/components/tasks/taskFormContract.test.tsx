@@ -78,6 +78,19 @@ describe.each(CASES)('$name submit contract', (formCase) => {
 
   const submit = () => fireEvent.click(screen.getByRole('button', { name: formCase.submitLabel }))
 
+  it('ignores a repeat submit while pending and unlocks after completion', async () => {
+    let finish!: () => void
+    const onSubmit = renderForm()
+    onSubmit.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+    formCase.fillRequired()
+    submit()
+    submit()
+    expect(onSubmit).toHaveBeenCalledOnce()
+    await act(async () => { finish() })
+    submit()
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+  })
+
   it('rejects blank and credential-bearing remote URLs without invoking', () => {
     const onSubmit = renderForm()
     formCase.fillRequired()

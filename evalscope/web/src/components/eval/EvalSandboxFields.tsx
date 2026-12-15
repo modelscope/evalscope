@@ -3,32 +3,29 @@ import { useLocale } from '@/contexts/LocaleContext'
 import Field from '@/components/ui/Field'
 import { inputClass } from '@/components/ui/formStyles'
 import {
-  datasetNames,
   environment,
   objectField,
   patchField,
-  requirements,
   SANDBOX_ENGINES,
   updateGroup,
   type EvalDraft,
   type Fields,
 } from '@/components/tasks/evalConfig'
-import type { EvalOptionsResponse } from '@/api/types'
+import type { EvalSelection } from '@/components/tasks/useEvalSelection'
 import EvalGroup from './EvalGroup'
 
 interface Props {
-  draft: EvalDraft
-  options?: EvalOptionsResponse
-  lookupFailed: boolean
+  selection: EvalSelection
   onChange: (draft: EvalDraft) => void
   errorFor: (id: string) => string | undefined
 }
 
-export default function EvalSandboxFields({ draft, options, onChange, errorFor, lookupFailed }: Props) {
+export default function EvalSandboxFields({ selection, onChange, errorFor }: Props) {
   const { t } = useLocale()
+  const { draft, options, lookupFailed, execution } = selection
   const { sandbox } = draft
   const selected = environment(sandbox)
-  const { choices, required, unknown } = requirements(datasetNames(draft.datasets), options)
+  const { choices, required, unknown } = execution
   const e2b = selected === 'e2b'
   const container = useRef<HTMLDetailsElement>(null)
   const advanced = useRef<HTMLDetailsElement>(null)

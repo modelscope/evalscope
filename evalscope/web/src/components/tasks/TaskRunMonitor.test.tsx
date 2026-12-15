@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom'
 import type { ActiveTaskInfo } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { DomainError } from '@/api/errors'
-import TaskRunnerShell from './TaskRunnerShell'
 import TaskRunMonitor from './TaskRunMonitor'
 
 vi.mock('@/api/tasks', () => ({ getTask: vi.fn() }))
@@ -17,10 +16,6 @@ const TASK: ActiveTaskInfo = { task_id: 'eval_A', kind: 'eval', alias: 'server-A
 beforeEach(() => { vi.mocked(getTask).mockImplementation(async (id) => ({ ...TASK, task_id: id })) })
 afterEach(() => { cleanup(); vi.resetAllMocks(); sessionStorage.clear(); localStorage.clear() })
 
-function Form({ onSubmit, disabled }: { onSubmit: (config: Record<string, unknown>) => Promise<void>; disabled: boolean }) {
-  const [draft, setDraft] = useState('')
-  return <><input aria-label="Draft" value={draft} onChange={(e) => setDraft(e.target.value)} /><button disabled={disabled} onClick={() => onSubmit({ model: draft })}>Submit</button></>
-}
 function Runner({ selectedTaskId, ...props }: Partial<ComponentProps<typeof TaskRunMonitor>> & { selectedTaskId?: string }) {
   const [taskId, setTaskId] = useState<string | null>(selectedTaskId ?? null)
   return <LocaleProvider><MemoryRouter>
@@ -160,16 +155,6 @@ it('keeps monitoring when the submit transport outcome is uncertain', async () =
   await act(async () => {})
   expect(screen.getByText(/Submission could not be confirmed/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
-})
-
-it('submits only once while the same create action is pending', async () => {
-  let finish!: () => void
-  const submit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
-  render(<TaskRunnerShell configTitle="Configuration" onSubmit={submit} renderForm={(onSubmit) => <Form onSubmit={onSubmit} disabled={false} />} />)
-  await click('Submit')
-  await click('Submit')
-  expect(submit).toHaveBeenCalledTimes(1)
-  await act(async () => { finish() })
 })
 
 it('drains every log page when restoring a finished task', async () => {

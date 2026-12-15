@@ -6,6 +6,14 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import DismissibleDetails from '@/components/ui/DismissibleDetails'
 import { FORM_INPUT_CLASS } from '@/components/ui/formStyles'
 
+interface SaveDialog {
+  id: string
+  name: string
+  asNew: boolean
+  rememberKey: boolean
+  open: boolean
+}
+
 interface Props {
   label: string
   saveLabel: string
@@ -24,13 +32,19 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
   const selected = entries.find((entry) => entry.id === selectedId)
   const [openAbove, setOpenAbove] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
-  const [saving, setSaving] = useState<{ name: string; asNew: boolean; rememberKey: boolean } | null>(null)
-  const [retry, setRetry] = useState<{ id: string; name: string; asNew: boolean } | null>(null)
+  const [saving, setSaving] = useState<SaveDialog | null>(null)
 
   function openSave(asNew: boolean) {
-    const name = retry?.id === selectedId && retry.asNew === asNew ? retry.name : asNew ? '' : selected?.name ?? ''
-    setSaving({ name, asNew, rememberKey: !asNew && Boolean(rememberKey) })
-    setRetry(null)
+    const retry = saving?.id === selectedId && saving.asNew === asNew
+    const name = retry ? saving.name : asNew ? '' : selected?.name ?? ''
+    setSaving({ id: selectedId, name, asNew, rememberKey: !asNew && Boolean(rememberKey), open: true })
+  }
+
+  function save() {
+    if (!saving?.name.trim()) return
+    const saved = onSave(saving.name.trim(), saving.asNew, saving.rememberKey)
+    // Close to allow corrections outside the dialog, keeping the name for the retry.
+    setSaving(saved ? null : { ...saving, open: false })
   }
 
   function replace(action: () => void) {
@@ -103,20 +117,13 @@ export default function PresetToolbar({ label, saveLabel, entries, selectedId, d
         }}
       />
       <ConfirmDialog
-        open={Boolean(saving)}
+        open={Boolean(saving?.open)}
         title={saveLabel}
         confirmLabel={t('tasks.library.save')}
         cancelLabel={t('tasks.library.cancel')}
         confirmDisabled={!saving?.name.trim()}
         onCancel={() => setSaving(null)}
-        onConfirm={() => {
-          if (saving?.name.trim()) {
-            if (!onSave(saving.name.trim(), saving.asNew, saving.rememberKey)) {
-              setRetry({ id: selectedId, name: saving.name, asNew: saving.asNew })
-            }
-            setSaving(null)
-          }
-        }}
+        onConfirm={save}
       >
         <label htmlFor={`${id}-name`} className="mb-1 block text-sm">{t('tasks.library.name', { kind: label })}</label>
         <input

@@ -5,8 +5,8 @@ import { useQueryParams } from '@/hooks/useQueryParams'
 import Tabs from '@/components/ui/Tabs'
 import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
-import EvalTaskPanel from '@/components/tasks/EvalTaskPanel'
-import PerfTaskPanel from '@/components/tasks/PerfTaskPanel'
+import EvalConfigForm from '@/components/eval/EvalConfigForm'
+import PerfConfigForm from '@/components/perf/PerfConfigForm'
 import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
@@ -16,12 +16,11 @@ import { getEvalLog, stopEvalTask, submitEvalTask } from '@/api/eval'
 import { getPerfLog, stopPerfTask, submitPerfTask } from '@/api/perf'
 import { isDomainError } from '@/api/errors'
 import { useTaskWorkspace } from '@/components/tasks/useTaskWorkspace'
-import { createPresetId, mergeLibrary, persistableEvalDraft, readWorkspace, savePreset } from '@/components/tasks/configStorage'
+import { mergeLibrary, persistableEvalDraft, readWorkspace, savePreset } from '@/components/tasks/configStorage'
 import {
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
-  connectionPayload,
   editConnection,
   validateConnection,
   validateEvalDraft,
@@ -106,16 +105,10 @@ export default function TasksPage() {
       document.getElementById(Object.keys(errors)[0])?.focus()
       return false
     }
-    const id =
-      !asNew && workspace.connections.some((entry) => entry.id === workspace.selectedConnection)
-        ? workspace.selectedConnection
-        : createPresetId()
     const value = { ...workspace.connection, apiKey: rememberKey ? workspace.connection.apiKey : '' }
-    return commit({
-      ...workspace,
-      selectedConnection: id,
-      connections: [...workspace.connections.filter((entry) => entry.id !== id), { id, name, value, rememberKey }],
-    })
+    const preset = { id: workspace.selectedConnection, name, value, rememberKey }
+    const saved = savePreset(workspace.connections, preset, asNew)
+    return commit({ ...workspace, selectedConnection: saved.selectedId, connections: saved.entries })
   }
 
   function saveEval(name: string, asNew: boolean): boolean {
@@ -133,7 +126,7 @@ export default function TasksPage() {
       setMessage('invalidTemplate')
       return false
     }
-    const saved = savePreset(workspace.evalTemplates, workspace.selectedEval, name, template, asNew)
+    const saved = savePreset(workspace.evalTemplates, { id: workspace.selectedEval, name, value: template }, asNew)
     const ok = commit({ ...workspace, evalTemplates: saved.entries, selectedEval: saved.selectedId })
     if (ok && template.omitted.length) setMessage('partialSave')
     return ok
@@ -144,7 +137,7 @@ export default function TasksPage() {
       setMessage('invalidTemplate')
       return false
     }
-    const saved = savePreset(workspace.perfTemplates, workspace.selectedPerf, name, workspace.perf, asNew)
+    const saved = savePreset(workspace.perfTemplates, { id: workspace.selectedPerf, name, value: workspace.perf }, asNew)
     return commit({ ...workspace, perfTemplates: saved.entries, selectedPerf: saved.selectedId })
   }
 
@@ -243,7 +236,7 @@ export default function TasksPage() {
     setSubmissions((previous) => ({ ...previous, [id]: 'pending' }))
     openTask(tab, id)
     try {
-      await invoke({ ...payload, ...connectionPayload(workspace.connection, tab) }, id)
+      await invoke(payload, id)
       setSubmissions((previous) => {
         const next = { ...previous }
         delete next[id]
@@ -314,7 +307,7 @@ export default function TasksPage() {
               className="text-sm text-[var(--text-muted)]"
             >
               {message === 'partialSave'
-                ? t('eval.savedWithout', { names: persistableEvalDraft(workspace.eval).omitted.join(', ') })
+                ? t('eval.savedWithout', { names: persistableEvalDraft(selection.effective).omitted.join(', ') })
                 : message === 'finishEdit' ? t('eval.finishEdit') : t(`tasks.library.${message}`)}
             </p>
           )}
@@ -347,9 +340,8 @@ export default function TasksPage() {
             onChange={(k) => set('tab', k)}
             panels={{
               'tasks-eval-panel': (
-                <EvalTaskPanel
+                <EvalConfigForm
                   formId={taskFormId}
-                  draft={workspace.eval}
                   selection={selection}
                   connection={workspace.connection}
                   rejection={location.state ?? undefined}
@@ -363,9 +355,10 @@ export default function TasksPage() {
                 />
               ),
               'tasks-perf-panel': (
-                <PerfTaskPanel
+                <PerfConfigForm
                   formId={taskFormId}
                   draft={workspace.perf}
+                  connection={workspace.connection}
                   toolbar={perfToolbar}
                   onValidateConnection={checkConnection}
                   onChange={(perfDraft) => setWorkspace({ ...workspace, perf: perfDraft })}

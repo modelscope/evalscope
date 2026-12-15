@@ -9,9 +9,9 @@ import TasksPage from './TasksPage'
 const { submitEvalTask, submitPerfTask } = vi.hoisted(() => ({ submitEvalTask: vi.fn(), submitPerfTask: vi.fn() }))
 vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(), submitEvalTask, getEvalLog: vi.fn(), stopEvalTask: vi.fn() }))
 vi.mock('@/api/perf', () => ({ submitPerfTask, getPerfLog: vi.fn(), stopPerfTask: vi.fn() }))
-vi.mock('@/components/tasks/EvalTaskPanel', () => ({
-  default: ({ draft, onChange, onSubmit }: {
-    draft: { datasets: string }; onChange: (draft: { datasets: string }) => void; onSubmit: () => void
+vi.mock('@/components/eval/EvalConfigForm', () => ({
+  default: ({ selection: { draft }, onChange, onSubmit }: {
+    selection: { draft: { datasets: string } }; onChange: (draft: { datasets: string }) => void; onSubmit: () => void
   }) => (
     <div data-testid="eval-panel">
       <input aria-label="Eval draft" value={draft.datasets} onChange={(event) => onChange({ ...draft, datasets: event.target.value })} />
@@ -19,7 +19,7 @@ vi.mock('@/components/tasks/EvalTaskPanel', () => ({
     </div>
   ),
 }))
-vi.mock('@/components/tasks/PerfTaskPanel', () => ({ default: () => <div data-testid="perf-panel" /> }))
+vi.mock('@/components/perf/PerfConfigForm', () => ({ default: () => <div data-testid="perf-panel" /> }))
 vi.mock('@/components/tasks/ActiveTasksPanel', () => ({
   default: ({ onAdopt }: { onAdopt: (kind: 'eval' | 'perf', taskId: string) => void }) => (
     <button data-testid="adopt-perf" onClick={() => onAdopt('perf', 'perf_1')} />

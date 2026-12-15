@@ -87,7 +87,10 @@ export function requirements(names: string[], options?: EvalOptionsResponse) {
   const choices = [...Object.keys(SANDBOX_ENGINES), 'host'].filter((key) =>
     required.every((name) => known[name].includes(key)),
   )
-  return { required, choices, unknown: names.filter((name) => !Object.hasOwn(known, name)) }
+  const unknown = names.filter((name) => !Object.hasOwn(known, name))
+  const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => names.includes(name))
+  const useSandbox = !environments.length || required.length > 0 || unknown.length > 0
+  return { required, choices, unknown, environments, useSandbox }
 }
 
 export const settingsKeys = [
@@ -230,12 +233,12 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     errors.limit = 'eval.invalidLimit'
   if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
-  for (const name of names) {
-    const allowed = options?.dataset_environments[name]
-    if (Array.isArray(allowed) && !allowed.includes(datasetEnvironment(draft.dataset_args, name)))
+  const { environments, choices, required } = requirements(names, options)
+  for (const [name, allowed] of environments) {
+    if (!allowed.includes(datasetEnvironment(draft.dataset_args, name))) {
       errors['environment-' + name] = 'eval.chooseEnvironment'
+    }
   }
-  const { choices, required } = requirements(names, options)
   if (required.length && !choices.includes(environment(sandbox))) errors.sandboxEngine = 'eval.chooseEnvironment'
   if (sandbox.engine === 'docker' && manager.base_url) {
     const error = validateApiUrl(String(manager.base_url), false)

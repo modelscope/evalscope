@@ -8,7 +8,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { inputClass } from '@/components/ui/formStyles'
 import { AliasField, ApiUrlField, ModelField } from './TaskFormFields'
 import PresetToolbar from './PresetToolbar'
-import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, endpointOrigin, isConnectionApi, isRemoteApi, validateConnection, type ModelConnection, type FieldErrors } from './taskConfig'
+import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, sameConnectionTarget, isConnectionApi, isRemoteApi, validateConnection, type ModelConnection, type FieldErrors } from './taskConfig'
 import type { ConnectionPreset } from './configStorage'
 
 interface Props {
@@ -43,8 +43,9 @@ export default function ModelConnectionEditor({
   const [forgetOpen, setForgetOpen] = useState(false)
   const savedKey = selected?.value.apiKey
   const canRememberKey = isRemoteApi(connection.api) && Boolean(connection.apiKey)
-  const remembersCurrentKey = selected?.value.api === connection.api &&
-    endpointOrigin(selected.value.url) === endpointOrigin(connection.url) && savedKey === connection.apiKey
+  const remembersCurrentKey = Boolean(
+    selected && sameConnectionTarget(selected.value, connection) && savedKey === connection.apiKey,
+  )
   const dirty = JSON.stringify({ ...connection, apiKey: savedKey ? connection.apiKey : '' }) !==
     JSON.stringify(selected?.value ?? DEFAULT_CONNECTION)
 

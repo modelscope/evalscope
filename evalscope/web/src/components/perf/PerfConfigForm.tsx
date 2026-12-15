@@ -1,31 +1,28 @@
+import type { ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Field from '@/components/ui/Field'
 import { inputClass } from '@/components/ui/formStyles'
-import { buildPerfPayload, validatePerfDraft, type PerfDraft } from '@/components/tasks/taskConfig'
+import {
+  buildPerfPayload,
+  PERF_FIELDS,
+  validatePerfDraft,
+  type ModelConnection,
+  type PerfDraft,
+} from '@/components/tasks/taskConfig'
 import TaskFormShell from '@/components/tasks/TaskFormShell'
 import { useTaskForm } from '@/components/tasks/useTaskForm'
 
 interface Props {
-  formId?: string
-  onSubmit: (config: Record<string, unknown>) => void
-  disabled?: boolean
+  formId: string
+  toolbar?: ReactNode
+  onSubmit: (config: Record<string, unknown>) => void | Promise<void>
+  connection: ModelConnection
   draft: PerfDraft
   onChange: (draft: PerfDraft) => void
   onValidateConnection: () => Record<string, string>
 }
 
 const ADVANCED = ['rate', 'minTokens', 'maxPromptLen', 'minPromptLen'] as const
-const FORM_NAMES: Record<keyof PerfDraft, string> = {
-  dataset: 'dataset',
-  parallel: 'parallel',
-  number: 'number',
-  maxTokens: 'max_tokens',
-  tokenizerPath: 'tokenizer_path',
-  rate: 'rate',
-  minTokens: 'min_tokens',
-  maxPromptLen: 'max_prompt_length',
-  minPromptLen: 'min_prompt_length',
-}
 const FIELD_LABELS: Record<keyof PerfDraft, string> = {
   dataset: 'perf.task.dataset',
   parallel: 'perf.task.parallel',
@@ -44,13 +41,16 @@ const DOM_ORDER = [
   ...ADVANCED_IDS,
 ]
 
-export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onChange, onValidateConnection }: Props) {
+export default function PerfConfigForm({ formId, onSubmit, toolbar, connection, draft, onChange, onValidateConnection }: Props) {
   const { t } = useLocale()
   const random = draft.dataset.trim() === 'random'
   const { errorFor, clearError, showMore, toggleMore, submitHandler } = useTaskForm({
+    kind: 'perf',
+    validate: () => validatePerfDraft(draft),
+    onValidateConnection,
     domOrder: DOM_ORDER,
     moreParamsIds: random ? ADVANCED_IDS : [...ADVANCED_IDS, 'perf-tokenizerPath'],
-    values: Object.fromEntries(Object.entries(draft).map(([field, value]) => [`perf-${field}`, value])),
+    valueFor: (id) => draft[id.slice('perf-'.length) as keyof PerfDraft],
   })
 
   function field(key: keyof PerfDraft, options: { placeholder?: string; type?: 'text' | 'number'; min?: number } = {}) {
@@ -59,7 +59,7 @@ export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onCh
     return (
       <Field
         id={id}
-        name={FORM_NAMES[key]}
+        name={PERF_FIELDS[key]}
         labelKey={FIELD_LABELS[key]}
         hintKey={key === 'rate' ? 'perf.task.rateHint' : undefined}
         required={key === 'tokenizerPath' && random}
@@ -83,22 +83,17 @@ export default function PerfConfigForm({ formId, onSubmit, disabled, draft, onCh
     )
   }
 
-  const validate = () => ({
-    ...onValidateConnection(),
-    ...Object.fromEntries(Object.entries(validatePerfDraft(draft)).map(([field, error]) => [`perf-${field}`, error])),
-  })
   const tokenizer = field('tokenizerPath', { placeholder: '/path/to/tokenizer' })
 
   return (
     <TaskFormShell
       formId={formId}
-      onSubmit={submitHandler(validate, () => onSubmit(buildPerfPayload(draft)))}
-      moreParamsColumns={2}
+      onSubmit={(event) => submitHandler(event, () => onSubmit(buildPerfPayload(draft, connection)))}
+      title={t('perf.task.config')}
+      toolbar={toolbar}
       moreParamsLabel={t('perf.task.moreParams')}
       showMore={showMore}
       onToggleMore={toggleMore}
-      submitLabel={t('perf.task.startPerf')}
-      disabled={disabled}
       moreParams={
         <>
           {field('rate', { type: 'number' })}

@@ -32,17 +32,23 @@ export interface ModelConnection {
   api: ConnectionApi
 }
 
-export interface PerfDraft {
-  parallel: string
-  number: string
-  rate: string
-  maxTokens: string
-  minTokens: string
-  dataset: string
-  maxPromptLen: string
-  minPromptLen: string
-  tokenizerPath: string
+const NUMERIC_FIELDS = {
+  rate: 'rate',
+  maxTokens: 'max_tokens',
+  minTokens: 'min_tokens',
+  maxPromptLen: 'max_prompt_length',
+  minPromptLen: 'min_prompt_length',
 }
+
+export const PERF_FIELDS = {
+  dataset: 'dataset',
+  parallel: 'parallel',
+  number: 'number',
+  tokenizerPath: 'tokenizer_path',
+  ...NUMERIC_FIELDS,
+}
+
+export type PerfDraft = Record<keyof typeof PERF_FIELDS, string>
 
 export const DEFAULT_CONNECTION: ModelConnection = { model: '', url: '', apiKey: '', alias: '', api: 'openai' }
 export const DEFAULT_PERF: PerfDraft = {
@@ -120,26 +126,21 @@ export function connectionPayload(connection: ModelConnection, kind: 'eval' | 'p
   return payload
 }
 
-export function buildPerfPayload(draft: PerfDraft): Record<string, unknown> {
+export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection): Record<string, unknown> {
   const payload: Record<string, unknown> = {
+    ...connectionPayload(connection, 'perf'),
     parallel: parseNumericList(draft.parallel),
     number: parseNumericList(draft.number),
   }
-  for (const [field, key] of [
-    ['rate', 'rate'],
-    ['maxTokens', 'max_tokens'],
-    ['minTokens', 'min_tokens'],
-    ['maxPromptLen', 'max_prompt_length'],
-    ['minPromptLen', 'min_prompt_length'],
-  ] as const) {
-    if (draft[field].trim()) payload[key] = Number(draft[field])
+  for (const field of Object.keys(NUMERIC_FIELDS) as (keyof typeof NUMERIC_FIELDS)[]) {
+    if (draft[field].trim()) payload[NUMERIC_FIELDS[field]] = Number(draft[field])
   }
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
   if (draft.tokenizerPath.trim()) payload.tokenizer_path = draft.tokenizerPath.trim()
   return payload
 }
 
-export function endpointOrigin(url: string): string | null {
+function endpointOrigin(url: string): string | null {
   try {
     return new URL(url.trim()).origin
   } catch {
@@ -155,11 +156,14 @@ export function displayEndpoint(url: string): string {
   }
 }
 
+export function sameConnectionTarget(a: ModelConnection, b: ModelConnection): boolean {
+  return a.api === b.api && endpointOrigin(a.url) === endpointOrigin(b.url)
+}
+
 /** Moving to another service must not carry credentials from the previous one. */
 export function editConnection(connection: ModelConnection, patch: Partial<ModelConnection>): ModelConnection {
   const next = { ...connection, ...patch }
-  const changedOrigin = patch.url !== undefined && endpointOrigin(connection.url) !== endpointOrigin(next.url)
-  if (changedOrigin || (patch.api !== undefined && patch.api !== connection.api)) next.apiKey = ''
+  if (!sameConnectionTarget(connection, next)) next.apiKey = ''
   return next
 }
 

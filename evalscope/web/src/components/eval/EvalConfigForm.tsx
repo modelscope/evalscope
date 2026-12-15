@@ -10,7 +10,6 @@ import {
   buildEvalPayload,
   connectionPayload,
   datasetEnvironment,
-  DEFAULT_CONNECTION,
   GROUPS,
   objectField,
   patchField,
@@ -28,12 +27,11 @@ import EvalGroup from './EvalGroup'
 import EvalSandboxFields from './EvalSandboxFields'
 
 interface Props {
-  formId?: string
-  onSubmit: (config: Fields) => void
-  disabled?: boolean
-  draft: EvalDraft
+  formId: string
+  toolbar?: ReactNode
+  onSubmit: (config: Fields) => void | Promise<void>
   selection: EvalSelection
-  connection?: ModelConnection
+  connection: ModelConnection
   rejection?: { rejection: string; field?: string }
   onChange: (draft: EvalDraft) => void
   onValidateConnection: () => Record<string, string>
@@ -89,23 +87,26 @@ interface Preview {
 
 export default function EvalConfigForm({
   formId,
+  toolbar,
   onSubmit,
-  disabled,
-  draft,
   selection,
-  connection = DEFAULT_CONNECTION,
+  connection,
   rejection,
   onChange,
   onValidateConnection,
 }: Props) {
   const { t } = useLocale()
+  const { draft, options, execution, effective } = selection
+  const { environments, useSandbox } = execution
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
-  const { options, lookupFailed, environments, useSandbox, effective } = selection
   const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
+    kind: 'eval',
+    validate: () => validateEvalDraft(effective, options),
+    onValidateConnection,
     domOrder: order,
     moreParamsIds: MORE,
-    values: Object.fromEntries(order.map((id) => [id, draft])),
+    valueFor: () => draft,
   })
   const [response, setResponse] = useState<Preview>()
   const preview = response?.draft === draft && response.connection === connection ? response : undefined
@@ -133,7 +134,7 @@ export default function EvalConfigForm({
     setResponse(state)
     const timeout = window.setTimeout(() => controller.abort(), 10000)
     try {
-      const result = await previewEval({ ...payload, ...connectionPayload(connection, 'eval') }, controller.signal)
+      const result = await previewEval(payload, controller.signal)
       if (!controller.signal.aborted) setResponse({ ...state, result })
     } catch (err) {
       if (controller !== request.current) return
@@ -148,22 +149,17 @@ export default function EvalConfigForm({
       window.clearTimeout(timeout)
     }
   }
-  function validate() {
-    const errors = validateEvalDraft(effective, options)
-    return {
-      ...onValidateConnection(),
-      ...Object.fromEntries(Object.entries(errors).map(([id, msg]) => ['eval-' + id, msg])),
+  function submit(action?: string) {
+    if (action !== 'preview' && preview?.invalid) {
+      if (focusId && MORE.includes(focusId)) setShowMore(true)
+      requestAnimationFrame(() => focusField(focusId ?? 'eval-preview'))
+      return
     }
+    const payload = { ...buildEvalPayload(effective), ...connectionPayload(connection, 'eval') }
+    if (action === 'preview') void check(payload)
+    else return onSubmit(payload)
   }
-  const submit = (previewOnly: boolean) =>
-    submitHandler(validate, () => {
-      const payload = buildEvalPayload(effective)
-      if (previewOnly) void check(payload)
-      else if (preview?.invalid) {
-        if (focusId && MORE.includes(focusId)) setShowMore(true)
-        requestAnimationFrame(() => focusField(focusId ?? 'eval-preview'))
-      } else onSubmit(payload)
-    })
+
   const group = (key: Group, children?: ReactNode) => (
     <EvalGroup issue={error('eval-' + key)} group={key} {...{ draft, options, onChange }}>
       {children}
@@ -365,16 +361,13 @@ export default function EvalConfigForm({
   return (
     <TaskFormShell
       formId={formId}
-      onSubmit={(event) =>
-        submit((event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'preview')(event)
-      }
+      onSubmit={(event) => submitHandler(event, submit)}
       moreParamsLabel={t('eval.moreParams') + (changes.length ? ' · ' + changedLabels : '')}
       showMore={showMore || Boolean(editing)}
       onToggleMore={toggleMore}
-      submitLabel={t('eval.startEval')}
-      disabled={disabled}
+      title={t('eval.config')}
+      toolbar={toolbar}
       moreParams={advanced}
-      moreParamsColumns={2}
     >
       <DatasetPicker
         value={draft.datasets}
@@ -465,7 +458,7 @@ export default function EvalConfigForm({
         )
       })}
       {(useSandbox || draft.editor?.group === 'sandbox') && (
-        <EvalSandboxFields {...{ draft, options, onChange, lookupFailed }} errorFor={error} />
+        <EvalSandboxFields selection={selection} onChange={onChange} errorFor={error} />
       )}
       {effective.omitted.length > 0 && (
         <p className="break-words text-xs md:col-span-2">
