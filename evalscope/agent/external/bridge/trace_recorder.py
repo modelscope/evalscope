@@ -192,7 +192,8 @@ class BridgeTraceRecorder:
         with self._lock:
             self._ingest_initial_messages(request_body, messages_key=messages_key)
 
-            tool_results = extract_tool_results(request_body.get(messages_key) or [])
+            raw_entries = request_body.get(messages_key)
+            tool_results = extract_tool_results(raw_entries if isinstance(raw_entries, list) else [])
             if tool_results:
                 next_step = self._step + 1
                 for tc_id, text, is_error in tool_results:
@@ -344,7 +345,13 @@ class BridgeTraceRecorder:
             if text:
                 self._messages.append(ChatMessageSystem(content=text))
 
-        for entry in request_body.get(messages_key) or []:
+        raw_entries = request_body.get(messages_key)
+        if isinstance(raw_entries, str):
+            if raw_entries:
+                self._messages.append(ChatMessageUser(content=raw_entries))
+            return
+
+        for entry in raw_entries if isinstance(raw_entries, list) else []:
             if not isinstance(entry, dict):
                 continue
             entry_type = entry.get('type')
