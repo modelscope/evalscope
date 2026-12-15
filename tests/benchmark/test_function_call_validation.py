@@ -10,7 +10,7 @@ import pytest
 from openai.types.chat import ChatCompletionMessage
 
 from evalscope.api.benchmark import FunctionCallAdapter
-from evalscope.api.dataset import MemoryDataset
+from evalscope.api.dataset import MemoryDataset, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.evaluator.cache import CacheManager
 from evalscope.api.messages import ChatMessageAssistant
@@ -118,6 +118,7 @@ def test_required_arguments_remain_enforced(
 
 @pytest.mark.parametrize('name', ['general_fc', 'k2_verifier'])
 @pytest.mark.parametrize('explicit_empty_schema', [False, True], ids=['omitted-schema', 'empty-schema'])
+@pytest.mark.parametrize('collection_round_trip', [False, True], ids=['direct-sample', 'collection-sample'])
 @pytest.mark.parametrize(
     ('arguments', 'search_arguments', 'expected', 'error'),
     [
@@ -136,6 +137,7 @@ def test_required_arguments_remain_enforced(
 def test_tool_without_parameters_uses_the_default_empty_schema(
     name: str,
     explicit_empty_schema: bool,
+    collection_round_trip: bool,
     arguments: str,
     search_arguments: str | None,
     expected: int,
@@ -159,6 +161,9 @@ def test_tool_without_parameters_uses_the_default_empty_schema(
         'tools': [{'type': 'function', 'function': function} for function in functions],
         'should_call_tool': True,
     })
+    if collection_round_trip:
+        # Dataset collections serialize Sample prompts and validate them again when loaded.
+        sample = Sample.model_validate(sample.model_dump(exclude_none=True))
     sample.id = 0
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -212,6 +217,16 @@ def test_invalid_falsy_tool_schemas_do_not_default(schema: Any) -> None:
     success, _ = FunctionCallAdapter.validate_tool_call([call], tools)
 
     assert success is False
+
+
+def test_explicit_empty_object_constraint_is_enforced() -> None:
+    call = ToolCall(id='call-0', function=ToolFunction(name='get_status', arguments={}))
+    tools = [{'function': {'name': 'get_status', 'parameters': {'type': 'object', 'minProperties': 1}}}]
+
+    success, error = FunctionCallAdapter.validate_tool_call([call], tools)
+
+    assert success is False
+    assert 'Schema validation failed' in error
 
 
 def test_normal_no_call_is_not_a_validation_error(adapter: FunctionCallAdapter) -> None:
