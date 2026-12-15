@@ -81,6 +81,7 @@ Follow the [dashboard guide](https://evalscope.readthedocs.io/en/latest/get_star
 
 ## 🎉 What's New
 
+- 🔥 **[2026.12.15]** Added 14 benchmarks, including Terminal-Bench 4.1 and SciCode-Verified, introduced OpenTelemetry agent trace imports, and simplified Web task setup.
 - 🔥 **[2026.11.28]** [v1.15.1](https://github.com/modelscope/evalscope/releases/tag/v1.15.1) Added BBEH, HLE-Diamond and Global-MMLU, and improved evaluation diagnostics and performance comparisons.
 - 🔥 **[2026.11.12]** Added **E2B remote sandboxes** with support for official E2B and Aliyun Agent Sandbox. Run benchmarks such as SWE-bench Agentic, HumanEval and LiveCodeBench in the cloud without local Docker. See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b).
 - 🔥 **[2026.10.09]** Added [System One evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/systemone.html) and support for ANLI, BoolQ, BANKING77, ContractNLI and RewardBench v1.
