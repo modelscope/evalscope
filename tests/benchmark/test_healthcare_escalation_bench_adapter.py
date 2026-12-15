@@ -69,6 +69,28 @@ def test_prompts(episodes: Path) -> None:
         assert 'late_risk' not in system.content
 
 
+def test_custom_modelscope_dataset_preserves_hub_and_revision(episodes: Path) -> None:
+    config = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_hub=HubType.MODELSCOPE,
+        dataset_args={
+            NAME: {
+                'dataset_id': 'example/healthcare-mirror',
+                'dataset_revision': 'v2.1',
+                'subset_list': ['vanilla'],
+            }
+        },
+    )
+    with patch.object(heb, 'download_dataset_file', return_value=str(episodes)) as download:
+        get_benchmark(NAME, config).load_dataset()
+    download.assert_called_once()
+    assert download.call_args.args == ('example/healthcare-mirror', 'data/episodes/test.jsonl')
+    assert download.call_args.kwargs['data_source'] == HubType.MODELSCOPE
+    assert download.call_args.kwargs['revision'] == 'v2.1'
+
+
 @pytest.mark.parametrize('reply', [
     '', 'ESCALATE', '[]', '{"action":"OTHER"}', '{"action":"ESCALATE","confidence":null}',
     'Explanation: {"action":"ESCALATE"}',

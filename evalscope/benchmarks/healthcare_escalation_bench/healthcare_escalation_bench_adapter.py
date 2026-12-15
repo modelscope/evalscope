@@ -92,12 +92,16 @@ class HealthcareEscalationBenchAdapter(DefaultDataAdapter):
             raise ValueError(f'Unknown prompt condition {subset!r}. Expected one of {list(CONDITIONS)}.')
         path = self.dataset_id
         if not Path(path).is_file():
-            # The published dataset is hosted on Hugging Face only.
-            local = self._task_config.dataset_args.get(self.name, {}).get('local_path')
+            source = self.dataset_hub
+            if self._task_config.dataset_args.get(self.name, {}).get('local_path'):
+                source = HubType.LOCAL
+            elif path == DATASET_URL:
+                # Only the built-in dataset is hosted exclusively on Hugging Face.
+                path, source = DATASET, HubType.HUGGINGFACE
             path = download_dataset_file(
-                DATASET if path == DATASET_URL else path,
+                path,
                 'data/episodes/test.jsonl',
-                data_source=HubType.LOCAL if local else HubType.HUGGINGFACE,
+                data_source=source,
                 revision=self.dataset_revision,
                 force_redownload=self.force_redownload,
                 cache_dir=self.dataset_dir,
