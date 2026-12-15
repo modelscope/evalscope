@@ -35,6 +35,8 @@ pip install --upgrade 'evalscope[terminal_bench]'
 
 ## Usage
 
+Set the `DASHSCOPE_API_KEY` environment variable to your DashScope API key. The examples call a model service and may incur charges.
+
 ### Terminal-Bench 4.0
 
 The default configuration loads all **66 tasks** from revision **4.0.0**. It uses Docker and `terminus-2`, inherits the official task resources and timeouts (8 hours for the agent), and uses Harbor's default turn limit (`max_turns=None`). All tasks use a separate verifier; 11 have Docker Compose services and 3 require an H100 GPU. A full run needs a Linux Docker host with H100 access, enough resources for concurrent services, and network access for dependencies.
@@ -78,69 +80,29 @@ Use `eval_type='mock_llm'` to avoid creating an unused EvalScope API client, set
 
 ### Terminal-Bench 2.0 / 2.1
 
-The following example demonstrates how to evaluate the `qwen3-coder-plus` model using evalscope.
+Run five Terminal-Bench 2.1 tasks one at a time with Docker and `terminus-2` to check that the agent can work in the container and receive a score. Each task uses its default resources and timeouts.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
-# Configure task
 task_cfg = TaskConfig(
-    # Model configuration
     model='qwen3-coder-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # Use OpenAI-compatible service for evaluation
-
-    # Dataset configuration (use 'terminal_bench_v2_1' for v2.1 or 'terminal_bench_v2' for v2.0)
+    eval_type='openai_api',
     datasets=['terminal_bench_v2_1'],
-    dataset_args={
-        'terminal_bench_v2_1': {
-            'extra_params': {
-                # Environment type, default is 'docker'
-                # Options: 'docker', 'daytona', 'e2b', 'modal'
-                'environment_type': 'docker',
-
-                # Agent type, default is 'terminus-2'
-                # Only 'terminus-2' uses your configured model for inference.
-                # Other agents (claude-code, codex, etc.) run as standalone CLI tools
-                # with their own API keys; the model name is forwarded to Harbor.
-                'agent_name': 'terminus-2',
-
-                # Timeout multiplier, can be increased if timeout errors occur
-                'timeout_multiplier': 1.0,
-
-                # Reproduce an absolute agent timeout. Do not combine an absolute
-                # phase timeout with that phase's multiplier.
-                'agent_timeout_sec': 3 * 60 * 60,
-                'verifier_timeout_sec': 3 * 60 * 60,
-
-                # Container resources for the published Qwen 3.6 protocol.
-                'environment_kwargs': {
-                    'override_cpus': 32,
-                    'override_memory_mb': 48 * 1024,
-                },
-
-                # Maximum interaction turns, can be increased if tasks are not completed
-                'max_turns': 200,
-            }
-        }
-    },
-
-    # Evaluation concurrency (recommended to adjust based on Docker resources, each concurrent run starts a container)
     eval_batch_size=1,
-
-    # Limit number of evaluation samples (can be set to a small value for debugging, remove for formal evaluation)
-    limit=10,
+    limit=5,
 )
-
-# Start evaluation
 run_task(task_cfg)
 ```
 
+For version 2.0, replace `terminal_bench_v2_1` with `terminal_bench_v2`. Remove `limit=5` to run all tasks in the selected version.
+
 ## Parameter Description
 
-The following parameters are supported in `extra_params` within `dataset_args`:
+To change the environment or timeouts, set `extra_params` for the selected version under `dataset_args`. For example, add `dataset_args={'terminal_bench_v2_1': {'extra_params': {'max_turns': 100}}}` to the `TaskConfig` above to allow up to 100 turns per task in version 2.1.
 
 - `environment_type` (str): The environment type for running the benchmark. Default is `docker`. Supports `docker`, `daytona`, `e2b`, `modal`.
 - `agent_name` (str): The agent type used in Harbor. Default is `terminus-2`. Only `terminus-2` uses the evalscope model for inference; other agents (claude-code, codex, opencode, etc.) are standalone CLI tools with their own API keys.
@@ -160,38 +122,17 @@ a valid reward of `0` is still scored as a model failure.
 
 ## Result Example
 
-Evaluation takes a considerable amount of time, please be patient. The overall output directory structure is as follows, where model inference trials are automatically saved in the `outputs/<timestamp>/trials` directory.
+The terminal report displays `terminal_bench_v2_1` as `Terminal-Bench-2.1`. If all five tasks in the example receive valid scores and one passes, the result looks like this.
 
-```text
-.
-├── configs
-│   └── task_config_07906d.yaml
-├── logs
-│   └── eval_log.log
-├── predictions
-│   └── qwen-plus
-└── trials
-    ├── adaptive-rejection-sampler__44jsCkg
-    ├── bn-fit-modify__BDZ7XN8
-    ├── break-filter-js-from-html__xSUatRJ
-    ├── build-cython-ext__Cj6Mi7X
-    ├── build-pmars__ghgk7h8
-    └── build-pov-ray__JWy4tcZ
-```
+| Model | Dataset | Metric | Subset | Num | Correct | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| qwen3-coder-plus | Terminal-Bench-2.1 | Accuracy ↑ | test | 5 | 1 | 20% |
 
-After evaluation completes, a result table similar to the following will be output:
-
-```text
-+------------------+-------------------+----------+----------+-------+---------+---------+
-| Model            | Dataset           | Metric   | Subset   |   Num |   Score | Cat.0   |
-+==================+===================+==========+==========+=======+=========+=========+
-| qwen3-coder-plus | terminal_bench_v2 | Accuracy ↑ | test     |     5 |     20% | default |
-+------------------+-------------------+----------+----------+-------+---------+---------+
-```
+`Num` counts the tasks included in the score. A verifier reward of 0 counts as a failed task and stays in the denominator. If a trial encounters an error or has no valid score, check its records under `outputs/<timestamp>/trials/`. The summary is in the same run’s `reports/` directory.
 
 ## Troubleshooting
 
 1. **Docker Connection Failed**: Please check if Docker Desktop or Docker Engine is running and the current user has permission to access the Docker socket.
 2. **Docker CLI Not Found**: If EvalScope runs inside a container, mounting `/var/run/docker.sock` is not enough. The container also needs the `docker` command-line client installed.
-3. **Dataset Download Failed**: The dataset is downloaded via GitHub. Please check network connectivity or configure a proxy.
+3. **Dataset Download Failed**: The dataset is downloaded from Harbor Hub. Please check network connectivity or configure a proxy.
 4. **Python Version Error**: If you encounter syntax errors or package compatibility issues, please confirm you are using Python 3.12+.

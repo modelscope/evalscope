@@ -2,17 +2,7 @@
 
 ## Introduction
 
-τ³-bench (Tau Cubed Bench) is the v1.0.0 release of the tau-bench family. It builds on τ²-bench with a new knowledge-retrieval domain (`banking_knowledge`), 75+ task quality fixes across the existing domains, and an audio-native evaluation mode.
-
-- Project URL: https://github.com/sierra-research/tau2-bench (v1.0.0)
-- The PyPI package name is still `tau2`. **τ³-bench cannot be installed in the same environment as τ²-bench (v0.2.0).** Pick one.
-
-Core Features:
-- Dynamic Interaction: Multi-turn user/agent simulation
-- Tool Integration: Agents must use the provided API tools correctly
-- Policy Adherence: Agents must follow domain policies
-- Knowledge Retrieval (new): RAG pipeline with BM25, dense embeddings (OpenAI / Qwen), grep, sandbox shell, and rerankers
-- Task Quality (new): 75+ corrected expected actions across airline / retail / banking
+[τ³-bench](https://github.com/sierra-research/tau2-bench/tree/v1.0.0) adds banking knowledge retrieval to the three customer service domains in [τ²-bench](tau2_bench.md). Try different retrieval methods to see how access to policies and procedures affects the agent’s ability to resolve requests. This example evaluates text conversations only.
 
 Supported Evaluation Domains:
 - airline: Airline customer service
@@ -22,26 +12,24 @@ Supported Evaluation Domains:
 
 ## Installation
 
+Use a separate Python 3.12 or 3.13 environment. τ² and τ³ both use the package name `tau2`, so installing one replaces the other. Banking retrieval requires the `knowledge` extra. Version 1.0.0 also imports speech modules for text conversations. On macOS, run `brew install portaudio` before installing the dependencies below.
+
 ```bash
 pip install evalscope
-# Requires Python 3.12-3.13. Install tau3 with the [knowledge] extra so banking_knowledge works.
 pip install "tau2[knowledge] @ git+https://github.com/sierra-research/tau2-bench@v1.0.0"
-
-# Upstream v1.0.0 has eager voice imports even on the text-only path, so the
-# following lightweight voice-related deps must be present (pyaudio needs
-# `brew install portaudio` on macOS):
 pip install pyaudio elevenlabs deepgram-sdk websockets jiwer pydub aiohttp scipy
 ```
 
 ```{important}
 - The dataset is automatically pulled from ModelScope (Dataset ID: `evalscope/tau3-bench-data`), and TAU2_DATA_DIR is configured for you.
 - Only supports evaluating the agent under test through OpenAI-compatible API services.
-- τ³-bench and τ²-bench cannot coexist (same package name `tau2`).
 ```
 
 ## Usage
 
-Taking qwen-plus as an example. The official leaderboard typically uses `user model = gpt-4.1-2025-04-14`.
+Set the `DASHSCOPE_API_KEY` environment variable. This example uses `qwen-plus` for both the agent under test (`model`) and the simulated user (`extra_params.user_model`). Each task can span multiple turns, and both roles may incur API charges.
+
+`limit=5` applies to each domain separately. With 4 domains selected, the example evaluates up to 20 tasks. To try a single task, set `subset_list` to `['airline']` and `limit=1`.
 
 ```python
 import os
@@ -50,7 +38,7 @@ from evalscope import TaskConfig, run_task
 task_cfg = TaskConfig(
     model='qwen-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',
 
     datasets=['tau3_bench'],
@@ -59,7 +47,7 @@ task_cfg = TaskConfig(
             'subset_list': ['airline', 'retail', 'telecom', 'banking_knowledge'],
             'extra_params': {
                 'user_model': 'qwen-plus',
-                'api_key': os.getenv('DASHSCOPE_API_KEY'),
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                 'generation_config': {
                     'temperature': 0.7,
@@ -118,9 +106,12 @@ See the upstream README for the full matrix: https://github.com/sierra-research/
 2. User simulation generates natural requests
 3. Agent under test produces tool-augmented responses
 4. Multi-turn loop until completion or failure
-5. Reward computed by tau3's evaluator; mapped to `acc` in evalscope reports
+5. EvalScope uses the reward from the task environment to score the attempt.
 
 ## Metric Description
 
-- Pass^1: proportion of tasks completed on the first attempt (higher is better)
-- Aggregation: `mean_and_pass_hat_k` (set `repeats = k` to also report `pass^k`, the probability that *all* `k` attempts of a task succeed). Note this is **not** `pass@k`, which only requires at least one of `k` attempts to succeed; use `mean_and_pass_at_k` if you want that instead.
+**Pass^1** estimates the probability of completing a task in one attempt. An attempt can span multiple turns. With one attempt per task, Pass^1 is the fraction of scored tasks that succeeded.
+
+With `repeats=3`, EvalScope calculates the success rate for each task and averages those rates across tasks. For example, if the first attempt fails and the next two succeed, that task contributes 2/3 to Pass^1.
+
+**Pass^k** estimates the probability that all k attempts at the same task succeed. In the example above, Pass^3 is 0. Pass@k measures the probability of at least one success in k attempts. For the same example, Pass@3 is 1.

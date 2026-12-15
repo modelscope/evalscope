@@ -13,11 +13,11 @@ EvalScope 提供 **Agent 评测**，允许模型或成品 Agent CLI 在受控的
 
 ## Trace 可视化
 
-启用 Agent 评测后，每条样本都会附带一条 Trace。通过 Web 界面可以按步骤回放完整交互过程:
+评测完成后，可以逐题查看模型调用了哪些工具，以及每次调用返回了什么。
 
-1. 启动 Web 服务:`evalscope service --outputs ./outputs`
-2. 在仪表盘里选目标报告，进入“单模型评测详情 → 预测”标签
-3. 检测到 Trace 后，会按 `step` 自动渲染 Agent Trace 视图
+1. [安装仪表盘依赖](../../get_started/visualization.md)后，在包含 `outputs` 的目录运行 `evalscope service --host 127.0.0.1 --outputs ./outputs`。
+2. 在仪表盘打开报告，选择数据集，进入**样本详情**。
+3. 选择带有轨迹的样本，在 Agent Trace 中按步骤查看模型回复、工具调用和返回结果。
 
 视图按时间顺序呈现:
 
@@ -29,16 +29,16 @@ EvalScope 提供 **Agent 评测**，允许模型或成品 Agent CLI 在受控的
 ![Agent Trace 概览](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/trace_view.png)
 
 ```{seealso}
-Web 仪表盘的整体使用说明(报告对比、预测视图等)请参考 [可视化](../../get_started/visualization.md)。
+Web 仪表盘的整体使用说明(报告对比、样本详情等)请参考 [可视化](../../get_started/visualization.md)。
 ```
 
 ## 常见问题
 
 **何时使用 `agent_config`，何时依赖基准内置 AgentLoop?**
 
-- 想让常规基准(GSM8K、AIME、IFEval、HLE 等)变成多轮工具调用形式 → 在 `TaskConfig.agent_config` 设置 [`AgentConfig`](native.md) 或 [`ExternalAgentConfig`](bridge.md)。
-- 评测基于 `AgentLoopAdapter` 的基准（GAIA、ResearchRubrics、SWE-bench agentic、GDPval 等）→ 基准会提供必需工具和环境；显式设置的 `NativeAgentConfig` 可覆盖 `strategy`、`max_steps`、工具和 MCP servers 等循环配置。`dataset_args.extra_params` 只保留各基准自己的构建、过滤等参数。
-- `swe_bench_pro` 等基准会带自己的样本级环境，可与 [外部 Agent Bridge](bridge.md) 组合，留空 `environment` 即可。
+- **给普通任务增加工具调用**。例如，在 GSM8K 上让模型用 Python 验算，将 `TaskConfig.agent_config` 设为 [`NativeAgentConfig`](native.md)。要评测现成的 Agent CLI，使用 [`ExternalAgentConfig`](bridge.md)。
+- **沿用基准自带的工具和环境**。GAIA、SWE-bench Agentic 等基准可省略 `agent_config`。要调整内置模式的策略或步数上限，可在 `NativeAgentConfig` 中设置 `strategy` 或 `max_steps`。通过 `tools` 可以添加工具。如果基准已经提供了同名工具（例如 `bash`），实际调用的仍是基准的工具。
+- **使用基准提供的环境运行外部 CLI**。例如，`swe_bench_pro` 为每个样本准备环境。配置[外部 Agent Bridge](bridge.md) 时可省略 `environment`。
 
 其他模式特定的常见问题请见各自子页:[内置 AgentLoop FAQ](native.md#常见问题) · [外部 Agent Bridge FAQ](bridge.md#常见问题)。
 

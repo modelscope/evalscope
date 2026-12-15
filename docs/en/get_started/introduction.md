@@ -1,60 +1,21 @@
 # Introduction
 
-[EvalScope](https://github.com/modelscope/evalscope) is a comprehensive model evaluation and benchmarking framework meticulously crafted by the ModelScope community. It offers an all-in-one solution for your model assessment needs, regardless of the type of model you are developing:
+[EvalScope](https://github.com/modelscope/evalscope) is a model evaluation framework from ModelScope. Compare models on the same questions, inspect individual answers and scores, or measure how latency changes as more users send requests.
 
-- 🧠 Large Language Models
-- 🎨 Multimodal Models
-- 🔍 Embedding Models
-- 🏆 Reranker Models
-- 🖼️ CLIP Models
-- 🎭 AIGC Models (Text-to-Image/Video)
-- ...and more!
-
-EvalScope is not merely an evaluation tool; it is a valuable ally in your model optimization journey:
-
-- 🏅 Equipped with multiple industry-recognized benchmarks and evaluation metrics such as MMLU, CMMLU, C-Eval, GSM8K, and others.
-- 📊 Performance stress testing for model inference to ensure your model excels in real-world applications.
-- 🚀 Seamlessly integrates with the [ms-swift](https://github.com/modelscope/ms-swift) training framework, enabling one-click evaluations and providing end-to-end support from training to assessment for your model development.
+Follow the [quick start](basic_usage.md) to run five math problems against an OpenAI-compatible service or a local model. Use this small run to check that the model responds and EvalScope saves the results.
 
 ## Overall Architecture
+
 ![EvalScope Architecture Diagram](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/structure.png)
-*EvalScope Architecture Diagram.*
 
-The architecture includes the following modules:
-
-1. Input Layer  
-- **Model Sources**: API models (OpenAI API), local models (ModelScope)  
-- **Datasets**: Standard evaluation benchmarks (MMLU/GSM8k, etc.), custom data (MCQ/QA)  
-
-2. Core Functions  
-- **Multi-backend Evaluation**  
-   - Native backends: Unified evaluation for LLM/VLM/Embedding/T2I models  
-   - Integrated frameworks: OpenCompass/MTEB/VLMEvalKit/RAGAS  
-
-- **Performance Monitoring**  
-   - Model plugins: Supports various model service APIs  
-   - Data plugins: Supports multiple data formats  
-   - Metric tracking: TTFT/TPOP/Stability and other metrics  
-
-- **Tool Extensions**  
-   - Integration: Tool-Bench/Needle-in-a-Haystack/BFCL-v3  
-
-3. Output Layer  
-- **Structured Reports**: Supports JSON/Tables/Logs  
-- **Visualization Platforms**: Supports Web Dashboard/Wandb/SwanLab
+1. **Choose a model and data.** Connect an API or load local weights. Select a [built-in dataset](supported_dataset/index.md) or [prepare your own samples](../advanced_guides/custom_dataset/index.md).
+2. **Run an evaluation.** Task rules or a judge model score the answers. A [load test](../user_guides/stress_test/index.md) measures request success rate, time to first token (TTFT), average time per output token after the first (TPOT), and throughput.
+3. **Read the results.** Check the terminal summary or [open the dashboard](visualization.md) to inspect samples, compare models or analyze load tests.
 
 ## Framework Features
-- **Benchmark Datasets**: Preloaded with several commonly used test benchmarks, including MMLU, CMMLU, C-Eval, GSM8K, ARC, HellaSwag, TruthfulQA, MATH, HumanEval, etc.
-- **Evaluation Metrics**: Implements various commonly used evaluation metrics.
-- **Model Access**: A unified model access mechanism that is compatible with the Generate and Chat interfaces of multiple model families.
-- **Automated Evaluation**: Includes automatic evaluation of objective questions and complex task evaluation using expert models.
-- **Evaluation Reports**: Automatically generates evaluation reports.
-- **Arena Mode**: Used for comparisons between models and objective evaluation of models, supporting various evaluation modes, including:
-  - **Single mode**: Scoring a single model.
-  - **Pairwise-baseline mode**: Comparing against a baseline model.
-  - **Pairwise (all) mode**: Pairwise comparison among all models.
-- **Visualization Tools**: Provides intuitive displays of evaluation results.
-- **Model Performance Evaluation**: Offers a performance testing tool for model inference services and detailed statistics, see [Model Performance Evaluation Documentation](../user_guides/stress_test/index.md).
-- **OpenCompass Integration**: Supports OpenCompass as the evaluation backend, providing advanced encapsulation and task simplification, allowing for easier task submission for evaluation.
-- **Multimodal Evaluation**: The Native backend supports 40+ multimodal benchmarks out of the box (OCRBench, MMMU, MMBench, MathVista, ChartQA, DocVQA, etc.), covering vision, video and audio tasks; the VLMEvalKit backend remains available as a compatibility option.
-- **Full-Link Support**: Through seamless integration with the [ms-swift](https://github.com/modelscope/ms-swift) training framework, provides a one-stop development process for model training, model deployment, model evaluation, and report viewing, enhancing user development efficiency.
+
+- **Language models.** Test math reasoning with GSM8K or subject knowledge with MMLU, CMMLU and C-Eval. For open-ended answers, use [Arena](../user_guides/arena.md) to compare each candidate’s answers against a baseline.
+- **Multimodal models.** Choose image, video or audio tasks from the [multimodal dataset list](supported_dataset/vlm.md). For example, use OCRBench to test text recognition.
+- **Retrieval and image-text matching.** Use [RAGEval](../user_guides/backend/rageval_backend/index.md) to evaluate embedding, reranker and CLIP models.
+- **Image generation and editing.** Use [AIGC evaluation](../user_guides/aigc/index.md) to check whether an image matches a text prompt or an edited image follows the requested changes.
+- **Existing workflows.** Use [backends such as OpenCompass and VLMEvalKit](../user_guides/backend/index.md) or [run evaluations](../best_practice/swift_integration.md) from [ms-swift](https://github.com/modelscope/ms-swift).

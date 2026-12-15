@@ -13,11 +13,11 @@ Both modes are configured through `TaskConfig.agent_config`. A single evaluation
 
 ## Trace visualization
 
-With Agent Evaluation enabled, every sample carries a trace. The Web UI replays the full interaction step by step:
+After the evaluation, check which tools the model called for each sample and what each call returned.
 
-1. Start the web service: `evalscope service --outputs ./outputs`.
-2. Open the dashboard, select the target report and go to **Single-model details → Predictions**.
-3. When a trace is detected, the UI renders the Agent Trace view grouped by `step`.
+1. [Install the dashboard dependencies](../../get_started/visualization.md). From the directory containing `outputs`, run `evalscope service --host 127.0.0.1 --outputs ./outputs`.
+2. Open the report in the dashboard, choose a dataset and select **Samples**.
+3. Open a sample with a trace and follow its model responses, tool calls and results in the Agent Trace view.
 
 In chronological order the view shows:
 
@@ -29,16 +29,16 @@ In chronological order the view shows:
 ![Agent Trace overview](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/dashboard/trace_view.png)
 
 ```{seealso}
-For the Web dashboard in general (report comparison, predictions view, …), see [Visualization](../../get_started/visualization.md).
+For the Web dashboard in general (report comparison, sample details, …), see [Visualization](../../get_started/visualization.md).
 ```
 
 ## FAQ
 
 **When should I set `agent_config`, and when should I rely on a benchmark's built-in AgentLoop?**
 
-- To turn a regular benchmark (GSM8K, AIME, IFEval, HLE, …) into a multi-turn tool-use task → set [`AgentConfig`](native.md) or [`ExternalAgentConfig`](bridge.md) on `TaskConfig.agent_config`.
-- For benchmarks backed by `AgentLoopAdapter` (GAIA, ResearchRubrics, SWE-bench agentic, GDPval, …) → the benchmark provides its required tools and environment, while explicit `NativeAgentConfig` values can override loop settings such as `strategy`, `max_steps`, tools, and MCP servers. Dataset `extra_params` stay benchmark-specific, for example build or filter options.
-- Benchmarks like `swe_bench_pro` ship their own per-sample environment and can be combined with the [External Agent Bridge](bridge.md) — just leave `environment` empty.
+- **Add tool calls to a regular task.** To let a model check its GSM8K calculations with Python, set `TaskConfig.agent_config` to [`NativeAgentConfig`](native.md). To evaluate a standalone agent CLI, use [`ExternalAgentConfig`](bridge.md).
+- **Use the benchmark’s tools and environment.** For GAIA or SWE-bench Agentic, you can omit `agent_config`. To change the native strategy or step limit, set `strategy` or `max_steps` in `NativeAgentConfig`. You can add tools with `tools`. If the benchmark already supplies a tool with the same name, such as `bash`, its implementation takes precedence.
+- **Run an external CLI in the benchmark’s environment.** For example, `swe_bench_pro` prepares an environment for each sample. Omit `environment` when configuring the [external Agent Bridge](bridge.md).
 
 For mode-specific issues, see each sub-page: [Native AgentLoop FAQ](native.md#faq) · [External Agent Bridge FAQ](bridge.md#faq).
 

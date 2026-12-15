@@ -35,6 +35,8 @@ pip install --upgrade 'evalscope[terminal_bench]'
 
 ## 使用方法
 
+请先将 DashScope API 密钥保存到环境变量 `DASHSCOPE_API_KEY`。以下示例会调用模型服务，可能产生费用。
+
 ### Terminal-Bench 4.0
 
 默认加载 **4.0.0** 的全部 **66 个任务**，使用 Docker 和 `terminus-2`，继承官方任务的资源和时限（agent 为 8 小时），并采用 Harbor 默认回合上限（`max_turns=None`）。所有任务都有独立 verifier，其中 11 个包含 Docker Compose 服务，3 个要求 H100 GPU。全量运行需要支持 H100 的 Linux Docker 主机、足够的多容器资源，以及依赖下载所需的网络连接。
@@ -78,68 +80,29 @@ modal token new
 
 ### Terminal-Bench 2.0 / 2.1
 
-以下示例展示如何使用 evalscope 评测 `qwen3-coder-plus` 模型。
+下面用 Docker 和 `terminus-2` 逐个运行 5 个 Terminal-Bench 2.1 任务，检查模型能否在容器中完成任务并获得评分。每个任务沿用默认的资源和超时设置。
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
-# 配置任务
 task_cfg = TaskConfig(
-    # 模型配置
     model='qwen3-coder-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # 使用 OpenAI 兼容的服务评测
-
-    # 数据集配置（使用 'terminal_bench_v2_1' 表示 v2.1，或 'terminal_bench_v2' 表示 v2.0）
+    eval_type='openai_api',
     datasets=['terminal_bench_v2_1'],
-    dataset_args={
-        'terminal_bench_v2_1': {
-            'extra_params': {
-                # 环境类型，默认为 'docker'
-                # 可选：'docker', 'daytona', 'e2b', 'modal'
-                'environment_type': 'docker',
-
-                # 代理类型，默认为 'terminus-2'
-                # 仅 'terminus-2' 使用你配置的模型进行推理。
-                # 其他代理（claude-code、codex 等）是独立 CLI 工具，
-                # 使用各自的 API key；模型名称会传给 Harbor。
-                'agent_name': 'terminus-2',
-
-                # 超时倍率，如果遇到超时错误可适当调大
-                'timeout_multiplier': 1.0,
-
-                # 复现实验的绝对超时。不要与同一阶段的倍率同时设置。
-                'agent_timeout_sec': 3 * 60 * 60,
-                'verifier_timeout_sec': 3 * 60 * 60,
-
-                # Qwen 3.6 公开协议的容器资源。
-                'environment_kwargs': {
-                    'override_cpus': 32,
-                    'override_memory_mb': 48 * 1024,
-                },
-
-                # 最大交互轮数，如果任务未完成可适当调大
-                'max_turns': 200,
-            }
-        }
-    },
-
-    # 评测并发数（建议根据 Docker 资源调整，每个并发会启动一个容器）
     eval_batch_size=1,
-
-    # 限制评测样本数（调试时可设置较小值，正式评测去掉该参数）
-    limit=10,
+    limit=5,
 )
-
-# 开始评测
 run_task(task_cfg)
 ```
 
+要评测 2.0，将 `terminal_bench_v2_1` 换成 `terminal_bench_v2`。要运行所选版本的全部任务，去掉 `limit=5`。
+
 ## 参数说明
 
-在 `dataset_args` 的 `extra_params` 中支持以下参数：
+如需调整运行环境或超时，在 `dataset_args` 中为所选版本设置 `extra_params`。例如，使用 2.1 时，可在上面的 `TaskConfig` 中加入 `dataset_args={'terminal_bench_v2_1': {'extra_params': {'max_turns': 100}}}`，将每个任务的交互上限设为 100 轮。
 
 - `environment_type` (str)：运行基准测试的环境类型。默认为 `docker`。支持 `docker`、`daytona`、`e2b`、`modal`。
 - `agent_name` (str)：Harbor 中使用的代理类型。默认为 `terminus-2`。仅 `terminus-2` 使用 evalscope 配置的模型进行推理；其他代理（claude-code、codex、opencode 等）是独立 CLI 工具，使用各自的 API key。
@@ -156,34 +119,13 @@ run_task(task_cfg)
 
 ## 结果示例
 
-评测需要较长的时间，请耐心等待。模型输出整体目录结构如下，其中模型推理的 trials 会自动保存在 `outputs/<timestamp>/trials` 目录。
+使用 `terminal_bench_v2_1` 时，终端报告中的数据集名称为 `Terminal-Bench-2.1`。假设上例的 5 个任务都获得有效评分，其中 1 个通过，结果如下。
 
-```text
-.
-├── configs
-│   └── task_config_07906d.yaml
-├── logs
-│   └── eval_log.log
-├── predictions
-│   └── qwen-plus
-└── trials
-    ├── adaptive-rejection-sampler__44jsCkg
-    ├── bn-fit-modify__BDZ7XN8
-    ├── break-filter-js-from-html__xSUatRJ
-    ├── build-cython-ext__Cj6Mi7X
-    ├── build-pmars__ghgk7h8
-    └── build-pov-ray__JWy4tcZ
-```
+| Model | Dataset | Metric | Subset | Num | Correct | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| qwen3-coder-plus | Terminal-Bench-2.1 | Accuracy ↑ | test | 5 | 1 | 20% |
 
-评测完成后会输出类似如下的结果表格：
-
-```text
-+------------------+---------------------+----------+----------+-------+---------+---------+
-| Model            | Dataset             | Metric   | Subset   |   Num |   Score | Cat.0   |
-+==================+=====================+==========+==========+=======+=========+=========+
-| qwen3-coder-plus | terminal_bench_v2_1 | Accuracy ↑ | test     |     5 |     20% | default |
-+------------------+---------------------+----------+----------+-------+---------+---------+
-```
+`Num` 是计入评分的任务数。验证器返回 0 表示任务未通过，仍计入分母。若任务运行出错或缺少有效评分，请在 `outputs/<时间戳>/trials/` 中检查对应任务的运行记录。汇总报告保存在同次运行的 `reports/` 目录。
 
 ## 故障排除
 
