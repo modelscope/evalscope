@@ -223,6 +223,13 @@ def test_call_based_allows_debug_prints_and_tuple_returns() -> None:
         pytest.param('2.0', '2', id='float-vs-int'),
         pytest.param('[__import__("numpy").int64(3)]', '[3]', id='numpy-scalar-in-list'),
         pytest.param('__import__("numpy").float64(0.5)', '0.5', id='numpy-float'),
+        pytest.param('__import__("decimal").Decimal("0.5")', '0.5', id='decimal-equal'),
+        pytest.param('__import__("decimal").Decimal("0.1")', '0.1', id='decimal-not-exactly-float'),
+        pytest.param('__import__("fractions").Fraction(1, 2)', '0.5', id='fraction'),
+        pytest.param('__import__("collections").Counter("aab")', '{"a": 2, "b": 1}', id='counter'),
+        pytest.param('__import__("collections").namedtuple("P", "x y")(1, 2)', '[1, 2]', id='top-level-namedtuple'),
+        pytest.param('[__import__("collections").namedtuple("P", "x y")(1, 2)]', '[[1, 2]]', id='nested-namedtuple'),
+        pytest.param('__import__("collections").deque([1, 2])', '[1, 2]', id='deque-vs-list'),
     ],
 )
 def test_call_based_sandbox_matches_local_grader(returned: str, expected_json: str) -> None:

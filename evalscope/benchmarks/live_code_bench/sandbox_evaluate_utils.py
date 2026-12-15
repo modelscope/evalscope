@@ -1,4 +1,4 @@
-import ast
+import fractions
 import json
 import secrets
 from typing import TYPE_CHECKING, Dict, Optional, Tuple
@@ -76,6 +76,77 @@ def _extract_sandbox_payload(output: str, sentinel: str) -> Optional[Dict]:
     return None
 
 
+# Runs in the sandbox after the candidate's code. Encodes the return value as tagged JSON
+# so the host can rebuild the same Python value and apply the local grader's comparison.
+# Standard value types are kept (tuples, sets, int keys, mappings, Decimal, Fraction, numpy
+# scalars); anything else is rejected rather than trusted through its own __eq__.
+_SANDBOX_VALUE_ENCODER = """
+import collections as _lcb_collections
+import collections.abc as _lcb_abc
+import decimal as _lcb_decimal
+import fractions as _lcb_fractions
+
+
+def _lcb_encode(value):
+    if value is None or type(value) is bool:
+        return value
+    if type(value).__module__ == 'numpy' and getattr(value, 'ndim', None) == 0:
+        return _lcb_encode(value.item())
+    if isinstance(value, int):
+        return int.__int__(value)
+    if isinstance(value, float):
+        return {'f': float.__repr__(value)}
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, _lcb_collections.UserString):
+        return _lcb_encode(value.data)
+    if isinstance(value, complex):
+        return {'c': [float.__repr__(value.real), float.__repr__(value.imag)]}
+    if isinstance(value, _lcb_decimal.Decimal) and not value.is_finite():
+        return {'f': repr(float(value))}
+    if isinstance(value, (_lcb_decimal.Decimal, _lcb_fractions.Fraction)):
+        numerator, denominator = value.as_integer_ratio()
+        return {'q': [numerator, denominator]}
+    if isinstance(value, _lcb_abc.Mapping):
+        return {'d': [[_lcb_encode(k), _lcb_encode(v)] for k, v in value.items()]}
+    if isinstance(value, tuple):
+        return {'t': [_lcb_encode(v) for v in value]}
+    if isinstance(value, (list, _lcb_collections.UserList)):
+        return {'l': [_lcb_encode(v) for v in value]}
+    if isinstance(value, frozenset):
+        return {'fs': [_lcb_encode(v) for v in value]}
+    if isinstance(value, set):
+        return {'s': [_lcb_encode(v) for v in value]}
+    raise TypeError('unsupported return type ' + type(value).__name__)
+"""
+
+
+def _decode_sandbox_value(value):
+    """Rebuild a value encoded by `_lcb_encode`."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if not isinstance(value, dict) or len(value) != 1:
+        raise ValueError(f'malformed value: {value!r}')
+    ((tag, item),) = value.items()
+    if tag == 'f':
+        return float(item)
+    if tag == 'c':
+        return complex(float(item[0]), float(item[1]))
+    if tag == 'q':
+        return fractions.Fraction(int(item[0]), int(item[1]))
+    if tag == 'd':
+        return {_decode_sandbox_value(k): _decode_sandbox_value(v) for k, v in item}
+    if tag == 't':
+        return tuple(_decode_sandbox_value(v) for v in item)
+    if tag == 'l':
+        return [_decode_sandbox_value(v) for v in item]
+    if tag == 'fs':
+        return frozenset(_decode_sandbox_value(v) for v in item)
+    if tag == 's':
+        return {_decode_sandbox_value(v) for v in item}
+    raise ValueError(f'unknown tag: {tag!r}')
+
+
 def _evaluate_call_based_in_sandbox(
     adapter: 'CodeExecutionSandboxMixin',
     code: str,
@@ -128,6 +199,8 @@ def parse_mixed_data(data_string):
 # User's code
 {code}
 
+{_SANDBOX_VALUE_ENCODER}
+
 # Test execution for single test case
 try:
     test_input = {repr(test_input)}
@@ -158,22 +231,10 @@ try:
     else:
         result = method(test_input)
 
-    # Send repr() so the host sees tuples, sets and int keys as they are; the host
-    # rebuilds it with ast.literal_eval and applies the local grader's comparison.
-    # numpy scalars become plain Python numbers, which compare the same way.
-    def _lcb_plain(value):
-        if type(value).__module__ == 'numpy' and getattr(value, 'ndim', None) == 0:
-            return value.item()
-        if type(value) in (list, tuple, set, frozenset):
-            return type(value)(_lcb_plain(v) for v in value)
-        if type(value) is dict:
-            return {{_lcb_plain(k): _lcb_plain(v) for k, v in value.items()}}
-        return value
-
     try:
-        _lcb_payload = _lcb_json_dumps({{'status': 'ok', 'repr': repr(_lcb_plain(result))}})
+        _lcb_payload = _lcb_json_dumps({{'status': 'ok', 'value': _lcb_encode(result)}})
     except Exception as _lcb_e:
-        _lcb_payload = _lcb_json_dumps({{'status': 'error', 'error': 'repr() failed: ' + str(_lcb_e)}})
+        _lcb_payload = _lcb_json_dumps({{'status': 'error', 'error': 'cannot encode return value: ' + str(_lcb_e)}})
     _lcb_stdout.write('\\n' + {sentinel!r} + _lcb_payload + '\\n')
     _lcb_stdout.flush()
 
@@ -202,18 +263,16 @@ except Exception as e:
 
                 status = payload.get('status')
                 if status == 'ok':
-                    result_repr = payload.get('repr')
                     try:
-                        actual_result = ast.literal_eval(result_repr)
-                    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-                        # Not a plain literal (e.g. a custom object): it cannot equal the JSON expected value
-                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {result_repr}')
+                        actual_result = _decode_sandbox_value(payload.get('value'))
+                    except (ValueError, TypeError, IndexError, RecursionError) as e:
+                        failed_cases.append(f'Test {i}: could not read the return value: {e}')
                         all_passed = False
                         break
                     if call_based_output_matches(actual_result, parsed_expected):
                         passed_count += 1
                     else:
-                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {result_repr}')
+                        failed_cases.append(f'Test {i}: expected {parsed_expected}, got {actual_result!r}')
                         all_passed = False
                         break
                 elif status == 'error':
