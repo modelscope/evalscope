@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from evalscope.perf.arguments import Arguments
+from evalscope.perf.main import run_multi_benchmark
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
 from evalscope.perf.plugin.datasets.workload_trace import WorkloadTraceDatasetPlugin
 from evalscope.perf.utils.body_meta import BODY_META_ARRIVAL_OFFSET, BODY_META_HEADERS, BODY_META_REQUEST_ID
@@ -95,6 +96,19 @@ class TestBasicLoading:
         args = _make_args(path)
         WorkloadTraceDatasetPlugin(args)
         assert args.number == 5
+
+    @pytest.mark.parametrize('options, expected', [({}, 1001), ({'number': 1000}, 1000)])
+    def test_sweep_respects_explicit_trace_limit(self, tmp_path, monkeypatch, options, expected):
+        path = _make_trace_file((_record(timestamp=i) for i in range(1001)), tmp_path)
+        args = _make_args(path, **options)
+
+        def replay(run_args, output_path):
+            plugin = WorkloadTraceDatasetPlugin(run_args)
+            return {'count': len(list(plugin.build_messages()))}
+
+        monkeypatch.setattr('evalscope.perf.main.run_one_benchmark', replay)
+        monkeypatch.setattr('evalscope.perf.main.print_summary', lambda *_: None)
+        assert run_multi_benchmark(args, str(tmp_path))['count'] == expected
 
     def test_missing_optional_fields(self, tmp_path):
         path = _make_trace_file([{'body': {'model': 'm', 'messages': []}, 'timestamp': 0.0}], tmp_path)

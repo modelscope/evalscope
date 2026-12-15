@@ -123,6 +123,9 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
                 'max_prompt_length': high,
             }
         )
+        # Trace replay uses all records unless --number was explicitly supplied.
+        if 'number' not in args.model_fields_set:
+            run_args.model_fields_set.discard('number')
         run_name = f'{sweep_attr}_{sweep_val}_number_{number}'
         if len(prompt_pairs) > 1:
             suffix = str(high) if low == high else f'{low}_{high}'
