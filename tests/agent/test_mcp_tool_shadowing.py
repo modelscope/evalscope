@@ -2,7 +2,7 @@
 
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import AsyncMock
 
 import pytest
@@ -49,8 +49,8 @@ def test_mcp_tools_deduplicates_repeated_tool_names() -> None:
                 _raw_mcp_tool('search', 'new search', 'query'),
             ]
 
-        async def call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
-            return f'{name}:{arguments}'
+        async def _call_tool(self, name: str, arguments: Dict[str, Any]) -> Tuple[str, bool]:
+            return f'{name}:{arguments}', False
 
     handlers, infos = AsyncioLoopRunner.run(mcp_tools(DuplicateServer()))
 
@@ -87,8 +87,8 @@ def test_resolve_mcp_tools_replaces_shadowed_tool_info_across_servers(monkeypatc
         async def list_tools(self) -> List[SimpleNamespace]:
             return server_specs[self.name]
 
-        async def call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
-            return f'{self.name}:{name}:{arguments}'
+        async def _call_tool(self, name: str, arguments: Dict[str, Any]) -> Tuple[str, bool]:
+            return f'{self.name}:{name}:{arguments}', False
 
     monkeypatch.setattr('evalscope.api.agent.mcp.source.MCPServer', FakeMCPServer)
 
