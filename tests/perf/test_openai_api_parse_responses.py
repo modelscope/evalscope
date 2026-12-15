@@ -6,6 +6,8 @@ block (e.g. Vertex AI's Gemini 2.5 reasoning mode omits
 ``completion_tokens`` from ``usage`` when ``max_tokens`` is reached
 with only reasoning tokens emitted).
 """
+import unittest
+
 import pytest
 
 from evalscope.perf.arguments import Arguments
@@ -320,9 +322,9 @@ def test_parse_responses_partial_usage_preserves_completion_when_tokenizer_input
     assert plug.parse_responses(responses, request=request) == (0, 25)
 
 
-def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin, caplog):
+def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin):
     """Defaulting an unrecoverable missing count to 0 emits a warning."""
     responses = [{'usage': {'prompt_tokens': 7180}}]
-    with caplog.at_level('WARNING'):
+    with unittest.TestCase().assertLogs('evalscope', level='WARNING') as cm:
         assert plugin.parse_responses(responses) == (7180, 0)
-    assert any('completion_tokens' in rec.message for rec in caplog.records)
+    assert any('completion_tokens' in msg for msg in cm.output)
