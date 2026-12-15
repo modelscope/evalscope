@@ -115,12 +115,14 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
         log_interval=HEARTBEAT_INTERVAL_SEC,
     )
     for i, ((number, sweep_val), (low, high)) in pbar:
-        run_args = args.model_copy(update={
-            'number': number,
-            sweep_attr: sweep_val,
-            'min_prompt_length': low,
-            'max_prompt_length': high,
-        })
+        run_args = args.model_copy(
+            update={
+                'number': number,
+                sweep_attr: sweep_val,
+                'min_prompt_length': low,
+                'max_prompt_length': high,
+            }
+        )
         run_name = f'{sweep_attr}_{sweep_val}_number_{number}'
         if len(prompt_pairs) > 1:
             suffix = str(high) if low == high else f'{low}_{high}'

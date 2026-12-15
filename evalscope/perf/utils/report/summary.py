@@ -58,7 +58,14 @@ _GENERATION_METRIC_COLUMNS = [
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Columns kept when at least one run recorded a value; runs without it render '—'.
-_PRESENCE_GATED_KEYS = ('min_prompt_length', 'max_prompt_length', 'time_taken', *_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
+_PRESENCE_GATED_KEYS = (
+    'min_prompt_length',
+    'max_prompt_length',
+    'time_taken',
+    *_TOKEN_AVERAGE_KEYS,
+    _ITL_AVERAGE[0],
+    _DECODE_THROUGHPUT[0],
+)
 # Optional generation metrics a run reports only when measured: summary attribute
 # -> the column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
