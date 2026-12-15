@@ -17,6 +17,7 @@ from evalscope.api.metric.scorer import Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION, extract_answer_line, parse_single_choice
 
 from .utils import (
     FOUNDATION_SUBSET_TO_CATEGORY,
@@ -42,7 +43,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -107,6 +108,8 @@ D. {choice_d}
 )
 class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     """Adapter for AIR-Bench Foundation single-choice MCQ tasks."""
+
+    answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -278,15 +281,30 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         if not prediction:
             return ''
-        # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
+        choice = parse_single_choice(prediction, set(VALID_LETTERS))
+        if choice:
+            return choice
+
+        # For prose such as "Answer: Based on the voice, B.", stay on the
+        # final answer line. Earlier reasoning can mention rejected options.
+        line = extract_answer_line(prediction)
+        if line is not None:
+            # Lower-case labels can precede an explanation ("b, not C").
+            # Only accept "a" before punctuation to avoid the article in "a dog".
+            if re.match(r'[b-d]\b|a[.,;:!?]', line):
+                return parse_single_choice(f'ANSWER: {line.upper()}', set(VALID_LETTERS)) or ''
+            labels = re.findall(r'\b[A-D]\b', line)
+            return labels[0] if len(labels) == 1 else ''
+
+        # The official prompt asks for a bare letter, without an ANSWER: marker.
+        match = re.search(r'(?i)\banswer[\s-]+([A-D])\b', prediction)
         if match:
             return match.group(1).upper()
-        match = re.search(r'\b([ABCD])\b', prediction)
+        match = re.match(r'\s*([a-d])(?:\.|\s*$)', prediction)
         if match:
             return match.group(1).upper()
-        return prediction.strip()[:1].upper()
+        match = re.search(r'\b[A-D]\b', prediction)
+        return match.group() if match else ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
