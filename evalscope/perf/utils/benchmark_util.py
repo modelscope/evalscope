@@ -371,8 +371,11 @@ class MetricsAccumulator:
                 avg_time_per_output_token = _safe_div(self.total_time_per_output_token, n)
             avg_prompt_tokens = _safe_div(self.total_prompt_tokens, n)
             avg_completion_tokens = _safe_div(self.total_completion_tokens, n)
+            # -1 (not 0.0) when no inter-token interval exists: pure non-stream
+            # runs, one-token replies and all-failed runs have no ITL sample, so
+            # the field is omitted instead of being written as a fake 0 ms.
             avg_inter_token_latency = (
-                self.total_inter_token_latency / self.n_inter_token_latencies if self.n_inter_token_latencies else 0.0
+                self.total_inter_token_latency / self.n_inter_token_latencies if self.n_inter_token_latencies else -1
             )
             avg_steady_inter_token_latency = (
                 self.total_steady_inter_token_latency / self.n_steady_inter_token_latencies
@@ -606,10 +609,14 @@ class BenchmarkMetrics:
         fields = {
             Metrics.OUTPUT_TOKEN_THROUGHPUT: round(self.avg_output_token_throughput, r),
             Metrics.TOTAL_TOKEN_THROUGHPUT: round(self.avg_total_token_throughput, r),
-            Metrics.AVERAGE_TIME_TO_FIRST_TOKEN: round(self.avg_first_chunk_latency * 1000, 2),
-            Metrics.AVERAGE_INTER_TOKEN_LATENCY: round(self.avg_inter_token_latency * 1000, 2),
             Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: round(self.avg_completion_tokens, r),
         }
+        # -1 marks a latency with no sample behind it; scaling it to milliseconds
+        # would report -1000 ms, so leave it out as TPOT already is.
+        if self.avg_first_chunk_latency >= 0:
+            fields[Metrics.AVERAGE_TIME_TO_FIRST_TOKEN] = round(self.avg_first_chunk_latency * 1000, 2)
+        if self.avg_inter_token_latency >= 0:
+            fields[Metrics.AVERAGE_INTER_TOKEN_LATENCY] = round(self.avg_inter_token_latency * 1000, 2)
         if self.avg_time_per_output_token >= 0:
             fields[Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN] = round(self.avg_time_per_output_token * 1000, 2)
         if self.device_count is not None and self.device_count >= 1:

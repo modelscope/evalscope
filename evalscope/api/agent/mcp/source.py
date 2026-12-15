@@ -77,7 +77,10 @@ def _make_handler(server: MCPServer, tool_name: str):
 
     async def _handler(call: ToolCall, env: Optional[Any]) -> str:
         del env  # MCP tools never see the local sandbox environment
-        return await server.call_tool(tool_name, call.function.arguments)
+        body, is_error = await server._call_tool(tool_name, call.function.arguments)
+        if is_error:
+            raise RuntimeError(f'[error] {body}')
+        return body
 
     return _handler
 

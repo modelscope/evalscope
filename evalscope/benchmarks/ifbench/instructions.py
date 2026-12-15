@@ -301,13 +301,10 @@ class ConjunctionCountChecker(Instruction):
         """Checks if the response contains the expected number of different coordinating conjunctions."""
         # Split the text into words
         words = value.split()
-        # Count the number of coordinating conjunctions
-        conjunctions = [
-            word
-            for word in words
-            if word.strip(''.join(string.punctuation) + ' ').lower() in ['and', 'but', 'for', 'nor', 'or', 'so', 'yet']
-        ]
-        unique_conjunctions = set(conjunctions)
+        # Normalize case and punctuation before deduplicating, so "and", "And" and "and," count as one
+        # conjunction, not three.
+        normalized_words = {word.strip(''.join(string.punctuation) + ' ').lower() for word in words}
+        unique_conjunctions = normalized_words & {'and', 'but', 'for', 'nor', 'or', 'so', 'yet'}
         return len(unique_conjunctions) >= self._num_conjunctions
 
 
@@ -1414,10 +1411,9 @@ class IndentStairsChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response incrementally indents each new line."""
-        lines = value.split('\n')
-        for line in lines:
-            if not line.strip():
-                lines.remove(line)
+        # Build a new list: removing items from `lines` while iterating over it skipped the second of two
+        # consecutive blank lines.
+        lines = [line for line in value.split('\n') if line.strip()]
         for i in range(len(lines) - 1):
             if len(lines[i + 1]) - len(lines[i + 1].lstrip(' ')) <= len(lines[i]) - len(lines[i].lstrip(' ')):
                 return False

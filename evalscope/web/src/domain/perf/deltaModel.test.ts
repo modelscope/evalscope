@@ -6,6 +6,7 @@ import {
   buildCompareModel,
   buildMetricComparison,
   classifySampleSize,
+  configSignature,
   getFixedInputLength,
   getInputLengthEligibility,
 } from './deltaModel'
@@ -188,12 +189,97 @@ describe('buildCompareModel', () => {
       configuration: { dataset: 'random', parallel: '8', number: '70' },
     })
 
-    const diff = buildCompareModel([first, second, third], 'a').configDiff
+    const runConfig = buildCompareModel([first, second, third], 'a').runConfig
 
-    expect(diff).toEqual([
-      { key: 'dataset', label: 'Dataset', values: { a: 'openqa', b: 'openqa', c: 'random' } },
-      { key: 'number', label: 'Number of requests', values: { a: '50', b: '60', c: '70' } },
-    ])
+    expect(runConfig.map((entry) => entry.key)).toEqual(['dataset', 'parallel', 'number'])
+    expect(runConfig.map((entry) => entry.differs)).toEqual([true, false, true])
+    expect(runConfig[0].values).toEqual({
+      a: { value: 'openqa', missing: false },
+      b: { value: 'openqa', missing: false },
+      c: { value: 'random', missing: false },
+    })
+    expect(runConfig[2].values).toEqual({
+      a: { value: '50', missing: false },
+      b: { value: '60', missing: false },
+      c: { value: '70', missing: false },
+    })
+  })
+
+  it('keeps identical configuration entries and distinguishes missing from empty values', () => {
+    const first = makeRun('a', '2026-06-01T00:00:00Z', ['8', 'INF', 10, 1, 1.2, 100], {
+      configuration: { dataset: 'openqa', parallel: '8', number: '50', rate: '' },
+    })
+    const second = makeRun('b', '2026-06-02T00:00:00Z', ['8', 'INF', 11, 0.9, 1.1, 100], {
+      configuration: { dataset: 'openqa', parallel: '8', number: '50', max_tokens: '512' },
+      total_requests: 120,
+    })
+
+    const runConfig = buildCompareModel([first, second], 'a').runConfig
+
+    expect(runConfig.map((entry) => entry.key)).toEqual(['dataset', 'parallel', 'number', 'rate', 'max_tokens'])
+
+    const parallel = runConfig.find((entry) => entry.key === 'parallel')!
+    expect(parallel.differs).toBe(false)
+    expect(parallel.values).toEqual({
+      a: { value: '8', missing: false },
+      b: { value: '8', missing: false },
+    })
+
+    const rate = runConfig.find((entry) => entry.key === 'rate')!
+    expect(rate.differs).toBe(true)
+    expect(rate.values.a).toEqual({ value: '', missing: false })
+    expect(rate.values.b).toEqual({ value: null, missing: true })
+
+    const maxTokens = runConfig.find((entry) => entry.key === 'max_tokens')!
+    expect(maxTokens.values.a).toEqual({ value: null, missing: true })
+    expect(maxTokens.values.b).toEqual({ value: '512', missing: false })
+  })
+
+  it('falls back to total_requests for number when a run has no configuration', () => {
+    const configured = makeRun('a', '2026-06-01T00:00:00Z', ['8', 'INF', 10, 1, 1.2, 100], {
+      configuration: { dataset: 'openqa', parallel: '8', number: '50' },
+    })
+    const unconfigured = makeRun('b', '2026-06-02T00:00:00Z', ['8', 'INF', 11, 0.9, 1.1, 100], {
+      configuration: undefined,
+      total_requests: 120,
+    })
+
+    const runConfig = buildCompareModel([configured, unconfigured], 'a').runConfig
+
+    expect(runConfig.map((entry) => entry.key)).toEqual(['dataset', 'parallel', 'number'])
+    const number = runConfig.find((entry) => entry.key === 'number')!
+    expect(number.differs).toBe(true)
+    expect(number.values.b).toEqual({ value: '120', missing: false })
+    const dataset = runConfig.find((entry) => entry.key === 'dataset')!
+    expect(dataset.values.b).toEqual({ value: null, missing: true })
+  })
+
+  it('treats null configuration, whitespace values, and number-key fallback consistently', () => {
+    const first = makeRun('a', '2026-06-01T00:00:00Z', ['8', 'INF', 10, 1, 1.2, 100], {
+      configuration: null,
+      total_requests: 80,
+    })
+    const second = makeRun('b', '2026-06-02T00:00:00Z', ['8', 'INF', 11, 0.9, 1.1, 100], {
+      configuration: { dataset: 'openqa', parallel: '8', rate: '  ' },
+    })
+
+    const runConfig = buildCompareModel([first, second], 'a').runConfig
+
+    expect(runConfig.map((entry) => entry.key)).toEqual(['number', 'dataset', 'parallel', 'rate'])
+
+    const dataset = runConfig.find((entry) => entry.key === 'dataset')!
+    expect(dataset.values.a).toEqual({ value: null, missing: true })
+    expect(dataset.values.b).toEqual({ value: 'openqa', missing: false })
+
+    const rate = runConfig.find((entry) => entry.key === 'rate')!
+    expect(rate.values.b).toEqual({ value: '  ', missing: false })
+    expect(configSignature(rate.values.b)).toBe('\u0000empty')
+
+    const number = runConfig.find((entry) => entry.key === 'number')!
+    expect(number.values).toEqual({
+      a: { value: '80', missing: false },
+      b: { value: '100', missing: false },
+    })
   })
 })
 

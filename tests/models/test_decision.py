@@ -15,7 +15,7 @@ from evalscope.api.model.decision import DecisionAnswer, DecisionInput
 from evalscope.api.model.model import ModelCache
 from evalscope.api.registry import get_benchmark
 from evalscope.metrics.aggregators import DecisionAggregator
-from evalscope.models.systemone import AutoTrustAPI
+from evalscope.models.systemone import AutoTrustAPI, SystemOneAPI
 from evalscope.models.utils.decision import build_autotrust_request, build_systemone_request, parse_decision_response
 
 
@@ -242,13 +242,23 @@ def test_pinned_official_reference_fixture() -> None:
 
 def test_mixed_kinds_keep_losses_separate_and_one_primary() -> None:
     records = []
-    for kind in ['choice', 'noul', 'score']:
-        q = question(kind)
+    for kind, levels in [('choice', 2), ('noul', 2), ('score', 3), ('score', 4)]:
+        q = question(kind, levels)
         a = DecisionAnswer.model_validate(answer(q))
-        records.append(SampleScore(score=decision_score(a, q.labels[0], q.labels, family=kind), sample_id=kind))
+        records.append(
+            SampleScore(score=decision_score(a, q.labels[0], q.labels, family=kind), sample_id=f'{kind}-{levels}')
+        )
     aggregates = DecisionAggregator()(records)
-    assert len([a for a in aggregates if a.metric_name == 'accuracy' and a.aggregation == 'mean']) == 1
-    assert all(a.dimensions.get('kind') for a in aggregates if a.metric_name == 'brier')
+    assert [a.num for a in aggregates if a.metric_name == 'accuracy' and a.aggregation == 'mean'] == [4]
+    for name in ('brier', 'nll'):
+        losses = [a for a in aggregates if a.metric_name == name]
+        assert {(a.dimensions['kind'], a.dimensions.get('levels')) for a in losses} == {
+            ('choice', None),
+            ('noul', None),
+            ('score', 3),
+            ('score', 4),
+        }
+        assert [(a.aggregation, a.num) for a in losses] == [('mean', 1)] * 4
     assert next(a for a in aggregates if a.metric_name == 'family_macro').score == 1
 
 
@@ -331,6 +341,79 @@ def test_general_decision_reads_named_jsonl_files(
     assert all('expected' not in payload and 'continuous' not in payload for payload in calls)
 
 
+@pytest.mark.parametrize(
+    ('with_noul', 'primary_aggregation'),
+    [
+        (False, None),
+        (True, None),
+        (True, 'mean'),
+        (True, 'decision'),
+    ],
+)
+def test_general_decision_pools_probability_means_across_subsets(
+    tmp_path: Path, with_noul: bool, primary_aggregation: str | None
+) -> None:
+    choice = {'type': 'choice', 'instructions': 'Select an option.', 'criteria': {'A': 'First', 'B': 'Second'}}
+    easy = {'id': 'easy', 'state': 'easy', 'question': choice, 'expected': 'A'}
+    hard = {'id': 'hard', 'state': 'hard', 'question': choice, 'expected': 'A'}
+    noul = {
+        'id': 'noul',
+        'state': 'ready',
+        'question': {'type': 'noul', 'instructions': 'Is it ready?'},
+        'expected': True,
+    }
+    for subset, rows in [('easy', [easy]), ('hard', [hard, noul] if with_noul else [hard])]:
+        (tmp_path / f'{subset}_test.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        state = json.loads(request.content)['state']
+        if state == 'ready':
+            result = {'type': 'noul', 'noul': 0.75}
+        else:
+            p = {'easy': 0.9, 'hard': 0.1}[state]
+            result = {'type': 'choice', 'choice': 'A' if p > 0.5 else 'B', 'probabilities': {'A': p, 'B': 1 - p}}
+        return httpx.Response(200, json={'model': 'fixture', 'answers': {'answer': result}})
+
+    provider = SystemOneAPI('fixture', 'http://example.test/v1')
+    provider.client.close()
+    output = tmp_path / 'output'
+    args = {
+        'local_path': str(tmp_path),
+        'subset_list': ['easy', 'hard'],
+        'metric_list': ['brier'],
+        'primary_metric': {'name': 'brier', 'dimensions': {'kind': 'choice'}, 'aggregation': primary_aggregation},
+    }
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        provider.client = client
+        run_task(
+            TaskConfig(
+                model=provider,
+                eval_type='systemone_api',
+                datasets=['general_decision'],
+                dataset_args={'general_decision': args},
+                work_dir=str(output),
+                no_timestamp=True,
+                collect_perf=False,
+                ignore_errors=False,
+            )
+        )
+
+    report = json.loads((output / 'reports' / 'fixture' / 'general_decision.json').read_text())
+    assert report['execution_summary']['succeeded'] == (3 if with_noul else 2)
+    assert report['primary_metric_identity'] == {'name': 'brier', 'aggregation': 'mean', 'dimensions': {'kind': 'choice'}}
+    assert report['num'] == 2
+    for name, choice_score, noul_score in [('brier', 0.82, 0.0625), ('nll', 1.2040, 0.2877)]:
+        expected = [('choice', 'mean', choice_score, 2)]
+        if with_noul:
+            expected.append(('noul', 'mean', noul_score, 1))
+        actual = sorted(
+            (m['identity']['dimensions']['kind'], m['identity']['aggregation'], m['score'], m['num'])
+            for m in report['metrics']
+            if m['identity']['name'] == name
+        )
+        assert actual == expected
+
+
 @pytest.mark.parametrize('provider', ['systemone_api', 'autotrust_api'])
 def test_boolq_explicit_noul_and_threshold(provider: str) -> None:
     from evalscope.api.evaluator import TaskState
@@ -384,6 +467,48 @@ def test_ordinal_errors_do_not_mix_different_scales() -> None:
     assert len(mae) == 2
     assert {s.dimensions['levels'] for s in mae} == {4, 6}
     assert all(s.num == 1 for s in mae)
+
+
+@pytest.mark.parametrize(('metric_name', 'expected'), [('mae', 1.0), ('nrps', 0.5)])
+@pytest.mark.parametrize('aggregation', [None, 'mean', 'decision'])
+def test_ordinal_errors_keep_the_same_mean_across_mixed_subsets(
+    metric_name: str, expected: float, aggregation: str | None
+) -> None:
+    ordinal = question('score', 3)
+    first, second = [
+        SampleScore(
+            sample_id=index,
+            score=decision_score(DecisionAnswer.model_validate(answer(ordinal, index)), '0', ordinal.labels),
+        )
+        for index in (0, 2)
+    ]
+    binary = question('noul')
+    noul = SampleScore(
+        sample_id=3,
+        score=decision_score(DecisionAnswer.model_validate(answer(binary)), binary.labels[0], binary.labels),
+    )
+    args = {
+        'metric_list': [metric_name],
+        'primary_metric': {
+            'name': metric_name,
+            'aggregation': aggregation,
+            'dimensions': {'kind': 'score', 'levels': 3},
+        },
+    }
+    adapter = get_benchmark(
+        'general_decision',
+        TaskConfig(eval_type='systemone_api', dataset_args={'general_decision': args}),
+    )
+    for second_subset in ([second], [second, noul]):
+        scores = {
+            'single': adapter.aggregate_subset('single', [first]),
+            'second': adapter.aggregate_subset('second', second_subset),
+        }
+        report = adapter.generate_report(scores, 'fixture', '')
+        assert (report.score, report.num) == (expected, 2)
+        for name, value in [('mae', 1.0), ('nrps', 0.5)]:
+            metrics = [m for m in report.metrics if m.identity.name == name]
+            assert [(m.identity.aggregation, m.score, m.num) for m in metrics] == [('mean', value, 2)]
 
 
 @pytest.mark.parametrize('name', ['jevbench', 'open_decisions'])

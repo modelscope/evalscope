@@ -9,6 +9,7 @@ import {
   buildCompareModel,
   buildMetricComparison,
   classifySampleSize,
+  configSignature,
   getFixedInputLength,
   getInputLengthEligibility,
 } from '@/domain/perf/deltaModel'
@@ -393,12 +394,12 @@ export default function PerfComparePage() {
             </Card>
           )}
 
-          <Card title={t('perf.archive.configDiffTitle')}>
-            {model.configDiff.length === 0 ? (
+          <Card title={t('perf.archive.runConfig')}>
+            {model.runConfig.length === 0 ? (
               <div className="type-body-sm text-[var(--text-muted)]">{t('perf.archive.noConfigDiff')}</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse" data-testid="config-diff-table">
+                <table className="w-full border-collapse" data-testid="run-config-table">
                   <thead>
                     <tr>
                       <th className="border-b border-[var(--border)] px-3 py-2 text-left type-table-xs">
@@ -412,18 +413,39 @@ export default function PerfComparePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {model.configDiff.map((entry) => (
-                      <tr key={entry.key} className="border-b border-[var(--border)] last:border-b-0">
-                        <td className="whitespace-nowrap px-3 py-2 text-left type-body-sm text-[var(--text)]">
-                          {configurationLabel(entry.key, entry.label, t)}
-                        </td>
-                        {details.map((run) => (
-                          <td key={run.path} className="whitespace-nowrap px-3 py-2 text-right type-body-sm tabular-nums">
-                            {entry.values[run.path] ?? '—'}
+                    {model.runConfig.map((entry) => {
+                      const baselineCell = entry.values[model.baselineId]
+                      const baselineSignature = baselineCell ? configSignature(baselineCell) : null
+                      return (
+                        <tr key={entry.key} className="border-b border-[var(--border)] last:border-b-0">
+                          <td className="whitespace-nowrap px-3 py-2 text-left type-body-sm text-[var(--text)]">
+                            {configurationLabel(entry.key, entry.label, t)}
                           </td>
-                        ))}
-                      </tr>
-                    ))}
+                          {details.map((run) => {
+                            const cell = entry.values[run.path]
+                            const missing = cell === undefined || cell.missing
+                            const empty = !missing && (cell.value === null || cell.value.trim() === '')
+                            const highlighted = baselineSignature !== null
+                              && entry.differs
+                              && configSignature(cell) !== baselineSignature
+                            return (
+                              <td
+                                key={run.path}
+                                title={missing
+                                  ? t('perf.archive.configValueMissing')
+                                  : empty
+                                    ? t('perf.archive.configValueEmpty')
+                                    : undefined}
+                                data-testid={highlighted ? 'config-value-diff' : undefined}
+                                className={`whitespace-nowrap px-3 py-2 text-right type-body-sm tabular-nums${highlighted ? ' bg-[var(--warning-bg)]' : ''}`}
+                              >
+                                {missing ? '—' : empty ? t('perf.archive.configValueEmpty') : cell.value}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

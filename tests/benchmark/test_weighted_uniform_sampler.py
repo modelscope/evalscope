@@ -65,3 +65,23 @@ def test_weighted_quotas_follow_weights(
     weights: List[float], budget: int, expected: List[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _sample_counts(WeightedSampler, [100] * len(weights), budget, monkeypatch, weights) == expected
+
+
+@pytest.mark.parametrize('sampler_cls', [UniformSampler, WeightedSampler])
+def test_zero_quota_skips_dataset_loading(sampler_cls: Type[Sampler], monkeypatch: pytest.MonkeyPatch) -> None:
+    schema = CollectionSchema(
+        name='index', datasets=[DatasetInfo(name='available', weight=1.0), DatasetInfo(name='unavailable', weight=1.0)]
+    )
+
+    def get_data(dataset: DatasetInfo) -> DatasetDict:
+        if dataset.name == 'unavailable':
+            raise RuntimeError('Dataset unavailable')
+        return DatasetDict({'default': MemoryDataset([Sample(input='available sample')])})
+
+    monkeypatch.setattr(DatasetInfo, 'get_data', get_data)
+
+    entries = sampler_cls(schema).sample(1)
+
+    assert [(entry['dataset_name'], entry['prompt']['input']) for entry in entries] == [
+        ('available', 'available sample')
+    ]

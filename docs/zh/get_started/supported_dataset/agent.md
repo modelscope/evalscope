@@ -27,6 +27,7 @@
 | `mcp_atlas` | [MCP-Atlas](../../benchmarks/mcp_atlas.md) | `Agent`, `MultiTurn` |
 | `minimax_verifier` | [MiniMax-Vendor-Verifier](../../benchmarks/minimax_verifier.md) | `Agent`, `FunctionCalling` |
 | `miniwob` | [MiniWoB](../../benchmarks/miniwob.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
+| `nl2repobench` | [NL2RepoBench](../../benchmarks/nl2repobench.md) | `Agent`, `Coding` |
 | `officeqa` | [OfficeQA](../../benchmarks/officeqa.md) | `Agent`, `Knowledge`, `QA` |
 | `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
@@ -73,6 +74,7 @@
 ../../benchmarks/mcp_atlas.md
 ../../benchmarks/minimax_verifier.md
 ../../benchmarks/miniwob.md
+../../benchmarks/nl2repobench.md
 ../../benchmarks/officeqa.md
 ../../benchmarks/programbench.md
 ../../benchmarks/researchrubrics.md

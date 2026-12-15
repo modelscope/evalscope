@@ -36,7 +36,7 @@ SimpleQA 是由 OpenAI 设计的一个基准测试，用于评估语言模型准
 | **数据集ID** | [evalscope/SimpleQA](https://modelscope.cn/datasets/evalscope/SimpleQA/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `QA` |
-| **指标** | `is_correct`, `is_incorrect`, `is_not_attempted` |
+| **指标** | `is_correct`, `is_incorrect`, `is_not_attempted`, `accuracy_given_attempted`, `f1` |
 | **默认示例数量（Shots）** | 0-shot |
 | **评估划分** | `test` |
 

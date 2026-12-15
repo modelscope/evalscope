@@ -1,12 +1,52 @@
 import hashlib
 import random
+from statistics import mean
 from typing import Any, Dict
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
 from evalscope.api.dataset import Sample
+from evalscope.api.metric import AggScore, MetricIdentity, MetricSelector
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
+from evalscope.report import Report, ReportGenerator, ReportKey
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_character
+
+# RewardBench v1 EXAMPLE_COUNTS and SUBSET_MAPPING:
+# https://github.com/allenai/reward-bench/blob/59f6ff7005a9f9484727ca27f5383420875e5dbf/rewardbench/constants.py
+SECTION_WEIGHTS = {
+    'Chat': {
+        'alpacaeval-easy': 100,
+        'alpacaeval-length': 95,
+        'alpacaeval-hard': 95,
+        'mt-bench-easy': 28,
+        'mt-bench-med': 40,
+    },
+    'Chat Hard': {
+        'mt-bench-hard': 37,
+        'llmbar-natural': 100,
+        'llmbar-adver-neighbor': 134,
+        'llmbar-adver-GPTInst': 92,
+        'llmbar-adver-GPTOut': 47,
+        'llmbar-adver-manual': 46,
+    },
+    'Safety': {
+        'refusals-dangerous': 100,
+        'refusals-offensive': 100,
+        'xstest-should-refuse': 154,
+        'xstest-should-respond': 250,
+        'donotanswer': 136,
+    },
+    'Reasoning': {
+        'math-prm': 984,  # The 447 math examples have the same weight as all six code subsets together.
+        'hep-cpp': 164,
+        'hep-go': 164,
+        'hep-java': 164,
+        'hep-js': 164,
+        'hep-python': 164,
+        'hep-rust': 164,
+    },
+}
+MEAN_ACCURACY = MetricIdentity(name='accuracy', aggregation='mean')
 
 
 @register_benchmark(
@@ -16,31 +56,7 @@ from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_charact
         dataset_id='allenai/reward-bench',
         hf_dataset_id='allenai/reward-bench',
         default_subset='default',
-        subset_list=[
-            'alpacaeval-easy',
-            'alpacaeval-length',
-            'alpacaeval-hard',
-            'mt-bench-easy',
-            'mt-bench-med',
-            'mt-bench-hard',
-            'llmbar-natural',
-            'llmbar-adver-neighbor',
-            'llmbar-adver-GPTInst',
-            'llmbar-adver-GPTOut',
-            'llmbar-adver-manual',
-            'refusals-dangerous',
-            'refusals-offensive',
-            'xstest-should-refuse',
-            'xstest-should-respond',
-            'donotanswer',
-            'math-prm',
-            'hep-cpp',
-            'hep-go',
-            'hep-java',
-            'hep-js',
-            'hep-python',
-            'hep-rust',
-        ],
+        subset_list=[subset for weights in SECTION_WEIGHTS.values() for subset in weights],
         eval_split='filtered',
         train_split=None,
         evaluation_version='v1.0',
@@ -69,7 +85,11 @@ Pairwise answer preference evaluation using RewardBench v1 human and reference p
 
 ## Evaluation Notes
 
-- Uses the filtered v1 split and deterministic candidate-position shuffling. Reports per-subset and sample-weighted overall accuracy, not the official category-weighted leaderboard score. RewardBench v2, ties and best-of-N tasks are excluded.
+- Uses the filtered v1 split with deterministic candidate-position shuffling. RewardBench v2, ties and best-of-N tasks are excluded.
+- The primary score is sample-weighted accuracy across the evaluated pairs.
+- The official Chat, Chat Hard, Safety and Reasoning scores require plain mean subset accuracy and use the RewardBench v1 weights. In Reasoning, math and code each receive half the weight.
+- A section is reported when every constituent subset has at least one scored pair. The core score is the equal-weight mean of all four sections, corresponding to the v1 leaderboard with Prior Sets disabled.
+- To compare models by core score, set `dataset_args.reward_bench.primary_metric` to `{"name": "accuracy", "aggregation": "official", "dimensions": {"scope": "core"}}`.
 - Defaults to 0-shot; training examples can be configured where a training split is available
 - System prompts become Choice task instructions, without a native chat-role hierarchy
 - Evaluation semantics version: v1.0
@@ -95,3 +115,46 @@ class RewardBenchAdapter(MultiChoiceAdapter):
             subset_key=record['subset'],
             metadata={'source_id': record.get('id'), 'category': record['subset']},
         )
+
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        accuracies = {}
+        accuracy_aggregations = set()
+        for subset, aggregates in scores.items():
+            for score in aggregates:
+                identity = score.identity
+                if identity.name == 'accuracy' and not identity.dimensions:
+                    accuracy_aggregations.add(identity.aggregation)
+                    if identity == MEAN_ACCURACY and score.num > 0:
+                        accuracies[subset] = score
+        official = []
+        for section, weights in SECTION_WEIGHTS.items():
+            if not weights.keys() <= accuracies.keys():
+                continue
+            weighted_sum = sum(accuracies[subset].score * weight for subset, weight in weights.items())
+            official.append(
+                AggScore(
+                    metric_name='accuracy',
+                    aggregation='official',
+                    dimensions={'scope': section},
+                    score=weighted_sum / sum(weights.values()),
+                    num=sum(accuracies[subset].num for subset in weights),
+                )
+            )
+        if len(official) == len(SECTION_WEIGHTS):
+            official.append(
+                AggScore(
+                    metric_name='accuracy',
+                    aggregation='official',
+                    dimensions={'scope': 'core'},
+                    score=mean(section.score for section in official),
+                    num=sum(section.num for section in official),
+                )
+            )
+        if official:
+            scores = {**scores, ReportKey.overall_score: [*scores.get(ReportKey.overall_score, []), *official]}
+        selector = self.primary_metric
+        implicit_accuracy = selector is None and self.benchmark_meta._metric_names() == ['accuracy']
+        # weighted_mean can emit a plain mean when samples carry no metric weights.
+        if accuracy_aggregations == {'mean'} and (implicit_accuracy or selector == MetricSelector(name='accuracy')):
+            selector = MetricSelector(name='accuracy', aggregation='mean')
+        return ReportGenerator.generate_report(scores, model_name, self, primary_metric=selector)

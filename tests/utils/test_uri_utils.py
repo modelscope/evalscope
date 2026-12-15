@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from evalscope.utils.uri_utils import file_as_data, file_as_data_uri, is_http_url
+from evalscope.utils.uri_utils import data_uri_mime_type, file_as_data, file_as_data_uri, is_data_uri, is_http_url
 
 
 @pytest.mark.parametrize('scheme', ['http', 'https', 'HTTP', 'HTTPS', 'hTtP', 'hTtPs'])
@@ -49,3 +49,22 @@ def test_local_file_and_data_uri_do_not_make_requests(tmp_path: Path, monkeypatc
     assert file_as_data(data_uri) == (payload, 'image/png')
     assert file_as_data_uri(str(path)) == data_uri
     assert file_as_data_uri(data_uri) == data_uri
+
+
+@pytest.mark.parametrize(
+    'uri, mime_type',
+    [
+        ('data:audio/L16;rate=16000;base64,AAA=', 'audio/L16'),
+        ('data:text/plain;charset=utf-8;base64,AAA=', 'text/plain'),
+        ('data:audio/L16;rate=16000;channels=1;base64,AAA=', 'audio/L16'),
+    ],
+)
+def test_data_uri_with_media_type_parameters_is_decoded(uri: str, mime_type: str) -> None:
+    assert is_data_uri(uri)
+    assert data_uri_mime_type(uri) == mime_type
+    assert file_as_data(uri) == (bytes(2), mime_type)
+
+
+@pytest.mark.parametrize('uri', ['data:text/plain,hello', 'data:audio/L16;rate=16000,AAA=', 'notdata:a/b;base64,AAA='])
+def test_non_base64_data_uris_are_not_base64_data_uris(uri: str) -> None:
+    assert not is_data_uri(uri)

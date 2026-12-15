@@ -37,7 +37,7 @@ SLA (Service Level Agreement) auto-tuning tests request pressure (concurrency or
 
 > **Note**: Latency thresholds accept an `s` or `ms` suffix, e.g. `{"avg_ttft": "<=2s"}` or `{"avg_tpot": "<=50ms"}`. A bare number is read in the unit the reports use for that metric (`Avg TTFT (ms)` is milliseconds, `Avg Latency (s)` is seconds), so a value can be copied off a report as-is. Every check logs the unit it resolved, e.g. `avg_ttft = 40 ms | Expect <= 2000 ms | PASSED`.
 
-Embedding and rerank APIs support only `avg_latency`, `p99_latency`, and `rps` in SLA mode. Other metric/API combinations fail before benchmarking. A metric missing or non-finite in any repeated run makes that tested pressure ineligible; a real numeric zero remains valid.
+Embedding and rerank APIs support only `avg_latency`, `p99_latency`, and `rps` in SLA mode. Other metric/API combinations fail before benchmarking. A metric missing or non-finite in any repeated run makes that tested pressure ineligible; a real numeric zero remains valid. When a `success_rate` criterion accepts failed requests, latency, TTFT, and TPOT metrics only need a value in the repeats that had a successful request (see Run Validation below).
 
 If you copied an earlier example such as `{"avg_ttft": "<=2", "avg_tpot": "<=0.05"}` intending **seconds**, add the unit suffixes: `{"avg_ttft": "<=2s", "avg_tpot": "<=0.05s"}`. Without suffixes, those TTFT/TPOT thresholds are read as milliseconds. The same applies to earlier `p99_ttft` examples such as `<0.05`: write `<0.05s` or `<50ms`.
 
@@ -101,11 +101,11 @@ Meaning: Find the concurrency corresponding to maximum TPS (token throughput).
    - If current metrics meet SLA, double the pressure until SLA is first violated or `--sla-upper-bound` is reached.
    - If initial metrics violate SLA, halve the pressure to find a lower bound that satisfies conditions.
 3. **Binary Search**: Constraint mode searches the pass/fail boundary. Extremum mode compares adjacent values to locate a peak inside the bracket; if the initial value is ineligible, it first searches below that value.
-4. **Run Validation**: Each pressure is tested `--sla-num-runs` times (default 3). Every run must have successful requests and every requested metric; metric values are then averaged. Success counts are summed exactly across runs.
-5. **Run Statistics**. The CLI summary and Web task result show statistics for pressure points where all requests succeeded. A metric must be present in every run to appear in the table. One run produces no statistics table. Two runs show the mean and sample standard deviation. Three or more also show a two-sided 95% confidence interval for the mean. For P99, the interval is for the **mean of the per-run P99 values**. Fewer than five runs trigger one warning per tuning session about the limited evidence for run-to-run variability.
+4. **Run Validation**: Each pressure is tested `--sla-num-runs` times (default 3). Every run must have successful requests and every requested metric; metric values are then averaged. If a `success_rate` criterion accepts failed requests, latency, TTFT, and TPOT metrics (averages and percentiles) are averaged over the runs with at least one successful request; a run with successful requests that lacks one of them still fails the rule. Success counts are summed exactly across runs.
+5. **Run Statistics**. The CLI summary and Web task result show statistics for pressure points where all requests succeeded, or where a `success_rate` criterion accepted the failed requests. A metric must be present in every run to appear in the table; latency, TTFT, and TPOT metrics only need to be present in every run with a successful request. The `Runs` column counts the runs each metric was summarized over, so a timing metric can show 9 runs while `success_rate` shows 10. One run produces no statistics table. Two runs show the mean and sample standard deviation. Three or more also show a two-sided 95% confidence interval for the mean. For P99, the interval is for the **mean of the per-run P99 values**. Fewer than five runs trigger one warning per tuning session about the limited evidence for run-to-run variability.
 6. **Report Output**: The result contains tested pressure points and one final selection per group.
 
-> **Note**: If the request success rate during testing is below 100%, that test point will be considered failed (violating SLA).
+> **Note**: Unless a criterion group sets its own `success_rate` threshold, a request success rate below 100% makes that test point fail the group (violating SLA).
 >
 > When `--sla-variable=rate`, use `--sla-fixed-parallel` to explicitly control the fixed concurrency. If not set, the implementation falls back to `--sla-upper-bound` for backward compatibility.
 
@@ -126,7 +126,7 @@ The Python return value and `sla_summary.json` keep the existing pressure-keyed 
 
 The returned Python dictionary has `probes` and `selections` attributes for execution-order details and the final choice for each criterion group. These attributes are neither written to JSON nor added as dictionary keys. The service `result` field also keeps the existing shape; its `table` field displays the selections.
 
-Console and service tables display the exact `succeeded_requests/total_requests` count. A pressure with failed requests or a missing metric is marked `FAILED`, even if a rounded percentage would appear to be 100%.
+Console and service tables display the exact `succeeded_requests/total_requests` count. A pressure with failed requests or a missing metric is marked `FAILED`, even if a rounded percentage would appear to be 100%, unless a group with a `success_rate` criterion passes at that pressure. The reason column still lists each run's failed requests and missing metrics.
 `valid` means all requested metrics were present across all groups. Groups are still evaluated independently: a missing metric in one group does not prevent another group from selecting the same pressure when its own metrics are present.
 
 ## Usage Examples

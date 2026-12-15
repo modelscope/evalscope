@@ -29,6 +29,9 @@ class Sampler(ABC):
         raise NotImplementedError
 
     def _sample_dataset(self, dataset: DatasetInfo, count: int) -> List[DatasetEntry]:
+        if count == 0:
+            return []
+
         all_data: List[DatasetEntry] = []
         data_dict = dataset.get_data()
 

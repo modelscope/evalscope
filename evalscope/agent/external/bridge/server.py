@@ -1150,6 +1150,7 @@ def _build_responses_generate_config(body: Dict[str, Any]) -> GenerateConfig:
 
     Field name differences vs chat completions:
     * ``max_output_tokens`` (Responses) ↔ ``max_tokens`` (chat)
+    * ``text.format`` (Responses, flat) ↔ ``response_format.json_schema`` (chat)
     * ``reasoning`` (e.g. ``{effort: 'high'}``) — Responses-only, currently
       log-warned and dropped (no downstream backend wired up).
 
@@ -1167,6 +1168,20 @@ def _build_responses_generate_config(body: Dict[str, Any]) -> GenerateConfig:
         kwargs['top_p'] = body['top_p']
     if 'parallel_tool_calls' in body:
         kwargs['parallel_tool_calls'] = bool(body['parallel_tool_calls'])
+    text = body.get('text')
+    text_format = text.get('format') if isinstance(text, dict) else None
+    if isinstance(text_format, dict) and text_format.get('type') == 'json_schema':
+        try:
+            kwargs['response_schema'] = ResponseSchema(
+                name=text_format.get('name') or None,
+                json_schema=RawResponseSchema.model_validate(text_format.get('schema')),
+                description=text_format.get('description'),
+                strict=text_format.get('strict'),
+            )
+        except ValidationError:
+            logger.warning('bridge: ignoring malformed text.format')
+    elif isinstance(text_format, dict) and text_format.get('type') not in (None, 'text', 'json_object'):
+        logger.warning(f'bridge: unsupported text.format type {text_format.get("type")!r} - dropping')
     if body.get('reasoning') is not None:
         logger.warning(
             f'bridge: /openai/v1/responses received reasoning={body["reasoning"]!r}; '

@@ -39,14 +39,26 @@ def collect_planned_attempts(
 ) -> Dict[Any, Dict[int, Optional[SampleScore]]]:
     """Keep every planned position so unavailable attempts cannot shift later trials forward."""
     grouped: Dict[Any, Dict[int, Optional[SampleScore]]] = defaultdict(dict)
+    unindexed: Dict[Any, List[Optional[SampleScore]]] = defaultdict(list)
     for score in scores:
         group_id = score.group_id if score.group_id is not None else score.sample_id
+        attempts = grouped[group_id]
+        entry = score if metric_name in score.score.value else None
         position = score.generation_index
         if position is None:
-            # Legacy caches lack an explicit position. Their existing row order is the only safe
-            # information available; new scores always carry generation_index.
-            position = len(grouped[group_id])
-        grouped[group_id][position] = score if metric_name in score.score.value else None
+            unindexed[group_id].append(entry)
+        else:
+            attempts[position] = entry
+
+    # Reserve known positions first, then fill unused slots in legacy row order.
+    for group_id, entries in unindexed.items():
+        attempts = grouped[group_id]
+        position = 0
+        for entry in entries:
+            while position in attempts:
+                position += 1
+            attempts[position] = entry
+            position += 1
     return grouped
 
 

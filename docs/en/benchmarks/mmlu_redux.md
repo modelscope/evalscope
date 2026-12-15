@@ -25,6 +25,7 @@ MMLU-Redux is an improved version of the MMLU benchmark with corrected answers. 
 ## Evaluation Notes
 
 - Default evaluation uses the **test** split
+- Records whose `correct_answer` cannot be resolved into option labels are skipped; on the official 5,700 test records this drops 29 samples, so the evaluated denominator is 5,671
 - Primary metric: **Accuracy** (with inclusion flag for multi-answer questions)
 - Uses Chain-of-Thought (CoT) prompting
 - Zero-shot evaluation only (few-shot not supported)

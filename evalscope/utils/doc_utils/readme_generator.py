@@ -512,9 +512,25 @@ def generate_readme_from_dict(
     if statistics and statistics.get('subset_stats'):
         subsets = [s.get('name') for s in statistics.get('subset_stats', []) if s.get('name')]
 
+    description = meta.get('description') or '*No description available.*'
+    description, usage_heading, usage = description.partition('\n## Usage\n')
+    if usage_heading:
+        usage_section = f'## Usage\n{usage.rstrip()}\n'
+    else:
+        usage_section = _format_usage_section(
+            name,
+            subsets=subsets,
+            sandbox_config=meta.get('sandbox_config'),
+            extra_params=meta.get('extra_params'),
+            agent_config=meta.get('agent_config'),
+            requires_judge=meta.get('requires_judge', False),
+            eval_type=meta.get('eval_type'),
+            requires_local_dataset=meta.get('requires_local_dataset', False),
+        )
+
     return README_TEMPLATE.format(
         pretty_name=meta.get('pretty_name') or name,
-        description=meta.get('description') or '*No description available.*',
+        description=description,
         name=name,
         dataset_id_link=_format_dataset_link(meta.get('dataset_id', '')),
         paper_link=_format_link(meta.get('paper_url'), 'Paper'),
@@ -535,16 +551,7 @@ def generate_readme_from_dict(
         ),
         extra_params_section=_format_extra_params_section(meta.get('extra_params')),
         sandbox_config_section=_format_sandbox_config_section(meta.get('sandbox_config')),
-        usage_section=_format_usage_section(
-            name,
-            subsets=subsets,
-            sandbox_config=meta.get('sandbox_config'),
-            extra_params=meta.get('extra_params'),
-            agent_config=meta.get('agent_config'),
-            requires_judge=meta.get('requires_judge', False),
-            eval_type=meta.get('eval_type'),
-            requires_local_dataset=meta.get('requires_local_dataset', False),
-        ),
+        usage_section=usage_section,
     )
 
 

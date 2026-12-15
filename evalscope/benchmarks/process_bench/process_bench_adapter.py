@@ -27,14 +27,14 @@ CRITIQUE_TEMPLATE = """The following is a math problem and a solution (split int
 
 Your task is to review and critique the solution paragraph by paragraph. Once you identify an error in a paragraph, return the index of the paragraph where the earliest error occurs. Otherwise, return the index of -1 (which typically denotes "not found").
 
-Please put your final answer (i.e., the index) in \boxed{{}}.
+Please put your final answer (i.e., the index) in \\boxed{{}}.
 """
 
 
 @register_benchmark(
     BenchmarkMeta(
         name='process_bench',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='ProcessBench',
         tags=[Tags.MATH, Tags.REASONING],
         description="""
