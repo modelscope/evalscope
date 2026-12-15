@@ -2,6 +2,8 @@
 """SciCode-Verified follows the SciCode-Verified harness: official prompts, reference code for the skipped steps,
 official code extraction, and OR grading over two pinned environments. Offline: no dataset, model or sandbox."""
 import base64
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -183,6 +185,37 @@ def test_dataset_version_is_recorded_in_every_sample() -> None:
     assert sample.metadata['dataset_info']['revision'] == 'abc123'
     assert SciCodeVerifiedAdapter._hub_revision('/cache/datasets--x--y/snapshots/eea11a86/data/p.jsonl') == 'eea11a86'
     assert SciCodeVerifiedAdapter._hub_revision('/local/problems_test.jsonl') is None
+
+
+@pytest.mark.parametrize('with_readme', [False, True])
+def test_local_snapshot_loads_the_hashed_problem_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_readme: bool
+) -> None:
+    monkeypatch.setattr(adapter_module, 'DEFAULT_EVALSCOPE_CACHE_DIR', str(tmp_path / 'cache'))
+    snapshot = tmp_path / 'snapshot'
+    problems = snapshot / 'data' / 'problems_test.jsonl'
+    problems.parent.mkdir(parents=True)
+    problems.write_text(json.dumps(make_sample('5').metadata) + '\n', encoding='utf-8')
+    (snapshot / 'test_data_cleaned.h5').write_bytes(b'test targets')
+    if with_readme:
+        (snapshot / 'other.jsonl').write_text(json.dumps(make_sample('16').metadata) + '\n', encoding='utf-8')
+        (snapshot / 'README.md').write_text(
+            '---\nconfigs:\n- config_name: default\n  data_files:\n  - split: test\n    path: other.jsonl\n---\n',
+            encoding='utf-8',
+        )
+    config = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=['scicode_verified'],
+        dataset_args={'scicode_verified': {'local_path': str(snapshot)}},
+    )
+    adapter = get_benchmark('scicode_verified', config=config)
+
+    datasets, _ = adapter.load()
+
+    sample, = datasets['default']
+    assert sample.metadata['problem_id'] == '5'
+    assert sample.metadata['dataset_info']['problems_test_jsonl_md5'] == hashlib.md5(problems.read_bytes()).hexdigest()
 
 
 def test_problem_filter_and_hub() -> None:

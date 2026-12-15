@@ -11,14 +11,14 @@ from typing import Any, Dict, List, Optional
 from filelock import FileLock
 
 from evalscope.api.benchmark import BenchmarkMeta
-from evalscope.api.dataset import DatasetHub, Sample
+from evalscope.api.dataset import DataLoader, Dataset, DatasetHub, LocalDataLoader, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import DockerImageSpec
-from evalscope.constants import DEFAULT_EVALSCOPE_CACHE_DIR, Tags
+from evalscope.constants import DEFAULT_EVALSCOPE_CACHE_DIR, HubType, Tags
 from evalscope.utils.logger import get_logger
 
 from ..scicode.prompt_templates import INITIAL_PROMPT
@@ -36,6 +36,7 @@ SCICODE_EVAL_DATA = HERE.parent.parent / 'third_party' / 'scicode' / 'eval_data'
 SCICODE_DOCKER_DIR = HERE.parent / 'scicode' / 'docker'
 MODELSCOPE_DATASET_REVISION = '2412b3af319498b46f1a880b07affb6ca5c52d66'
 HF_DATASET_REVISION = '752eb6b786b0e0d0a3b44cdb7c066c559b952658'
+PROBLEMS_FILE = 'data/problems_test.jsonl'
 IMPORT_RE = re.compile(r'^\s*(import .*|from .*\s+import\s+.*)', flags=re.MULTILINE)
 ENV_LINE_RE = re.compile(r'^SCV_ENV (\S+) (PASS|FAIL) ([0-9.]+)s$', flags=re.MULTILINE)
 
@@ -196,13 +197,31 @@ class SciCodeVerifiedAdapter(SciCodeAdapter):
     def sample_filter(self, sample: Sample) -> bool:
         return not self.problem_ids or str(sample.metadata['problem_id']) in self.problem_ids
 
+    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
+        """Read the canonical question file when evaluating a local snapshot."""
+        if self.dataset_hub != HubType.LOCAL:
+            return super().load_subset(subset, data_loader)
+        if subset != self.default_subset or self.eval_split != 'test':
+            raise ValueError('SciCode-Verified local snapshots only provide the default test split.')
+        return LocalDataLoader(
+            data_id_or_path=str(Path(self.dataset_id) / PROBLEMS_FILE),
+            split=self.eval_split,
+            subset=subset,
+            sample_fields=self.record_to_sample,
+            filter_func=self.sample_filter,
+            limit=self.limit,
+            repeats=self.repeats,
+            shuffle=self.shuffle,
+            seed=self.seed,
+        ).load()
+
     def _prepare_grading_data(self, hub: DatasetHub) -> None:
         """Prepare the corrected targets and both grading environments."""
         source_path = hub.download_file('test_data_cleaned.h5')
         src = Path(source_path).resolve()
         h5_md5 = self._md5(src)
         self._prepare_sandbox_context(src, h5_md5)
-        jsonl_path = hub.download_file('data/problems_test.jsonl')
+        jsonl_path = hub.download_file(PROBLEMS_FILE)
         self.dataset_info = {
             'dataset_id': self.dataset_id,
             'revision': self.dataset_revision or self._hub_revision(source_path),
