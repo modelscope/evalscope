@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import logging
 import os
 import platform
 import threading
@@ -168,7 +169,19 @@ def run_perf_benchmark(args):
 
     # Initialize output directory
     output_path = get_output_path(args)
+    # configure_logging can reuse a file handler already owned by the caller.
+    existing = set(logger.handlers)
     configure_logging(args.debug, os.path.join(output_path, 'benchmark.log'))
+    run_handlers = [h for h in logger.handlers if isinstance(h, logging.FileHandler) and h not in existing]
+    try:
+        return _run_perf_benchmark(args, output_path)
+    finally:
+        for handler in run_handlers:
+            logger.removeHandler(handler)
+            handler.close()
+
+
+def _run_perf_benchmark(args: Arguments, output_path: str):
     args.warn_if_min_tokens_ignored()
     args.outputs_dir = output_path
 
