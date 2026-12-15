@@ -109,7 +109,7 @@ def main() -> None:
     args = parser.parse_args()
 
     def rows(path: str, schema: type) -> list:
-        with Path(path).open() as stream:
+        with Path(path).open(encoding='utf-8') as stream:
             return [schema.model_validate_json(line) for line in stream if line.strip()]
 
     result = evaluate_labels(rows(args.samples, SampleDiagnosis), rows(args.labels, DiagnosticLabel))

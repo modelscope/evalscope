@@ -56,6 +56,43 @@ def test_non_ascii_report_survives_diagnosis(make_run: Callable) -> None:
     assert load_diagnosis(str(root), 'm', 'demo')[0] == 'ready'
 
 
+def test_validation_cli_keeps_non_ascii_labels(make_run: Callable, monkeypatch, tmp_path: Path) -> None:
+    from evalscope.analysis import validation
+
+    root = make_run()
+    diagnose_run(str(root), config())
+    [samples] = root.rglob('samples.jsonl')
+    label = {
+        'key': {'subset': 'default', 'index': 0},
+        'failure_type': 'knowledge_error',
+        'attribution': 'model',
+        'annotator': '中文标签',
+    }
+    labels = tmp_path / 'labels.jsonl'
+    labels.write_bytes((json.dumps(label, ensure_ascii=False) + '\n').encode('utf-8'))
+    output = tmp_path / 'result.json'
+
+    # Simulate a non-UTF-8 platform default (cp1252 on Windows) for reads
+    # that do not name an encoding.
+    real_open = Path.open
+
+    def locale_open(self, mode='r', *args, **kwargs):
+        if 'b' not in mode and 'encoding' not in kwargs and len(args) < 2:
+            kwargs['encoding'] = 'cp1252'
+            kwargs['errors'] = 'replace'
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', locale_open)
+    monkeypatch.setattr(
+        'sys.argv',
+        ['validation', '--samples', str(samples), '--labels', str(labels), '--output', str(output)],
+    )
+
+    validation.main()
+
+    assert json.loads(output.read_text(encoding='utf-8'))['label_sources'] == ['中文标签']
+
+
 def test_nested_runs_are_not_silently_dropped(make_run: Callable) -> None:
     root = make_run('parent/a/b/c/d/run')
     reports = diagnose_run(str(root.parents[4]), config())
