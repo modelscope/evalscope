@@ -359,6 +359,14 @@ _CANONICAL_NAMES_BY_BASELINE = {
 METRIC_DEFINITIONS: Dict[str, MetricEntry] = {
     name: MetricEntry(baseline=baseline) for baseline, names in _CANONICAL_NAMES_BY_BASELINE.items() for name in names
 }
+# Multi-IF emits the same four instruction-following accuracies separately for each turn.
+METRIC_DEFINITIONS.update(
+    {
+        f'turn_{turn}_{name}': MetricEntry(baseline='quality.accuracy.ratio')
+        for turn in (1, 2, 3)
+        for name in ('prompt_level_strict', 'inst_level_strict', 'prompt_level_loose', 'inst_level_loose')
+    }
+)
 METRIC_DEFINITIONS.update(
     {
         'eq_bench_score': _EQ_BENCH_SCORE_ENTRY,
