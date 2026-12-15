@@ -15,7 +15,7 @@ from evalscope.constants import Tags
 @register_benchmark(
     BenchmarkMeta(
         name='general_fc',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='General-FunctionCalling',
         description="""
 ## Overview

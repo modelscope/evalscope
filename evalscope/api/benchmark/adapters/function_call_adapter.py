@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Tuple
 
 from evalscope.api.dataset import Sample
 from evalscope.api.model.model import Model, ModelOutput
-from evalscope.api.tool import ToolCall
+from evalscope.api.tool import ToolCall, ToolParams
 from evalscope.utils.logger import get_logger
 
 from .agent_adapter import AgentAdapter
@@ -75,10 +75,14 @@ class FunctionCallAdapter(AgentAdapter):
                 tool_name = tool_call.function.name
                 if tool_call.parse_error:
                     return False, f"Argument parsing failed for tool '{tool_name}': {tool_call.parse_error}"
-                schema = next(
-                    (t['function']['parameters'] for t in tools if t['function']['name'] == tool_name),
+                function = next(
+                    (t['function'] for t in tools if t['function']['name'] == tool_name),
                     None,
                 )
+                if function is None:
+                    return False, f"No schema found for tool '{tool_name}'"
+                # ToolInfo supplies the empty parameter schema when a function omits it.
+                schema = function['parameters'] if 'parameters' in function else ToolParams().model_dump()
                 if not schema:
                     return False, f"No schema found for tool '{tool_name}'"
 

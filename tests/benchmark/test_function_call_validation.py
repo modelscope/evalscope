@@ -108,6 +108,24 @@ def test_required_arguments_remain_enforced(
     assert schema_score(adapter, [score]) == expected
 
 
+@pytest.mark.parametrize('name', ['general_fc', 'k2_verifier'])
+@pytest.mark.parametrize(('arguments', 'expected'), [('{}', 1), ('{"query": "weather"}', 0)],
+                         ids=['no-arguments', 'unexpected-argument'])
+def test_tool_without_parameters_uses_the_default_empty_schema(
+    name: str, arguments: str, expected: int
+) -> None:
+    adapter = get_benchmark(name, TaskConfig(model='mock', datasets=[name]))
+    tools = [{'type': 'function', 'function': {'name': 'get_status', 'description': 'Get the current status.'}}]
+    state = make_state(adapter, [arguments], tools=tools, cached_output=True)
+
+    score = adapter.calculate_metrics(state)
+
+    assert score.score.value['successful_tool_call'] == expected
+    assert schema_score(adapter, [score]) == expected
+    if expected == 0:
+        assert 'Additional properties are not allowed' in score.score.metadata['error_reason']
+
+
 def test_normal_no_call_is_not_a_validation_error(adapter: FunctionCallAdapter) -> None:
     score = adapter.calculate_metrics(make_state(adapter, None, stop_reason='stop', expected_call=False))
     assert not (score.score.metadata or {}).get('error_reason')
@@ -151,7 +169,8 @@ def test_mixed_run_scores_and_reports_only_valid_calls(adapter: FunctionCallAdap
 
 
 def test_evaluation_version_changes_with_scoring(adapter: FunctionCallAdapter) -> None:
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    expected = {'general_fc': 'v1.2', 'k2_verifier': 'v1.2', 'minimax_verifier': 'v1.1'}
+    assert adapter.benchmark_meta.evaluation_version == expected[adapter.name]
 
 
 @pytest.mark.parametrize(('arguments', 'expected'), [

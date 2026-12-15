@@ -44,7 +44,7 @@ K2-Vendor-Verifier checks whether a third-party deployment of Kimi-K2 faithfully
 @register_benchmark(
     BenchmarkMeta(
         name='k2_verifier',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='K2-Vendor-Verifier',
         description=K2_VERIFIER_DESCRIPTION,
         tags=[Tags.FUNCTION_CALLING, Tags.AGENT],
