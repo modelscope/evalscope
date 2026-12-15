@@ -74,11 +74,14 @@ export interface WebApiContracts {
   diagnosis_response: DiagnosisResponse;
   diagnosis_run_request: DiagnosisRunRequest;
   eval_invoke_response: EvalInvokeResponse;
+  eval_options_response: EvalOptionsResponse;
+  eval_preview_response: EvalPreviewResponse;
   execution_summary: ExecutionSummary;
   judge_attempt: JudgeAttempt;
   judge_summary: JudgeSummary;
   list_active_tasks_response: ListActiveTasksResponse;
   list_perf_runs_response: ListPerfRunsResponse;
+  list_recent_tasks_response: ListRecentTasksResponse;
   list_reports_grouped_response: ListReportsGroupedResponse;
   list_reports_response: ListReportsResponse;
   load_report_response: LoadReportResponse;
@@ -129,6 +132,7 @@ export interface TaskConfigSummary {
   datasets?: string[] | null;
   eval_batch_size?: number | null;
   limit?: number | null;
+  limit_mode?: ("count" | "percent" | "all") | null;
   max_prompt_length?: number | null;
   max_tokens?: number | number[] | null;
   min_prompt_length?: number | null;
@@ -428,6 +432,34 @@ export interface EvalInvokeResponse {
   table?: string | null;
   task_id: string;
 }
+export interface EvalOptionsResponse {
+  dataset_environments: {
+    [k: string]: string[];
+  };
+  datasets: string[];
+  environments: {
+    [k: string]: string[];
+  };
+  group_fields: {
+    [k: string]: string[];
+  };
+}
+export interface EvalPreviewResponse {
+  datasets: string[];
+  environment: string | null;
+  eval_batch_size: number;
+  eval_type: string;
+  generation_config: {
+    [k: string]: string | number | boolean;
+  };
+  limit: number | null;
+  model: string;
+  model_id: string;
+  repeats: number;
+  settings: {
+    [k: string]: number | string | boolean | null;
+  };
+}
 /**
  * Run completeness kept separate from aggregation-specific metric counts.
  */
@@ -542,6 +574,9 @@ export interface PerfRunSummary {
   success_rate: number;
   timestamp: string;
   total_requests: number;
+}
+export interface ListRecentTasksResponse {
+  tasks: ActiveTaskInfo[];
 }
 export interface ListReportsGroupedResponse {
   filters: ReportFilters;

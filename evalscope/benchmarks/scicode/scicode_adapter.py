@@ -29,6 +29,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='scicode',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='SciCode',
         tags=[Tags.CODING],
         description="""

@@ -1,6 +1,9 @@
 import json
 import math
 import os
+from collections.abc import Iterator
+from datetime import datetime
+from heapq import nlargest
 from urllib.parse import quote, urlencode
 
 from flask import Blueprint, jsonify
@@ -8,7 +11,7 @@ from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 
 from evalscope.report.data_frames import scan_report_refs
-from evalscope.service.api_models import ActiveTaskInfo, ListActiveTasksResponse
+from evalscope.service.api_models import ActiveTaskInfo, ListActiveTasksResponse, ListRecentTasksResponse
 from evalscope.service.api_models.common import TaskConfigSummary
 from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import sanitize_endpoint
@@ -25,6 +28,7 @@ _PROGRESS_SUBPATH = {
     'eval': 'progress.json',
     'perf': os.path.join('perf', 'progress.json'),
 }
+_RECENT_TASK_LIMIT = 20
 
 
 def _read_progress_percent(task_id: str, kind: str) -> float | None:
@@ -147,3 +151,35 @@ def list_active() -> ResponseReturnValue:
     except Exception as e:
         logger.error(f'Failed to list active tasks: {e}')
         return jsonify({'error': str(e)}), 500
+
+
+@bp_tasks.route('/recent', methods=['GET'])
+def list_recent() -> ResponseReturnValue:
+    """Return the latest service launches with readable task manifests."""
+    active = {record['task_id']: record for record in list_active_tasks()}
+
+    def saved_tasks(entries: Iterator[os.DirEntry[str]]) -> Iterator[tuple[float, ActiveTaskInfo]]:
+        for entry in entries:
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+            manifest = read_task_manifest(entry.path)
+            if manifest is None or manifest.get('kind') not in _PROGRESS_SUBPATH:
+                continue
+            try:
+                info = _saved_task_info(entry.name, {**manifest, 'config': None})
+                started = datetime.fromisoformat(info.started_at).timestamp()
+            except (ValueError, OSError, OverflowError):
+                continue
+            yield started, info
+
+    try:
+        with os.scandir(OUTPUT_DIR) as entries:
+            recent = [
+                {**_with_progress(active[info.task_id]), 'config': None} if info.task_id in active else info
+                for _, info in nlargest(
+                    _RECENT_TASK_LIMIT, saved_tasks(entries), key=lambda item: (item[0], item[1].task_id)
+                )
+            ]
+    except FileNotFoundError:
+        recent = []
+    return json_response(ListRecentTasksResponse, {'tasks': recent})

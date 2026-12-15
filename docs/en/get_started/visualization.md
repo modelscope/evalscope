@@ -153,10 +153,18 @@ Open **Tasks** and choose **Evaluation** or **Performance**. The example below u
 
 #### Evaluation Task
 
-The evaluation task page provides a configuration form and task monitoring panel:
+Enter the connection details, then search for datasets or paste comma-separated names. **Start Evaluation** runs five samples per subset by default. Choose **Count**, **Percent (%)**, or **All samples** to change the scope. A count of 1 selects one sample. A percentage of 100 selects the full subset.
 
-- **Configuration Form**: Fill in the model, dataset, generation parameters, and other evaluation configurations, then submit the task.
-- **Task Monitoring**: Displays the task progress bar and running logs in real time. After the task is completed, you can directly view the evaluation report.
+- **More Parameters** groups the controls by purpose. JSON edits update the same fields. Apply or cancel edits before saving, previewing, or starting. Leave generation parameters unset to use the selected protocol's defaults.
+- **Preview settings** shows a redacted summary resolved by the service. Previewing is optional and makes no model calls or sandbox connections. Starting an evaluation always validates the configuration again.
+- **Execution environment** lists the choices shared by the selected benchmarks. For HumanEval, choose a sandbox or explicitly select the service host. Host execution runs generated code without sandbox isolation. MBPP requires a sandbox. For an unknown custom benchmark, check its execution requirements before starting.
+- DeepSWE and Claw-Eval manage their own Docker environments. Select Docker before starting either benchmark.
+- For Terminal-Bench, choose a Harbor environment for each version. Harbor uses its own server-side E2B connection settings.
+- For [remote E2B](../user_guides/sandbox.md), use the service defaults or enter the API URL and domain for a custom connection. Supply a temporary key when the destination differs from the service defaults.
+
+Starting a task opens its details, including progress, logs, and report links. Refresh to resume monitoring. Return to creation to reuse the draft or start a parallel run. The Tasks menu shows running tasks and the 20 most recent launches on this service, newest first. CLI results remain in the existing archives.
+
+**Storage change.** Recreate connections, drafts, and templates from version 1. Version 2 does not read or delete old browser data, which may still contain saved keys. New drafts and templates restore explicit environment choices, including the host. Re-enter temporary keys and custom JSON extensions after reload. Only model connection keys explicitly saved on this browser can be restored.
 
 #### Stress Test Task
 

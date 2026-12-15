@@ -20,6 +20,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='multiple_mbpp',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='MultiPL-E MBPP',
         tags=[Tags.CODING],
         description="""

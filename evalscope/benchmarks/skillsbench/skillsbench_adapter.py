@@ -136,6 +136,7 @@ task Docker image, runs the selected agent or oracle in that image, then execute
 @register_benchmark(
     BenchmarkMeta(
         name='skillsbench',
+        execution_environments=('docker',),
         pretty_name='SkillsBench',
         tags=[Tags.AGENT, Tags.MULTI_TURN],
         description=_DESCRIPTION,

@@ -7,13 +7,12 @@ export function useQueryParams() {
   const get = useCallback((key: string) => searchParams.get(key) ?? undefined, [searchParams])
 
   const set = useCallback(
-    (key: string, value: string | undefined) => {
+    (key: string | Record<string, string | undefined>, value?: string) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev)
-        if (value === undefined) {
-          next.delete(key)
-        } else {
-          next.set(key, value)
+        for (const [name, replacement] of Object.entries(typeof key === 'string' ? { [key]: value } : key)) {
+          if (replacement === undefined) next.delete(name)
+          else next.set(name, replacement)
         }
         return next
       })

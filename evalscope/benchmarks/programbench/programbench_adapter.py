@@ -77,6 +77,7 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
 @register_benchmark(
     BenchmarkMeta(
         name='programbench',
+        execution_environments=('e2b',),
         pretty_name='ProgramBench',
         dataset_id=MODELSCOPE_TEST_DATASET_ID,
         dataset_revision=MODELSCOPE_TEST_REVISION,

@@ -75,6 +75,7 @@ the answer is checked by running it against the problem's test cases.
 @register_benchmark(
     BenchmarkMeta(
         name='ds1000',
+        execution_environments=('docker', 'e2b', 'volcengine', 'host'),
         pretty_name='DS-1000',
         dataset_id='xlangai/DS-1000',
         hf_dataset_id='xlangai/DS-1000',
