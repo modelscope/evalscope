@@ -70,7 +70,7 @@ def test_opening_brace_inside_string_value_scores_as_solved():
     assert score.value['No answer'] == 0
 
 
-def test_evaluation_version_tracks_string_aware_extraction():
+def test_evaluation_version_tracks_grid_scoring():
     adapter = get_benchmark('zebralogicbench', TaskConfig(model='mock', datasets=['zebralogicbench']))
 
-    assert adapter.benchmark_meta.evaluation_version == 'v1.2'
+    assert adapter.benchmark_meta.evaluation_version == 'v1.3'

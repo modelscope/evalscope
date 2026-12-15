@@ -111,6 +111,7 @@ or archives should be actual files in `{SANDBOX_DELIVERABLE_DIR}`.
 @register_benchmark(
     BenchmarkMeta(
         name='gdpval',
+        execution_environments=('docker',),
         pretty_name='GDPval',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_GDPVAL_DESCRIPTION,

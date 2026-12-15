@@ -9,6 +9,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from evalscope.api.evaluator import ReviewResult
+from evalscope.benchmarks.arena_elo import fit_bradley_terry
 
 
 def process_review_item(review_result: ReviewResult) -> list:
@@ -167,14 +168,7 @@ def compute_mle_elo(df, scale=400, base=10, init_rating=1000, baseline_model='gp
     X[reverse_idx] = -X[reverse_idx]
     Y[reverse_idx] = 1.0 - Y[reverse_idx]
 
-    from sklearn.linear_model import LogisticRegression
-
-    lr = LogisticRegression(
-        fit_intercept=False, penalty=None, tol=1e-8
-    )  # May need to set a small value when not use GPT4 as judge model
-    lr.fit(X, Y)
-
-    elo_scores = scale * lr.coef_[0] + init_rating
+    elo_scores = scale * fit_bradley_terry(X, Y) + init_rating
 
     # set anchor 1000
     if baseline_model in models.index:

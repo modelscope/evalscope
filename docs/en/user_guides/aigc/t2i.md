@@ -1,6 +1,6 @@
 # Text-to-Image Evaluation
 
-The EvalScope framework supports the evaluation of various text-to-image models, including Stable Diffusion, Flux, and more. Users can evaluate these models using the EvalScope framework to obtain performance metrics across different tasks.
+Use text-to-image evaluation to measure prompt alignment, text rendering or human preference. Connect an image service, generate images locally, or [score existing images](#score-existing-t2i).
 
 ## Supported Evaluation Datasets
 
@@ -46,7 +46,7 @@ Choose metrics based on the evaluation question: use semantic-alignment metrics 
 Users can install the necessary dependencies using the following command:
 
 ```bash
-pip install evalscope[aigc] -U
+pip install -U 'evalscope[aigc,service]'
 ```
 
 ## Text Rendering Benchmarks
@@ -133,7 +133,7 @@ task_cfg = TaskConfig(
     api_url='http://localhost:8895/v1',
     api_key='EMPTY',
     datasets=['tifa160'],
-    limit=5,
+    limit=1,
     generation_config={
         'height': 1024,
         'width': 1024,
@@ -167,9 +167,7 @@ asynchronous submit-and-poll APIs, or image editing. Those protocols need separa
 
 ## Local Model Evaluation
 
-Users can configure text-to-image model evaluation tasks using the command below.
-
-Here is an example code demonstrating the evaluation of the modelscope's Stable Diffusion XL model on `tifa160` with default metrics:
+Run Stable Diffusion XL locally on one `tifa160` prompt. Use a GPU that supports half precision. The first run downloads both the generator and the default PickScore model.
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -183,15 +181,10 @@ task_cfg = TaskConfig(
         'pipeline_cls': 'DiffusionPipeline',
         'use_safetensors': True,
         'variant': 'fp16',
-        'torch_dtype': 'torch.float16',
+        'torch_dtype': 'float16',
     },
-    datasets=[
-        'tifa160',
-        'genai_bench',
-        'evalmuse',
-        'hpdv2',
-    ],
-    limit=5,
+    datasets=['tifa160'],
+    limit=1,
     generation_config={
         'height': 1024,
         'width': 1024,
@@ -221,53 +214,16 @@ Important parameters to note:
 
 ### Output Results
 
-Upon completion of the evaluation, EvalScope will output the evaluation results, including model ID, dataset, metric, subset, quantity, and score. Below is an example of the output result:
+Under `outputs/<timestamp>/predictions/`, check the image against its prompt. In `reports/`, inspect the TIFA-160 PickScore and scored sample count. One image only checks the workflow. To compare models, keep prompts, generation settings and the scoring model fixed and compare mean scores on the same samples.
 
-
-```text
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| Model                        | Dataset     | Metric                       | Subset           |   Num |   Score | Cat.0   |
-+==============================+=============+==============================+==================+=======+=========+=========+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:overall_score | EvalMuse         |     5 |  3.3148 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:activity      | EvalMuse         |     2 |  0.4592 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:attribute     | EvalMuse         |    11 |  0.8411 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:location      | EvalMuse         |     2 |  0.8763 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:object        | EvalMuse         |    14 |  0.705  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:material      | EvalMuse         |     4 |  0.7717 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:food          | EvalMuse         |     1 |  0.611  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:color         | EvalMuse         |     1 |  0.784  | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:human         | EvalMuse         |     2 |  0.2692 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | evalmuse    | FGA_BLIP2Score:spatial       | EvalMuse         |     1 |  0.1345 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | genai_bench | VQAScore                     | GenAI-Bench-1600 |     5 |  0.9169 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | genai_bench | VQAScore_basic               | GenAI-Bench-1600 |     5 |  0.9169 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | hpdv2       | HPSv2.1Score                 | HPDv2            |     5 |  0.3268 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | hpdv2       | HPSv2.1Score_Animation       | HPDv2            |     5 |  0.3268 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+
-| stable-diffusion-xl-base-1.0 | tifa160     | PickScore                    | TIFA-160         |     5 |  0.2261 | default |
-+------------------------------+-------------+------------------------------+------------------+-------+---------+---------+ 
-```
-
+(score-existing-t2i)=
 ## Custom Evaluation
 
-Users can configure custom prompts to evaluate tasks using the command below.
-
+If you already have images, skip generation and read the files directly. Scoring can still download model weights and use GPU memory. Start with one metric and consult the selection guide above before adding others.
 
 ### Custom Dataset Evaluation
 
-Provide a JSONL file in the following format:
+Save each prompt and its matching image path in `my_images.jsonl`. Replace `image_path` with an absolute path readable on this machine.
 
 ```json
 {"id": 1, "prompt": "A beautiful sunset over the mountains", "image_path": "/path/to/generated/image1.jpg"}
@@ -292,16 +248,7 @@ intentionally override the normalized range.
 
 #### Configure Evaluation Task
 
-The development process for current text-to-image models is becoming increasingly intricate. Some developers need to rely on visual workflow tools like ComfyUI for multi-module composition or utilize API interfaces to access cloud-based model services, such as Stable Diffusion WebUI or commercial API platforms. In these scenarios, EvalScope offers a "model-free" evaluation mode. This mode allows users to initiate the evaluation process by simply providing a list of prompt texts and the corresponding image storage paths, without the need to download model weights locally or perform inference computations.
-
-Users can configure custom prompts for evaluation tasks using the following command.
-
-```{note}
-- For custom evaluation tasks, you do not need to provide the `model` parameter, `model_id` is used to specify the model name. Simply configure the `image_path` of the corresponding model generation.
-- All metrics models are loaded upon task initialization, which may result in large memory usage. It is recommended to adjust the metrics or divide the calculations into multiple tasks as needed.
-```
-
-Run the following code:
+Use `model_id` to label the source of your images. This example computes only PickScore. With a reference image for each row, you can set `metric_list` to `['ssim', 'psnr']` and include the reference paths.
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -316,21 +263,8 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_t2i': {
-            'metric_list': [
-                'PickScore',
-                'CLIPScore',
-                'HPSv2Score',
-                'BLIPv2Score',
-                'ImageRewardScore',
-                'VQAScore',
-                'FGA_BLIP2Score',
-                'MPS',
-                # Full-reference metrics (require reference_image_path in JSONL):
-                # 'ssim',
-                # 'psnr',
-                # 'lpips',  # requires evalscope[aigc]
-                ],
-            'dataset_id': 'custom_eval/multimodal/t2i/example.jsonl',
+            'metric_list': ['PickScore'],
+            'dataset_id': 'my_images.jsonl',
         }
     }
 )
@@ -340,35 +274,11 @@ run_task(task_cfg=task_cfg)
 
 #### Output Results
 
-Output results are as follows:
-
-```text
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| Model       | Dataset     | Metric           | Subset   |   Num |   Score | Cat.0   |
-+=============+=============+==================+==========+=======+=========+=========+
-| dummy-model | general_t2i | PickScore        | example  |    10 |  0.2071 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | CLIPScore        | example  |    10 |  0.1996 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | HPSv2Score       | example  |    10 |  0.2626 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | HPSv2.1Score     | example  |    10 |  0.238  | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | BLIPv2Score      | example  |    10 |  0.2374 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | ImageRewardScore | example  |    10 | -0.238  | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | VQAScore         | example  |    10 |  0.6072 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | FGA_BLIP2Score   | example  |    10 |  2.6918 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+
-| dummy-model | general_t2i | MPS              | example  |    10 |  4.8749 | default |
-+-------------+-------------+------------------+----------+-------+---------+---------+ 
-```
+For the two example rows, check that the `general_t2i` report has two scored samples and verify the image paths in their reviews.
 
 ### Custom Benchmark Evaluation
 
-To use a custom model for benchmark evaluation, download the corresponding benchmark JSONL file from modelscope, e.g., `eval_muse_format.jsonl`, and replace the model-generated image paths with the corresponding `image_path`, as shown below:
+To evaluate your own images on EvalMuse, download `eval_muse_format.jsonl` from [ModelScope](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/files). Keep each `id`, `prompt` and `tags` and set `image_path` to the image generated for that prompt. Save the updated manifest in your working directory and check the first record against this example.
 
 ```json
 {"id":"EvalMuse_1","prompt":"cartoon die cut sticker of hotdog with white border on gray background","tags":["cartoon (attribute)","die cut sticker (object)","hotdog (food)","white (object)","border (object)","gray (color)","background (attribute)"], "image_path":"/path/to/generated/image1.jpg"}
@@ -390,9 +300,10 @@ task_cfg = TaskConfig(
     datasets=[
         'evalmuse',
     ],
+    limit=1,
     dataset_args={
         'evalmuse': {
-            'dataset_id': 'custom_eval/multimodal/t2i/example.jsonl',
+            'dataset_id': 'eval_muse_format.jsonl',
         }
     }
 )
@@ -400,16 +311,12 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
+Use `limit=1` to check the image and per-tag scores. Remove the limit once you confirm the run uses your manifest.
+
 ## Visualization
 
-The EvalScope framework supports visualization of evaluation results. Users can generate a visual report using the following command:
+[Start the dashboard](../../get_started/visualization.md), open the report in **Evaluations**, select the dataset, and go to **Samples**. Compare the prompt in the user message with the image in the assistant response. Scroll down to see the score.
 
-```bash
-evalscope service
-```
+In this simulated sample, check the image for each requested detail, including a red sail, a blue lake, mountains, and the sun.
 
-For usage documentation, please refer to the [visualization documentation](../../get_started/visualization.md).
-
-An example is shown below:
-
-![image](./images/example.jpg)
+![Checking the colors and objects in the sailboat illustration against the prompt](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/t2i-en.webp)

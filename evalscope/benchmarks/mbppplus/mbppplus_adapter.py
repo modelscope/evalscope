@@ -54,6 +54,7 @@ MBPP Plus is a fortified version of the MBPP benchmark, created to improve evalu
 @register_benchmark(
     BenchmarkMeta(
         name='mbpp_plus',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='MBPP-Plus',
         tags=[Tags.CODING],
         description=DESCRIPTION,

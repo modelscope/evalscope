@@ -141,6 +141,28 @@ class TestActiveTasksEndpoint(unittest.TestCase):
         self.assertIsNone(body['tasks'][0]['percent'])
         self.assertEqual(body['tasks'][0]['status'], 'running')
 
+    def test_recent_limits_to_twenty_service_runs_in_start_order(self) -> None:
+        os.makedirs(os.path.join(self.tmp, 'cli-result', 'reports'))
+        for index in reversed(range(22)):
+            task_id = f'eval_{index}'
+            write_task_manifest(task_id, {
+                'kind': 'eval',
+                'started_at': f'2026-12-11T10:{index:02d}:00',
+                'status': ('completed', 'stopped', 'error')[index % 3],
+                'endpoint': 'https://user:secret@example.test/v1',
+                'config': {'api_key': 'secret'},
+            })
+        write_task_manifest('broken', {'kind': 'eval', 'started_at': 'not a timestamp'})
+        register_process('eval_21', mock.Mock(), meta=ActiveTaskInfo(task_id='eval_21', kind='eval'))
+        response = self.client.get('/api/v1/tasks/recent')
+        self.assertEqual(response.status_code, 200)
+        tasks = response.get_json()['tasks']
+        self.assertEqual([task['task_id'] for task in tasks], [f'eval_{index}' for index in range(21, 1, -1)])
+        self.assertEqual([task['status'] for task in tasks[:4]], ['running', 'error', 'stopped', 'completed'])
+        self.assertIsNone(tasks[1].get('config'))
+        self.assertEqual(tasks[1]['endpoint'], 'example.test')
+        self.assertNotIn('secret', response.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()

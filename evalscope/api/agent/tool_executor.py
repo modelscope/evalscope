@@ -4,6 +4,12 @@ Tool handlers are registered under ``evalscope/agent/tools/`` via
 ``@register_agent_tool('name')`` and must expose an async
 ``run(call: ToolCall, env: AgentEnvironment | None) -> ToolObservation`` callable.
 
+A call whose arguments could not be parsed (``ToolCall.parse_error`` is set,
+for example JSON cut off by the output token limit) is never dispatched: its
+``arguments`` are an empty placeholder, not what the model wrote, so running
+it would call the handler with its defaults. The parse error is returned as a
+``parsing`` :class:`ToolCallError` instead.
+
 With ``validate_arguments=True`` the executor also checks every call against
 the ``ToolInfo`` schema the model was shown and refuses to dispatch a call
 that violates it, returning a ``parsing`` :class:`ToolCallError` the same way
@@ -60,12 +66,19 @@ class ToolExecutor:
         return strings; attachment-producing tools may return
         :class:`ToolExecutionOutput`.
 
+        A call whose arguments failed to parse is not dispatched; its parse
+        error is returned as a ``parsing`` :class:`ToolCallError`.
+
         When argument validation is enabled and the call violates the schema
         advertised for its tool, the handler is not invoked: the violation is
         returned as a ``parsing`` :class:`ToolCallError` so the model can
         correct the call on its next turn.
         """
         started = time.time()
+        if call.parse_error:
+            err = ToolCallError(type='parsing', message=call.parse_error)
+            return err.message, err, time.time() - started
+
         if self._validate_arguments:
             violation = self._schema_violation(call)
             if violation is not None:

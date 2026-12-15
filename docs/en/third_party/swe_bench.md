@@ -16,7 +16,7 @@ EvalScope's SWE-bench integration provides two evaluation modes:
 | Input | `problem_statement` + pre-retrieved code context | `problem_statement` only |
 | Context source | Pre-injected via `inference_dataset_id` (oracle / BM25) | Model autonomously explores `/testbed` via `bash` |
 | Model interaction | Single request, patch produced directly | Multi-turn agent loop (default cap 250 steps) |
-| Tool use | None | `bash` tool, supports `toolcall` / `backticks` protocols |
+| Tool use | None | `bash` tool, supports `swe_bench_toolcall` / `swe_bench_backticks` protocols |
 | Submission mechanism | Model's diff output is the submission | Model prints sentinel `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`, system collects `git diff` |
 | Docker stage | Evaluation stage only (running tests) | Both inference and evaluation stages |
 | Datasets | `swe_bench_verified` / `swe_bench_verified_mini` / `swe_bench_lite` | `swe_bench_verified_agentic` / `swe_bench_verified_mini_agentic` / `swe_bench_lite_agentic` / `swe_bench_multilingual_agentic` |
@@ -67,8 +67,7 @@ SWE-bench uses Docker to ensure evaluation reproducibility.
 3. Install the Python dependencies:
 
 ```bash
-pip install evalscope
-pip install swebench==4.1.0
+pip install 'evalscope[swe_bench]'
 ```
 
 **Tip**: A properly configured Docker is a prerequisite for running SWE-bench evaluations. Make sure the Docker service is running after installation.
@@ -84,103 +83,84 @@ On the first run of a swe_bench task, the system needs to build/download the req
 
 ## Oracle Single-turn Evaluation
 
-Below is an example of evaluating `swe_bench_verified` with the `qwen-plus` model:
+Set `DASHSCOPE_API_KEY`. Try one Verified Mini issue to check patch generation and test execution. When changing datasets, update the names in both `datasets` and `dataset_args`.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # Use API model service
-    datasets=['swe_bench_verified'],  # Can also be 'swe_bench_verified_mini' or 'swe_bench_lite'
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['swe_bench_verified_mini'],
     dataset_args={
-        'swe_bench_verified': {
+        'swe_bench_verified_mini': {
             'extra_params': {
-                'build_docker_images': True,                              # Build Docker images required for evaluation. Recommended for first run.
-                'pull_remote_images_if_available': True,                  # Prefer pulling pre-built remote images when available. Recommended.
-                'inference_dataset_id': 'princeton-nlp/SWE-bench_oracle'  # Inference dataset: BM25_13K / 27K / 40K / oracle
-            }
-        }
+                'build_docker_images': True,
+                'pull_remote_images_if_available': True,
+                'inference_dataset_id': 'princeton-nlp/SWE-bench_oracle',
+            },
+        },
     },
-    eval_batch_size=5,  # Inference batch size / number of parallel evaluation workers (Docker containers)
-    limit=5,            # Limit samples for quick testing; remove for formal evaluation
-    generation_config={
-        'temperature': 0.1,
-    }
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
 
-Intermediate evaluation artifacts are saved under `outputs/xxxxx/swebench_log`, including `patch.diff` and other files. Example final result:
-
-```text
-+-----------+--------------------+----------+----------+-------+---------+---------+
-| Model     | Dataset            | Metric   | Subset   |   Num |   Score | Cat.0   |
-+===========+====================+==========+==========+=======+=========+=========+
-| qwen-plus | swe_bench_verified | Accuracy ↑ | default  |     5 |     20% | default |
-+-----------+--------------------+----------+----------+-------+---------+---------+
-```
+Inspect `outputs/<timestamp>/swebench_log/<instance_id>/patch.diff` and the test logs in the same directory. Accuracy in `reports/` is the fraction of resolved issues. A score of 1 on this run means the patch passed the required tests.
 
 ## Agentic Multi-turn Evaluation
 
-In agentic mode, the model receives only the raw `problem_statement` (no oracle context) and drives a multi-turn agent loop inside a per-instance SWE-bench Docker container: it uses `bash` to explore `/testbed`, edit source files, and finally submits a `git diff` by printing the sentinel `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+The model starts with the issue description and explores and edits the repository inside the container. EvalScope then tests the submitted patch in a clean environment.
 
 ### Action Protocol
 
-The `action_protocol` parameter controls how the model interacts with bash:
+Choose how the model interacts with the terminal through `NativeAgentConfig`.
 
 | Protocol | Description | Best for |
 |----------|-------------|----------|
-| `toolcall` (default) | OpenAI function-calling with a single `bash` tool, supports parallel tool calls | Models with function-calling support |
-| `backticks` | Model wraps commands in `` ```mswea_bash_command ... ``` `` fenced blocks, one command per turn | Models without function-calling |
+| `swe_bench_toolcall` (default) | OpenAI function-calling with a single `bash` tool, supports parallel tool calls | Models with function-calling support |
+| `swe_bench_backticks` | Model wraps commands in `` ```mswea_bash_command ... ``` `` fenced blocks, one command per turn | Models without function-calling |
 
 ### Run Example
 
-The example below mirrors `test_swe_bench_verified_mini_agentic` in [tests/benchmark/test_agent.py](https://github.com/modelscope/evalscope/blob/main/tests/benchmark/test_agent.py):
+This example uses the same API key and defaults to tool calling. For a text-only model, add `strategy='swe_bench_backticks'` inside `NativeAgentConfig`. One issue can require hundreds of model calls, so check the cost of one run before scaling up.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
+from evalscope.api.agent import NativeAgentConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['swe_bench_verified_mini_agentic'],  # Can also be 'swe_bench_verified_agentic', 'swe_bench_lite_agentic', or 'swe_bench_multilingual_agentic'
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['swe_bench_verified_mini_agentic'],
+    agent_config=NativeAgentConfig(max_steps=250, command_timeout=60),
     dataset_args={
         'swe_bench_verified_mini_agentic': {
             'extra_params': {
-                'action_protocol': 'toolcall',           # Action protocol: 'toolcall' or 'backticks'
-                'max_steps': 250,                        # Maximum agent loop steps
-                'command_timeout': 60.0,                 # Per-bash-command timeout (seconds)
-                'build_docker_images': True,             # Prepare images required for evaluation; recommended for first run
-                'pull_remote_images_if_available': True, # Prefer pulling pre-built remote images
-                # 'force_arch': 'arm64',                 # Optional for non-Multilingual SWE-bench datasets; Multilingual is fixed to x86_64
-            }
-        }
+                'build_docker_images': True,
+                'pull_remote_images_if_available': True,
+            },
+        },
     },
-    eval_batch_size=5,  # Number of parallel containers
-    limit=3,            # Limit samples for quick testing; remove for formal evaluation
-    generation_config={
-        'temperature': 0.7,
-        'parallel_tool_calls': True,
-        'stream': True,
-    }
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
+
+Scoring and log paths match the single-turn mode. If the patch is empty, inspect the conversation in `predictions/` to check whether the model submitted its changes using the selected protocol.
 
 ### Parameters
 
+In `agent_config`, use `max_steps` for the step budget per issue and `command_timeout` for the default timeout per command in seconds. The following options go under `extra_params` in `dataset_args`.
+
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `action_protocol` | str | `toolcall` | Bash interaction protocol: `toolcall` or `backticks` |
-| `max_steps` | int | `250` | Maximum agent loop steps per sample |
-| `command_timeout` | float | `60.0` | Per-bash-command timeout in seconds |
 | `build_docker_images` | bool | `True` | Whether to prepare Docker images (build or pull) |
 | `pull_remote_images_if_available` | bool | `True` | Prefer pulling pre-built remote images when available |
 | `force_arch` | str | `''` | Force the image architecture: `''` / `arm64` / `x86_64`. Empty means auto-detect. For `swe_bench_multilingual_agentic`, EvalScope always uses `x86_64`. |

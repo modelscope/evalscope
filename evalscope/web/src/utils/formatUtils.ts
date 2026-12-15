@@ -26,3 +26,8 @@ export function formatTimestamp(
   if (!ts) return ''
   return ts.replace('T', ' ').slice(0, precision === 'seconds' ? 19 : 16)
 }
+
+/** Keep the random suffix visible when task IDs share a timestamp prefix. */
+export function formatTaskId(id: string): string {
+  return `#${id.slice(-6)}`
+}

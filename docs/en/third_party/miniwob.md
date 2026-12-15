@@ -16,23 +16,25 @@ also downloads and caches the MiniWoB task pages. Docker is not required.
 
 ## Quick start
 
+Use a model that accepts images and supports function calling. Set `DASHSCOPE_API_KEY` for the DashScope service used below. The first run tries 10 tasks once each.
+
 ```bash
 evalscope eval \
   --model qwen3-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
   --datasets miniwob \
   --limit 10 \
   --eval-batch-size 4
 ```
 
-The observation contains an accessibility tree and a screenshot. Use a model that accepts images and supports
-function calling.
-
-The default dataset has one deterministic episode for each of the 125 tasks. Use `--repeats 5` for the full five-seed
-schedule:
+Check `error_rate` for execution problems before interpreting `success_rate`. The full five-seed evaluation runs each of the 125 tasks five times, for 625 episodes. Check your API budget before running the next command.
 
 ```bash
 evalscope eval \
   --model qwen3-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
   --datasets miniwob \
   --repeats 5 \
   --eval-batch-size 4

@@ -77,7 +77,10 @@ def _make_handler(server: MCPServer, tool_name: str):
 
     async def _handler(call: ToolCall, env: Optional[Any]) -> str:
         del env  # MCP tools never see the local sandbox environment
-        return await server.call_tool(tool_name, call.function.arguments)
+        body, is_error = await server._call_tool(tool_name, call.function.arguments)
+        if is_error:
+            raise RuntimeError(f'[error] {body}')
+        return body
 
     return _handler
 
@@ -91,13 +94,15 @@ async def mcp_tools(server: MCPServer) -> Tuple[Dict[str, Any], List[ToolInfo]]:
     """
     raw_tools = await server.list_tools()
     handlers: Dict[str, Any] = {}
-    infos: List[ToolInfo] = []
+    infos: Dict[str, ToolInfo] = {}
     for t in raw_tools:
         if not _tool_matches_filter(t.name, server.config.tools):
             continue
+        if t.name in handlers:
+            logger.warning(f'MCPServer[{server.name}]: duplicate tool {t.name!r} in tools/list; last-write-wins')
         handlers[t.name] = _make_handler(server, t.name)
-        infos.append(_to_tool_info(t))
-    return handlers, infos
+        infos[t.name] = _to_tool_info(t)
+    return handlers, list(infos.values())
 
 
 async def resolve_mcp_tools(
@@ -119,7 +124,7 @@ async def resolve_mcp_tools(
     (HTTP / SSE) instead of an on-demand stdio subprocess.
     """
     merged_handlers: Dict[str, Any] = {}
-    merged_tool_infos: List[ToolInfo] = []
+    merged_tool_infos: Dict[str, ToolInfo] = {}
 
     for cfg in mcp_configs:
         server = MCPServer(cfg)
@@ -132,9 +137,10 @@ async def resolve_mcp_tools(
                     f'MCPServer[{server.name}]: tool {tool_name!r} shadows existing handler; last-write-wins'
                 )
             merged_handlers[tool_name] = handler
-        merged_tool_infos.extend(infos)
+        for info in infos:
+            merged_tool_infos[info.name] = info
 
-    return merged_handlers, merged_tool_infos
+    return merged_handlers, list(merged_tool_infos.values())
 
 
 __all__ = ['mcp_tools', 'resolve_mcp_tools']

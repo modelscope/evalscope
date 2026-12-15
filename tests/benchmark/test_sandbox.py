@@ -1,9 +1,16 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from dotenv import dotenv_values
 
 env = dotenv_values('.env')
 
+from evalscope.config import TaskConfig
 from evalscope.constants import EvalType, JudgeStrategy, OutputType
+from evalscope.run import run_task
+from evalscope.utils.io_utils import jsonl_to_list
 from evalscope.utils.logger import get_logger
 from tests.common import TestBenchmark
 
@@ -97,6 +104,35 @@ class TestCodeBenchmark(TestBenchmark):
         }
 
         self._run_dataset_test('scicode', dataset_args, repeats=2, limit=3, stream=True, rerun_review=True)
+
+    def test_scicode_verified(self) -> None:
+        """Test SciCode-Verified (problem 62: its first step is the inserted reference code)."""
+        api_key = os.getenv('DASHSCOPE_API_KEY') or env.get('DASHSCOPE_API_KEY')
+        if not api_key:
+            self.skipTest('SciCode-Verified live smoke requires DASHSCOPE_API_KEY.')
+        model = 'qwen3.8-flash'
+        with TemporaryDirectory() as work_dir:
+            config = TaskConfig(
+                datasets=['scicode_verified'],
+                dataset_args={'scicode_verified': {'extra_params': {'problem_ids': ['62']}}},
+                model=model,
+                api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+                api_key=api_key,
+                eval_type=EvalType.OPENAI_API,
+                generation_config={'max_tokens': 4096, 'temperature': 0, 'extra_body': {'enable_thinking': False}},
+                sandbox={'enabled': True, 'engine': 'docker', 'pool_size': 1, 'default_config': {'network_enabled': False}},
+                work_dir=work_dir,
+                no_timestamp=True,
+            )
+            run_task(config)
+
+            prediction, = jsonl_to_list(str(Path(work_dir) / 'predictions' / model / 'scicode_verified_default.jsonl'))
+            review, = jsonl_to_list(str(Path(work_dir) / 'reviews' / model / 'scicode_verified_default.jsonl'))
+            self.assertEqual(prediction['metadata']['problem_id'], '62')
+            self.assertEqual(prediction['model_output']['choices'][0]['stop_reason'], 'stop')
+            step_scores = review['sample_score']['score']['metadata']
+            self.assertEqual(set(step_scores), {f'62.{step}' for step in range(2, 7)})
+            self.assertTrue(all(step['per_env'] for step in step_scores.values()))
 
     def test_mbpp(self):
         """Test MBPP dataset."""

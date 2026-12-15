@@ -2,16 +2,7 @@
 
 ## Introduction
 
-τ-bench (TAU Bench) is a specialized benchmark framework designed to evaluate the tool utilization capabilities of large language models in **dynamic dialogue agent scenarios**. This benchmark simulates dynamic conversations between a user (simulated by a language model) and a language agent, where the agent is equipped with domain-specific API tools and strategic guidance.
-
-- **Project URL**: [https://github.com/sierra-research/tau-bench](https://github.com/sierra-research/tau-bench)
-
-Key features of this benchmark include:
-
-- **Dynamic Interaction**: Simulates multi-turn dialogues between real users and AI agents.
-- **Tool Integration**: Agents must effectively utilize provided API tools.
-- **Strategy Compliance**: Agents must adhere to specific business strategies and guidelines.
-- **Domain Expertise**: Covers real-world business scenarios such as airline customer service and retail customer service.
+[τ-bench](https://github.com/sierra-research/tau-bench) tests whether an agent can complete a customer service request while following business rules. For example, to change a flight, the agent may need to clarify the request, look up flights and update the reservation. A second model plays the customer and responds to the agent over multiple turns.
 
 Supported evaluation domains:
 - `airline`: Airline customer service scenarios
@@ -28,9 +19,11 @@ pip install git+https://github.com/sierra-research/tau-bench  # Install tau-benc
 
 ## Usage
 
-Run the following code to start the evaluation. The example below uses the qwen-plus model for evaluation.
+The agent needs an OpenAI-compatible API. To evaluate a local model, serve it first with a tool such as vLLM.
 
-**⚠️ Note: Only API model service evaluation is supported. For local model evaluation, it is recommended to use frameworks like vLLM to pre-launch the service. The official default user model is gpt-4o, and to achieve leaderboard results, please use this model for evaluation.**
+Set the `DASHSCOPE_API_KEY` environment variable. This example uses `qwen-plus` for both the agent under test (`model`) and the simulated user (`extra_params.user_model`). Each task can span multiple turns, and both roles may incur API charges.
+
+`limit=5` applies to each domain separately. With 2 domains selected, the example evaluates up to 10 tasks. To try a single task, set `subset_list` to `['airline']` and `limit=1`.
 
 ```python
 import os
@@ -39,7 +32,7 @@ from evalscope import TaskConfig, run_task
 task_cfg = TaskConfig(
     model='qwen-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',  # Use API model service
     datasets=['tau_bench'],
     dataset_args={
@@ -47,18 +40,20 @@ task_cfg = TaskConfig(
             'subset_list': ['airline', 'retail'],  # Select evaluation domains
             'extra_params': {
                 'user_model': 'qwen-plus',  # User simulation model
-                'api_key': os.getenv('DASHSCOPE_API_KEY'),
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                 'generation_config': {
                     'temperature': 0.7,
+                    'max_tokens': 1024
                 }
             }
         }
     },
     eval_batch_size=5,
-    limit=5,  # Limit the number of evaluations for quick testing; remove for full evaluation
+    limit=5,
     generation_config={
         'temperature': 0.6,
+        'max_tokens': 4096,
     },
 )
 
@@ -75,7 +70,7 @@ The evaluation process of τ-bench includes the following key steps:
 2. **User Simulation**: The user simulator generates natural user requests based on predefined scenarios.
 3. **Agent Response**: The tested agent model generates responses based on tools and strategies.
 4. **Multi-turn Interaction**: The user and agent engage in multi-turn dialogues until the task is completed or fails.
-5. **Result Evaluation**: Scoring is based on task completion and strategy adherence.
+5. **Result Evaluation**: The task environment returns a reward for the outcome.
 
 ### Evaluation Dimensions
 
@@ -98,20 +93,16 @@ The evaluation process of τ-bench includes the following key steps:
 
 ### Output Example
 
-```text
-+-----------+-----------+----------------+---------+-----+-------+
-| Model     | Dataset   | Metric         | Subset  | Num | Score |
-+===========+===========+================+=========+=====+=======+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | airline | 10  | 50%   |
-+-----------+-----------+----------------+---------+-----+-------+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | retail  | 10  | 60%   |
-+-----------+-----------+----------------+---------+-----+-------+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | OVERALL | 20  | 55%   |
-+-----------+-----------+----------------+---------+-----+-------+
-```
+Suppose every task runs once and receives a score. The success counts below are illustrative.
+
+| Subset | Scored tasks (Num) | Successful tasks | Pass^1 |
+| --- | ---: | ---: | ---: |
+| airline | 5 | 2 | 40% |
+| retail | 5 | 3 | 60% |
+| OVERALL | 10 | 5 | 50% |
 
 ### Performance Analysis Metrics
 
-**Pass^1**: The proportion of tasks successfully completed on the first attempt
-- Measures the model's ability to resolve user issues in a single dialogue.
-- Considers task completion, strategy adherence, and dialogue quality comprehensively.
+**Pass^1** estimates the probability of completing a task in one attempt. An attempt can span multiple turns. With one attempt per task, Pass^1 is the fraction of scored tasks that succeeded.
+
+With `repeats=3`, EvalScope calculates the success rate for each task and averages those rates across tasks. For example, if the first attempt fails and the next two succeed, that task contributes 2/3 to Pass^1.

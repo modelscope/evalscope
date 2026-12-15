@@ -194,6 +194,20 @@ def test_load_dataset_uses_local_scenarios(tmp_path: Path, use_direct_file: bool
         assert datasets[subset][0].metadata['scenario_id'] == 'local-scenario'
 
 
+@pytest.mark.usefixtures('hub_file')
+def test_dataset_id_loads_local_200_scenario_file(tmp_path: Path, scenarios: list[dict]) -> None:
+    scenario_ids = [f'expanded-{i}' for i in range(200)]
+    path = tmp_path / 'local_200_scenarios.jsonl'
+    with path.open('w', encoding='utf-8') as f:
+        for scenario_id in scenario_ids:
+            f.write(json.dumps({**scenarios[0], 'id': scenario_id}) + '\n')
+
+    datasets = _adapter(dataset_args={'tracecue_bench': {'dataset_id': str(path)}}).load_dataset()
+    assert len(datasets) == 5
+    for subset in tb.ALL_CONDITIONS:
+        assert [sample.metadata['scenario_id'] for sample in datasets[subset]] == scenario_ids
+
+
 def test_missing_local_dataset_raises_file_not_found(tmp_path: Path) -> None:
     missing = tmp_path / 'missing-scenarios'
     adapter = _adapter(dataset_args={'tracecue_bench': {'local_path': str(missing)}})

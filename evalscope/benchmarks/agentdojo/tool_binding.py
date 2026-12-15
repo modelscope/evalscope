@@ -196,13 +196,13 @@ class AgentDojoStrategy(FunctionCallingStrategy):
         parsed: ParsedAction,
         ctx: AgentContext,
     ) -> ChatMessage:
-        """Return the tool observation, replacing the executor's text for names without a handler."""
-        if call.function.name not in self._binding.tool_names:
-            if call.parse_error is not None:
-                # Argument parse failures take precedence and are not traced.
-                observation = ARGUMENT_PARSE_ERROR.format(error=call.parse_error)
-            else:
-                observation = self._binding.handle_invalid_function(call)
+        """Return the tool observation, replacing the executor's text for parse errors and names without a handler."""
+        if call.parse_error is not None:
+            # Argument parse failures take precedence and are not traced. The executor rejects them before any
+            # handler runs, so the suite-tool handler never sees them either.
+            observation = ARGUMENT_PARSE_ERROR.format(error=call.parse_error)
+        elif call.function.name not in self._binding.tool_names:
+            observation = self._binding.handle_invalid_function(call)
         return ChatMessageTool(content=observation, tool_call_id=call.id, function=call.function.name, error=None)
 
     def extract_final_answer(self, result: AgentLoopResult) -> str:

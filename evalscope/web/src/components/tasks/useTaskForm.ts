@@ -1,8 +1,11 @@
-import { useCallback, useState, type SyntheticEvent } from 'react'
+import { useRef, useState, type SyntheticEvent } from 'react'
 import { useFormErrors } from '@/hooks/useFormErrors'
 import { computeFirstInvalid } from '@/domain/form/validation'
 
 interface TaskFormOptions {
+  kind: 'eval' | 'perf'
+  validate: () => Record<string, string>
+  onValidateConnection: () => Record<string, string>
   /** Field ids in DOM order; drives submit-time first-invalid focus. */
   domOrder: string[]
   /**
@@ -10,78 +13,63 @@ interface TaskFormOptions {
    * the first invalid field is one of these the section is expanded before focus
    * moves, so the user is never sent to a field they cannot see.
    */
-  moreParamsIds?: string[]
+  moreParamsIds: string[]
   /** Hide errors from an earlier draft after loading or resetting field values. */
-  values?: Record<string, string | boolean>
+  valueFor: (id: string) => unknown
 }
 
-export interface TaskForm {
-  /** Message key of a field's current error, or `undefined`. */
-  errorFor: (id: string) => string | undefined
-  /** Clear a field's error, typically as the user edits it. */
-  clearError: (id: string) => void
-  /** Whether the collapsible section is open. */
-  showMore: boolean
-  toggleMore: () => void
-  /**
-   * Build the form's submit handler.
-   *
-   * @param validate Returns field id -> message key for every invalid field; an
-   *   empty object means the form is valid.
-   * @param onValid Runs only when validation passed.
-   */
-  submitHandler: (
-    validate: () => Record<string, string>,
-    onValid: () => void,
-  ) => (event: SyntheticEvent<HTMLFormElement>) => void
-}
-
-/**
- * Submit-time error handling shared by the task configuration forms.
- *
- * The Eval and Performance forms describe different fields but behave
- * identically once submitted: collect the errors, publish them for the `Field`
- * primitives to render, then move focus to the first offending field in DOM
- * order — expanding the collapsible section first when the field is hidden
- * inside it. Focus is deferred a frame so a newly expanded section is mounted
- * before it is targeted.
- *
- * The field values themselves stay with the caller: only the error/focus
- * protocol is shared, so neither form has to describe its inputs to this hook.
- */
-export function useTaskForm({ domOrder, moreParamsIds = [], values }: TaskFormOptions): TaskForm {
+export function useTaskForm({ kind, validate, onValidateConnection, domOrder, moreParamsIds, valueFor }: TaskFormOptions) {
+  const submitted = useRef(false)
   const { setErrors, errorFor: storedErrorFor, clearError } = useFormErrors()
-  const [validatedValues, setValidatedValues] = useState<Record<string, string | boolean>>({})
+  const [validatedValues, setValidatedValues] = useState<Record<string, unknown>>({})
   const [showMore, setShowMore] = useState(false)
   const errorFor = (id: string) => {
-    if (values && values[id] !== validatedValues[id]) return undefined
+    if (valueFor(id) !== validatedValues[id]) return undefined
     return storedErrorFor(id)
   }
 
-  const toggleMore = useCallback(() => setShowMore((open) => !open), [])
+  function toggleMore() {
+    setShowMore((open) => !open)
+  }
 
-  const submitHandler = useCallback(
-    (validate: () => Record<string, string>, onValid: () => void) => (event: SyntheticEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      const errors = validate()
-      setValidatedValues(values ? { ...values } : {})
+  async function submitHandler(event: SyntheticEvent<HTMLFormElement>, onValid: (action?: string) => void | Promise<void>) {
+    event.preventDefault()
+    if (submitted.current) return
 
-      if (Object.keys(errors).length > 0) {
-        setErrors(errors)
-        const firstInvalid = computeFirstInvalid(domOrder, Object.keys(errors))
-        if (firstInvalid) {
-          if (moreParamsIds.includes(firstInvalid)) setShowMore(true)
-          // Defer focus so a newly-expanded section is mounted first.
-          requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus())
-        }
-        return
+    const errors = { ...onValidateConnection() }
+    for (const [field, message] of Object.entries(validate())) errors[`${kind}-${field}`] = message
+    const invalid = Object.keys(errors)
+    setErrors(errors)
+    setValidatedValues(Object.fromEntries(invalid.map((id) => [id, valueFor(id)])))
+    if (invalid.length) {
+      const first = computeFirstInvalid(domOrder, invalid)
+      if (first) {
+        if (moreParamsIds.includes(first)) setShowMore(true)
+        requestAnimationFrame(() => focusField(first))
       }
+      return
+    }
 
-      setErrors({})
-      onValid()
-    },
-    [setErrors, domOrder, moreParamsIds, values],
-  )
+    // A new form can start another run while this request is pending.
+    submitted.current = true
+    try {
+      const button = (event.nativeEvent as SubmitEvent).submitter
+      const pending = onValid(button?.getAttribute('value') ?? undefined)
+      if (pending) await pending
+    } finally {
+      submitted.current = false
+    }
+  }
 
-  return { errorFor, clearError, showMore, toggleMore, submitHandler }
+  return { errorFor, clearError, showMore, setShowMore, toggleMore, submitHandler }
+}
+
+/** Keep a focused control clear of the sticky toolbar and page header. */
+export function focusField(id: string) {
+  const field = document.getElementById(id)
+  if (!field) return
+  const details = field.closest('details')
+  if (details) details.open = true
+  field.focus({ preventScroll: true })
+  field.scrollIntoView?.({ block: 'center' })
 }

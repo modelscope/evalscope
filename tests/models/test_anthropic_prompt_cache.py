@@ -293,7 +293,10 @@ def _patch_stream_event_types(monkeypatch, anthropic_utils):
     monkeypatch.setattr(anthropic_types, 'Usage', _FakeUsage)
 
 
-def test_collect_stream_response_preserves_cache_usage(monkeypatch):
+@pytest.mark.parametrize('final_input, expected', [(None, 10), (10682, 10682), (0, 0)])
+def test_collect_stream_response_preserves_cache_usage(
+    monkeypatch: pytest.MonkeyPatch, final_input: int | None, expected: int,
+) -> None:
     anthropic = _anthropic_utils()
     _patch_stream_event_types(monkeypatch, anthropic)
 
@@ -310,10 +313,10 @@ def test_collect_stream_response_preserves_cache_usage(monkeypatch):
                 ),
             )
         ),
-        _FakeMessageDeltaEvent(_FakeUsage(output_tokens=2)),
+        _FakeMessageDeltaEvent(_FakeUsage(input_tokens=final_input, output_tokens=2)),
     ])
 
-    assert message.usage.input_tokens == 10
+    assert message.usage.input_tokens == expected
     assert message.usage.output_tokens == 2
     assert message.usage.cache_creation_input_tokens == 3
     assert message.usage.cache_read_input_tokens == 4
@@ -324,7 +327,10 @@ async def _fake_async_events(events):
         yield event
 
 
-def test_async_collect_stream_response_preserves_cache_usage(monkeypatch):
+@pytest.mark.parametrize('final_input, expected', [(None, 10), (10682, 10682), (0, 0)])
+def test_async_collect_stream_response_preserves_cache_usage(
+    monkeypatch: pytest.MonkeyPatch, final_input: int | None, expected: int,
+) -> None:
     anthropic = _anthropic_utils()
     _patch_stream_event_types(monkeypatch, anthropic)
 
@@ -343,12 +349,12 @@ def test_async_collect_stream_response_preserves_cache_usage(monkeypatch):
                         ),
                     )
                 ),
-                _FakeMessageDeltaEvent(_FakeUsage(output_tokens=2)),
+                _FakeMessageDeltaEvent(_FakeUsage(input_tokens=final_input, output_tokens=2)),
             ])
         )
     )
 
-    assert message.usage.input_tokens == 10
+    assert message.usage.input_tokens == expected
     assert message.usage.output_tokens == 2
     assert message.usage.cache_creation_input_tokens == 3
     assert message.usage.cache_read_input_tokens == 4

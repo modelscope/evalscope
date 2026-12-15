@@ -4,16 +4,7 @@
 
 [SWE-bench_Pro](https://github.com/scaleapi/SWE-bench_Pro-os) is a more challenging benchmark built by Scale AI on top of SWE-bench, designed to evaluate LLMs / agents on **long-horizon, multilingual, real-world** software engineering tasks. Given a codebase and an issue description, the model drives a multi-turn agent loop inside a per-instance Docker container, autonomously exploring the repository, editing source files and submitting a patch that must pass the hidden unit tests.
 
-```{tip}
-**SWE-bench_Pro is strongly recommended over the original SWE-bench.** Compared to `swe_bench_verified` / `swe_bench_lite`:
-
-- **Harder, less contaminated**: samples are drawn from newer, commercial, or non-mainstream repos rather than popular Python projects (Django/Flask/...) that are likely to leak into training data.
-- **Multilingual**: covers Python, JavaScript/TypeScript, Go, and more (`repo_language` field), giving a fuller picture of real engineering ability.
-- **Longer task horizon**: each instance touches more files and longer modification paths on average, better separating frontier models.
-- **Officially-maintained Docker images**: pre-built per-instance images are pulled directly from DockerHub (`jefzda/sweap-images:{tag}`) — **no local image build required**, saving the multi-hour build that the original SWE-bench would require.
-
-The original `swe_bench_*` series is best reserved for historical comparisons or quick smoke tests.
-```
+Choose Pro for multi-turn repairs across languages. To reproduce a Verified or Lite result, use the [matching SWE-bench dataset](swe_bench.md). The tasks and test environments differ.
 
 ## Task Description
 
@@ -24,11 +15,7 @@ The original `swe_bench_*` series is best reserved for historical comparisons or
 
 ## Key Features
 
-- Multi-turn agent loop with a per-instance DockerHub image (`jefzda/sweap-images:{tag}`)
-- Sentinel-based patch submission protocol (`COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`)
-- Container-side evaluation: `git apply` patch → run the instance's `run_script.sh` → parse with `parser.py` → check `(fail_to_pass | pass_to_pass) ⊆ PASSED`
-- Supports both `toolcall` (function-calling) and `backticks` (text-based fallback for models without function-calling support) action protocols
-- **Inference and evaluation share a single sandbox configuration**: `memory_limit` / `cpu_limit` / `platform` are configured once
+The model edits a repository in a separate container for each issue. Its patch must fix designated failing tests and keep designated passing tests green. Docker pulls the images on demand without a local build.
 
 ## Install Dependencies
 
@@ -52,47 +39,33 @@ Make sure you have enough disk space and a stable network.
 
 ## Run Example
 
-The example below mirrors `test_swe_bench_pro` in [tests/benchmark/test_agent.py](https://github.com/modelscope/evalscope/blob/main/tests/benchmark/test_agent.py):
+Set `DASHSCOPE_API_KEY` and check that your host can allocate the resources below to one container. This example runs one issue with a budget of 250 agent steps and a separate 1,800-second test timeout.
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
+from evalscope.api.agent import NativeAgentConfig
 from evalscope.config import SandboxTaskConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     datasets=['swe_bench_pro'],
-    dataset_args={
-        'swe_bench_pro': {
-            'extra_params': {
-                'action_protocol': 'toolcall',  # 'toolcall' or 'backticks'
-                'max_steps': 250,               # max agent loop steps
-                'command_timeout': 60.0,        # per-bash-command timeout (seconds)
-                'eval_timeout': 1800,           # per-instance eval timeout (seconds)
-            }
-        }
-    },
-    # Inference and evaluation share this single sandbox config
-    sandbox=SandboxTaskConfig(
-        default_config={
-            'platform': 'linux/amd64',  # default; sweap-images are amd64-only
-            'memory_limit': '12g',      # container memory cap; avoids OOM-Killed (e.g. NodeBB)
-            'cpu_limit': 4.0,           # container CPU quota (number of CPUs)
-        },
-    ),
-    eval_batch_size=4,  # number of concurrent containers
-    limit=5,            # quick smoke test; remove for formal evaluation
-    generation_config={
-        'temperature': 0.7,
-        'parallel_tool_calls': True,
-        'stream': True,
-    }
+    agent_config=NativeAgentConfig(max_steps=250, command_timeout=60),
+    dataset_args={'swe_bench_pro': {'extra_params': {'eval_timeout': 1800}}},
+    sandbox=SandboxTaskConfig(default_config={
+        'platform': 'linux/amd64',
+        'memory_limit': '12g',
+        'cpu_limit': 4.0,
+    }),
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
+
+Accuracy reports the fraction of issues resolved. For failed cases, check the patch and logs to distinguish test failures from environment setup errors.
 
 Intermediate artifacts are saved under `outputs/<timestamp>/swe_bench_pro_log/<instance_id>/`:
 - `workspace/patch.diff`: the patch the model submitted
@@ -102,20 +75,19 @@ Intermediate artifacts are saved under `outputs/<timestamp>/swe_bench_pro_log/<i
 
 ## Parameters
 
+In `agent_config`, `max_steps` limits turns per issue and `command_timeout` sets the default timeout in seconds per command. Tool calling is the default. For a text-only model, set `strategy='swe_bench_backticks'` in `NativeAgentConfig`.
+
 ### `extra_params` (dataset-level)
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `action_protocol` | str | `toolcall` | Bash interaction protocol: `toolcall` or `backticks` |
-| `max_steps` | int | `250` | Max agent loop steps per sample |
-| `command_timeout` | float | `60.0` | Per-bash-command timeout (seconds) |
 | `eval_timeout` | int | `3600` | Per-instance evaluation timeout (seconds) |
 | `swe_bench_pro_repo_path` | str | `''` | Local path to an existing `SWE-bench_Pro-os` clone; empty = auto-clone and pin to `ca10a60` |
 | `dockerhub_username` | str | `jefzda` | DockerHub user/org hosting the sweap-images repository |
 
 ### `sandbox.default_config` (task-level, shared by inference and evaluation)
 
-`TaskConfig.sandbox.default_config` is passed straight to ms-enclave's `DockerSandboxConfig` and translated into docker's `mem_limit` / `cpu_quota` etc. when the container is created. Common fields:
+These limits apply to both editing the repository and running the tests.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -124,21 +96,11 @@ Intermediate artifacts are saved under `outputs/<timestamp>/swe_bench_pro_log/<i
 | `cpu_limit` | float | `2.0` (ms-enclave default) | Container CPU quota (number of CPUs). On multi-core hosts, raising to 4+ speeds up tests. |
 | `network_enabled` | bool | `true` | Whether the container has network access. |
 
-```{note}
-**Why configure memory/CPU under `sandbox.default_config` rather than `extra_params`?**
-
-For SWE-bench_Pro, the inference stage (agent loop) and evaluation stage (running `run_script.sh`) share the **same** sandbox config. Setting it once under `TaskConfig.sandbox.default_config` applies to both, with no duplication.
-```
-
 ## Troubleshooting
 
 ### 1. `OOM-Killed` / container killed mid-test
 
-Some instances (e.g. `nodebb__nodebb-*`) have memory-hungry test suites. Raise `memory_limit`:
-
-```python
-sandbox=SandboxTaskConfig(default_config={'memory_limit': '16g', 'cpu_limit': 8.0})
-```
+Change `memory_limit` in the example’s `default_config` to `'16g'` and check the memory available to Docker.
 
 ### 2. Very slow on Apple Silicon
 
@@ -156,13 +118,22 @@ git clone https://github.com/scaleapi/SWE-bench_Pro-os.git /path/to/SWE-bench_Pr
 git -C /path/to/SWE-bench_Pro-os checkout ca10a60
 ```
 
+Define this dictionary before creating `TaskConfig`. Enter the actual path to your checkout, then pass `dataset_args=dataset_args` to `TaskConfig`.
+
 ```python
-'extra_params': {'swe_bench_pro_repo_path': '/path/to/SWE-bench_Pro-os', ...}
+dataset_args = {
+    'swe_bench_pro': {
+        'extra_params': {
+            'eval_timeout': 1800,
+            'swe_bench_pro_repo_path': '/path/to/SWE-bench_Pro-os',
+        },
+    },
+}
 ```
 
 ### 4. DockerHub rate limiting / pull failures
 
-Anonymous pulls are limited to 100 per 6h. Recommended:
+Sign in to Docker Hub and retry.
 
 ```bash
 docker login
@@ -172,18 +143,18 @@ Or pre-warm common images with `docker pull jefzda/sweap-images:<tag>`.
 
 ### 5. `docker_image missing for instance ...`
 
-Usually means `_post_process_samples` did not run, or the sample is missing `repo` / `instance_id`. Confirm the dataset is `ScaleAI/SWE-bench_Pro` and not overridden by a custom dataset args.
+Check that the dataset is `ScaleAI/SWE-bench_Pro` and that custom records retain `repo` and `instance_id`.
 
 ### 6. `Missing run_script for instance_xxx`
 
-The `SWE-bench_Pro-os` clone is not at commit `ca10a60`, or some subdirectory is missing. Delete `~/.cache/evalscope/swe_bench_pro/SWE-bench_Pro-os` and let it re-clone, or pass `swe_bench_pro_repo_path` explicitly.
+Check that the checkout is at `ca10a60` and contains the instance. Follow step 3 to point `swe_bench_pro_repo_path` to a complete checkout.
 
 ### 7. `pip install evalscope[sandbox]` doesn't seem to install the docker SDK
 
 Verify both docker SDK and ms-enclave are present:
 
 ```bash
-python -c "import docker, ms_enclave; print(docker.__version__, ms_enclave.__version__)"
+python -c "from importlib.metadata import version; print(version('docker'), version('ms-enclave'))"
 ```
 
 ## Citation

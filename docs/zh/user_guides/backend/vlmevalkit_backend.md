@@ -11,7 +11,7 @@
 ## 1. 环境准备
 ```shell
 # 安装额外依赖
-pip install evalscope[vlmeval] -U
+pip install -U 'evalscope[vlmeval]'
 ```
 
 ## 2. 数据准备
@@ -80,7 +80,7 @@ pip install evalscope[vlmeval] -U
 您可以使用以下方式，来查看数据集的名称列表：
 ```python
 from evalscope.backend.vlm_eval_kit import VLMEvalKitBackendManager
-print(f'** All models from VLMEvalKit backend: {VLMEvalKitBackendManager.list_supported_datasets()}')
+print(VLMEvalKitBackendManager.list_supported_datasets())
 
 ```
 ````
@@ -164,7 +164,9 @@ ollama run modelscope.cn/IAILabs/Qwen2.5-VL-7B-Instruct-GGUF
 编写配置
 ::::{tab-set}
 :::{tab-item} yaml 配置文件
-```yaml
+```{code-block} yaml
+:caption: eval_openai_api.yaml
+
 work_dir: outputs
 eval_backend: VLMEvalKit
 eval_config:
@@ -227,8 +229,8 @@ task_cfg_dict = TaskConfig(
 ::::{tab-set}
 :::{tab-item} yaml 配置文件
 
-```{code-block} yaml 
-:caption: eval_openai_api.json
+```{code-block} yaml
+:caption: eval_openai_api.yaml
 
 work_dir: outputs
 eval_backend: VLMEvalKit
@@ -242,7 +244,6 @@ eval_config:
   mode: all
   limit: 20
   reuse: false
-  work_dir: outputs
   nproc: 16
 ```
 :::
@@ -274,7 +275,7 @@ task_cfg_dict = TaskConfig(
 
 ### 参数说明
 
-- `eval_backend`：默认值为 `VLMEvalKit`，表示使用 VLMEvalKit 评测后端。
+- `eval_backend`：显式指定 `VLMEvalKit`。
 - `work_dir`：字符串，保存评测结果、日志和摘要的目录。默认值为 `outputs`。
 - `eval_config`：字典，包含以下字段：
   - `data`：列表，参考[目前支持的数据集](#2-数据准备)
@@ -293,7 +294,7 @@ task_cfg_dict = TaskConfig(
       - `model_path`等其余参数：参考[VLMEvalKit支持的模型参数](https://github.com/open-compass/VLMEvalKit/blob/main/vlmeval/config.py)
   - `mode`：选项: `['all', 'infer']`，`all`包括推理和评测；`infer`仅进行推理。
   - `limit`：整数，评测的数据数量，默认值为 `None`，表示运行所有示例。
-  - `reuse`：布尔值，是否重用评测结果，否则将删除所有评测临时文件。
+  - `reuse`：是否复用之前的结果。建议首次运行时设为 `false`。
     ```{note}
     对于`ms-vlmeval>=0.0.11`参数`rerun` 更名为`reuse`，默认值为`False`。设置为`True`时需要在task_cfg_dict中添加`use_cache`来指定使用的缓存目录。
     ```
@@ -327,30 +328,14 @@ eval_config:
 ```
 
 ## 4. 执行评测任务
-```{caution}
-若想让模型重新进行推理，需清空`outputs`文件夹下的模型预测结果再运行脚本。
-因为之前的预测结果不会自动清除，若存在该结果**会跳过推理阶段**，直接对结果进行评测。
+上面两种推理方式任选一种。使用 YAML 时，将选中的配置保存为 `eval_openai_api.yaml`，然后在同一目录执行以下代码。使用 Python 时，将 `run_task` 的参数替换为上面已经创建的 `task_cfg_dict`，并在同一脚本中执行。
+
+```python
+from evalscope import run_task
+
+run_task(task_cfg='eval_openai_api.yaml')
 ```
 
-配置好配置文件后，运行以下脚本即可
+运行结束后，在 `outputs/<时间戳>/` 查看模型预测。`mode: all` 还会运行评分，`mode: infer` 只保存预测。检查数据集名称、样本数和得分，再决定是否去掉 `limit` 运行全量数据。
 
-```{code-block} python
-:caption: eval_openai_api.py
-
-from evalscope.run import run_task
-
-def run_eval():
-    # 选项 1: python 字典
-    task_cfg = task_cfg_dict
-
-    # 选项 2: yaml 配置文件
-    # task_cfg = 'eval_openai_api.yaml'
-
-    run_task(task_cfg=task_cfg)
-
-run_eval()
-```
-运行以下命令：
-```shell
-python eval_openai_api.py
-```
+默认每次运行使用新的时间戳目录，重新推理无需清空历史结果。需要复用时，在顶层填写 `use_cache: outputs/<上次运行的时间戳>`，同时设置 `eval_config.reuse: true`。只在模型、数据和推理参数一致时复用。

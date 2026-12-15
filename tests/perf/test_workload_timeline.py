@@ -97,6 +97,27 @@ class TestSteadyStateAndLastWindow(unittest.TestCase):
         rates = tl.last_window_rates(5.0)
         self.assertAlmostEqual(rates[3], 20 / 7, places=4)
 
+    def test_last_window_includes_a_single_slow_request(self):
+        tl = WorkloadTimeline()
+        tl.feed(_ok(start=100.0, completed=140.0, prompt=80, completion=40, cached=20))
+        # The only completion is inside the last 30s, not spread over the whole 40s.
+        self.assertEqual(tl.last_window_rates(30.0), [80 / 30, 60 / 30, 20 / 30, 40 / 30])
+        self.assertEqual(tl.overall_rates(), [2.0, 1.5, 0.5, 1.0])
+
+    def test_steady_state_before_first_completion_keeps_all_tokens(self):
+        tl = WorkloadTimeline()
+        tl.feed(_ok(start=0.0, completed=6.0, prompt=20, completion=30))
+        tl.feed(_ok(start=1.0, completed=10.0, prompt=10, completion=10))
+        # Both requests finish after warmup, so count all tokens over the remaining 8s.
+        self.assertEqual(tl.steady_state_rates(0.2), [30 / 8, 30 / 8, 0.0, 40 / 8])
+
+    def test_last_window_excludes_all_completions_at_cutoff(self):
+        tl = WorkloadTimeline()
+        tl.feed(_ok(start=0.0, completed=5.0, prompt=20, completion=10))
+        tl.feed(_ok(start=1.0, completed=5.0, prompt=10, completion=20))
+        tl.feed(_ok(start=2.0, completed=10.0, prompt=30, completion=40))
+        self.assertEqual(tl.last_window_rates(5.0), [6.0, 6.0, 0.0, 8.0])
+
     def test_steady_state_drops_warmup(self):
         tl = WorkloadTimeline()
         tl.feed(_ok(start=0.0, completed=1.0, prompt=10, completion=10))    # t=1

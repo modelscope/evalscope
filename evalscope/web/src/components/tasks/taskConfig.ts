@@ -3,8 +3,6 @@ import {
   FORM_MESSAGE_KEYS,
   parseNumericList,
   validateApiUrl,
-  validateDatasetArgs,
-  validateDatasetLimit,
   validateIntegerList,
   validatePositiveIntegerList,
   validateRequestRate,
@@ -35,74 +33,25 @@ export interface ModelConnection {
   api: ConnectionApi
 }
 
-export interface EvalDraft {
-  datasets: string
-  limit: string
-  batchSize: string
-  repeats: string
-  timeout: string
-  stream: boolean
-  temperature: string
-  topP: string
-  maxTokens: string
-  topK: string
-  reasoningEffort: string
-  reasoningTokens: string
-  enableThinking: boolean
-  datasetArgs: string
-  extraConfig: string
-  sandboxEnabled: boolean
-  sandboxEngine: 'docker' | 'volcengine'
-  sandboxUrl: string
-  sandboxImage: string
-  sandboxPool: string
+const NUMERIC_FIELDS = {
+  rate: 'rate',
+  maxTokens: 'max_tokens',
+  minTokens: 'min_tokens',
+  maxPromptLen: 'max_prompt_length',
+  minPromptLen: 'min_prompt_length',
 }
 
-/** TaskConfig keys allowed in Extra Config; unknown keys are ignored. */
-const EXTRA_CONFIG_TOP_LEVEL_KEYS = [
-  'agent_config',
-  'judge',
-  'sandbox',
-  'generation_config',
-  'model_args',
-  'eval_config',
-] as const
-
-export interface PerfDraft {
-  parallel: string
-  number: string
-  rate: string
-  maxTokens: string
-  minTokens: string
-  dataset: string
-  maxPromptLen: string
-  minPromptLen: string
-  tokenizerPath: string
+export const PERF_FIELDS = {
+  dataset: 'dataset',
+  parallel: 'parallel',
+  number: 'number',
+  tokenizerPath: 'tokenizer_path',
+  ...NUMERIC_FIELDS,
 }
+
+export type PerfDraft = Record<keyof typeof PERF_FIELDS, string>
 
 export const DEFAULT_CONNECTION: ModelConnection = { model: '', url: '', apiKey: '', alias: '', api: 'openai' }
-export const DEFAULT_EVAL: EvalDraft = {
-  datasets: '',
-  limit: '5',
-  batchSize: '8',
-  repeats: '1',
-  timeout: '60',
-  stream: false,
-  temperature: '',
-  topP: '',
-  maxTokens: '',
-  topK: '',
-  reasoningEffort: '',
-  reasoningTokens: '',
-  enableThinking: false,
-  datasetArgs: '',
-  extraConfig: '',
-  sandboxEnabled: false,
-  sandboxEngine: 'docker',
-  sandboxUrl: '',
-  sandboxImage: '',
-  sandboxPool: '',
-}
 export const DEFAULT_PERF: PerfDraft = {
   parallel: '1',
   number: '10',
@@ -124,73 +73,6 @@ export function validateConnection(connection: ModelConnection): FieldErrors {
     const error = validateApiUrl(connection.url, true)
     if (error) errors.url = error
   }
-  return errors
-}
-
-function validateExtraConfig(
-  rawText: string,
-): { ok: true; value: Record<string, unknown> } | { ok: false; messageKey: string } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(rawText)
-  } catch {
-    return { ok: false, messageKey: FORM_MESSAGE_KEYS.extraConfigInvalidJson }
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, messageKey: FORM_MESSAGE_KEYS.extraConfigInvalidStructure }
-  }
-
-  const raw = parsed as Record<string, unknown>
-  const value: Record<string, unknown> = {}
-  for (const key of EXTRA_CONFIG_TOP_LEVEL_KEYS) {
-    if (!(key in raw)) continue
-    const item = raw[key]
-    const nullable = key === 'agent_config' || key === 'sandbox' || key === 'eval_config'
-    if (item === null ? !nullable : typeof item !== 'object' || Array.isArray(item)) {
-      return {
-        ok: false,
-        messageKey: key === 'eval_config'
-          ? FORM_MESSAGE_KEYS.extraConfigEvalConfigObject
-          : FORM_MESSAGE_KEYS.extraConfigInvalidStructure,
-      }
-    }
-    value[key] = item
-  }
-  return { ok: true, value }
-}
-
-export function validateEvalDraft(draft: EvalDraft): FieldErrors {
-  const extra = draft.extraConfig.trim() ? validateExtraConfig(draft.extraConfig) : undefined
-  const overrides = extra?.ok ? extra.value : {}
-  const validateGeneration = !('generation_config' in overrides)
-  const validateSandbox = draft.sandboxEnabled && !('sandbox' in overrides)
-  const errors = collectNumericErrors([
-    { id: 'batchSize', value: draft.batchSize, min: 1, step: 1 },
-    { id: 'repeats', value: draft.repeats, min: 1, step: 1 },
-    ...(validateGeneration ? [
-      { id: 'timeout', value: draft.timeout, min: 0 },
-      { id: 'temperature', value: draft.temperature, min: 0, max: 2 },
-      { id: 'topP', value: draft.topP, min: 0, max: 1 },
-      { id: 'maxTokens', value: draft.maxTokens, min: 1, step: 1 },
-      { id: 'topK', value: draft.topK, step: 1 },
-      { id: 'reasoningTokens', value: draft.reasoningTokens, min: 1, step: 1 },
-    ] : []),
-    ...(validateSandbox ? [{ id: 'sandboxPool', value: draft.sandboxPool, min: 1, step: 1 }] : []),
-  ])
-  if (!draft.datasets.split(',').some((name) => name.trim())) errors.datasets = FORM_MESSAGE_KEYS.required
-  const limitError = validateDatasetLimit(draft.limit)
-  if (limitError) errors.limit = limitError
-  if (validateGeneration && draft.timeout.trim() && Number(draft.timeout) <= 0)
-    errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
-  if (validateSandbox && draft.sandboxEngine === 'docker' && draft.sandboxUrl.trim()) {
-    const error = validateApiUrl(draft.sandboxUrl, false)
-    if (error) errors.sandboxUrl = error
-  }
-  if (draft.datasetArgs.trim()) {
-    const result = validateDatasetArgs(draft.datasetArgs)
-    if (!result.ok) errors.datasetArgs = result.messageKey
-  }
-  if (extra && !extra.ok) errors.extraConfig = extra.messageKey
   return errors
 }
 
@@ -263,73 +145,19 @@ export function connectionPayload(connection: ModelConnection, kind: 'eval' | 'p
   return payload
 }
 
-export function buildEvalPayload(draft: EvalDraft): Record<string, unknown> {
-  const generation: Record<string, unknown> = { stream: draft.stream }
-  for (const [field, key] of [
-    ['timeout', 'timeout'],
-    ['temperature', 'temperature'],
-    ['topP', 'top_p'],
-    ['maxTokens', 'max_tokens'],
-    ['topK', 'top_k'],
-  ] as const) {
-    if (draft[field].trim()) generation[key] = Number(draft[field])
-  }
-  // Reasoning / thinking controls are forwarded as-is; the backend GenerateConfig
-  // validates provider-specific values, so the form does not constrain them.
-  if (draft.reasoningEffort.trim()) generation.reasoning_effort = draft.reasoningEffort.trim()
-  if (draft.reasoningTokens.trim()) generation.reasoning_tokens = Number(draft.reasoningTokens)
-  // enable_thinking is a Qwen-style switch delivered through extra_body.
-  if (draft.enableThinking) generation.extra_body = { enable_thinking: true }
+export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    datasets: draft.datasets
-      .split(',')
-      .map((name) => name.trim())
-      .filter(Boolean),
-    limit: draft.limit.trim() ? Number(draft.limit) : undefined,
-    eval_batch_size: draft.batchSize.trim() ? Number(draft.batchSize) : undefined,
-    generation_config: generation,
-  }
-  if (draft.repeats.trim() && Number(draft.repeats) > 1) payload.repeats = Number(draft.repeats)
-  if (draft.datasetArgs.trim()) {
-    const parsed = validateDatasetArgs(draft.datasetArgs)
-    if (parsed.ok) payload.dataset_args = parsed.value
-  }
-  if (draft.sandboxEnabled) {
-    const sandbox: Record<string, unknown> = { enabled: true, engine: draft.sandboxEngine }
-    if (draft.sandboxEngine === 'docker') {
-      if (draft.sandboxUrl.trim()) sandbox.manager_config = { base_url: draft.sandboxUrl.trim() }
-      if (draft.sandboxImage.trim()) sandbox.default_config = { image: draft.sandboxImage.trim() }
-    }
-    if (draft.sandboxPool.trim()) sandbox.pool_size = Number(draft.sandboxPool)
-    payload.sandbox = sandbox
-  }
-  // Recognized Extra Config keys override form-built values wholesale.
-  if (draft.extraConfig.trim()) {
-    const parsed = validateExtraConfig(draft.extraConfig)
-    if (parsed.ok) Object.assign(payload, parsed.value)
-  }
-  return payload
-}
-
-export function buildPerfPayload(draft: PerfDraft): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
+    ...connectionPayload(connection, 'perf'),
     parallel: parseNumericList(draft.parallel),
     number: parseNumericList(draft.number),
   }
-  for (const [field, key] of [
-    ['rate', 'rate'],
-    ['maxTokens', 'max_tokens'],
-    ['minTokens', 'min_tokens'],
-  ] as const) {
-    if (draft[field].trim()) payload[key] = Number(draft[field])
+  for (const field of ['rate', 'maxTokens', 'minTokens'] as const) {
+    if (draft[field].trim()) payload[NUMERIC_FIELDS[field]] = Number(draft[field])
   }
-  for (const [field, key] of [
-    ['maxPromptLen', 'max_prompt_length'],
-    ['minPromptLen', 'min_prompt_length'],
-  ] as const) {
+  for (const field of ['maxPromptLen', 'minPromptLen'] as const) {
     if (draft[field].trim()) {
       const items = parseNumericList(draft[field])
-      payload[key] = items.length === 1 ? items[0] : items
+      payload[NUMERIC_FIELDS[field]] = items.length === 1 ? items[0] : items
     }
   }
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
@@ -337,7 +165,7 @@ export function buildPerfPayload(draft: PerfDraft): Record<string, unknown> {
   return payload
 }
 
-export function endpointOrigin(url: string): string | null {
+function endpointOrigin(url: string): string | null {
   try {
     return new URL(url.trim()).origin
   } catch {
@@ -353,10 +181,15 @@ export function displayEndpoint(url: string): string {
   }
 }
 
+export function sameConnectionTarget(a: ModelConnection, b: ModelConnection): boolean {
+  return a.api === b.api && endpointOrigin(a.url) === endpointOrigin(b.url)
+}
+
 /** Moving to another service must not carry credentials from the previous one. */
 export function editConnection(connection: ModelConnection, patch: Partial<ModelConnection>): ModelConnection {
   const next = { ...connection, ...patch }
-  const changedOrigin = patch.url !== undefined && endpointOrigin(connection.url) !== endpointOrigin(next.url)
-  if (changedOrigin || (patch.api !== undefined && patch.api !== connection.api)) next.apiKey = ''
+  if (!sameConnectionTarget(connection, next)) next.apiKey = ''
   return next
 }
+
+export * from './evalConfig'

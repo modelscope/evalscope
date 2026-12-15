@@ -2,16 +2,7 @@
 
 ## 简介
 
-τ-bench (TAU Bench) 是一个专门用于评估大语言模型在**动态对话代理场景**中工具使用能力的基准测试框架。该基准模拟了用户（由语言模型模拟）与语言代理之间的动态对话，代理被提供特定领域的API工具和策略指导。
-
-- **项目地址**：[https://github.com/sierra-research/tau-bench](https://github.com/sierra-research/tau-bench)
-
-该评测基准的核心特点：
-
-- **动态交互**：模拟真实用户与AI代理的多轮对话
-- **工具集成**：代理需要合理使用提供的API工具
-- **策略遵循**：代理需要遵循特定的业务策略和指导原则
-- **领域专业性**：涵盖航空公司客服、零售客服等实际业务场景
+[τ-bench](https://github.com/sierra-research/tau-bench) 用多轮客服对话测试 Agent 能否按业务规则办完用户委托的事。例如，用户要改签机票，Agent 需要问清需求、查询航班，再调用工具修改预订。另一个模型扮演用户，根据 Agent 的回复继续对话。
 
 支持的评测领域：
 - `airline`：航空公司客服场景
@@ -28,9 +19,11 @@ pip install git+https://github.com/sierra-research/tau-bench  # 安装 tau-bench
 
 ## 使用方法
 
-运行下面的代码即可启动评测。下面以qwen-plus模型为例进行评测。
+被测模型需要提供兼容 OpenAI 的 API。要使用本地模型，请先用 vLLM 等工具启动服务。
 
-**⚠️ 注意：仅支持API模型服务评测，本地模型评测建议使用vLLM等框架预先拉起服务。官方默认使用user model为gpt-4o，要获得榜单效果，请使用此模型进行评测。**
+先设置环境变量 `DASHSCOPE_API_KEY`。示例用 `qwen-plus` 扮演被测 Agent（`model`）和模拟用户（`extra_params.user_model`）。一个任务可能包含多轮对话，双方的 API 调用都可能产生费用。
+
+`limit=5` 对每个领域分别生效。示例选取 2 个领域，最多评测 10 个任务。只想试跑一个任务时，把 `subset_list` 改为 `['airline']`，并设置 `limit=1`。
 
 ```python
 import os
@@ -39,7 +32,7 @@ from evalscope import TaskConfig, run_task
 task_cfg = TaskConfig(
     model='qwen-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',  # 使用API模型服务
     datasets=['tau_bench'],
     dataset_args={
@@ -47,7 +40,7 @@ task_cfg = TaskConfig(
             'subset_list': ['airline', 'retail'],  # 选择评测领域
             'extra_params': {
                 'user_model': 'qwen-plus',  # 用户模拟模型
-                'api_key': os.getenv('DASHSCOPE_API_KEY'),
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                 'generation_config': {
                     'temperature': 0.7,
@@ -57,10 +50,9 @@ task_cfg = TaskConfig(
         }
     },
     eval_batch_size=5,
-    limit=5,  # 限制评测数量，便于快速测试，正式评测时建议去掉此项
+    limit=5,
     generation_config={
         'temperature': 0.6,
-        'n': 1,
         'max_tokens': 4096,
     },
 )
@@ -79,7 +71,7 @@ run_task(task_cfg=task_cfg)
 2. **用户模拟**：用户模拟器根据预定义场景生成自然的用户请求
 3. **代理响应**：被测试的代理模型根据工具和策略生成响应
 4. **多轮交互**：用户和代理进行多轮对话直到任务完成或失败
-5. **结果评估**：基于任务完成度和策略遵循度进行评分
+5. **结果评估**：用任务环境返回的奖励判断是否完成任务
 
 ### 评估维度
 
@@ -102,20 +94,16 @@ run_task(task_cfg=task_cfg)
 
 ### 输出示例
 
-```text
-+-----------+-----------+----------------+---------+-----+-------+
-| Model     | Dataset   | Metric         | Subset  | Num | Score |
-+===========+===========+================+=========+=====+=======+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | airline | 10  | 50%   |
-+-----------+-----------+----------------+---------+-----+-------+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | retail  | 10  | 60%   |
-+-----------+-----------+----------------+---------+-----+-------+
-| qwen-plus | tau_bench | Pass^k ↑ · k 1 | OVERALL | 20  | 55%   |
-+-----------+-----------+----------------+---------+-----+-------+
-```
+下表用假设数据说明如何读报告。每个任务执行一次，全部完成评分。
+
+| 领域（Subset） | 计分任务数（Num） | 成功任务数 | Pass^1 |
+| --- | ---: | ---: | ---: |
+| airline | 5 | 2 | 40% |
+| retail | 5 | 3 | 60% |
+| OVERALL | 10 | 5 | 50% |
 
 ### 性能分析指标
 
-**Pass^1**: 首次尝试成功完成任务的比例
-- 衡量模型在单次对话中解决用户问题的能力
-- 综合考虑任务完成度、策略遵循度和对话质量
+**Pass^1** 衡量一次尝试完成任务的概率。一次尝试可以包含多轮对话。每个任务只跑一次时，Pass^1 就是成功任务数除以计分任务数。
+
+设置 `repeats=3` 后，EvalScope 先计算每个任务的成功率，再对任务取平均。例如，同一任务第一次失败、后两次成功，该任务的 Pass^1 是 2/3。
