@@ -4,13 +4,14 @@ import ast
 import json
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import InlineMediaChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
-from evalscope.utils.multi_choices import MultipleChoiceTemplate, prompt
+from evalscope.utils.multi_choices import MultipleChoiceTemplate
 
 logger = get_logger()
 
@@ -18,6 +19,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='general_vmcq',
+        evaluation_version='v1.1',
         pretty_name='General-VMCQ',
         description="""
 ## Overview
@@ -59,7 +61,7 @@ It uses MMMU-style format with image/video/audio placeholders in text, supportin
         prompt_template=MultipleChoiceTemplate.SINGLE_ANSWER_COT,
     )
 )
-class GeneralVMCQAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
+class GeneralVMCQAdapter(InlineMediaChoiceAdapter, MultiChoiceAdapter):
     """
     General VMCQ (Visual Multiple Choice Question) Adapter for custom multimodal evaluation.
 
@@ -98,21 +100,25 @@ class GeneralVMCQAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         return super().load_from_disk(use_local_loader=True)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
-        content_list, answers_list = self.create_content_and_answers_list(record)
+        message_metadata = {}
+        content_list, answers_list = self.create_content_and_answers_list(record, message_metadata)
 
         return Sample(
-            input=[ChatMessageUser(content=content_list)],
+            input=[ChatMessageUser(content=content_list, metadata=message_metadata or None)],
             choices=answers_list,
             target=record['answer'],
         )
 
-    def create_content_and_answers_list(self, record: Dict[str, Any]) -> tuple[List[Content], List[str]]:
+    def create_content_and_answers_list(
+        self, record: Dict[str, Any], message_metadata: Dict[str, Any] | None = None
+    ) -> tuple[List[Content], List[str]]:
         """
         Create a list of content elements and a list of answers from a record.
         Media are inserted at their placeholder positions in the text.
 
         Args:
             record (dict): The record containing question, media, and options.
+            message_metadata: Temporary prompt data for choice shuffling.
 
         Returns:
             tuple: (content_list, answers_list)
@@ -137,8 +143,13 @@ class GeneralVMCQAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
                 answers_list = [str(x) for x in ast.literal_eval(raw_options)]
         else:
             raise ValueError('Unsupported options format; expected list or JSON string of list')
-        full_text = prompt(question=record['question'], choices=answers_list, template=self.prompt_template)
-        content_list = self._parse_text_with_media(
-            full_text, image_map=image_map, video_map=video_map, audio_map=audio_map
+        content_list = self._render_inline_choices(
+            record['question'],
+            answers_list,
+            self.prompt_template,
+            message_metadata,
+            image_map=image_map,
+            video_map=video_map,
+            audio_map=audio_map,
         )
         return content_list, answers_list

@@ -1,7 +1,8 @@
 import ast
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark.adapters.vision_language_adapter import InlineMediaChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content
@@ -13,7 +14,6 @@ from evalscope.utils.multi_choices import (
     MultipleChoiceTemplate,
     extract_answer_line,
     parse_answers,
-    prompt,
 )
 
 SUBSET_LIST = [
@@ -104,10 +104,10 @@ MMMU (Massive Multi-discipline Multimodal Understanding) is a comprehensive benc
         metric_list=['acc'],
         eval_split='validation',
         prompt_template=OPEN_PROMPT,
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
-class MMMUAdapter(VisionLanguageAdapter):
+class MMMUAdapter(InlineMediaChoiceAdapter):
     """
     example1:{
         'question': '<image 1> illustrate a walk and a cycle. We can easily represent walking as?'
@@ -140,7 +140,8 @@ class MMMUAdapter(VisionLanguageAdapter):
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question_type = record['question_type']
-        content_list, answers_list = self.create_content_and_answers_list(record)
+        message_metadata = {}
+        content_list, answers_list = self.create_content_and_answers_list(record, message_metadata)
 
         metadata = {
             'id': record['id'],
@@ -153,7 +154,7 @@ class MMMUAdapter(VisionLanguageAdapter):
 
         if question_type == MULTI_CHOICE_TYPE:
             return Sample(
-                input=[ChatMessageUser(content=content_list)],
+                input=[ChatMessageUser(content=content_list, metadata=message_metadata or None)],
                 choices=answers_list,
                 target=record['answer'],
                 metadata=metadata,
@@ -188,13 +189,16 @@ class MMMUAdapter(VisionLanguageAdapter):
             score.value[score.main_score_name] = float(eval_open(gold, parse_open_response(filtered_prediction)))
         return score
 
-    def create_content_and_answers_list(self, record: Dict[str, Any]) -> tuple[List[Content], List[str]]:
+    def create_content_and_answers_list(
+        self, record: Dict[str, Any], message_metadata: Dict[str, Any] | None = None
+    ) -> tuple[List[Content], List[str]]:
         """
         Create a list of content elements and a list of answers from a record.
         Images are inserted at their <image x> placeholder positions in the text.
 
         Args:
             record (dict): The record containing question, images, and options.
+            message_metadata: Temporary prompt data for choice shuffling.
 
         Returns:
             tuple: A tuple containing:
@@ -208,11 +212,9 @@ class MMMUAdapter(VisionLanguageAdapter):
         if question_type == MULTI_CHOICE_TYPE:
             answers_list: List[str] = ast.literal_eval(record['options'])
 
-            # Build prompt text
-            full_text = prompt(question=record['question'], choices=answers_list, template=MULT_CHOICE_PROMPT)
-
-            # Parse and replace image placeholders
-            content_list = self._parse_text_with_media(full_text, image_map=image_map)
+            content_list = self._render_inline_choices(
+                record['question'], answers_list, MULT_CHOICE_PROMPT, message_metadata, image_map=image_map
+            )
 
         else:  # OPEN_TYPE
             answers_list: List[str] = []
