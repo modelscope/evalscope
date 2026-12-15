@@ -210,9 +210,9 @@ def _position_consistency(observations: Sequence[JudgeObservation]) -> List[bool
     for observation in observations:
         reduced = observation.reduced
         outcome = reduced.outcome if reduced is not None else None
-        if outcome is not None and outcome.placements:
+        if outcome is not None and len(outcome.placements) > 1:
             positions.append(len({value.result for value in outcome.placements.values()}) == 1)
-        elif reduced is not None and reduced.position_results:
+        elif reduced is not None and len(reduced.position_results) > 1:
             positions.append(len(set(reduced.position_results.values())) == 1)
     return positions
 
