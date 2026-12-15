@@ -6,8 +6,12 @@ from pydantic import BaseModel, Field
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.judge import JudgeContext, JudgeDefinition
+from evalscope.api.metric import AggScore, SampleScore
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
+from evalscope.metrics import macro_mean
+from evalscope.report import Report, Subset
+from evalscope.report.report import normalize_score
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -134,7 +138,8 @@ SimpleQA is a benchmark by OpenAI designed to evaluate language models' ability 
 """,
         dataset_id='evalscope/SimpleQA',
         hf_dataset_id='basicv8vc/SimpleQA',
-        metric_list=['is_correct', 'is_incorrect', 'is_not_attempted'],
+        metric_list=['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1'],
+        evaluation_version='v1.1',
         primary_metric='is_correct',
         few_shot_num=0,
         train_split=None,
@@ -181,3 +186,51 @@ class SimpleQAAdapter(DefaultDataAdapter):
             },
             main_score_name='is_correct',
         )
+
+    def aggregate_scores(self, sample_scores: list[SampleScore]) -> list[AggScore]:
+        """Derive SimpleQA's attempted accuracy and F-score from the graded cohort."""
+        aggregates = super().aggregate_scores(sample_scores)
+        grades = [
+            review.score.value
+            for review in sample_scores
+            if review.score.status.is_usable
+            and {'is_correct', 'is_incorrect', 'is_not_attempted'} <= review.score.value.keys()
+        ]
+        if not grades:
+            return aggregates
+
+        correct = sum(grade['is_correct'] for grade in grades)
+        attempted = correct + sum(grade['is_incorrect'] for grade in grades)
+        # The harmonic mean of correct/attempted and correct/graded simplifies to 2*correct/(graded+attempted).
+        for name, numerator, denominator in (
+            ('accuracy_given_attempted', correct, attempted),
+            ('f1', 2 * correct, len(grades) + attempted),
+        ):
+            if not self.has_metric(name):
+                continue
+            aggregates.append(
+                AggScore(
+                    metric_name=name,
+                    aggregation='official',
+                    score=numerator / denominator if denominator else 0.0,
+                    num=len(grades),
+                    metadata={'numerator': numerator, 'denominator': denominator},
+                )
+            )
+        return aggregates
+
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        report = super()._on_generate_report(scores, model_name)
+
+        def pooled(subsets: list[Subset]) -> float:
+            numerator = sum(s.metadata['numerator'] for s in subsets)
+            denominator = sum(s.metadata['denominator'] for s in subsets)
+            return normalize_score(numerator / denominator) if denominator else 0.0
+
+        for metric in report.metrics:
+            if metric.identity.aggregation == 'official' and metric.identity.name in ('accuracy_given_attempted', 'f1'):
+                for category in metric.categories:
+                    category.score = pooled(category.subsets)
+                metric.score = pooled([s for category in metric.categories for s in category.subsets])
+                metric.macro_score = normalize_score(macro_mean(metric.categories))
+        return report
