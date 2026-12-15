@@ -15,7 +15,10 @@ import pytest
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.main import run_perf_benchmark
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
+from evalscope.perf.sla.sla_run import check_sla, parse_sla_params
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
+from evalscope.perf.utils.report.perf_data import RunLoader
+from evalscope.perf.utils.report.summary import build_summary_table
 
 
 def _event(payload: dict) -> bytes:
@@ -98,7 +101,7 @@ def test_stream_without_response_events_is_failure(provider: str, model: str) ->
     assert output.error and 'SSE' in output.error
     assert output.completed_time > output.start_time > 0
     assert output.query_latency == pytest.approx(output.completed_time - output.start_time)
-    assert output.first_chunk_latency == 0
+    assert output.first_chunk_latency is None
     accumulator = MetricsAccumulator()
     accumulator.update(output, plugin)
     result = accumulator.to_result()
@@ -160,3 +163,42 @@ def test_streams_full_benchmark(provider: str, tmp_path: Path, parallel: int, al
     assert len(summaries) == 1
     summary = json.loads(summaries[0].read_text())
     assert (summary['Success Requests'], summary['Failed Requests']) == expected_counts
+
+
+@pytest.mark.parametrize('models', [('zero_usage', 'empty_completion'), ('zero_usage', 'text', 'done_only')])
+def test_full_benchmark_uses_only_observed_first_tokens(provider: str, tmp_path: Path, models: tuple[str, ...]) -> None:
+    dataset = tmp_path / 'requests.jsonl'
+    dataset.write_text(''.join(json.dumps({'model': model, 'messages': []}) + '\n' for model in models), encoding='utf-8')
+    args = Arguments(
+        model='ttft', url=provider, api='openai', dataset='line_by_line', dataset_path=str(dataset),
+        parallel=1, number=len(models), outputs_dir=str(tmp_path / 'outputs'), warmup_num=0, no_test_connection=True,
+    )
+    run_name = f'parallel_1_number_{len(models)}'
+    result = run_perf_benchmark(args)[run_name]
+    metrics = result['metrics']
+    rows = {row.percentile: row for row in result['percentiles'].rows}
+    assert (metrics.succeed_requests, metrics.failed_requests) == (2, len(models) - 2)
+
+    if 'text' in models:
+        # Exactly one successful request produced a first token. Its TTFT is both the mean and every percentile.
+        assert rows['99%'].ttft > 0
+        assert rows['50%'].ttft == rows['99%'].ttft
+        assert metrics.avg_ttft == pytest.approx(rows['99%'].ttft, abs=0.0051)
+    else:
+        assert metrics.avg_ttft is None
+        assert rows['50%'].ttft is None
+
+    for name in ('avg_ttft', 'p50_ttft'):
+        criteria = parse_sla_params([{'success_rate': '>=60%', name: '<=0ms'}])
+        assert not check_sla(result, criteria)
+
+    run_dir = str(Path(args.outputs_dir) / run_name)
+    archived = RunLoader.load_run(run_dir, run_name, with_requests=False)
+    counts = RunLoader.count_request_samples(run_dir)
+    assert archived is not None
+    _, summary_rows = build_summary_table([archived], False, [counts])
+    values = summary_rows[0]['values']
+    assert values['avg_ttft'] == metrics.avg_ttft
+    assert values['p99_ttft'] == rows['99%'].ttft
+    sample_counts = summary_rows[0]['sample_counts']
+    assert sample_counts['avg_ttft'] == sample_counts['p99_ttft'] == models.count('text')

@@ -75,6 +75,16 @@ def test_missing_percentile_fails_without_turning_into_zero() -> None:
     assert check_sla(_result(0.0), parse_sla_params([{'p99_ttft': '<=10ms'}]))
 
 
+def test_later_repeat_without_ttft_keeps_percentile_out_of_saved_sla_result() -> None:
+    runs = iter([_result(5.0), _result(5.0, percentile=False)])
+    rules = [{'p99_ttft': '<=10ms'}]
+    result = _tune({1: lambda: next(runs)}, rules, runs=2)
+
+    assert result.selections[0].selected_value is None
+    assert 'p99_ttft' not in get_metric_values(result['parallel_1'])
+    assert not check_sla(result['parallel_1'], parse_sla_params(rules))
+
+
 def _streamed_run(replies: list[tuple[int, float]]) -> dict:
     accumulator = MetricsAccumulator(concurrency=1)
     for start, (tokens, decode_seconds) in enumerate(replies):
