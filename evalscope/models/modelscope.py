@@ -426,8 +426,9 @@ def batched_generate(input: GenerateInput) -> List[GenerateOutput]:
     global batch_thread
     with batch_thread_lock:
         if batch_thread is None:
-            batch_thread = Thread(target=process_batches, args=(batch_queue,), daemon=True)
-            batch_thread.start()
+            worker = Thread(target=process_batches, args=(batch_queue,), daemon=True)
+            worker.start()
+            batch_thread = worker
 
     future = Future[List[GenerateOutput]]()
     batch_queue.put(_QueueItem(input=input, future=future))

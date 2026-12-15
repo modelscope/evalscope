@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
-from threading import Event
+from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 import torch
 
 from evalscope.api.messages import ChatMessageUser
@@ -82,3 +83,37 @@ def test_generate_batches_only_compatible_local_requests(monkeypatch: Any) -> No
     assert choices == [['10'], ['20'], ['20'], ['20', '20']]
     assert api_a.model.calls == [(1, 1)]
     assert api_b.model.calls == [(2, 1), (1, 2)]
+
+
+def test_generation_recovers_after_batch_worker_start_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    workers: list[Thread] = []
+
+    class FirstWorker(Thread):
+        def start(self) -> None:
+            raise RuntimeError('could not start batch worker')
+
+    def create_worker(**kwargs: Any) -> Thread:
+        worker = (FirstWorker if not workers else Thread)(**kwargs)
+        workers.append(worker)
+        return worker
+
+    class CheckedQueue(Queue):
+        def put(self, item, *args, **kwargs):
+            # Fail promptly if the caller would otherwise wait on the dead worker.
+            assert len(workers) == 2 and workers[1].is_alive()
+            super().put(item, *args, **kwargs)
+
+    monkeypatch.setattr(modelscope_module, 'Thread', create_worker)
+    monkeypatch.setattr(modelscope_module, 'batch_queue', CheckedQueue())
+    monkeypatch.setattr(modelscope_module, 'batch_thread', None)
+    api = _make_api()
+    api.model = _TestModel(10)
+    api.tokenizer = _TestTokenizer()
+    inputs = [ChatMessageUser(content='hello')]
+    config = GenerateConfig(batch_size=1)
+
+    with pytest.raises(RuntimeError, match='could not start batch worker'):
+        api.generate(inputs, [], 'none', config)
+
+    assert api.generate(inputs, [], 'none', config).completion == '10'
+    assert modelscope_module.batch_thread is workers[1]
