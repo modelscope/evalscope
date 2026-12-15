@@ -181,7 +181,7 @@ def normalize_annotated_answer(answer: str) -> str:
     return ' '.join(_CONTRACTIONS.get(word, word) for word in words if word not in _ARTICLES)
 
 
-def normalize_exact_answer(answer: str) -> str:
+def normalize_exact_answer(answer: str, *, preserve_literal: bool = False) -> str:
     """Keep the legacy normalized exact-match and single-reference comparison."""
     text = answer.lower().strip().replace('\n', ' ').replace('\t', ' ')
     punctuation = string.punctuation.replace(':', '')
@@ -192,4 +192,7 @@ def normalize_exact_answer(answer: str) -> str:
         mapped = _NUMBER_MAP.get(word, word)
         if mapped not in _ARTICLES:
             words.append(mapped)
+    if preserve_literal and not words:
+        # An article may be the answer itself, e.g. the letter "A" in a picture.
+        return ' '.join(text.split()) or answer.strip().lower()
     return ' '.join(words)

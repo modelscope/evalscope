@@ -73,12 +73,24 @@ def test_missing_answers_or_empty_normalized_prediction_score_zero(prediction: s
 
 
 @pytest.mark.parametrize(
-    ('prediction', 'expected'),
-    [('', 0.0), ('?', 0.0), ('the', 0.0), ('A', 1.0), ('a', 1.0)],
+    ('prediction', 'answer', 'expected'),
+    [
+        ('', 'a', 0.0),
+        ('?', 'a', 0.0),
+        ('the', 'a', 0.0),
+        ('A', 'a', 1.0),
+        ('ANSWER: A.', 'a', 1.0),
+        ('(a)', 'a', 1.0),
+        ('a', 'a.', 1.0),
+        ('?', '?', 1.0),
+        ('', '?', 0.0),
+    ],
 )
-def test_exact_match_keeps_literal_letters_distinct_from_missing_answers(prediction: str, expected: float) -> None:
+def test_exact_match_keeps_literal_answers_distinct_from_empty_responses(
+    prediction: str, answer: str, expected: float
+) -> None:
     adapter = _adapter()
-    sample = adapter.record_to_sample({'question': 'What letter is on the tail?', 'answers': ['a'] * 10})
+    sample = adapter.record_to_sample({'question': 'What letter is on the tail?', 'answers': [answer] * 10})
     state = TaskState(
         model='mock',
         sample=sample,

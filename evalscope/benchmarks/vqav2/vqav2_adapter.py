@@ -43,12 +43,10 @@ def _vqa_soft_accuracy(prediction: str, answers: List[str]) -> float:
 
 
 def _vqa_exact_match(prediction: str, answers: List[str]) -> float:
-    norm_pred = normalize_exact_answer(prediction)
-    if not norm_pred:
-        # Normalization removes articles, including a literal answer to "What letter is on the tail?".
-        literal = prediction.strip().lower()
-        return float(bool(literal) and any(literal == a.strip().lower() for a in answers))
-    return float(norm_pred in {normalize_exact_answer(a) for a in answers})
+    norm_pred = normalize_exact_answer(prediction, preserve_literal=True)
+    return float(
+        bool(norm_pred) and any(norm_pred == normalize_exact_answer(a, preserve_literal=True) for a in answers)
+    )
 
 
 def _ensure_answer_list(value: Any) -> List[str]:
