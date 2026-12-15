@@ -81,8 +81,9 @@ class FunctionCallAdapter(AgentAdapter):
                 )
                 if function is None:
                     return False, f"No schema found for tool '{tool_name}'"
-                # ToolInfo supplies the empty parameter schema when a function omits it.
-                schema = function['parameters'] if 'parameters' in function else ToolParams().model_dump()
+                schema = function.get('parameters', {})
+                if schema == {}:
+                    schema = ToolParams().model_dump()
                 if not schema:
                     return False, f"No schema found for tool '{tool_name}'"
 

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Literal, Optional, TypeAlias, Union, get_args
 
 from docstring_parser import Docstring, parse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from evalscope.utils.json_schema import (
     JSONSchema,
@@ -94,6 +94,15 @@ class ToolInfo(BaseModel):
     """JSON Schema of tool parameters object."""
     options: Optional[Dict[str, object]] = Field(default=None)
     """Optional property bag that can be used by the model provider to customize the implementation of the tool"""
+
+    @model_validator(mode='before')
+    @classmethod
+    def _use_default_parameters_for_empty_object(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get('parameters') == {}:
+            # The parser uses model_fields_set to distinguish the default from an explicit schema.
+            data = data.copy()
+            del data['parameters']
+        return data
 
 
 def parse_tool_info(func: Callable[..., Any]) -> ToolInfo:

@@ -1,5 +1,6 @@
 """Tool payload errors must survive parsing, caching and schema-score aggregation."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from evalscope.api.messages import ChatMessageAssistant
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ChatCompletionChoice, GenerateConfig, Model, ModelOutput
 from evalscope.api.registry import get_benchmark
+from evalscope.api.tool import ToolCall, ToolFunction
 from evalscope.config import TaskConfig
 from evalscope.models.openai_compatible import OpenAICompatibleAPI
 from evalscope.models.utils.openai import chat_tool_calls_from_openai
@@ -115,6 +117,7 @@ def test_required_arguments_remain_enforced(
 
 
 @pytest.mark.parametrize('name', ['general_fc', 'k2_verifier'])
+@pytest.mark.parametrize('explicit_empty_schema', [False, True], ids=['omitted-schema', 'empty-schema'])
 @pytest.mark.parametrize(
     ('arguments', 'search_arguments', 'expected', 'error'),
     [
@@ -131,10 +134,19 @@ def test_required_arguments_remain_enforced(
     ],
 )
 def test_tool_without_parameters_uses_the_default_empty_schema(
-    name: str, arguments: str, search_arguments: str | None, expected: int, error: str, tmp_path: Path
+    name: str,
+    explicit_empty_schema: bool,
+    arguments: str,
+    search_arguments: str | None,
+    expected: int,
+    error: str,
+    tmp_path: Path,
 ) -> None:
     adapter = get_benchmark(name, TaskConfig(model='mock', datasets=[name]))
-    functions = [{'name': 'get_status', 'description': 'Get the current status.'}]
+    status_function: dict[str, Any] = {'name': 'get_status', 'description': 'Get the current status.'}
+    if explicit_empty_schema:
+        status_function['parameters'] = {}
+    functions = [status_function]
     calls = [('get_status', arguments)]
     if search_arguments is not None:
         functions.append({
@@ -150,6 +162,8 @@ def test_tool_without_parameters_uses_the_default_empty_schema(
     sample.id = 0
 
     def respond(request: httpx.Request) -> httpx.Response:
+        status_schema = json.loads(request.content)['tools'][0]['function']['parameters']
+        assert status_schema == {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
         return httpx.Response(200, json={
             'id': 'completion', 'model': 'mock', 'object': 'chat.completion', 'created': 0,
             'choices': [{
@@ -188,6 +202,16 @@ def test_tool_without_parameters_uses_the_default_empty_schema(
             assert error in score.score.metadata['error_reason']
         else:
             assert not (score.score.metadata or {}).get('error_reason')
+
+
+@pytest.mark.parametrize('schema', [None, False, 0, '', []])
+def test_invalid_falsy_tool_schemas_do_not_default(schema: Any) -> None:
+    call = ToolCall(id='call-0', function=ToolFunction(name='get_status', arguments={}))
+    tools = [{'function': {'name': 'get_status', 'parameters': schema}}]
+
+    success, _ = FunctionCallAdapter.validate_tool_call([call], tools)
+
+    assert success is False
 
 
 def test_normal_no_call_is_not_a_validation_error(adapter: FunctionCallAdapter) -> None:

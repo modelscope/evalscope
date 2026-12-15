@@ -54,7 +54,7 @@ def parse_tool_call(id: str, function: str, arguments: str, tools: Optional[List
                 # If the yaml parser fails, we treat it as a string argument.
                 arguments_dict[param_names[0]] = arguments
         elif any(tool.name == function and 'parameters' not in tool.model_fields_set for tool in tools):
-            # An omitted schema defaults to a no-argument tool. Preserve malformed input
+            # The default schema describes a no-argument tool. Preserve malformed input
             # before the empty fallback can be mistaken for a valid empty argument object.
             report_parse_error(ValueError('Tool call arguments must be a JSON object.'))
 
