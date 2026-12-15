@@ -68,9 +68,9 @@ run_task(TaskConfig(
 前缀的 Hub 名称。只跑 CPU 子集时使用 `exclude_task_names`，例如
 `['fp8-rmsnorm-gemm', 'jax-speedrun-gpu', 'math-eval-grader']`。
 
-由于镜像已预构建，`e2b` 环境会把它们转换成 E2B 模板，而不再构建 Dockerfile。provider 选项通过
-`environment_kwargs.kwargs` 传入，例如 `{'kwargs': {'prebuilt_template_id': '<template>'}}`，需要 Harbor >= 0.28.0。
-E2B 无法运行 GPU 任务。
+使用 `e2b` 时，Harbor 会将单容器任务的固定镜像导入为模板，并在沙箱内通过 Docker Compose 运行多容器任务。
+请省略 `environment_kwargs.kwargs.prebuilt_template_id`。EvalScope 在 4.1 拒绝此选项，因为 Harbor 可能把 agent 的模板
+用于独立 verifier，替换任务指定的官方验证镜像。在 E2B 上运行时请排除 GPU 任务。
 
 ### Terminal-Bench 4.0
 
@@ -186,7 +186,7 @@ run_task(task_cfg)
 - `max_turns` (int 或 None)：最大交互轮数。2.0／2.1 默认为 200，4.0／4.1 默认为 None（采用 Harbor 默认值）。
 - `task_names` (list，4.0／4.1)：可选的任务名或 glob，默认为 None，即加载全部任务。4.0 匹配 Harbor Hub 名称（`terminal-bench/<slug>`），4.1 匹配快照中的任务目录名（`<slug>`）。
 - `exclude_task_names` (list，4.1)：可选的任务目录名或 glob，用于排除任务（例如 CPU 子集需要排除的 GPU 任务）。
-- `environment_kwargs` (dict)：传递给 Harbor `EnvironmentConfig` 的额外参数，用于配置容器资源限制等。支持的 key 包括：`override_cpus`、`override_memory_mb`、`override_storage_mb`、`override_gpus`、`force_build`、`delete`、`env` 等。provider 选项放在 `kwargs` 下（例如 `e2b` 的 `prebuilt_template_id`、`registry_credentials`、`docker_host`，需要 Harbor >= 0.28.0）。
+- `environment_kwargs` (dict)：传递给 Harbor `EnvironmentConfig` 的额外参数，用于配置容器资源限制等。支持的 key 包括：`override_cpus`、`override_memory_mb`、`override_storage_mb`、`override_gpus`、`force_build`、`delete`、`env` 等。E2B 的 `docker_host` 等 provider 选项放在 `kwargs` 下，需要 Harbor >= 0.28.0。
 
 `override_storage_mb` 是否生效取决于 Docker storage driver 和宿主文件系统是否支持容器配额。容器构建和 verifier
 脚本可能需要从网络安装依赖；请通过 `environment_kwargs.env` 注入已批准的镜像或代理。EvalScope 不会根据 verifier

@@ -5,6 +5,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import BaseModel
@@ -253,6 +254,28 @@ def test_terminal_bench_v4_1_rejects_unsupported_harbor_before_dataset_io(
     assert harbor_dataset == []
 
 
+def test_terminal_bench_v4_1_rejects_e2b_prebuilt_template_before_dataset_io(
+    harbor_dataset: list[dict[str, Any]],
+) -> None:
+    name = 'terminal_bench_v4_1'
+    config = TaskConfig(
+        datasets=[name],
+        dataset_args={
+            name: {
+                'extra_params': {
+                    'environment_type': 'e2b',
+                    'environment_kwargs': {'kwargs': {'prebuilt_template_id': 'agent-template'}},
+                },
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match=r'environment_kwargs\.kwargs\.prebuilt_template_id'):
+        get_benchmark(name, config=config)
+
+    assert harbor_dataset == []
+
+
 def test_terminal_bench_environment_kwargs_reach_harbor_environment_config(
     harbor_dataset: list[dict[str, Any]], modelscope_snapshot: tuple[Path, list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
@@ -319,6 +342,7 @@ def test_terminal_bench_environment_kwargs_reach_harbor_environment_config(
             'terminal_bench_v4_1': {
                 'extra_params': {
                     'agent_name': 'oracle',
+                    'environment_type': 'e2b',
                     'environment_kwargs': {
                         'kwargs': {
                             'docker_host': True
@@ -333,8 +357,67 @@ def test_terminal_bench_environment_kwargs_reach_harbor_environment_config(
 
     adapter._on_inference(SimpleNamespace(name='mock'), sample)
 
-    assert captured[0]['type'] == 'docker'
+    assert captured[0]['type'] == 'e2b'
     assert captured[0]['kwargs'] == {'docker_host': True}
+
+
+def test_terminal_bench_v4_1_preserves_separate_e2b_verifier_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip('harbor', minversion='0.28.0')
+    pytest.importorskip('e2b')
+    from harbor.environments.e2b import E2BEnvironment
+    from harbor.models.task.verifier_mode import resolve_verifier_environment_definition
+    from harbor.trial.trial import Trial
+
+    agent_image = f'example/agent@sha256:{"a" * 64}'
+    verifier_image = f'example/verifier@sha256:{"b" * 64}'
+    snapshot = tmp_path / 'snapshot'
+    task = snapshot / 'tasks' / 'image-probe'
+    (task / 'tests').mkdir(parents=True)
+    (task / 'tests' / 'test.sh').write_text('#!/bin/sh\n')
+    (task / 'instruction.md').write_text('Check separate verifier image selection.\n')
+    (task / 'task.toml').write_text(
+        f'[environment]\ndocker_image = "{agent_image}"\n'
+        '[verifier]\nenvironment_mode = "separate"\n'
+        f'[verifier.environment]\ndocker_image = "{verifier_image}"\n'
+    )
+
+    async def check_verifier(trial: Trial) -> SimpleNamespace:
+        definition = resolve_verifier_environment_definition(trial.task.config, trial.task.paths)
+        assert definition is not None
+        plan = trial._network_plan(env_config=definition.config)
+        async with trial._separate_verifier_env(definition, key='trial', plan=plan) as verifier:
+            agent = trial.agent_environment
+            assert isinstance(agent, E2BEnvironment)
+            assert isinstance(verifier, E2BEnvironment)
+            assert agent.task_env_config.docker_image == agent_image
+            assert verifier.task_env_config.docker_image == verifier_image
+            assert verifier.options.prebuilt_template_id is None
+            assert verifier.template_ref != agent.template_ref
+        return SimpleNamespace(model_dump=lambda **kwargs: {'trial_uri': TRIAL_URI})
+
+    monkeypatch.setattr(E2BEnvironment, 'start', AsyncMock())
+    monkeypatch.setattr(E2BEnvironment, 'stop', AsyncMock())
+    monkeypatch.setattr(Trial, 'run', check_verifier)
+
+    name = 'terminal_bench_v4_1'
+    config = TaskConfig(
+        datasets=[name],
+        model='mock',
+        eval_type='mock_llm',
+        work_dir=str(tmp_path / 'output'),
+        dataset_args={
+            name: {
+                'local_path': str(snapshot),
+                'extra_params': {'agent_name': 'oracle', 'environment_type': 'e2b'},
+            },
+        },
+    )
+    adapter = get_benchmark(name, config=config)
+    sample = adapter.load_dataset()['test'][0]
+
+    adapter._on_inference(SimpleNamespace(name='mock'), sample)
 
 
 @pytest.mark.parametrize('failed_trial', [False, True])

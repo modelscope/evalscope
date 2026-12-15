@@ -69,9 +69,10 @@ Task filters match the task directory names in the snapshot, so use `bun-sourcem
 `ctr-*` rather than the `terminal-bench/` prefixed Hub name. Use `exclude_task_names` for a CPU-only run, for
 example `['fp8-rmsnorm-gemm', 'jax-speedrun-gpu', 'math-eval-grader']`.
 
-Because the images are prebuilt, the `e2b` environment converts them into E2B templates instead of building
-Dockerfiles. Provider options are passed through `environment_kwargs.kwargs`, for example
-`{'kwargs': {'prebuilt_template_id': '<template>'}}`; they require Harbor >= 0.28.0. E2B cannot run the GPU tasks.
+For `e2b`, Harbor imports the pinned images as templates for single-container tasks and runs Docker Compose inside
+the sandbox for multi-container tasks. Leave `environment_kwargs.kwargs.prebuilt_template_id` unset. EvalScope rejects
+it for 4.1 because Harbor can reuse the agent's template for the separate verifier, replacing the official verifier
+image. Exclude the GPU tasks when running on E2B.
 
 ### Terminal-Bench 4.0
 
@@ -190,7 +191,7 @@ The following parameters are supported in `extra_params` within `dataset_args`:
 - `max_turns` (int or None): Maximum interaction turns. Defaults to 200 for 2.0/2.1 and None (Harbor default) for 4.0/4.1.
 - `task_names` (list, 4.0/4.1): Optional task names or glob patterns. Defaults to None, loading all tasks. 4.0 matches Harbor Hub names (`terminal-bench/<slug>`); 4.1 matches snapshot task directory names (`<slug>`).
 - `exclude_task_names` (list, 4.1): Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of a CPU-only run.
-- `environment_kwargs` (dict): Extra kwargs passed to Harbor `EnvironmentConfig` for container resource limits. Supported keys: `override_cpus`, `override_memory_mb`, `override_storage_mb`, `override_gpus`, `force_build`, `delete`, `env`, etc. Provider options go under `kwargs` (e.g. `prebuilt_template_id`, `registry_credentials`, `docker_host` for `e2b`; requires Harbor >= 0.28.0).
+- `environment_kwargs` (dict): Extra kwargs passed to Harbor `EnvironmentConfig` for container resource limits. Supported keys: `override_cpus`, `override_memory_mb`, `override_storage_mb`, `override_gpus`, `force_build`, `delete`, `env`, etc. Provider options such as E2B's `docker_host` go under `kwargs` and require Harbor >= 0.28.0.
 
 `override_storage_mb` is only effective when the Docker storage driver and host filesystem support container quotas.
 Container builds and verifier scripts may download dependencies; configure any approved mirror or proxy with

@@ -3,6 +3,7 @@ import math
 import os
 import shutil
 import uuid
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime
 from importlib.metadata import version
@@ -85,9 +86,7 @@ COMMON_EXTRA_PARAMS = {
         'type': 'dict',
         'description': 'Extra kwargs passed to Harbor EnvironmentConfig. '
         'Supported keys: override_cpus, override_memory_mb, override_storage_mb, override_gpus, '
-        'force_build, delete, env, etc. Provider options go under `kwargs`, e.g. '
-        "{'kwargs': {'prebuilt_template_id': ..., 'registry_credentials': ..., 'docker_host': ...}} "
-        'for the e2b environment (requires Harbor>=0.28.0).',
+        'force_build, delete, env, etc.',
         'value': {},
     },
 }
@@ -104,6 +103,10 @@ V4_EXTRA_PARAMS['task_names'] = {
 }
 
 V4_1_EXTRA_PARAMS = deepcopy(V4_EXTRA_PARAMS)
+V4_1_EXTRA_PARAMS['environment_kwargs']['description'] += (
+    ' E2B provider options such as docker_host go under `kwargs`. '
+    'Leave prebuilt_template_id unset to preserve the official verifier image.'
+)
 V4_1_EXTRA_PARAMS['task_names'].update(
     description='Optional task directory names or glob patterns, e.g. bun-sourcemap-leak or ctr-*.',
 )
@@ -696,8 +699,9 @@ and reproducibility were hardened. Tasks run in isolated environments and are sc
 - Scores are the mean of valid official verifier rewards (0/1); failed trials and invalid rewards are not valid scores
 - Defaults to Docker and terminus-2; terminus-2 uses the configured EvalScope model, while external CLI agents use
   their own API credentials
-- Task images are prebuilt and digest-pinned, so the e2b environment converts them with `from_image` instead of
-  building Dockerfiles; e2b cannot run the GPU tasks, so exclude them for a CPU-only run
+- With E2B, Harbor imports the pinned images for single-container tasks and runs Docker Compose inside the sandbox
+  for multi-container tasks. Leave `environment_kwargs.kwargs.prebuilt_template_id` unset so the separate verifier
+  uses its official image. E2B requires excluding the GPU tasks.
 - Full evaluation requires a Docker host with H100 GPU access and multi-container support
 - Use `task_names` / `exclude_task_names` for explicit subsets and `repeats` for repeated trials; subset results are
   not comparable to a full 4.1 evaluation
@@ -718,6 +722,22 @@ class TerminalBenchV4_1Adapter(_TerminalBenchBase):
     min_harbor_version = '0.28.0'
     max_harbor_version = '1.0.0'
     _tasks_dir: Optional[Path] = None
+
+    def __init__(self, **kwargs: Any) -> None:
+        """Keep the official verifier image when using E2B."""
+        super().__init__(**kwargs)
+        provider_kwargs = (
+            self.environment_kwargs.get('kwargs') if isinstance(self.environment_kwargs, Mapping) else None
+        )
+        if (
+            self.environment_type == 'e2b'
+            and isinstance(provider_kwargs, Mapping)
+            and provider_kwargs.get('prebuilt_template_id') is not None
+        ):
+            raise ValueError(
+                'Terminal-Bench 4.1 on E2B does not support environment_kwargs.kwargs.prebuilt_template_id. '
+                'Remove this option so Harbor uses the official verifier image.'
+            )
 
     def _snapshot_tasks_dir(self) -> Path:
         """Download the ModelScope snapshot once and return its tasks directory."""

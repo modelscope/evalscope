@@ -32,8 +32,9 @@ and reproducibility were hardened. Tasks run in isolated environments and are sc
 - Scores are the mean of valid official verifier rewards (0/1); failed trials and invalid rewards are not valid scores
 - Defaults to Docker and terminus-2; terminus-2 uses the configured EvalScope model, while external CLI agents use
   their own API credentials
-- Task images are prebuilt and digest-pinned, so the e2b environment converts them with `from_image` instead of
-  building Dockerfiles; e2b cannot run the GPU tasks, so exclude them for a CPU-only run
+- With E2B, Harbor imports the pinned images for single-container tasks and runs Docker Compose inside the sandbox
+  for multi-container tasks. Leave `environment_kwargs.kwargs.prebuilt_template_id` unset so the separate verifier
+  uses its official image. E2B requires excluding the GPU tasks.
 - Full evaluation requires a Docker host with H100 GPU access and multi-container support
 - Use `task_names` / `exclude_task_names` for explicit subsets and `repeats` for repeated trials; subset results are
   not comparable to a full 4.1 evaluation
@@ -55,7 +56,9 @@ and reproducibility were hardened. Tasks run in isolated environments and are sc
 
 ## Data Statistics
 
-*Statistics not available.*
+| Metric | Value |
+|--------|-------|
+| Total Samples | 66 |
 
 ## Sample Example
 
@@ -80,7 +83,7 @@ and reproducibility were hardened. Tasks run in isolated environments and are sc
 | `agent_timeout_multiplier` | `float` | `None` | Agent timeout multiplier. Overrides timeout_multiplier for the agent phase. |
 | `verifier_timeout_multiplier` | `float` | `None` | Verifier timeout multiplier. Overrides timeout_multiplier for the verifier phase. |
 | `max_turns` | `int` | `None` | Maximum agent turns. None uses the Harbor agent default. |
-| `environment_kwargs` | `dict` | `{}` | Extra kwargs passed to Harbor EnvironmentConfig. Supported keys: override_cpus, override_memory_mb, override_storage_mb, override_gpus, force_build, delete, env, etc. Provider options go under `kwargs`, e.g. {'kwargs': {'prebuilt_template_id': ..., 'registry_credentials': ..., 'docker_host': ...}} for the e2b environment (requires Harbor>=0.28.0). |
+| `environment_kwargs` | `dict` | `{}` | Extra kwargs passed to Harbor EnvironmentConfig. Supported keys: override_cpus, override_memory_mb, override_storage_mb, override_gpus, force_build, delete, env, etc. E2B provider options such as docker_host go under `kwargs`. Leave prebuilt_template_id unset to preserve the official verifier image. |
 | `task_names` | `list` | `None` | Optional task directory names or glob patterns, e.g. bun-sourcemap-leak or ctr-*. |
 | `exclude_task_names` | `list` | `None` | Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of the CPU-only subset. |
 
