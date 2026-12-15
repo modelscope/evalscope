@@ -484,8 +484,10 @@ class GeneralArenaAdapter(DefaultDataAdapter):
         # Convert report to dataframe
         df = report.to_dataframe()
 
-        # Filter for win-rate related metrics
-        winrate_df = df[df[ReportKey.metric_name].str.contains('win_rate')].copy()
+        # Report tables use full metric keys (e.g. win_rate:identity). Pivot on the underlying names.
+        names = {metric.name: metric.identity.name for metric in report.metrics}
+        df[ReportKey.metric_name] = df[ReportKey.metric_name].map(names)
+        winrate_df = df[df[ReportKey.metric_name].isin(['win_rate', 'win_rate_lower', 'win_rate_upper'])]
 
         if winrate_df.empty:
             logger.warning('No winrate data found in the report.')
