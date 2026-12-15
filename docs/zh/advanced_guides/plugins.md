@@ -54,8 +54,16 @@ run_task(TaskConfig(eval_type='company_api', datasets=['company_bench'], ...))
 ## 可复现
 
 每次运行都会在 `configs/task_config.yaml` 的 `plugin_packages` 下记录进程中已加载的插件及其包名、版本和注册的名称，
-日志中也有一行 `Using plugin ...`。缓存身份包含本次运行引用到的插件（其模型 API、评测集、指标、过滤器等）的版本，
-插件版本变化后 `use_cache` 会拒绝复用旧预测，除非用 `rerun_review=True` 显式复用。没有引用任何插件的运行，缓存身份与未加载插件时相同。
+日志中也有一行 `Using plugin ...`。
+
+每个评测集的缓存身份包含为它提供所选组件的插件的版本：
+
+- `eval_type` 指定的模型 API，包括被测模型和裁判模型；
+- 评测集本身，以及它的指标、过滤器和聚合方式，包括评测集自带的默认值；
+- `agent_config` 中指定的策略、工具、环境或外部框架。
+
+这些插件的版本变化后，`use_cache` 会拒绝复用旧预测，除非用 `rerun_review=True` 显式复用。其他已加载的插件不影响缓存；
+插件如果没有以上述方式被选用却改变了行为，则不会被识别。
 
 ## 示例
 

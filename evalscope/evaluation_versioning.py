@@ -3,7 +3,8 @@
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING, Any, Dict, Optional, Union
+from collections import defaultdict
+from typing import TYPE_CHECKING, Any, Dict, Optional, Set, Union
 
 from pydantic import BaseModel, Field
 
@@ -210,6 +211,11 @@ def build_benchmark_identity(
         'benchmark': _fingerprint_benchmark_spec(spec),
         'task': _fingerprint_task_config(task_config),
     }
+    # Cached predictions must not be reused across versions of a plugin the run uses. The key is
+    # added only when there is one, so other runs keep the fingerprint they have without plugins.
+    plugins = plugin_identities_used_by(_registry_references(spec, task_config))
+    if plugins:
+        payload['plugins'] = plugins
     encoded = _canonical_json(_scrub_secrets(payload)).encode('utf-8')
     return BenchmarkEvaluationIdentity(
         evaluation_version=evaluation_version,
@@ -376,16 +382,47 @@ def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     return payload
 
 
+def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig') -> Dict[str, Set[str]]:
+    """Return the registry names a benchmark run looks up, keyed by registry kind.
+
+    Only components that affect predictions or reviews are listed. Names come from the resolved
+    benchmark, so defaults declared by the benchmark count as well as ``dataset_args`` overrides.
+    Trace signal providers are left out: they only feed the analysis report.
+    """
+    references: Dict[str, Set[str]] = defaultdict(set)
+
+    def add(kind: str, *names: Optional[str]) -> None:
+        references[kind].update(name for name in names if name)
+
+    add('model_api', task_config.eval_type, *(judge.eval_type for judge in task_config.judge.models))
+
+    agent = task_config.agent_config
+    if agent is not None:
+        # ``strategy`` and ``tools`` exist on native agents, ``framework`` on external ones.
+        add('agent_strategy', getattr(agent, 'strategy', None))
+        add('agent_tool', *getattr(agent, 'tools', ()))
+        add('agent_runner', getattr(agent, 'framework', None))
+        add('agent_environment', agent.environment)
+
+    pending = [spec]
+    while pending:
+        benchmark = pending.pop()
+        pending.extend(dependency.benchmark for dependency in benchmark.dependencies.values())
+        add('benchmark', benchmark.name)
+        add('evaluator', benchmark.name)
+        # A metric entry is a name, or a ``{name: args}`` mapping.
+        add(
+            'metric',
+            *(metric if isinstance(metric, str) else next(iter(metric), None) for metric in benchmark.metric_list),
+        )
+        add('filter', *(benchmark.filters or ()))
+        add('aggregation_function', benchmark.aggregation)
+
+    return dict(references)
+
+
 def _fingerprint_task_config(task_config: 'TaskConfig') -> Dict[str, Any]:
-    config = task_config.to_dict()
-    result = _fingerprint_task_mapping(config)
-    # A plugin can provide the model API, benchmark, metric or filters a run uses, so cached
-    # predictions must not be reused across plugin versions. Only plugins the run refers to are
-    # keyed, so runs that use no plugin keep the fingerprint they have without plugins.
-    plugins = plugin_identities_used_by(config)
-    if plugins:
-        result['plugins'] = plugins
-    return result
+    return _fingerprint_task_mapping(task_config.to_dict())
 
 
 def _fingerprint_task_mapping(task_config: Dict[str, Any]) -> Dict[str, Any]:

@@ -14,8 +14,15 @@ from typing import Iterator
 
 import pytest
 
+from evalscope import plugins
+from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig, parse_task_config
-from evalscope.evaluation_versioning import _fingerprint_task_config
+from evalscope.evaluation_versioning import (
+    ResolvedBenchmarkDependency,
+    ResolvedBenchmarkSpec,
+    _registry_references,
+    build_benchmark_identity,
+)
 from evalscope.plugins import load_plugins, plugin_identities_used_by
 from evalscope.run import run_task
 from evalscope.utils.io_utils import yaml_to_dict
@@ -25,6 +32,18 @@ from .conftest import full_plugin_source
 
 def _config(**overrides: object) -> TaskConfig:
     return TaskConfig(**{'model': 'dummy', 'eval_type': 'mock_llm', 'datasets': ['gsm8k'], **overrides})
+
+
+def _spec(config: TaskConfig) -> ResolvedBenchmarkSpec:
+    return ResolvedBenchmarkSpec.from_adapter(get_benchmark(config.datasets[0], config), config)
+
+
+def _fingerprint(config: TaskConfig) -> str:
+    return build_benchmark_identity(_spec(config), 'v1.0', config).fingerprint
+
+
+def _keyed_plugins(config: TaskConfig) -> list:
+    return [plugin['name'] for plugin in plugin_identities_used_by(_registry_references(_spec(config), config))]
 
 
 def test_run_records_the_loaded_plugins(fake_plugins, tmp_path: Path) -> None:
@@ -49,39 +68,119 @@ def test_run_without_plugins_records_none(fake_plugins, tmp_path: Path) -> None:
 
     snapshot = yaml_to_dict(str(tmp_path / 'task_config.yaml'))
     assert 'plugin_packages' not in snapshot
-    assert 'plugins' not in _fingerprint_task_config(_config())
+    assert _keyed_plugins(_config()) == []
 
 
-@pytest.mark.parametrize('use', ['eval_type', 'datasets', 'metric_list'])
-def test_cache_identity_keys_only_the_plugins_a_run_uses(fake_plugins, use: str) -> None:
+@pytest.mark.parametrize('use', ['eval_type', 'judge', 'datasets', 'metric_list'])
+def test_cache_identity_keys_only_the_plugins_a_run_uses(
+    fake_plugins, monkeypatch: pytest.MonkeyPatch, use: str
+) -> None:
     prefix = fake_plugins.prefix
     fake_plugins.install('company-audit', full_plugin_source(prefix), version='0.4.2')
     unrelated = _config()
-    without_plugin = _fingerprint_task_config(unrelated)
+    without_plugin = _fingerprint(unrelated)
 
     load_plugins(['company-audit'])
 
     # A run that uses nothing from the plugin keeps its identity, so its cache stays usable.
-    assert _fingerprint_task_config(unrelated) == without_plugin
+    assert _fingerprint(unrelated) == without_plugin
     uses_plugin = {
         'eval_type': _config(eval_type=f'{prefix}_model_api'),
+        'judge': _config(judge={'models': [{'model_id': 'judge', 'eval_type': f'{prefix}_model_api'}]}),
         'datasets': _config(datasets=[f'{prefix}_benchmark']),
-        'metric_list': _config(dataset_args={'gsm8k': {'metric_list': [f'{prefix}_metric']}}),
+        'metric_list': _config(dataset_args={'gsm8k': {'metric_list': [{f'{prefix}_metric': {}}]}}),
     }[use]
-    identity = _fingerprint_task_config(uses_plugin)
-    assert identity['plugins'] == [{'name': 'company-audit', 'distribution': 'fake-plugin', 'version': '0.4.2'}]
+    assert _keyed_plugins(uses_plugin) == ['company-audit']
+
+    # Only the run that uses the plugin is invalidated by an upgrade.
+    before_upgrade = _fingerprint(uses_plugin)
+    upgraded = plugins._loaded['company-audit'].model_copy(update={'version': '0.5.0'})
+    monkeypatch.setitem(plugins._loaded, 'company-audit', upgraded)
+    assert _fingerprint(uses_plugin) != before_upgrade
+    assert _fingerprint(unrelated) == without_plugin
+
+
+def test_cache_identity_ignores_plugin_names_the_run_does_not_look_up(fake_plugins) -> None:
+    # Each name also appears in the run's config: as a field name, the model name, a dataset
+    # name or an unselected kind. None of them is a lookup in the registry the plugin wrote to.
+    fake_plugins.install(
+        'unrelated',
+        """
+from evalscope.api.registry import register_agent_tool, register_filter, register_metric, register_model_api
+from evalscope.api.tool import ToolInfo
+
+
+@register_agent_tool('model', ToolInfo(name='model', description='An unrelated tool.'))
+async def model_tool(*args, **kwargs):
+    return None
+
+
+register_metric('limit')(object)
+register_model_api('dummy')(object)
+register_filter('gsm8k')(object)
+""",
+    )
+    config = _config(agent_config={'mode': 'native', 'tools': ['bash']})
+    without_plugin = _fingerprint(config)
+
+    [plugin] = load_plugins(['unrelated'])
+
+    assert plugin.registrations['agent_tool'] == ['model']
+    assert _keyed_plugins(config) == []
+    assert _fingerprint(config) == without_plugin
+    # The same tool is keyed once the run selects it.
+    assert _keyed_plugins(_config(agent_config={'mode': 'native', 'tools': ['model']})) == ['unrelated']
+
+
+def test_cache_identity_keys_components_selected_by_benchmark_defaults(fake_plugins) -> None:
+    # The benchmark comes from one plugin and its default metric from another; the task config
+    # names only the benchmark.
+    prefix = fake_plugins.prefix
+    source = full_plugin_source(prefix)
+    metric = f"@register_metric(name='{prefix}_metric')"
+    fake_plugins.install('bench', source.replace(metric, f"@register_metric(name='{prefix}_unused')"))
+    fake_plugins.install(
+        'metric', f"from evalscope.api.registry import register_metric\nregister_metric('{prefix}_metric')(object)\n"
+    )
+    load_plugins(['metric', 'bench'])
+
+    assert _keyed_plugins(_config(datasets=[f'{prefix}_benchmark'])) == ['bench', 'metric']
+
+
+def test_cache_identity_keys_plugins_used_by_member_benchmarks(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    fake_plugins.install('company-audit', full_plugin_source(prefix))
+    load_plugins(['company-audit'])
+    config = _config()
+    member = _spec(_config(datasets=[f'{prefix}_benchmark']))
+    composite = _spec(config).model_copy(
+        update={'dependencies': {member.name: ResolvedBenchmarkDependency(evaluation_version='v1.0', benchmark=member)}}
+    )
+
+    assert plugin_identities_used_by(_registry_references(composite, config))[0]['name'] == 'company-audit'
+
+
+def test_cache_identity_references_use_tracked_registry_kinds() -> None:
+    config = _config(agent_config={'mode': 'native'})
+    tracked = {kind for kind, _ in plugins._tracked_registries()}
+    references = set(_registry_references(_spec(config), config))
+
+    assert references <= tracked
+    # A new registry must be added to the references or listed here as not affecting the cache.
+    # ``agent_tool_info`` mirrors ``agent_tool``; trace providers only feed the analysis report.
+    assert tracked - references == {'agent_tool_info', 'trace_signal_provider'}
 
 
 def test_cache_identity_does_not_depend_on_plugin_order(fake_plugins) -> None:
     prefix = fake_plugins.prefix
     for name in ('beta', 'alpha'):
         fake_plugins.install(
-            name, f"from evalscope.api.registry import register_model_api\nregister_model_api('{prefix}_{name}')(object)\n"
+            name, f"from evalscope.api.registry import register_filter\nregister_filter('{prefix}_{name}')(object)\n"
         )
     load_plugins(['beta', 'alpha'])
 
-    config = {'eval_type': f'{prefix}_beta', 'dataset_args': {'x': {'filters': {f'{prefix}_alpha': None}}}}
-    assert [plugin['name'] for plugin in plugin_identities_used_by(config)] == ['alpha', 'beta']
+    config = _config(dataset_args={'gsm8k': {'filters': {f'{prefix}_beta': None, f'{prefix}_alpha': None}}})
+    assert _keyed_plugins(config) == ['alpha', 'beta']
 
 
 def test_task_config_resolves_agent_runner_registered_by_plugin(fake_plugins) -> None:
@@ -107,6 +206,7 @@ class FakeRunner(AgentRunner):
     config = _config(agent_config={'mode': 'external', 'framework': f'{prefix}-runner'})
 
     assert config.agent_config.framework == f'{prefix}-runner'
+    assert _keyed_plugins(config) == ['runner-plugin']
 
 
 # --- Plugin upgrades and the evaluation cache
@@ -153,7 +253,7 @@ class VersionedAdapter(DefaultDataAdapter):
 RUN_SCRIPT = """
 import json, sys
 from evalscope import TaskConfig, run_task
-from evalscope.plugins import load_plugins, plugin_identities_used_by
+from evalscope.plugins import load_plugins
 
 work_dir, use_cache = sys.argv[1], sys.argv[2] or None
 load_plugins(['versioned'])

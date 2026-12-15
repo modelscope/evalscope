@@ -66,10 +66,18 @@ left to a later version.
 
 Each run records the plugins loaded in the process, with their package name, version and
 registered names, under `plugin_packages` in `configs/task_config.yaml`. The log also contains a
-`Using plugin ...` line. The cache identity includes the versions of the plugins whose registered
-names the run refers to (its model API, benchmarks, metrics, filters and so on), so `use_cache`
-refuses predictions made with another version unless `rerun_review=True` explicitly reuses them.
-Runs that refer to no plugin keep the cache identity they have without plugins.
+`Using plugin ...` line.
+
+The cache identity of each benchmark includes the versions of the plugins that provide a component
+it selects:
+
+- the model API given by `eval_type`, for the evaluated model and the judge models;
+- the benchmark itself, and its metrics, filters and aggregation, including the benchmark's defaults;
+- the strategy, tools, environment or external framework named in `agent_config`.
+
+`use_cache` refuses predictions made with another version of those plugins unless
+`rerun_review=True` explicitly reuses them. Other loaded plugins do not affect the cache, and a
+plugin that changes behavior without being selected in one of these ways is not detected.
 
 ## Example
 

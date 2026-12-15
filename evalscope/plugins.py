@@ -14,7 +14,7 @@ by name when the process starts: ``evalscope eval --plugin company-audit``, or
 
 Registrations cannot be undone, so every run in the process can use the loaded plugins.
 Run records list every plugin loaded in the process (see :func:`loaded_plugin_records`).
-A run's cache identity includes only the plugins whose registered names the run refers to
+A run's cache identity includes only the plugins that provide a component the run selects
 (see :func:`plugin_identities_used_by`), so runs that do not use a plugin keep their cache.
 """
 
@@ -24,7 +24,7 @@ import inspect
 import re
 import sys
 import threading
-from typing import Any, Dict, Iterator, List, MutableMapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Sequence, Set, Tuple, Union
 
 from pydantic import BaseModel, Field
 
@@ -142,20 +142,18 @@ def loaded_plugin_records() -> List[Dict[str, Any]]:
     return [info.model_dump(mode='json') for info in loaded_plugins()]
 
 
-def plugin_identities_used_by(config: Any) -> List[Dict[str, Optional[str]]]:
-    """Return the loaded plugins that a run configuration refers to, for its cache identity.
+def plugin_identities_used_by(references: Mapping[str, Iterable[str]]) -> List[Dict[str, Optional[str]]]:
+    """Return the loaded plugins that provide any of ``references``, for a run's cache identity.
 
-    A plugin counts when any string in ``config`` (keys and values, at any depth) is a name it
-    registered: its model API as ``eval_type``, its benchmark in ``datasets``, its metric or filter
-    in ``dataset_args``, an evaluator or trace provider keyed by a dataset name, and so on. Other
-    loaded plugins are left out, so runs that do not use them keep their cache. The result is
-    sorted by plugin name, so the order in which plugins were enabled does not matter.
+    ``references`` maps a registry kind (a key of :attr:`PluginInfo.registrations`) to the names a
+    run looks up in that registry. A name matches only within its own kind, so an agent tool called
+    ``model`` does not match a run that uses no such tool. The result is sorted by plugin name, so
+    the order in which plugins were enabled does not matter.
     """
-    referenced = set(_strings(config))
     used = [
         info
         for info in loaded_plugins()
-        if any(name in referenced for names in info.registrations.values() for name in names)
+        if any(not set(names).isdisjoint(info.registrations.get(kind, ())) for kind, names in references.items())
     ]
     return [
         {'name': info.name, 'distribution': info.distribution, 'version': info.version}
@@ -164,18 +162,6 @@ def plugin_identities_used_by(config: Any) -> List[Dict[str, Optional[str]]]:
 
 
 # --- internals -------------------------------------------------------------
-
-
-def _strings(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            yield from _strings(key)
-            yield from _strings(item)
-    elif isinstance(value, (list, tuple, set)):
-        for item in value:
-            yield from _strings(item)
 
 
 def _entry_points() -> List[importlib.metadata.EntryPoint]:
