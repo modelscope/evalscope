@@ -300,9 +300,12 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         match = re.search(r'(?i)\banswer[\s-]+([A-D])\b', prediction)
         if match:
             return match.group(1).upper()
-        match = re.match(r'\s*([a-d])(?:\.|\s*$)', prediction)
-        if match:
-            return match.group(1).upper()
+        # Keep leading lower-case labels in "b because ..." and "b, not C".
+        # Require punctuation after "a" unless it stands alone, and let the
+        # single-choice parser reject lists such as "b, c".
+        text = prediction.strip()
+        if re.match(r'[b-d]\s|[a-d](?:[.,;:!?)/\]，、]|$)', text):
+            return parse_single_choice(f'ANSWER: {text.upper()}', set(VALID_LETTERS)) or ''
         match = re.search(r'\b[A-D]\b', prediction)
         return match.group() if match else ''
 
