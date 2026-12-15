@@ -90,3 +90,43 @@ def test_streamed_reply_keeps_the_reported_counts(generate: Callable, usage: Dic
     assert output.completion == 'hi'
     assert output.usage.input_tokens == 5
     assert output.usage.output_tokens == 0
+
+
+def test_json_reply_keeps_the_cache_write_count(generate: Callable) -> None:
+    body = {
+        **COMMON,
+        'object': 'chat.completion',
+        'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': 'hi'}}],
+        'usage': {
+            'prompt_tokens': 100,
+            'completion_tokens': 2,
+            'total_tokens': 102,
+            'prompt_tokens_details': {'cached_tokens': 40, 'cache_write_tokens': 60},
+        },
+    }
+
+    output = generate('application/json', json.dumps(body).encode(), False)
+
+    assert output.usage.input_tokens_cache_read == 40
+    assert output.usage.input_tokens_cache_write == 60
+
+
+def test_responses_usage_keeps_the_cache_write_count() -> None:
+    from types import SimpleNamespace
+
+    from openai.types.responses import ResponseUsage
+
+    from evalscope.models.utils.openai_responses import model_usage_from_openai_response
+
+    usage = ResponseUsage.model_validate({
+        'input_tokens': 100,
+        'input_tokens_details': {'cached_tokens': 40, 'cache_write_tokens': 60},
+        'output_tokens': 2,
+        'output_tokens_details': {'reasoning_tokens': 0},
+        'total_tokens': 102,
+    })
+
+    model_usage = model_usage_from_openai_response(SimpleNamespace(usage=usage))
+
+    assert model_usage.input_tokens_cache_read == 40
+    assert model_usage.input_tokens_cache_write == 60

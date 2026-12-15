@@ -15,12 +15,13 @@ import urllib.error
 import urllib.request
 
 import pytest
+from openai import OpenAI
 
 from evalscope.agent.external.bridge import ModelProxyServer
-from evalscope.api.messages import ChatMessageAssistant, ContentReasoning, ContentText
-from evalscope.api.model import GenerateConfig, Model, ModelOutput
+from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ContentReasoning, ContentText
+from evalscope.api.model import GenerateConfig, Model, ModelAPI, ModelOutput
 from evalscope.api.model.model_output import ChatCompletionChoice
-from evalscope.api.tool import ToolCall, ToolFunction
+from evalscope.api.tool import ToolCall, ToolChoice, ToolFunction, ToolInfo
 from evalscope.models.mockllm import MockLLM
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
@@ -282,3 +283,39 @@ def test_responses_unknown_token_returns_401():
 
     status = AsyncioLoopRunner.run(_go())
     assert status == 401
+
+
+class _EchoModelAPI(ModelAPI):
+    def generate(
+        self,
+        input: list[ChatMessage],
+        tools: list[ToolInfo],
+        tool_choice: ToolChoice,
+        config: GenerateConfig,
+    ) -> ModelOutput:
+        rendered = '|'.join(f'{m.role}:{m.text}' for m in input)
+        return ModelOutput.from_content(model=self.model_name, content=rendered)
+
+
+def test_responses_sdk_string_input_round_trip() -> None:
+    async def _go() -> tuple[str, list[tuple[str, str]]]:
+        proxy = await ModelProxyServer.get_or_start()
+        model = Model(api=_EchoModelAPI(model_name='echo-responses'), config=GenerateConfig())
+        async with proxy.trial_session(model=model, framework='openai-agents') as session:
+            client = OpenAI(base_url=f'{proxy.base_url}/openai/v1', api_key=session.token)
+            resp = await asyncio.to_thread(
+                client.responses.create,
+                model='echo-responses',
+                instructions='Be brief.',
+                input='What is 2 + 2?',
+            )
+            transcript = [(m.role, m.text) for m in session.recorder.messages()]
+            return resp.output_text, transcript
+
+    output_text, transcript = AsyncioLoopRunner.run(_go())
+    assert output_text == 'system:Be brief.|user:What is 2 + 2?'
+    assert transcript == [
+        ('system', 'Be brief.'),
+        ('user', 'What is 2 + 2?'),
+        ('assistant', 'system:Be brief.|user:What is 2 + 2?'),
+    ]

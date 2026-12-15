@@ -36,7 +36,7 @@ def _post_json(url: str, body: dict, token: str) -> dict:
         return json.loads(resp.read().decode('utf-8'))
 
 
-def _run(body: dict) -> tuple[dict, dict]:
+def _run(body: dict, endpoint: str = 'chat/completions') -> tuple[dict, dict]:
     requests = []
 
     def capture(request: httpx.Request) -> httpx.Response:
@@ -63,7 +63,7 @@ def _run(body: dict) -> tuple[dict, dict]:
             model = Model(api=api, config=GenerateConfig(extra_body={'top_k': 10}))
             try:
                 async with proxy.trial_session(model=model, framework='mock') as session:
-                    url = f'{proxy.base_url}/openai/v1/chat/completions'
+                    url = f'{proxy.base_url}/openai/v1/{endpoint}'
                     response = await asyncio.to_thread(_post_json, url, body, session.token)
                     upstream, = requests
                     return response, upstream
@@ -72,6 +72,27 @@ def _run(body: dict) -> tuple[dict, dict]:
                 api.client.close()
 
     return AsyncioLoopRunner.run(_go())
+
+
+def test_forwards_developer_instructions_in_message_order() -> None:
+    body = {
+        'model': 'mock-openai',
+        'messages': [
+            {'role': 'system', 'content': 'You are an assistant.'},
+            {'role': 'developer', 'content': 'Use the tools.'},
+            {'role': 'developer', 'content': [{'type': 'text', 'text': 'Cite sources.'}]},
+            {'role': 'user', 'content': 'Find the answer.'},
+        ],
+    }
+
+    _, upstream = _run(body)
+
+    assert [(m['role'], m['content']) for m in upstream['messages']] == [
+        ('system', 'You are an assistant.'),
+        ('system', 'Use the tools.'),
+        ('system', 'Cite sources.'),
+        ('user', 'Find the answer.'),
+    ]
 
 
 def test_forwards_penalty_and_logit_bias() -> None:
@@ -138,3 +159,37 @@ def test_ignores_unsupported_formats_and_malformed_options(response_format: dict
     assert response['choices'][0]['message']['content'] == 'ok'
     assert 'response_format' not in upstream
     assert 'logit_bias' not in upstream
+
+
+def test_responses_forwards_text_format_json_schema() -> None:
+    schema = {
+        'type': 'object',
+        'properties': {'answer': {'type': 'string'}},
+        'required': ['answer'],
+        'additionalProperties': False,
+    }
+    body = {
+        'model': 'mock-openai',
+        'input': 'hi',
+        'text': {'format': {'type': 'json_schema', 'name': 'answer_schema', 'schema': schema, 'strict': True}},
+    }
+    _, upstream = _run(body, endpoint='responses')
+    assert upstream['response_format']['type'] == 'json_schema'
+    assert upstream['response_format']['json_schema']['name'] == 'answer_schema'
+    assert upstream['response_format']['json_schema']['strict'] is True
+    assert upstream['response_format']['json_schema']['schema'] == schema
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        {'format': {'type': 'text'}},
+        {'format': {'type': 'json_object'}},
+        {'format': {'type': 'json_schema', 'name': 'x', 'schema': {}, 'strict': []}},
+        {'verbosity': 'low'},
+    ],
+)
+def test_responses_ignores_unsupported_or_malformed_text_format(text: dict) -> None:
+    body = {'model': 'mock-openai', 'input': 'hi', 'text': text}
+    _, upstream = _run(body, endpoint='responses')
+    assert 'response_format' not in upstream

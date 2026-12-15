@@ -18,10 +18,10 @@ def _config(metrics: list[str]) -> TaskConfig:
         'wmt24pp': {'metric_list': metrics, 'primary_metric': {'name': 'bleu', 'dimensions': {'ngram': 4}}, 'subset_list': ['en-de_de']}})
 
 
-def bleu(prediction: str, reference: str) -> dict[str, float]:
-    if reference == 'unavailable':
+def tokenize(text: str) -> list[str]:
+    if text == 'unavailable':
         raise LookupError('tokenizer unavailable')
-    return {f'bleu-{n}': 0.0 for n in range(1, 5)}
+    return text.split()
 
 
 @pytest.mark.parametrize(('bert', 'all_fail'), [(False, False), (True, False), (False, True)])
@@ -37,7 +37,7 @@ def test_native_wmt_scoring_cache_and_report(tmp_path: Path, monkeypatch: pytest
     cfg.work_dir = str(tmp_path / 'output')
     cfg.no_timestamp = True
     cfg.eval_batch_size = 2
-    with patch('evalscope.metrics.bleu_ngram_one_sample', side_effect=bleu) as fn, patch(
+    with patch('nltk.word_tokenize', side_effect=tokenize) as fn, patch(
         'evalscope.metrics.nlp.metrics.BertScore'
     ) as scorer:
         scorer.return_value.apply.return_value = [0.75, 0.75]
@@ -60,22 +60,22 @@ def test_native_wmt_scoring_cache_and_report(tmp_path: Path, monkeypatch: pytest
             assert report['execution_summary']['errored'] == 2 - usable
             assert all(m['num'] == (2 if m['identity']['name'] == 'bert_score' else 1) for m in report['metrics'])
             assert bool(report['metrics']) == (not all_fail)
-            assert fn.call_count == 2
+            assert fn.call_count == 4
         # A re-review with a restored scorer should recover every row from prediction cache.
         cfg.rerun_review = True
-        fn.side_effect = lambda pred, ref: bleu(pred, 'valid')
+        fn.side_effect = str.split
         run_task(cfg)
         report = json.loads(next(Path(cfg.work_dir, 'reports').rglob('wmt24pp.json')).read_text())
         assert report['execution_summary']['succeeded'] == 2
         assert all(m['num'] == 2 for m in report['metrics'])
-        assert fn.call_count == 4
+        assert fn.call_count == 8
 
 
 def test_batch_metric_failure_preserves_bleu_and_excludes_empty_score() -> None:
     adapter = get_benchmark('wmt24pp', _config(['bleu', 'bert_score']))
     states = [TaskState(model='mock', sample=Sample(id=i, input='translate', target=ref), completed=True,
                         output=ModelOutput.from_content('mock', 'answer')) for i, ref in enumerate(['valid', 'unavailable'])]
-    with patch('evalscope.metrics.bleu_ngram_one_sample', side_effect=bleu), patch(
+    with patch('nltk.word_tokenize', side_effect=tokenize), patch(
         'evalscope.metrics.nlp.metrics.BertScore'
     ) as scorer:
         scorer.return_value.apply.side_effect = RuntimeError('scorer unavailable')
@@ -92,7 +92,7 @@ def test_short_comet_result_does_not_assign_partial_batch() -> None:
         adapter = get_benchmark('wmt24pp', cfg)
     states = [TaskState(model='mock', sample=Sample(id=i, input='q', target='valid', metadata={'source_text': 'q'}),
                         completed=True, output=ModelOutput.from_content('mock', 'a')) for i in range(2)]
-    with patch('evalscope.metrics.bleu_ngram_one_sample', side_effect=bleu), patch(
+    with patch('nltk.word_tokenize', side_effect=tokenize), patch(
         'evalscope.metrics.nlp.metrics.COMETScore'
     ) as comet:
         comet.return_value.apply.return_value = [0.9]
@@ -108,7 +108,7 @@ def test_usable_bleu_refines_an_unavailable_preliminary_review() -> None:
     state = TaskState(model='mock', sample=Sample(id=0, input='q', target='valid'), completed=True,
                       output=ModelOutput.from_content('mock', 'a'))
     review = SampleScore(sample_id=0, score=Score(status=ScoreStatus.PARSE_ERROR, metadata=None))
-    with patch('evalscope.metrics.bleu_ngram_one_sample', side_effect=bleu):
+    with patch('nltk.word_tokenize', side_effect=tokenize):
         result = adapter.batch_calculate_metrics([state], [review])
     assert result[0].score.status == ScoreStatus.DEGRADED
     assert result[0].score.value['bleu-4'] == 0.0
@@ -122,10 +122,10 @@ def test_llm_recall_does_not_overwrite_raw_bleu() -> None:
     adapter = get_benchmark('wmt24pp', cfg)
     state = TaskState(model='mock', sample=Sample(id=0, input='q', target='valid'), completed=True,
                       output=ModelOutput.from_content('mock', 'a'))
-    with patch('evalscope.metrics.bleu_ngram_one_sample', side_effect=bleu), patch.object(
+    with patch('nltk.word_tokenize', side_effect=tokenize), patch.object(
         adapter, 'score_with_judge_contracts', return_value=Score(value={'judge': 1.0})
     ):
         preliminary = adapter.calculate_metrics(state)
         assert preliminary.score.value['bleu-1'] == 1.0
         result = adapter.batch_calculate_metrics([state], [preliminary])
-    assert result[0].score.value == bleu('a', 'valid')
+    assert result[0].score.value == {f'bleu-{n}': 0.0 for n in range(1, 5)}

@@ -1,5 +1,7 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
+import json
+from pathlib import Path
 from typing import Any, Dict
 
 import pytest
@@ -9,7 +11,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
-from evalscope.api.registry import BENCHMARK_REGISTRY
+from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
 from evalscope.benchmarks.general_qa.general_qa_adapter import GeneralQAAdapter
 from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS
 from evalscope.config import TaskConfig
@@ -128,7 +130,7 @@ class TestGeneralQAAdapterMatchScore:
 class TestGeneralQAAdapterMetadata:
 
     def test_evaluation_version(self) -> None:
-        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.2'
+        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.3'
 
 
 class TestGeneralQAAdapterRecordToSample:
@@ -138,3 +140,35 @@ class TestGeneralQAAdapterRecordToSample:
 
         assert sample.input[-1].text == 'Q?'
         assert sample.target == 'A.'
+
+    @pytest.mark.parametrize(
+        ('record', 'target'),
+        [
+            ({'query': 'Q?', 'response': 0}, '0'),
+            ({'query': 'Q?', 'response': 42}, '42'),
+            ({'question': 'Q?', 'answer': 2.5}, '2.5'),
+            ({'question': 'Q?', 'answer': [1, 'one']}, ['1', 'one']),
+            ({'question': 'Q?', 'answer': '', 'response': 'A.'}, 'A.'),
+            ({'question': 'Q?', 'answer': False, 'response': 'No'}, 'No'),
+            ({'question': 'Q?', 'answer': False}, ''),
+            ({'question': 'Q?', 'answer': True}, 'True'),
+            ({'question': 'Q?'}, ''),
+        ],
+    )
+    def test_json_answer_is_rendered_as_text(self, record: Dict[str, Any], target: Any) -> None:
+        # JSONL keeps numbers as numbers: 0 must not fall through to an empty reference.
+        assert _adapter(['Rouge']).record_to_sample(record).target == target
+
+    def test_numeric_jsonl_answers_load(self, tmp_path: Path) -> None:
+        rows = [{'query': 'How many moons does Venus have?', 'response': 0}, {'query': '6 x 7?', 'response': 42}]
+        (tmp_path / 'example.jsonl').write_text('\n'.join(json.dumps(row) for row in rows), encoding='utf-8')
+        task_config = TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['general_qa'],
+            dataset_args={'general_qa': {'local_path': str(tmp_path), 'subset_list': ['example']}},
+        )
+
+        dataset = get_benchmark('general_qa', config=task_config).load_dataset()
+
+        assert [sample.target for sample in dataset['example']] == ['0', '42']

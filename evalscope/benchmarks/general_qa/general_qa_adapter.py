@@ -8,7 +8,12 @@ from evalscope.api.messages import ChatMessageSystem, ChatMessageUser, dict_to_c
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.registry import register_benchmark
-from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS, MetricScoringError, calculate_metric_score
+from evalscope.benchmarks.general_qa_vqa_metrics import (
+    METRIC_SCORE_KEYS,
+    MetricScoringError,
+    answer_to_target,
+    calculate_metric_score,
+)
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
 
@@ -58,7 +63,7 @@ General-QA is a customizable question answering benchmark for evaluating languag
         train_split=None,
         eval_split='test',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
 class GeneralQAAdapter(DefaultDataAdapter):
@@ -79,7 +84,10 @@ class GeneralQAAdapter(DefaultDataAdapter):
             Sample: Sample object with input, target, and metadata.
         """
         query = record.get('question') or record.get('query')
-        answer = record.get('answer') or record.get('response')
+        answer = record.get('answer')
+        if answer is None or (isinstance(answer, (str, list, bool)) and not answer):
+            # Fall back on an absent, empty or `false` answer only: a numeric answer such as 0 is kept.
+            answer = record.get('response')
         system_prompt = record.get('system')
         messages = record.get('messages')
 
@@ -91,7 +99,7 @@ class GeneralQAAdapter(DefaultDataAdapter):
                 message_list.append(ChatMessageSystem(content=system_prompt))
             message_list.append(ChatMessageUser(content=query))
 
-        return Sample(input=message_list, target=answer or '')
+        return Sample(input=message_list, target=answer_to_target(answer))
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

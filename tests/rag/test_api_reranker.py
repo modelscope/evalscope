@@ -209,3 +209,32 @@ def test_api_reranker_no_truncation_short_texts(monkeypatch):
 
     assert calls[0]['query'] == 'short query'
     assert calls[0]['documents'] == ['short doc']
+
+
+@pytest.mark.parametrize(
+    ('base_url', 'expected_endpoint'),
+    [
+        (
+            'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1',
+            'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks',
+        ),
+        (
+            'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks/',
+            'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks',
+        ),
+    ],
+)
+def test_api_reranker_uses_model_studio_workspace_endpoint(monkeypatch, base_url, expected_endpoint):
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    monkeypatch.setenv('DASHSCOPE_API_KEY', 'test-model-studio-key')
+
+    def mock_post(self, url, headers, json, timeout):
+        assert url == expected_endpoint
+        assert headers['Authorization'] == 'Bearer test-model-studio-key'
+        assert json['documents'] == ['document']
+        return MockResponse({'results': [{'index': 0, 'relevance_score': 0.8}]})
+
+    monkeypatch.setattr('evalscope.backend.rag_eval.models.reranker.requests.Session.post', mock_post)
+    model = APIReranker(model_name='qwen3-rerank', api_base=base_url)
+
+    assert torch.equal(model.predict([['query', 'document']]), torch.tensor([0.8]))

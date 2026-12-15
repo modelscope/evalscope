@@ -33,9 +33,12 @@ class EvalCMD(CLICommand):
             check_eval_type(self.args.eval_type)
         except (PluginError, ValueError) as e:
             raise SystemExit(f'evalscope eval: error: {e}') from None
-        if self.args.analysis_config:
+
+        # ``--analysis-config`` is not a TaskConfig field; fold it into ``analysis_report``.
+        analysis_config = vars(self.args).pop('analysis_config', None)
+        if analysis_config:
             from evalscope.api.analysis import AnalysisReportConfig
 
-            self.args.analysis_report = AnalysisReportConfig.from_source(self.args.analysis_config)
+            self.args.analysis_report = AnalysisReportConfig.from_source(analysis_config)
 
         run_task(self.args)

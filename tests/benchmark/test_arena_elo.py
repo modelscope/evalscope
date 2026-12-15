@@ -1,5 +1,8 @@
 """Win rates from the arena Bradley-Terry fit, including one-sided battles."""
 
+import math
+from types import ModuleType
+
 import pandas as pd
 import pytest
 
@@ -39,6 +42,20 @@ UTILS = pytest.mark.parametrize('utils', [arena_hard_utils, general_arena_utils]
 def test_win_rate_matches_the_record_against_the_baseline(utils, wins, losses, ties, expected):
     """With one candidate the fitted win rate is the share of games won, a tie counting half."""
     assert _win_rates(utils, _battles(('m1', wins, losses, ties)))['m1'] == pytest.approx(expected, abs=1e-4)
+
+
+@UTILS
+def test_elo_differences_match_unregularized_win_odds(utils: ModuleType) -> None:
+    """The same win odds give the same rating even with different numbers of battles."""
+    battles = _battles(('few', 4, 1, 0), ('many', 40, 10, 0), ('opposite', 1, 4, 0))
+
+    elo = utils.compute_mle_elo(battles)
+
+    gap = 400 * math.log10(4)
+    assert elo[BASELINE] == pytest.approx(1000)
+    assert elo['few'] == pytest.approx(1000 + gap, abs=1e-3)
+    assert elo['many'] == pytest.approx(1000 + gap, abs=1e-3)
+    assert elo['opposite'] == pytest.approx(1000 - gap, abs=1e-3)
 
 
 @UTILS

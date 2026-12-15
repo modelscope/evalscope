@@ -1,6 +1,7 @@
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import AudioLanguageAdapter, BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark import AudioLanguageAdapter, BenchmarkMeta, MultiChoiceAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentAudio, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
@@ -58,6 +59,7 @@ OmniBench is a pioneering universal multimodal benchmark designed to rigorously 
         hf_dataset_id='m-a-p/OmniBench',
         metric_list=['acc'],
         eval_split='train',
+        evaluation_version='v1.1',
         prompt_template=MULT_CHOICE_PROMPT,
         extra_params={
             'use_image': {
@@ -73,7 +75,7 @@ OmniBench is a pioneering universal multimodal benchmark designed to rigorously 
         },
     )
 )
-class OmniBenchAdapter(VisionLanguageAdapter, AudioLanguageAdapter, MultiChoiceAdapter):
+class OmniBenchAdapter(ImageChoiceAdapter, AudioLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
@@ -86,7 +88,7 @@ class OmniBenchAdapter(VisionLanguageAdapter, AudioLanguageAdapter, MultiChoiceA
         answer = record['answer']
         answer_char = chr(ord('A') + options.index(answer))
 
-        input_text = prompt(question=question, choices=options, template=MULT_CHOICE_PROMPT)
+        input_text = prompt(question=question, choices=options, template=self.prompt_template)
         content_list: List[Content] = [ContentText(text=input_text)]
 
         if self.use_image:
@@ -110,6 +112,7 @@ class OmniBenchAdapter(VisionLanguageAdapter, AudioLanguageAdapter, MultiChoiceA
             choices=options,
             target=answer_char,
             metadata={
+                'question': question,
                 'index': record['index'],
                 'task_type': record['task type'],
                 'audio_type': record['audio type'],

@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 from evalscope.api.metric.semantics import MetricIdentity, MetricKind, MetricSelector, MetricSemantics
 from evalscope.metrics.semantics.catalog import LEGACY_METRIC_MIGRATIONS
 from evalscope.metrics.semantics.legacy_identity import is_known_legacy_spelling, migrate_legacy_identity
-from evalscope.metrics.semantics.primary import PrimarySelectionStatus, read_meta_primary_selector, select_primary
+from evalscope.metrics.semantics.primary import (
+    PrimarySelectionStatus,
+    read_meta_primary_selector,
+    select_primary,
+    withhold_unscored_primary,
+)
 from evalscope.metrics.semantics.resolver import AUDIT_MESSAGE_PREFIX, get_semantics_resolver
 from evalscope.utils import get_logger
 
@@ -139,10 +144,18 @@ def hydrate_report_semantics(
         # A stored identity can miss a dimension the current declaration constrains, yet the report
         # may still hold exactly one scored metric that is plainly its conclusion.
         selection = select_primary(identities, semantics_by_identity, None)
-    if selection.identity is None:
-        logger.warning(f'{AUDIT_MESSAGE_PREFIX} legacy report has no primary metric: {selection.unavailable_reason}')
+    # A v1 report keeps no sample ids, so ``num`` is the only record of scored samples (v1 predates
+    # the corpus WER rows whose ``num`` counts reference words). A metric stored without categories
+    # records no counts at all, so it is not taken as unscored.
+    primary_identity, unavailable_reason = withhold_unscored_primary(
+        selection.identity,
+        None if selection.identity else selection.unavailable_reason,
+        {metric.identity.key for metric in metrics if metric.num > 0 or not metric.categories},
+    )
+    if primary_identity is None:
+        logger.warning(f'{AUDIT_MESSAGE_PREFIX} legacy report has no primary metric: {unavailable_reason}')
     for metric in metrics:
         metric.semantics = semantics_by_identity[metric.identity.key]
-    report.primary_metric_identity = selection.identity
-    report.primary_metric_unavailable_reason = None if selection.identity else selection.unavailable_reason
+    report.primary_metric_identity = primary_identity
+    report.primary_metric_unavailable_reason = unavailable_reason
     return report

@@ -90,7 +90,7 @@ class TestGeneralVQAAdapterMatchScore:
         assert score.metadata['metric_errors']['BLEU'] == 'LookupError: metric exploded'
 
     def test_evaluation_version(self) -> None:
-        assert BENCHMARK_REGISTRY['general_vqa'].evaluation_version == 'v1.2'
+        assert BENCHMARK_REGISTRY['general_vqa'].evaluation_version == 'v1.3'
 
 
 class TestGeneralVQAAdapterRecordToSample:
@@ -175,3 +175,14 @@ class TestGeneralVQAAdapterRecordToSample:
         }
         sample = adapter.record_to_sample(record)
         assert sample.target == ''
+
+    @pytest.mark.parametrize(('answer', 'target'), [(0, '0'), (3, '3'), ([2, 'two'], ['2', 'two'])])
+    def test_numeric_answer_is_rendered_as_text(self, adapter: GeneralVQAAdapter, answer: Any, target: Any):
+        """JSONL counting answers keep 0 instead of becoming an empty reference."""
+        record = {'messages': [{'role': 'user', 'content': 'How many cats?'}], 'answer': answer}
+        assert adapter.record_to_sample(record).target == target
+
+    @pytest.mark.parametrize('record', [{}, {'answer': None}, {'answer': []}])
+    def test_missing_or_empty_answer(self, adapter: GeneralVQAAdapter, record: Dict[str, Any]):
+        record = {'messages': [{'role': 'user', 'content': 'Describe it.'}], **record}
+        assert adapter.record_to_sample(record).target == ''

@@ -45,8 +45,9 @@ def _make_run(
     sub_name: str = 'parallel_1_number_2',
     args: dict | None = None,
     summary_values: dict | None = None,
+    summary_payload: dict | None = None,
 ) -> None:
-    """Create a minimal perf-run directory with one parallel_* sub-run."""
+    """Create a run, using an exact summary payload when provided instead of merging fixture defaults."""
     sub = os.path.join(run_dir, sub_name)
     summary = {
         'Total Requests': 2,
@@ -67,7 +68,7 @@ def _make_run(
         })
     if summary_values:
         summary.update(summary_values)
-    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary)
+    _write_json(os.path.join(sub, 'benchmark_summary.json'), summary if summary_payload is None else summary_payload)
     _write_json(os.path.join(sub, 'benchmark_percentile.json'), [])
     run_args = {
         'model': 'my-model',
@@ -218,6 +219,66 @@ class TestPerfArchive(unittest.TestCase):
         self.assertNotIn('metric_semantics', body)
         self.assertEqual(body['num_runs'], 1)
         self.assertEqual(body['basic_info']['API Host'], 'dashscope.aliyuncs.com')
+
+    def test_summary_preserves_each_runs_duration_in_api_and_html(self) -> None:
+        import re
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+        for api_type in ('openai', 'openai_embedding'):
+            with self.subTest(api=api_type):
+                rel = os.path.join('durations', api_type)
+                run_dir = os.path.join(self.tmp, rel)
+                for parallel, duration in enumerate((12.5, 0.0, None, float('nan'), float('inf'), -1.0), start=1):
+                    _make_run(
+                        run_dir,
+                        with_html=False,
+                        sub_name=f'parallel_{parallel}_number_2',
+                        args={'api': api_type},
+                        summary_values={} if duration is None else {'Test Duration (s)': duration},
+                    )
+
+                response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': rel})
+                self.assertEqual(response.status_code, 200)
+                body = response.get_json()
+                columns = body['summary_columns']
+                duration_column = next(column for column in columns if column['key'] == 'time_taken')
+                self.assertEqual(duration_column['label'], 'Test Duration (s)')
+                self.assertEqual(duration_column['semantics']['raw_unit'], 's')
+                self.assertEqual(duration_column['semantics']['kind'], 'diagnostic')
+                self.assertEqual(
+                    [row['values']['time_taken'] for row in body['summary_rows']], [12.5, 0.0, None, None, None, None]
+                )
+                self.assertEqual([row['sample_counts']['time_taken'] for row in body['summary_rows']], [1, 1, 0, 0, 0, 0])
+
+                report = gen_perf_html_report(run_dir, {}, SimpleNamespace(api=api_type))
+                html = Path(report).read_text(encoding='utf-8')
+                table = next(table for table in re.findall(r'<table>(.*?)</table>', html, re.S)
+                             if '<th>Test Duration (s)</th>' in table)
+                column_index = re.findall(r'<th>(.*?)</th>', table).index('Test Duration (s)')
+                cells = re.findall(r'<td class="num-cell">([^<]*)</td>', table)
+                self.assertEqual(cells[column_index::len(columns)], ['12.5', '0', '—', '—', '—', '—'])
+
+    def test_summary_omits_unrecorded_durations(self) -> None:
+        response = self.client.get('/api/v1/perf/detail', query_string={'root_path': self.tmp, 'path': self.cli_rel})
+        body = response.get_json()
+        self.assertNotIn('time_taken', {column['key'] for column in body['summary_columns']})
+        self.assertNotIn('time_taken', body['summary_rows'][0]['values'])
+
+    def test_history_report_refreshes_before_duration_column(self) -> None:
+        from pathlib import Path
+
+        run_dir = os.path.join(self.tmp, self.cli_rel)
+        _make_run(run_dir, with_html=False, summary_values={'Test Duration (s)': 12.5})
+        Path(run_dir, 'perf_report.html').write_text(
+            '<!DOCTYPE html>\n<!-- evalscope-perf-render:v3 -->\n<html>old report</html>', encoding='utf-8'
+        )
+        response = self.client.get('/api/v1/perf/history/report', query_string={'root_path': self.tmp, 'path': self.cli_rel})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<th>Test Duration (s)</th>', response.get_data(as_text=True))
+        self.assertIn('<td class="num-cell">12.5</td>', response.get_data(as_text=True))
 
     def test_decision_reports_use_input_metrics_without_generation_timings(self) -> None:
         for api_type in ('systemone', 'autotrust'):
@@ -394,6 +455,7 @@ class TestPerfArchive(unittest.TestCase):
                 with_tokens=False,
                 sub_name=f'parallel_{parallel}_number_2',
                 summary_values={Metrics.NUMBER_OF_CONCURRENCY: parallel, Metrics.REQUEST_RATE: -1, **token_values},
+                summary_payload=failed if parallel == 3 else None,
             )
         query = {'root_path': self.tmp, 'path': path}
         response = self.client.get('/api/v1/perf/detail', query_string=query)
@@ -413,7 +475,7 @@ class TestPerfArchive(unittest.TestCase):
 
         path = 'all-failed'
         failed = MetricsAccumulator(concurrency=1, rate=-1, n_total=2).to_result().create_message(api_type='openai')
-        _make_run(os.path.join(self.tmp, path), with_html=False, summary_values=failed)
+        _make_run(os.path.join(self.tmp, path), with_html=False, summary_payload=failed)
         query = {'root_path': self.tmp, 'path': path}
         response = self.client.get('/api/v1/perf/detail', query_string=query)
         self.assertEqual(response.status_code, 200)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 from typing import Any, Dict, List, Optional, Union
+from urllib.parse import urlsplit
 
 import requests
 import torch
@@ -184,16 +185,16 @@ class APIReranker(BaseReranker):
 
         # Build the rerank URL (default /rerank, DashScope uses /reranks)
         self.rerank_url = api_base.rstrip('/')
+        hostname = urlsplit(self.rerank_url).hostname or ''
+        is_dashscope = hostname == 'dashscope.aliyuncs.com' or hostname.endswith('.maas.aliyuncs.com')
         if not self.rerank_url.endswith(('/rerank', '/reranks')):
-            if 'dashscope.aliyuncs.com' in self.rerank_url:
-                self.rerank_url = f'{self.rerank_url}/reranks'
-            else:
-                self.rerank_url = f'{self.rerank_url}/rerank'
+            endpoint = 'reranks' if is_dashscope else 'rerank'
+            self.rerank_url = f'{self.rerank_url}/{endpoint}'
 
         # Set up headers
         self.headers: Dict[str, str] = {'Content-Type': 'application/json'}
         resolved_api_key = api_key or os.getenv('OPENAI_API_KEY')
-        if not resolved_api_key and 'dashscope.aliyuncs.com' in self.rerank_url:
+        if not resolved_api_key and is_dashscope:
             resolved_api_key = os.getenv('DASHSCOPE_API_KEY')
         if resolved_api_key:
             self.headers['Authorization'] = f'Bearer {resolved_api_key}'
