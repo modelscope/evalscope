@@ -57,7 +57,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
 
         for response in reversed(responses):
             payload = response.get('response', response)
-            usage = response_usage_from_dict(payload)
+            usage = _usable_usage(payload)
             if usage is not None:
                 return usage
 
@@ -189,8 +189,13 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                     output.error = json.dumps(payload, ensure_ascii=False)
                 elif not self._is_usable_response(payload):
                     output.error = f'Unusable Responses API result: {json.dumps(payload, ensure_ascii=False)}'
+                usage = _usable_usage(payload)
+                if output.error is None and usage is None and self.tokenizer is None:
+                    output.error = (
+                        'Responses API result has no usable token counts in usage and no tokenizer was specified. '
+                        'Please ensure the API returns usage or set --tokenizer-path.'
+                    )
                 output.generated_text = response_text_from_dict(payload)
-                usage = response_usage_from_dict(payload)
                 if usage is not None:
                     output.prompt_tokens, output.completion_tokens = usage
                     self._set_cached_tokens(output, payload.get('usage', {}))
@@ -304,6 +309,18 @@ _DELTA_EVENT_TYPES = {
 }
 # Tool-call arguments are output too, but they only affect timing: they are not text the model returned.
 _OUTPUT_EVENT_TYPES = _DELTA_EVENT_TYPES | {'response.function_call_arguments.delta'}
+
+
+def _usable_usage(payload: Dict[str, Any]) -> Tuple[int, int] | None:
+    """Return (input, output) token counts if usage reports both as non-negative integers."""
+    usage = payload.get('usage')
+    if not isinstance(usage, dict):
+        return None
+    for keys in (('input_tokens', 'output_tokens'), ('prompt_tokens', 'completion_tokens')):
+        counts = tuple(usage.get(key) for key in keys)
+        if all(type(count) is int and count >= 0 for count in counts):
+            return counts
+    return None
 
 
 def _extract_sse_data(message: str) -> str:

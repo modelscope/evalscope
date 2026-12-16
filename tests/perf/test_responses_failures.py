@@ -45,6 +45,12 @@ def provider() -> Iterator[str]:
                 response = {} if status == 'empty' else {**response, 'status': status}
                 if status == 'emptyoutput':
                     response = {**_response('completed'), 'output': []}
+                elif status == 'nousage':
+                    response = {'output': []}
+                elif status == 'nulltokens':
+                    response = {**_response('completed'), 'usage': {'input_tokens': 4, 'output_tokens': None}}
+                elif status == 'zerooutput':
+                    response = {**_response('completed'), 'output': [], 'usage': {'input_tokens': 4, 'output_tokens': 0}}
                 mode = 'json'
             if mode == 'html':
                 body = b'<html>Upstream unavailable</html>'
@@ -168,6 +174,51 @@ def test_completed_response_with_empty_output_and_usage_is_success(provider: str
     accumulator.update(output, plugin)
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
+
+
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+def test_response_without_usable_token_counts_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert '--tokenizer-path' in output.error
+
+
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str) -> None:
+    class WordTokenizer:
+        def encode(self, text: str, add_special_tokens: bool = True) -> list:
+            return text.split()
+
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+    plugin.tokenizer = WordTokenizer()
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
+    assert accumulator.total_prompt_tokens == 1
+    assert accumulator.total_completion_tokens == (0 if model == 'raw:nousage' else 2)
+
+
+def test_response_with_zero_output_tokens_is_success(provider: str) -> None:
+    model = 'raw:zerooutput'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
+    assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (4, 0)
 
 
 @pytest.mark.parametrize('model', ['json:failed', 'sse:error', 'sse:failed'])
