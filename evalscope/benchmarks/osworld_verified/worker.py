@@ -7,7 +7,18 @@ import os
 import sys
 from contextlib import closing, redirect_stdout
 from pathlib import Path
-from typing import TextIO
+from typing import Any, Callable, TextIO
+
+
+def _check_controller_response(call: Callable[..., Any]) -> Callable[..., Any]:
+    # OSWorld ignores these return values inside execute_action() and evaluate().
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        result = call(*args, **kwargs)
+        if result is None or result is False:
+            raise RuntimeError(f'OSWorld controller failed during {call.__name__}')
+        return result
+
+    return checked
 
 
 def serve(out: TextIO) -> None:
@@ -31,6 +42,9 @@ def serve(out: TextIO) -> None:
         observation = env.reset(task_config=task)
         if task.get('config') and not env.is_environment_used:
             raise RuntimeError('OSWorld setup retries exhausted')
+        # reset() replaces both controllers. Keep the guards local to this episode.
+        env.controller.execute_python_command = _check_controller_response(env.controller.execute_python_command)
+        env.setup_controller.setup = _check_controller_response(env.setup_controller.setup)
         step = 0
         response = {}
         while True:

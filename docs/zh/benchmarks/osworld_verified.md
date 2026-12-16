@@ -3,33 +3,26 @@
 
 ## 概述
 
-OSWorld-Verified 评估视觉智能体在真实 Ubuntu 桌面上完成任务的能力。
-每个回合（episode）均使用全新的 E2B 沙箱以及上游的 OSWorld 评估器。
+OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并完成其他日常任务。
 
 ## 任务描述
 
-- **任务类型**：交互式桌面控制
-- **输入**：任务指令，以及每次操作后的 1920 × 1080 截图
-- **输出**：每轮一个结构化的桌面工具调用，以 DONE 或 FAIL 结束
-- **领域**：网页浏览、办公文档、开发工具、媒体及操作系统任务
+- **任务类型**: 桌面控制
+- **输入**: 任务指令和桌面截图
+- **输出**: 每轮一个工具调用，用于点击、输入、使用快捷键或结束任务
+- **领域**: 浏览器、办公应用、编程、媒体和系统设置
 
 ## 主要特点
 
-- 默认划分包含 312 个任务，无需声明代理或 Google Drive 依赖。
-  但仍需要网络访问权限以获取任务资源及部分网站内容。
-- 选择 `nogdrive` 子集可额外包含 49 个依赖代理的任务（总计 361 个）。
-  两个子集均排除了八个 Google Drive 任务。
-- 任务定义固定指向 [OSWorld](https://github.com/xlang-ai/OSWorld) 提交版本 `fc31a904`。
-  这些是 v1 版本的子集，不能直接与完整套件或 OSWorld 2.1 的分数进行比较。
+- 默认运行 312 个任务，若启用代理并包含 `nogdrive` 子集则运行 361 个任务。两组均排除 Google Drive。
+- 每个任务都在全新的 E2B 桌面上开始。默认限制为每个任务 50 轮。
 
 ## 评估说明
 
-- 分数为官方奖励的平均值，包含部分得分。无效会话将被排除。
-  对于不可行任务，FAIL 也可获得相应积分。设置或传输错误绝不会生成 FAIL。
-- 请使用支持原生函数调用的视觉模型。默认预算为 50 轮。
-- 准备 [E2B runner](https://github.com/e2b-dev/osworld-e2b) 并设置 `OSWORLD_ROOT` 和 `E2B_API_KEY`。
-  `nogdrive` 子集还需要 `PROXY_CONFIG_FILE`。
-- 请参阅[设置与验证指南](https://github.com/modelscope/evalscope/blob/main/docs/en/third_party/osworld_verified.md)。
+- 官方评估器检查最终的桌面状态。得分基于有效任务奖励（0–1）的平均值，包括部分得分。
+- 如果任务无法完成，只有 `FAIL` 动作才能获得分数。
+- 需要使用支持函数调用的视觉模型和一个 E2B API 密钥。无需本地 Docker。
+  [尝试一个任务](../third_party/osworld_verified.md)。
 
 
 ## 属性
@@ -50,8 +43,8 @@ OSWorld-Verified 评估视觉智能体在真实 Ubuntu 桌面上完成任务的�
 | 指标 | 值 |
 |--------|-------|
 | 总样本数 | 312 |
-| 提示词长度（平均值） | 167.14 字符 |
-| 提示词长度（最小/最大） | 36 / 769 字符 |
+| 提示词长度 (平均值) | 167.14 字符 |
+| 提示词长度 (最小/最大) | 36 / 769 字符 |
 
 ## 样例示例
 
@@ -61,7 +54,7 @@ OSWorld-Verified 评估视觉智能体在真实 Ubuntu 桌面上完成任务的�
 {
   "input": [
     {
-      "id": "e06fcf8a",
+      "id": "1b12879d",
       "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
     }
   ],
@@ -128,11 +121,11 @@ OSWorld-Verified 评估视觉智能体在真实 Ubuntu 桌面上完成任务的�
 }
 ```
 
-*注意：部分内容因显示原因被截断。*
+*注意：为了显示方便，部分内容已截断。*
 
 ## 提示模板
 
-**提示模板：**
+**提示模板:**
 ```text
 {question}
 ```

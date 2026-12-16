@@ -3,33 +3,26 @@
 
 ## Overview
 
-OSWorld-Verified evaluates how well a visual agent completes tasks on a real Ubuntu desktop.
-Each episode uses a fresh E2B sandbox and the upstream OSWorld evaluator.
+OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change settings and complete other everyday tasks.
 
 ## Task Description
 
-- **Task Type**: Interactive desktop control
-- **Input**: A task instruction and a 1920 × 1080 screenshot after each action
-- **Output**: One structured desktop tool call per turn, ending with DONE or FAIL
-- **Domain**: Web browsing, office documents, development tools, media and operating system tasks
+- **Task Type**: Desktop control
+- **Input**: A task instruction and desktop screenshots
+- **Output**: One tool call per turn to click, type, use a shortcut or finish
+- **Domain**: Browsers, office apps, coding, media and system settings
 
 ## Key Features
 
-- The default split contains 312 tasks without a declared proxy or Google Drive requirement.
-  It still needs network access for task assets and some websites.
-- Select the `nogdrive` subset to include another 49 proxy-dependent tasks (361 total).
-  Both subsets exclude the eight Google Drive tasks.
-- The task definitions are pinned to [OSWorld](https://github.com/xlang-ai/OSWorld) commit `fc31a904`.
-  These are v1 subsets and cannot be compared directly with full-suite or OSWorld 2.1 scores.
+- Run 312 tasks by default, or 361 with a proxy and the `nogdrive` subset. Both sets exclude Google Drive.
+- Each task starts on a fresh E2B desktop. The default limit is 50 turns per task.
 
 ## Evaluation Notes
 
-- The score is the mean official reward, including fractional credit. Invalid sessions are excluded.
-  FAIL can earn credit on infeasible tasks. Setup or transport errors never generate FAIL.
-- Use a vision model with native function calling. The default budget is 50 turns.
-- Prepare the [E2B runner](https://github.com/e2b-dev/osworld-e2b) and set `OSWORLD_ROOT` and `E2B_API_KEY`.
-  The `nogdrive` subset also requires `PROXY_CONFIG_FILE`.
-- See the [setup and validation guide](https://github.com/modelscope/evalscope/blob/main/docs/en/third_party/osworld_verified.md).
+- The official evaluator checks the final desktop state. Scores average valid task rewards (0–1), including partial credit.
+- If a task is impossible, only the `FAIL` action earns credit.
+- Use a vision model with function calling and an E2B API key. No local Docker is needed.
+  [Try one task](../third_party/osworld_verified.md).
 
 
 ## Properties
@@ -61,7 +54,7 @@ Each episode uses a fresh E2B sandbox and the upstream OSWorld evaluator.
 {
   "input": [
     {
-      "id": "e06fcf8a",
+      "id": "1b12879d",
       "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
     }
   ],

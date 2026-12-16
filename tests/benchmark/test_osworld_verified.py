@@ -8,13 +8,14 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from evalscope import TaskConfig
+from evalscope import TaskConfig, run_task
 from evalscope.api.messages import ContentImage
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.osworld_verified import osworld_verified_adapter as adapter
 from evalscope.benchmarks.osworld_verified.actions import DesktopAction
 from evalscope.benchmarks.osworld_verified.runtime import load_inventory, read_task
+from evalscope.benchmarks.osworld_verified.worker import _check_controller_response
 from evalscope.constants import ScoreStatus
 
 
@@ -145,3 +146,41 @@ def test_provider_error_is_not_fail(desktop: Mock, tmp_path: Path) -> None:
     assert bench.calculate_metrics(state).score.status == ScoreStatus.INVALID_SESSION
     assert desktop.request.call_count == 1
     desktop.close.assert_called_once()
+
+
+@pytest.mark.parametrize('failure', [None, False])
+def test_controller_failure_interrupts_episode(failure: Any) -> None:
+    def controller(success: bool) -> Any:
+        return {'returncode': 0} if success else failure
+
+    guarded = _check_controller_response(controller)
+    assert guarded(success=True) == {'returncode': 0}
+    with pytest.raises(RuntimeError, match='controller failed'):
+        guarded(False)
+
+
+def test_report_preserves_partial_credit_and_excludes_failed_session(desktop: Mock, tmp_path: Path) -> None:
+    rewards = iter([1.0, 0.0, 0.25, 0.5, None])
+
+    def request(payload: dict | None) -> dict:
+        if payload is not None:
+            return {'screenshot': 'frame.png'}
+        reward = next(rewards)
+        if reward is None:
+            raise RuntimeError('Desktop connection lost')
+        return {'reward': reward}
+
+    desktop.request.side_effect = request
+    run_task(TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        agent_config={'max_steps': 1},
+        datasets=['osworld_verified'],
+        limit=5,
+        eval_batch_size=1,
+        work_dir=str(tmp_path),
+    ))
+    report = json.loads(next(tmp_path.glob('*/reports/*/osworld_verified.json')).read_text())
+    assert report['execution_summary']['errored'] == 1
+    assert report['execution_summary']['succeeded'] == 4
+    assert report['metrics'][0]['score'] == pytest.approx(0.4375)
