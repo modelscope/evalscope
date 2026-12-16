@@ -52,7 +52,11 @@ Where:
 
 ### Configuration Task
 
-Choose CSV or JSONL. The default Chinese template derives the letters from 2 to 10 consecutive option columns. For a custom prompt, uncomment `prompt_template` below. Keep `{question}` and `{choices}`. The optional `{letters}` lists the available letters.
+The example directory `custom_eval/text/mcq` contains both `example_val.jsonl` and `example_val.csv`. When `local_path` points to this directory, the loader reads JSONL first. If the JSONL file contains samples, editing the CSV file has no effect on the evaluation.
+
+To use CSV in the zero-shot example below, set `local_path` to `custom_eval/text/mcq/example_val.csv`. For few-shot evaluation with CSV, copy `example_dev.csv` and `example_val.csv` into a separate directory and point `local_path` to that directory.
+
+The default Chinese template derives the letters from 2 to 10 consecutive option columns. For a custom prompt, uncomment `prompt_template` below. Keep `{question}` and `{choices}`. The optional `{letters}` lists the available letters.
 
 ```python
 from evalscope import TaskConfig, run_task
