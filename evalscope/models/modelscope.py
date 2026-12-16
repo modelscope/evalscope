@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import functools
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from logging import getLogger
@@ -172,11 +173,12 @@ class ModelScopeAPI(ModelAPI):
             kwargs['output_logits'] = config.logprobs
         if 'return_dict_in_generate' in kwargs:
             assert kwargs['return_dict_in_generate']
+        stop_criterion = None
         if config.stop_seqs is not None:
             from transformers.generation import StopStringCriteria  # type: ignore
 
-            stopping_criteria = [StopStringCriteria(self.tokenizer, config.stop_seqs)]
-            kwargs['stopping_criteria'] = stopping_criteria
+            stop_criterion = StopStringCriteria(self.tokenizer, config.stop_seqs)
+            kwargs['stopping_criteria'] = [stop_criterion]
 
         # Handle extra_body parameters
         if config.extra_body:
@@ -186,11 +188,18 @@ class ModelScopeAPI(ModelAPI):
                     kwargs[key] = value
 
         kwargs['return_dict_in_generate'] = True
-        generator = functools.partial(self.model.generate, **kwargs)
         generation_config = kwargs.get('generation_config')
         if generation_config is None:
             generation_config = getattr(self.model, 'generation_config', None)
         eos_token_id = kwargs.get('eos_token_id', getattr(generation_config, 'eos_token_id', None))
+
+        text_stop = None
+        num_beams = kwargs.get('num_beams', getattr(generation_config, 'num_beams', 1))
+        if stop_criterion is not None and num_beams in (None, 1):
+            # Greedy decoding and sampling keep each row in place. Beam search reorders rows.
+            text_stop = _TextStopTracker(stop_criterion)
+            kwargs['stopping_criteria'] = [text_stop]
+        generator = functools.partial(self.model.generate, **kwargs)
 
         # prepare decoder
         decoder = functools.partial(
@@ -207,6 +216,7 @@ class ModelScopeAPI(ModelAPI):
                 tokenizer=tokenizer,
                 generator=generator,
                 eos_token_id=eos_token_id,
+                text_stop=text_stop,
                 decoder=decoder,
                 batch_size=config.batch_size or self.max_connections(),
             )
@@ -379,9 +389,25 @@ class Decoder(Protocol):
     def __call__(self, sequences: torch.Tensor) -> list[str]: ...
 
 
+class _TextStopTracker:
+    """Record the first text stop in each generated row before padding is added."""
+
+    def __init__(self, criterion: Callable[..., torch.Tensor]) -> None:
+        self.criterion = criterion
+        self.positions: Optional[torch.Tensor] = None
+
+    def __call__(self, input_ids: torch.Tensor, scores: Any, **kwargs: Any) -> torch.Tensor:
+        stopped = self.criterion(input_ids, scores, **kwargs)
+        if self.positions is None:
+            self.positions = torch.zeros_like(stopped, dtype=torch.long)
+        self.positions = torch.where(stopped & self.positions.eq(0), input_ids.size(1), self.positions)
+        return stopped
+
+
 @dataclass
 class GenerateInput:
     eos_token_id: Optional[Union[int, List[int]]] = field(default=None, kw_only=True)
+    text_stop: Optional[_TextStopTracker] = field(default=None, kw_only=True)
     input: str
     device: str
     tokenizer: Tokenizer
@@ -493,7 +519,10 @@ def process_batches() -> None:
             # decode
             prompt_width = input_ids.size(dim=1)
             generated_tokens = generate_ids[:, prompt_width:]
-            output_lengths = _generated_sequence_lengths(generated_tokens, first_input.eos_token_id)
+            text_stop = first_input.text_stop
+            output_lengths = _generated_sequence_lengths(
+                generated_tokens, first_input.eos_token_id, text_stop.positions if text_stop else None, prompt_width
+            )
             if logprobs is not None:
                 assert logprobs.shape[1] == generated_tokens.shape[1]
             outputs = decoder(sequences=generated_tokens)
@@ -557,16 +586,23 @@ def process_batches() -> None:
 
 
 def _generated_sequence_lengths(
-    generated_tokens: torch.Tensor, eos_token_id: Optional[Union[int, List[int]]]
+    generated_tokens: torch.Tensor,
+    eos_token_id: Optional[Union[int, List[int]]],
+    text_stop_positions: Optional[torch.Tensor],
+    prompt_width: int,
 ) -> List[int]:
-    """Count through the first generated EOS token, including EOS in usage."""
+    """Count actual tokens, including an emitted EOS or the token that matched a stop string."""
     width = generated_tokens.size(1)
-    if width == 0 or eos_token_id is None:
-        return [width] * generated_tokens.size(0)
-    eos = torch.as_tensor(eos_token_id, device=generated_tokens.device).reshape(-1)
-    final_tokens = generated_tokens.unsqueeze(-1).eq(eos).any(dim=-1)
-    first_eos = final_tokens.to(torch.int32).argmax(dim=1) + 1
-    return torch.where(final_tokens.any(dim=1), first_eos, width).tolist()
+    lengths = generated_tokens.new_full((generated_tokens.size(0),), width)
+    if width and eos_token_id is not None:
+        eos = torch.as_tensor(eos_token_id, device=generated_tokens.device).reshape(-1)
+        final_tokens = generated_tokens.unsqueeze(-1).eq(eos).any(dim=-1)
+        first_eos = final_tokens.to(torch.int32).argmax(dim=1) + 1
+        lengths = torch.where(final_tokens.any(dim=1), first_eos, lengths)
+    if text_stop_positions is not None:
+        text_lengths = text_stop_positions - prompt_width
+        lengths = torch.where(text_lengths > 0, torch.minimum(text_lengths, lengths), lengths)
+    return lengths.tolist()
 
 
 def extract_logprobs(
