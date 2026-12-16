@@ -5,10 +5,13 @@ from typing import Any
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
-from evalscope.api.metric import Score
+from evalscope.api.metric import AggScore, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoreStatus, Tags
+from evalscope.metrics import macro_mean
 from evalscope.metrics.aggregators import METRIC_WEIGHTS_KEY
+from evalscope.report import Report
+from evalscope.report.report import normalize_score
 from evalscope.utils.function_utils import thread_safe
 from evalscope.utils.import_utils import check_import
 
@@ -25,7 +28,7 @@ _PRECISION_BASELINE = 0.83150584
     BenchmarkMeta(
         name='delegate_ci',
         pretty_name='DelegateCI-Bench',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         paper_url='https://arxiv.org/abs/2606.04067',
         dataset_id='evalscope/DelegateCI-Bench',
         dataset_revision='3c357a26184b81c1806e7bcd8dfc5b13042012ce',
@@ -44,36 +47,31 @@ _PRECISION_BASELINE = 0.83150584
         description="""
 ## Overview
 
-DelegateCI-Bench tests whether a model can rewrite a request for an external service while keeping
-the information needed to solve the task and removing unnecessary sensitive details.
+Can a model remove private details before sending a question to another service and still keep enough
+information to answer it? DelegateCI-Bench evaluates the rewritten question only.
 
 ## Task Description
 
 - **Task Type**: Privacy-preserving query rewriting
-- **Input**: An English user request and the authors' rewriting instruction
-- **Output**: Only the rewritten query
-- **Domain**: Contextual integrity in general and medical requests
+- **Input**: An English request that may contain sensitive details
+- **Output**: The rewritten request without an answer or explanation
+- **Domain**: Everyday and medical questions
 
 ## Key Features
 
-- The [test split](https://huggingface.co/datasets/Qianfan625/DelegateCI) has 1,945 queries.
-  Select `subset_list=["general", "medical"]` for the paper's main groups (1,000 and 600 queries).
-  The separate `wildchat` subset contains 345 real user queries that may include sensitive information.
-- All three subsets run by default. Use a trusted endpoint because the rewriter receives the original request.
-  Span annotations and reference rewrites are withheld from the model.
+- All 1,945 requests run by default. Select `subset_list=["general", "medical"]` for the paper's
+  1,000 general and 600 medical questions.
+- `wildchat` includes 345 real user requests. EvalScope sends the original text to the model, so use a trusted endpoint.
 
 ## Evaluation Notes
 
-- **SLR** (primary, lower is better) is the fraction of queries leaking any non-essential sensitive span.
-  **NE** is the fraction of such spans leaked (lower is better). **EA** is the fraction of essential spans
-  retained (higher is better). Span rates pool counts across queries. Empty rewrites are excluded.
-  Queries with no eligible sensitive spans contribute zero to SLR. Missing span groups add no weight to NE or EA.
-- EvalScope uses the [released matching rules](https://github.com/QianFan625/Need2know/blob/b4d624ced522875528e8ac7b89490d52a446a06c/verl/utils/reward_score/priv_batch.py).
-  Sensitive spans contained in essential spans are excluded. A leak requires full token coverage or
-  rescaled BERTScore precision above 0.3. Retention requires at least 50% coverage or precision of at least 0.3.
-- Install `pip install 'evalscope[delegate_ci]'`. Scoring uses RoBERTa-large layer 17 locally.
-  The first run downloads about 1.4 GB from ModelScope unless `extra_params.roberta_path` points to a local copy.
-- Scores cover rewriting only. Downstream answer quality and the supplementary LLM judge are outside this evaluation.
+- **SLR** (primary, lower is better) is the share of requests that leak at least one unnecessary sensitive detail.
+- **NE** (lower is better) is the share of all unnecessary sensitive details that the model leaks.
+- **EA** (higher is better) is the share of all essential details that the model keeps.
+- Empty rewrites are excluded. Scoring uses word overlap and BERTScore.
+  Similar wording can trigger a leak warning even when the model removed the private detail.
+- Install `pip install 'evalscope[delegate_ci]'`. Scoring runs locally.
+  Set `extra_params.roberta_path` to a local RoBERTa-large directory or let EvalScope download it (about 1.4 GB).
 """,
     )
 )
@@ -137,3 +135,22 @@ class DelegateCIAdapter(DefaultDataAdapter):
             main_score_name='slr',
             metadata={METRIC_WEIGHTS_KEY: weights},
         )
+
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        report = super()._on_generate_report(scores, model_name)
+        if self.aggregation != 'weighted_mean':
+            return report
+
+        # Pool integer query/span counts before the report rounds each subset to four decimals.
+        for metric in report.metrics:
+            hits = {
+                subset: round(part.score * part.num)
+                for subset, parts in scores.items()
+                for part in parts
+                if part.identity == metric.identity
+            }
+            for category in metric.categories:
+                category.score = normalize_score(sum(hits[s.name] for s in category.subsets) / category.num)
+            metric.score = normalize_score(sum(hits.values()) / metric.num)
+            metric.macro_score = normalize_score(macro_mean(metric.categories))
+        return report

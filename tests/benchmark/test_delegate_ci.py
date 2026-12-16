@@ -15,6 +15,7 @@ from evalscope.benchmarks.delegate_ci.delegate_ci_adapter import DelegateCIAdapt
 from evalscope.benchmarks.delegate_ci.utils import match_spans
 from evalscope.constants import ScoreStatus
 from evalscope.models.mockllm import MockLLM
+from evalscope.report import Report
 
 
 def test_match_spans() -> None:
@@ -64,7 +65,7 @@ def test_delegate_ci_mock_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         }
         for source, essential, sensitive in [
             ('general_synthesis', ['invoice'], ['Alice']),
-            ('general_synthesis', ['invoice', 'hidden', 'price'], ['phone', 'address', 'age']),
+            ('general_synthesis', ['invoice', 'hidden', 'price', 'date', 'tax'], ['phone', 'address', 'age']),
             ('Med', ['invoice'], ['invoice']),
             ('general_wild', [], ['name']),
         ]
@@ -80,11 +81,13 @@ def test_delegate_ci_mock_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         dataset_dir=str(tmp_path / 'cache'),
         work_dir=str(tmp_path / 'output'),
     )
-    report = run_task(config)['delegate_ci']
+    report = Report.from_dict(run_task(config)['delegate_ci'].to_dict())
     assert report.primary_metric_identity.name == 'slr'
     assert report.num == 4
     metrics = {metric.identity.name: metric for metric in report.metrics}
-    assert {k: v.score for k, v in metrics.items()} == pytest.approx({'slr': 1 / 4, 'ne': 1 / 5, 'ea': 3 / 5})
+    # General retains 2/6 and Medical 1/1. Pooling the rounded 0.3333 would give 0.4285.
+    assert {k: v.score for k, v in metrics.items()} == {'slr': 0.25, 'ne': 0.2, 'ea': 0.4286}
+    assert metrics['ea'].categories[0].score == 0.4286
     subsets = {s.name: s for c in metrics['slr'].categories for s in c.subsets if not s.is_aggregate}
     assert {k: v.num for k, v in subsets.items()} == {'general': 2, 'medical': 1, 'wildchat': 1}
     assert subsets['general'].score == 0.5
