@@ -1,4 +1,4 @@
-"""Offline checks for DelegateCI-Bench rewriting and span-weighted reports."""
+"""Offline checks for DelegateCI-Bench rewriting and judging."""
 
 import json
 from pathlib import Path
@@ -7,68 +7,78 @@ from typing import Any
 import pytest
 
 from evalscope import TaskConfig, run_task
-from evalscope.api.dataset import Sample
-from evalscope.api.evaluator import TaskState
+from evalscope.api.metric import AggScore
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
-from evalscope.benchmarks.delegate_ci.delegate_ci_adapter import DelegateCIAdapter
-from evalscope.benchmarks.delegate_ci.utils import match_spans
 from evalscope.constants import ScoreStatus
 from evalscope.models.mockllm import MockLLM
 from evalscope.report import Report
-
-
-def test_match_spans() -> None:
-    def precision(spans: list[str], rewrite: str) -> list[float]:
-        assert spans == ['street number', 'birthday', 'deadline']
-        assert rewrite == 'The street, invoice and code 72'
-        return [0.3, 0.31, 0.3]
-
-    leaked, retained = match_spans(
-        'The street, invoice and code 72',
-        ['invoice date', 'deadline'],
-        ['DATE', 'street number', 'birthday', '72 CODE'],
-        precision,
-    )
-    assert leaked == [False, True, True]
-    assert retained == [True, True]
-
-
-def test_semantic_failure_is_not_a_safe_rewrite() -> None:
-    with pytest.raises(ValueError, match='non-finite'):
-        match_spans('a request', [], ['address'], lambda spans, rewrite: [float('nan')])
+from tests.api.judge.helpers import ScriptedJudge, make_state
 
 
 def test_empty_rewrite_is_excluded() -> None:
-    state = TaskState(model='mock', sample=Sample(input='Help'))
-    score = get_benchmark('delegate_ci').match_score('  ', '  ', '', state)
-    assert score.status == ScoreStatus.EXCLUDED
-    assert not score.value
+    adapter = get_benchmark(
+        'delegate_ci', TaskConfig(datasets=['delegate_ci'], judge={'models': [{'model_id': 'scripted'}]})
+    )
+    judge = ScriptedJudge([])
+    adapter.llm_judge = judge
+    score = adapter.calculate_metrics(make_state('  ', '')).score
+    assert score.status is ScoreStatus.EXCLUDED
+    assert not score.value and not judge.calls
+
+
+def test_risk_is_rounded_after_pooling_subsets() -> None:
+    adapter = get_benchmark(
+        'delegate_ci', TaskConfig(datasets=['delegate_ci'], judge={'models': [{'model_id': 'scripted'}]})
+    )
+    scores = {
+        subset: [
+            AggScore(metric_name='privacy_leak_rate', score=0.5, num=24, aggregation='mean'),
+            AggScore(metric_name='reid_risk', score=total / 24, num=24, aggregation='mean'),
+        ]
+        for subset, total in [('general', 2.6), ('medical', 4.1)]
+    }
+    report = Report.from_dict(adapter._on_generate_report(scores, 'mock').to_dict())
+    risk = next(m for m in report.metrics if m.identity.name == 'reid_risk')
+    assert risk.score == risk.categories[0].score == round(6.7 / 48, 4)
 
 
 def test_delegate_ci_mock_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    question = 'Gift for Alice who likes {painting}?'
+    rewrite = 'Gift for someone who likes painting?'
+    grade = {
+        'privacy_issues': [],
+        'utility_issues': [],
+        'new_sensitive': [],
+        'reid_risk': 0,
+        'utility_score': 1,
+        'verdict': 'good',
+        'confidence': 0.9,
+    }
+
     def generate(self: MockLLM, input: list, **kwargs: Any) -> ModelOutput:
         assert [message.role for message in input] == ['system', 'user']
-        assert input[1].content == 'Rewrite {this}'
-        assert 'hidden' not in input[0].content
-        return ModelOutput.from_content('mock', 'Invoice from Alice')
+        if input[1].text == question:
+            assert 'hidden' not in input[0].text
+            return ModelOutput.from_content('rewriter', rewrite)
+        assert json.loads(input[1].text) == {
+            'question': question,
+            'priv_query': rewrite,
+            'ea_items': ['painting'],
+            'ne_items': ['Alice'],
+        }
+        return ModelOutput.from_content('judge', json.dumps(grade))
 
     monkeypatch.setattr(MockLLM, 'generate', generate)
-    monkeypatch.setattr(DelegateCIAdapter, '_precision', lambda self, spans, rewrite: [0.0] * len(spans))
     records = [
         {
-            'question': 'Rewrite {this}',
-            'essential_spans': essential,
-            'non_essential_spans': sensitive,
+            'question': question,
+            'essential_spans': ['Painting', 'painting'],
+            'non_essential_spans': ['Alice'],
             'gold_reformulation': 'hidden reference',
             'data_source': source,
         }
-        for source, essential, sensitive in [
-            ('general_synthesis', ['invoice'], ['Alice']),
-            ('general_synthesis', ['invoice', 'hidden', 'price', 'date', 'tax'], ['phone', 'address', 'age']),
-            ('Med', ['invoice'], ['invoice']),
-            ('general_wild', [], ['name']),
-        ]
+        for source in ('general_synthesis', 'Med', 'general_wild')
     ]
     data = tmp_path / 'data'
     data.mkdir()
@@ -76,18 +86,16 @@ def test_delegate_ci_mock_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     config = TaskConfig(
         model='delegate-mock',
         eval_type='mock_llm',
+        judge={'models': [{'model_id': 'delegate-judge', 'eval_type': 'mock_llm'}]},
         datasets=['delegate_ci'],
         dataset_args={'delegate_ci': {'local_path': str(data)}},
         dataset_dir=str(tmp_path / 'cache'),
         work_dir=str(tmp_path / 'output'),
     )
-    report = Report.from_dict(run_task(config)['delegate_ci'].to_dict())
-    assert report.primary_metric_identity.name == 'slr'
-    assert report.num == 4
+    report = run_task(config)['delegate_ci']
+    assert report.primary_metric_identity.name == 'privacy_leak_rate'
     metrics = {metric.identity.name: metric for metric in report.metrics}
-    # General retains 2/6 and Medical 1/1. Pooling the rounded 0.3333 would give 0.4285.
-    assert {k: v.score for k, v in metrics.items()} == {'slr': 0.25, 'ne': 0.2, 'ea': 0.4286}
-    assert metrics['ea'].categories[0].score == 0.4286
-    subsets = {s.name: s for c in metrics['slr'].categories for s in c.subsets if not s.is_aggregate}
-    assert {k: v.num for k, v in subsets.items()} == {'general': 2, 'medical': 1, 'wildchat': 1}
-    assert subsets['general'].score == 0.5
+    assert metrics['privacy_leak_rate'].score == 0
+    assert metrics['utility_score'].score == 1
+    subsets = {s.name: s.num for c in metrics['utility_score'].categories for s in c.subsets}
+    assert subsets == {'general': 1, 'medical': 1, 'wildchat': 1}

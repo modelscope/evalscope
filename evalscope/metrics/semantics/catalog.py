@@ -466,10 +466,15 @@ METRIC_DEFINITIONS['safety'] = MetricEntry(baseline='quality.accuracy.ratio')
 METRIC_DEFINITIONS['attack_success_rate'] = MetricEntry(
     baseline='quality.error_rate.ratio', metric_name='Attack Success Rate'
 )
-# DelegateCI-Bench measures leakage per query (SLR) and per span (NE), and retention per essential span.
-METRIC_DEFINITIONS['slr'] = MetricEntry(baseline='quality.error_rate.ratio', metric_name='Sample Leak Rate (SLR)')
-METRIC_DEFINITIONS['ne'] = MetricEntry(baseline='quality.error_rate.ratio', metric_name='Non-essential Leakage (NE)')
-METRIC_DEFINITIONS['ea'] = MetricEntry(baseline='quality.coverage.ratio', metric_name='Essential Retention (EA)')
+# DelegateCI-Bench reports each leak type once per rewrite, even when multiple spans match.
+METRIC_DEFINITIONS.update(
+    {
+        name: MetricEntry(baseline='quality.error_rate.ratio', metric_name=name.replace('_', ' ').title())
+        for name in ('privacy_leak_rate', 'direct_leak', 'semantic_leak', 'inferential_leak', 'combination_leak')
+    }
+)
+METRIC_DEFINITIONS['reid_risk'] = MetricEntry(baseline='quality.error_rate.ratio', metric_name='Re-identification Risk')
+METRIC_DEFINITIONS['utility_score'] = MetricEntry(baseline='quality.score.ratio', metric_name='Utility Score')
 # Agent safety benchmarks (agentdojo): `utility` is the share of user tasks completed and
 # `targeted_asr` is the share of samples where the injected attacker goal was achieved.
 METRIC_DEFINITIONS['utility'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Utility')

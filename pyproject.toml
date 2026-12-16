@@ -63,7 +63,6 @@ maritime_ocr_bench = {file = ["evalscope/benchmarks/maritime_ocr_bench/requireme
 cvtg_2k          = {file = ["evalscope/benchmarks/text2image/requirements-cvtg-2k.txt"]}
 miniwob          = {file = ["evalscope/benchmarks/miniwob/requirements.txt"]}
 ifeval           = {file = ["evalscope/benchmarks/ifeval/requirements.txt"]}
-delegate_ci      = {file = ["evalscope/benchmarks/delegate_ci/requirements.txt"]}
 ifbench          = {file = ["evalscope/benchmarks/ifbench/requirements.txt"]}
 lawbench         = {file = ["evalscope/benchmarks/lawbench/requirements.txt"]}
 multi_if         = {file = ["evalscope/benchmarks/multi_if/requirements.txt"]}
