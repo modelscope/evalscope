@@ -51,7 +51,11 @@ JSONL文件需要为下面的格式：
 
 ### 配置评测任务
 
-CSV 和 JSONL 任选一种。默认中文模板根据连续的选项列自动生成字母列表，2 到 10 个选项都能直接使用。若要改写提示词，取消下面 `prompt_template` 行的注释，并保留 `{question}` 和 `{choices}`。可选的 `{letters}` 会列出可用字母。
+示例目录 `custom_eval/text/mcq` 同时包含 `example_val.jsonl` 和 `example_val.csv`。当 `local_path` 指向该目录时，加载器优先读取 JSONL。只要 JSONL 中有题目，修改 CSV 就不会影响评测。
+
+下面的零样本评测可以直接将 `local_path` 设为 `custom_eval/text/mcq/example_val.csv` 来读取 CSV。若要用 CSV 做少样本评测（few-shot），可将 `example_dev.csv` 和 `example_val.csv` 复制到单独的目录，再将 `local_path` 指向该目录。
+
+默认中文模板根据连续的选项列自动生成字母列表，2 到 10 个选项都能直接使用。若要改写提示词，取消下面 `prompt_template` 行的注释，并保留 `{question}` 和 `{choices}`。可选的 `{letters}` 会列出可用字母。
 
 ```python
 from evalscope import TaskConfig, run_task
