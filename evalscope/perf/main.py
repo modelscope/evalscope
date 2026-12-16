@@ -10,7 +10,7 @@ from typing import Optional
 
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC
 from evalscope.utils.asyncio_runtime import shutdown_event_loop
-from evalscope.utils.logger import configure_logging, get_logger
+from evalscope.utils.logger import configure_logging, get_logger, task_log_scope
 from evalscope.utils.model_utils import seed_everything
 from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
 from evalscope.utils.tqdm_utils import make_tracker
@@ -172,13 +172,9 @@ def run_perf_benchmark(args):
     # configure_logging can reuse a file handler already owned by the caller.
     existing = set(logger.handlers)
     configure_logging(args.debug, os.path.join(output_path, 'benchmark.log'))
-    run_handlers = [h for h in logger.handlers if isinstance(h, logging.FileHandler) and h not in existing]
-    try:
+    with task_log_scope() as handlers:
+        handlers.extend(h for h in logger.handlers if isinstance(h, logging.FileHandler) and h not in existing)
         return _run_perf_benchmark(args, output_path)
-    finally:
-        for handler in run_handlers:
-            logger.removeHandler(handler)
-            handler.close()
 
 
 def _run_perf_benchmark(args: Arguments, output_path: str):
