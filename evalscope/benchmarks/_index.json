@@ -79,6 +79,7 @@
  "data_collection": "evalscope.benchmarks.data_collection.data_collection_adapter",
  "deep_swe": "evalscope.benchmarks.deep_swe.deep_swe_adapter",
  "deepsearchqa": "evalscope.benchmarks.deepsearchqa.deepsearchqa_adapter",
+ "delegate_ci": "evalscope.benchmarks.delegate_ci.delegate_ci_adapter",
  "docmath": "evalscope.benchmarks.docmath.docmath_adapter",
  "docvqa": "evalscope.benchmarks.docvqa.docvqa_adapter",
  "dpg_bench": "evalscope.benchmarks.text2image.dpg_bench_adapter",
