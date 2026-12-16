@@ -433,7 +433,17 @@ def average_results(results_list: List[Dict]) -> Dict:
         table = result.get('percentiles') or {}
         percentiles.append(table if isinstance(table, PercentileResult) else PercentileResult.from_transposed(table))
 
+    # A missing reasoning count means *unknown*, never zero: a run whose endpoint
+    # never reported the field omits these keys, and zero-filling it here would
+    # drag the average of the runs that did report it toward zero.
+    unknown_when_absent = {
+        Metrics.TOTAL_REASONING_TOKENS,
+        Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+        Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+    }
     for k in metric_dicts[0]:
+        if k in unknown_when_absent and any(k not in d for d in metric_dicts):
+            continue
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:

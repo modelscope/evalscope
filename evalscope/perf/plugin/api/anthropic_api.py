@@ -191,14 +191,20 @@ class AnthropicMessagesPlugin(ApiPluginBase):
             raw = source.get('usage') if isinstance(source, dict) else None
             if isinstance(raw, dict):
                 usage.update({key: value for key, value in raw.items() if value is not None})
-        input_tokens = usage.get('input_tokens')
-        output_tokens = usage.get('output_tokens')
-        cache_read = usage.get('cache_read_input_tokens')
-        cache_creation = usage.get('cache_creation_input_tokens', 0)
-        counts = (input_tokens, output_tokens, 0 if cache_read is None else cache_read, cache_creation)
-        if any(type(count) is not int or count < 0 for count in counts):
+
+        # A wrong-typed count (e.g. ``"7"``) is treated as unreported rather than
+        # raising: matching the OpenAI parsers, a malformed optional usage field must
+        # not turn an otherwise successful response into a failed request. Only the
+        # two counts the metrics need are required; the cache fields degrade to 0.
+        if 'input_tokens' not in usage or 'output_tokens' not in usage:
             raise ValueError('Missing or invalid Anthropic token usage.')
-        return input_tokens + (cache_read or 0) + cache_creation, output_tokens, cache_read
+        input_tokens = AnthropicMessagesPlugin._as_int(usage, 'input_tokens')
+        output_tokens = AnthropicMessagesPlugin._as_int(usage, 'output_tokens')
+        if input_tokens is None or output_tokens is None or input_tokens < 0 or output_tokens < 0:
+            raise ValueError('Missing or invalid Anthropic token usage.')
+        cache_read = max(AnthropicMessagesPlugin._as_int(usage, 'cache_read_input_tokens') or 0, 0)
+        cache_creation = max(AnthropicMessagesPlugin._as_int(usage, 'cache_creation_input_tokens') or 0, 0)
+        return input_tokens + cache_read + cache_creation, output_tokens, cache_read or None
 
     @staticmethod
     def _stream_output(payload: Dict) -> Tuple[str, bool]:

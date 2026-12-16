@@ -229,13 +229,20 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 return json.load(file)
         return json.loads(query_template)
 
-    @staticmethod
-    def _set_cached_tokens(output: Any, usage: Dict[str, Any]) -> None:
+    @classmethod
+    def _set_cached_tokens(cls, output: Any, usage: Dict[str, Any]) -> None:
         details = usage.get('input_tokens_details') or usage.get('prompt_tokens_details')
         if details and isinstance(details, dict):
-            cached = details.get('cached_tokens')
+            cached = cls._as_int(details, 'cached_tokens', where='input_tokens_details')
             if cached is not None:
                 output.real_cached_tokens = cached
+        # Reasoning tokens are already included in output_tokens; record them for
+        # reporting only, never as an extra token total.
+        reasoning_details = usage.get('output_tokens_details')
+        if reasoning_details and isinstance(reasoning_details, dict):
+            reasoning = cls._as_int(reasoning_details, 'reasoning_tokens', where='output_tokens_details')
+            if reasoning is not None:
+                output.reasoning_tokens = reasoning
 
     def _compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False) -> Dict:
         def _set(key: str, value: Any) -> None:
