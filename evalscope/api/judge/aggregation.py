@@ -161,10 +161,13 @@ def _numeric_disagreement(values: Sequence[Dict[str, float]]) -> Dict[str, Dict[
 
 def _categorical_disagreement_by_case(observations: Sequence[JudgeObservation]) -> Dict[str, Dict[str, Any]]:
     categories: Dict[str, List[tuple[str, str]]] = defaultdict(list)
+    pairwise_cases: set[str] = set()
     for observation in observations:
         outcome = observation.reduced.outcome if observation.reduced is not None else None
         if outcome is not None:
-            categories[f'pairwise/{outcome.metric_name}'].append((observation.judge_id, outcome.result))
+            case_id = f'pairwise/{outcome.metric_name}'
+            pairwise_cases.add(case_id)
+            categories[case_id].append((observation.judge_id, outcome.result))
             continue
         for verdict in observation.case_verdicts:
             label = _categorical_label(verdict.value)
@@ -176,12 +179,16 @@ def _categorical_disagreement_by_case(observations: Sequence[JudgeObservation]) 
         per_judge: Dict[str, List[str]] = defaultdict(list)
         for judge_id, label in labels:
             per_judge[judge_id].append(label)
+        # A split pairwise vote is a draw, even when neither repeat explicitly voted for a tie.
+        tie_break = 'tie' if case_id in pairwise_cases else None
         result[case_id] = {
             **_categorical_disagreement([label for _, label in labels]),
             'repeats': {
                 judge_id: _categorical_disagreement(values) for judge_id, values in per_judge.items() if len(values) > 1
             },
-            'cross_judge': _categorical_disagreement([_majority_label(values) for values in per_judge.values()]),
+            'cross_judge': _categorical_disagreement(
+                [_vote_label(values, tie_break)[0] for values in per_judge.values()]
+            ),
         }
     return result
 
@@ -201,8 +208,10 @@ def _categorical_disagreement(labels: Sequence[str]) -> Dict[str, float]:
     return {'agreement_ratio': max(counts.values()) / total, 'vote_entropy': entropy}
 
 
-def _majority_label(labels: Sequence[str]) -> str:
-    return Counter(labels).most_common(1)[0][0]
+def _vote_label(labels: Sequence[str], tie_break: Optional[str]) -> tuple[str, bool]:
+    top = Counter(labels).most_common(2)
+    tied = len(top) == 2 and top[0][1] == top[1][1]
+    return (tie_break if tied and tie_break is not None else top[0][0]), tied
 
 
 def _position_consistency(observations: Sequence[JudgeObservation]) -> List[bool]:
@@ -221,11 +230,8 @@ def _vote_pairwise(
     outcomes: Sequence[PairwiseOutcome], repeat_vote: bool, primary: Optional[PairwiseOutcome] = None
 ) -> tuple[PairwiseOutcome, bool]:
     """Return a semantic majority; ties within a judge's repeats deliberately become a draw."""
-    counts = Counter(outcome.result for outcome in outcomes)
-    top = max(counts.values())
-    winners = [result for result, count in counts.items() if count == top]
-    tied = len(winners) > 1
-    result = 'tie' if tied and repeat_vote else primary.result if tied and primary is not None else winners[0]
+    tie_break = 'tie' if repeat_vote else primary.result if primary is not None else None
+    result, tied = _vote_label([outcome.result for outcome in outcomes], tie_break)
     selected = [outcome for outcome in outcomes if outcome.result == result]
     strength = 'weak'
     if result != 'tie' and selected:

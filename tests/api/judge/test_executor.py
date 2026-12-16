@@ -353,6 +353,17 @@ def test_repeat_majority_tie_uses_first_valid_observation_and_degrades(responses
     assert review.metadata['repeat_tie_broken_by_first_observation'] == {'scripted-judge': ['acc']}
 
 
+def test_categorical_repeat_tie_keeps_first_label_for_cross_judge_agreement() -> None:
+    executor = JudgeExecutor(
+        [ScriptedJudge([YES_REPLY, NO_REPLY], 'primary'), ScriptedJudge([YES_REPLY, YES_REPLY], 'secondary')],
+        JudgeExecutorConfig(repeats=2, aggregation='majority_vote'),
+    )
+
+    review = executor.execute(SimpleAdapter(), {})
+
+    assert review.disagreement['categorical']['only']['cross_judge'] == {'agreement_ratio': 1.0, 'vote_entropy': 0.0}
+
+
 def test_pairwise_cross_judge_tie_uses_primary_semantic_result():
     class PairVerdict(BaseModel):
         verdict: Literal['win', 'loss']
@@ -392,6 +403,36 @@ def test_pairwise_repeat_tie_becomes_a_semantic_draw():
     assert review.outcome.result == 'tie'
     assert review.value['win_rate'] == 0.5
     assert review.status is ScoreStatus.SUCCESS
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize(('other_vote', 'agreement', 'entropy'), [('win', 0.5, 1.0), ('tie', 1.0, 0.0)])
+def test_pairwise_cross_judge_agreement_uses_semantic_repeat_draws(
+    reverse: bool, other_vote: str, agreement: float, entropy: float
+) -> None:
+    class PairVerdict(BaseModel):
+        verdict: Literal['win', 'loss', 'tie']
+
+    class Adapter(PairwiseAdapter):
+        def _cases(self) -> List[JudgeCase]:
+            return [JudgeCase(case_id='only', output_contract=OutputContract(schema_model=PairVerdict))]
+
+    split = ['{"verdict": "win"}', '{"verdict": "loss"}']
+    if reverse:
+        split.reverse()
+    executor = JudgeExecutor(
+        [ScriptedJudge(split, 'primary'), ScriptedJudge([f'{{"verdict": "{other_vote}"}}'] * 2, 'secondary')],
+        JudgeExecutorConfig(repeats=2),
+    )
+
+    review = executor.execute(Adapter(), {})
+
+    assert review.outcome.result == 'tie'
+    detail = review.disagreement['categorical']['pairwise/win_rate']
+    assert detail['cross_judge'] == {'agreement_ratio': agreement, 'vote_entropy': entropy}
+    assert detail['agreement_ratio'] == (0.75 if other_vote == 'win' else 0.5)
+    assert detail['repeats']['primary']['agreement_ratio'] == 0.5
+    assert detail['repeats']['secondary']['agreement_ratio'] == 1.0
 
 
 def test_pairwise_placements_are_aggregated_as_separate_games():
