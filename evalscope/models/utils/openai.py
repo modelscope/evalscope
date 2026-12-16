@@ -4,11 +4,12 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterable, Iterable
+from contextlib import nullcontext
 from copy import copy
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union, cast
 from urllib.parse import urlsplit
 
-from openai import APIStatusError, OpenAIError
+from openai import APIStatusError, AsyncStream, OpenAIError, Stream
 from openai.types.chat import (
     ChatCompletion,
     ChatCompletionAssistantMessageParam,
@@ -954,6 +955,15 @@ def collect_stream_response(
     Raises:
         RuntimeError: If the stream is empty or any choice lacks a finish reason.
     """
+    with response_stream if isinstance(response_stream, Stream) else nullcontext():
+        return _collect_stream_response(response_stream, request_start, finish_reason_chunks)
+
+
+def _collect_stream_response(
+    response_stream: Iterable[ChatCompletionChunk],
+    request_start: Optional[float],
+    finish_reason_chunks: Optional[List[ChatCompletionChunk]],
+) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
     collected_reasoning = defaultdict(list)
@@ -1097,6 +1107,15 @@ async def async_collect_stream_response(
     Raises:
         RuntimeError: If the stream is empty or any choice lacks a finish reason.
     """
+    async with response_stream if isinstance(response_stream, AsyncStream) else nullcontext():
+        return await _async_collect_stream_response(response_stream, request_start, finish_reason_chunks)
+
+
+async def _async_collect_stream_response(
+    response_stream: AsyncIterable[ChatCompletionChunk],
+    request_start: Optional[float],
+    finish_reason_chunks: Optional[List[ChatCompletionChunk]],
+) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
     collected_reasoning = defaultdict(list)
