@@ -77,6 +77,9 @@ METRIC_ALIASES: Dict[str, MetricAlias] = {
     'dpgscore': MetricAlias(
         'dpg_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
     ),
+    'soft_tifascore': MetricAlias(
+        'soft_tifa_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
+    ),
     'long_text_score': MetricAlias(
         'text_score', 'quality.accuracy.ratio', scopes=frozenset({AliasScope.READ_OLD, AliasScope.PRODUCER})
     ),
