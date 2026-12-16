@@ -59,3 +59,31 @@ def test_dw_acc_weights_the_mean_accuracy_of_each_level(aggregation: str, tmp_pa
     assert (dw_acc[0].identity.name, dw_acc[0].identity.aggregation) == ('accuracy', 'weighted_mean')
     subsets = {subset.name: subset.score for category in dw_acc[0].categories for subset in category.subsets}
     assert subsets == {'en': EXPECTED_DW_ACC, 'OVERALL': EXPECTED_DW_ACC}
+
+
+def test_overall_dw_acc_is_the_unweighted_mean_of_the_languages(tmp_path: Path) -> None:
+    # One English question per level, answered correctly, and three Chinese questions per level, all wrong.
+    questions = {'en': [1], 'zh': [0, 0, 0]}
+    adapter = get_benchmark(
+        'poly_math',
+        TaskConfig(model='mock', datasets=['poly_math'], dataset_args={'poly_math': {'subset_list': list(questions)}}),
+    )
+    scores = {}
+    for language, answers in questions.items():
+        for level in ATTEMPTS:
+            sample_scores = [
+                SampleScore(
+                    sample_id=index,
+                    score=Score(value={'acc': float(correct)}, extracted_prediction='7' if correct else '8'),
+                )
+                for index, correct in enumerate(answers)
+            ]
+            scores[f'{language}-{level}'] = adapter.aggregate_subset(f'{language}-{level}', sample_scores)
+    report = adapter.generate_report(scores, model_name='mock', output_dir=str(tmp_path))
+
+    (dw_acc,) = [metric for metric in report.metrics if metric.identity.dimensions.get('weighting') == 'difficulty']
+    subsets = {subset.name: (subset.score, subset.num) for category in dw_acc.categories for subset in category.subsets}
+    assert subsets == {'en': (1.0, 4), 'zh': (0.0, 12), 'OVERALL': (0.5, 16)}
+    # OVERALL summarizes the two languages, so the 16 questions count once and each language weighs the same.
+    assert (dw_acc.score, dw_acc.num) == (0.5, 16)
+    assert (dw_acc.categories[0].score, dw_acc.categories[0].num) == (0.5, 16)

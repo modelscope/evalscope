@@ -172,11 +172,13 @@ class PolyMathAdapter(DefaultDataAdapter):
             dw_acc = weighted_sum / WEIGHT_DENOMINATOR
             dw_subsets.append(Subset(name=language, score=dw_acc, num=total_num))
 
-        # Overall DW-ACC: unweighted average across languages
+        # Overall DW-ACC: unweighted average across languages. OVERALL summarizes the language rows, so it is marked
+        # as an aggregate to keep its samples from counting twice, and its score is the metric's score: a mean
+        # weighted by sample counts would let a larger language outweigh the others.
         if dw_subsets:
             overall_score = sum(s.score for s in dw_subsets) / len(dw_subsets)
             overall_num = sum(s.num for s in dw_subsets)
-            dw_subsets.append(Subset(name='OVERALL', score=overall_score, num=overall_num))
+            dw_subsets.append(Subset(name='OVERALL', score=overall_score, num=overall_num, is_aggregate=True))
 
         # Append DW-ACC metric
         if dw_subsets:
@@ -188,5 +190,10 @@ class PolyMathAdapter(DefaultDataAdapter):
             )
             semantics = get_semantics_resolver().resolve(self.name, identity).semantics
             report.metrics.append(
-                Metric(identity=identity, categories=[Category(name='-', subsets=dw_subsets)], semantics=semantics)
+                Metric(
+                    identity=identity,
+                    score=overall_score,
+                    categories=[Category(name='-', subsets=dw_subsets, score=overall_score)],
+                    semantics=semantics,
+                )
             )
