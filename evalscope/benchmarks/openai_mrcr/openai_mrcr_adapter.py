@@ -20,7 +20,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='openai_mrcr',
         pretty_name='OpenAI MRCR',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         tags=[Tags.LONG_CONTEXT, Tags.RETRIEVAL],
         description="""
 ## Overview
@@ -125,7 +125,7 @@ class OpenAIMRCRAdapter(DefaultDataAdapter):
         self.max_context_size = self.extra_params.get('max_context_size')
         self.needle_count = self.extra_params.get('needle_count')
         self.min_context_size = self.extra_params.get('min_context_size')
-        self.prefix_filter = self.extra_params.get('prefix_filter', '\r\n ')
+        self.prefix_filter = self.extra_params.get('prefix_filter')
 
     def load(self):
         import tiktoken
@@ -196,9 +196,9 @@ class OpenAIMRCRAdapter(DefaultDataAdapter):
         return Sample(input=str_to_chat_messages(record['prompt']), target=record['answer'], metadata=metadata)
 
     def filter_prediction(self, prediction: str, task_state: TaskState) -> str:
-        """Strip stray newlines that some models emit before the MRCR prefix."""
+        """Strip leading characters only when a prefix filter is configured."""
         filtered = super().filter_prediction(prediction, task_state)
-        return filtered.lstrip(self.prefix_filter)
+        return filtered if self.prefix_filter is None else filtered.lstrip(self.prefix_filter)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
