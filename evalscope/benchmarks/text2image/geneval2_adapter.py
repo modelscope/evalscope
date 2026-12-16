@@ -107,11 +107,16 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
     corpus_metrics = {'soft_tifa_score': 'components'}
 
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
-        """Load through the shared dataset loader from the pinned Hugging Face mirror.
+        """Load through the shared dataset loader, honoring explicit dataset overrides.
 
-        A local official ``geneval2_data.jsonl`` (``dataset_args.dataset_id``) is still
-        converted in memory without any hub download. When the task explicitly selects
-        the Hugging Face hub, the base loader already resolves the pinned revision.
+        Only the built-in default source is re-routed: no ModelScope mirror of the
+        official data exists, so the default ``dataset_id`` is loaded through the
+        shared loader from the pinned Hugging Face revision via a temporary hub
+        switch — the resolved id, hub, and revision stay consistent with the
+        actual load. A local official ``geneval2_data.jsonl``
+        (``dataset_args.dataset_id``) is converted in memory without any hub
+        download, and any other explicit dataset id keeps the selected hub and
+        revision through the base shared loader.
         """
         if os.path.isfile(self.dataset_id) and self.dataset_id.lower().endswith('.jsonl'):
             return DictDataLoader(
@@ -124,30 +129,14 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
                 seed=self.seed,
                 filter_func=self.sample_filter,
             ).load()
-        if os.path.exists(self.dataset_id) or self.dataset_hub == HubType.HUGGINGFACE:
-            # Local directories keep the base disk flow; an explicit Hugging Face hub
-            # setting already resolves ``hf_dataset_id`` with the pinned revision.
+        if self.dataset_id != _HF_DATASET_ID:
+            # An explicit dataset override: load exactly what the user selected.
             return super().load_subset(subset, data_loader)
 
-        # Default source: no ModelScope mirror of the official data exists, so the
-        # shared loader resolves the pinned Hugging Face revision directly.
-        split = subset if self.split_as_subset else self.eval_split
-        subset_name = self.default_subset if self.split_as_subset else subset
-        loader = data_loader(
-            data_id_or_path=_HF_DATASET_ID,
-            split=split,
-            subset=subset_name,
-            sample_fields=self.record_to_sample,
-            filter_func=self.sample_filter,
-            limit=self.limit if not self.reformat_subset else None,
-            repeats=1 if self.reformat_subset else self.repeats,
-            shuffle=self.shuffle,
-            seed=self.seed,
-            data_source=HubType.HUGGINGFACE,
-            version=_HF_DATASET_REVISION,
-            dataset_dir=self.dataset_dir,
-        )
-        return loader.load()
+        # Built-in default source: resolve the pinned Hugging Face mirror through
+        # the standard base flow so id/hub/revision all match the actual load.
+        with self._temporary_attribute('dataset_hub', HubType.HUGGINGFACE):
+            return super().load_subset(subset, data_loader)
 
     @thread_safe
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:

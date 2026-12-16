@@ -38,7 +38,7 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `geneval2` |
-| **Dataset ID** | [shi-labs/GenEval2](https://modelscope.cn/datasets/shi-labs/GenEval2/summary) |
+| **Dataset ID** | [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) |
 | **Paper** | [Paper](https://arxiv.org/abs/2512.16853) |
 | **Tags** | `TextToImage` |
 | **Metrics** | `SoftTIFAScore` |
@@ -62,7 +62,7 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 {
   "input": [
     {
-      "id": "f5a3b5ee",
+      "id": "8cd0c9c0",
       "content": "a green backpack and a pig"
     }
   ],
