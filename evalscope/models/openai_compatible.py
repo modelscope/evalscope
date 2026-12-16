@@ -39,6 +39,8 @@ from .utils.openai import (
     openai_completion_params,
     openai_handle_bad_request,
     raise_if_error_payload,
+    requested_choice_count,
+    require_stream_choices,
 )
 
 logger = get_logger()
@@ -58,18 +60,6 @@ NON_RETRYABLE_OPENAI_ERRORS: Tuple[Type[Exception], ...] = (
 
 
 _NON_RETRYABLE_COMPLETION_ERRORS = (*NON_RETRYABLE_OPENAI_ERRORS, _NonRetryableEmptyCompletionError)
-
-
-def _require_requested_stream_choices(completion: ChatCompletion, request: Dict[str, Any]) -> None:
-    extra_body = request.get('extra_body') or {}
-    expected = extra_body.get('n', request.get('n'))
-    if not isinstance(expected, int) or expected < 1:
-        return
-    received = {choice.index for choice in completion.choices if 0 <= choice.index < expected}
-    if len(received) != expected:
-        raise RuntimeError(
-            f'Stream ended before sending all {expected} requested choices (received indices {sorted(received)})'
-        )
 
 
 class OpenAICompatibleAPI(ModelAPI):
@@ -172,7 +162,7 @@ class OpenAICompatibleAPI(ModelAPI):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
                 completion, ttft = collect_stream_response(raw_completion, request_start=t_start)
-                _require_requested_stream_choices(completion, request)
+                require_stream_choices(completion, requested_choice_count(request))
                 return completion, ttft
 
             completion, ttft = retry_call(
@@ -260,7 +250,7 @@ class OpenAICompatibleAPI(ModelAPI):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
                 completion, ttft = await async_collect_stream_response(raw_completion, request_start=t_start)
-                _require_requested_stream_choices(completion, request)
+                require_stream_choices(completion, requested_choice_count(request))
                 return completion, ttft
 
             completion, ttft = await async_retry_call(

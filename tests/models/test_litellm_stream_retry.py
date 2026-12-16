@@ -16,13 +16,13 @@ from evalscope.models.litellm_compatible import LiteLLMAPI
 from evalscope.models.utils.openai import EmptyCompletionError
 
 
-def _chunk(content: str, *, finish_reason: Optional[str] = None) -> ChatCompletionChunk:
+def _chunk(content: str, *, finish_reason: Optional[str] = None, index: int = 0) -> ChatCompletionChunk:
     return ChatCompletionChunk.model_validate({
         'id': 'completion-id',
         'created': 1,
         'model': 'test-model',
         'object': 'chat.completion.chunk',
-        'choices': [{'index': 0, 'finish_reason': finish_reason, 'delta': {'content': content}}],
+        'choices': [{'index': index, 'finish_reason': finish_reason, 'delta': {'content': content}}],
         'usage': {'prompt_tokens': 3, 'completion_tokens': 2, 'total_tokens': 5} if finish_reason else None,
     })
 
@@ -53,8 +53,8 @@ def _mock_provider(
     return calls
 
 
-def _generate(async_mode: bool, config: GenerateConfig) -> ModelOutput:
-    api = LiteLLMAPI(model_name='openai/test-model')
+def _generate(async_mode: bool, config: GenerateConfig, model_name: str = 'openai/test-model') -> ModelOutput:
+    api = LiteLLMAPI(model_name=model_name)
     messages = [ChatMessageUser(content='question')]
     if async_mode:
         return asyncio.run(api.generate_async(messages, [], 'none', config))
@@ -221,3 +221,45 @@ def test_async_stream_cancellation_is_not_retried(monkeypatch: pytest.MonkeyPatc
     asyncio.run(run())
 
     assert calls == 1
+
+
+@pytest.mark.parametrize('async_mode', [False, True], ids=['sync', 'async'])
+@pytest.mark.parametrize('count_in_body', [False, True], ids=['config', 'extra-body'])
+def test_stream_retries_when_a_requested_choice_is_missing(
+    monkeypatch: pytest.MonkeyPatch, async_mode: bool, count_in_body: bool
+) -> None:
+    def response(attempt: int) -> Iterator[ChatCompletionChunk]:
+        if attempt == 1:
+            yield _chunk('discarded choice', finish_reason='stop')
+            return
+        yield _chunk('second answer', index=1, finish_reason='stop')
+        yield _chunk('first answer', finish_reason='stop')
+
+    calls = _mock_provider(monkeypatch, response)
+    config = GenerateConfig(
+        stream=True,
+        n=2 if not count_in_body else None,
+        extra_body={'n': 2} if count_in_body else None,
+        retries=2,
+        retry_interval=0,
+    )
+
+    output = _generate(async_mode, config)
+
+    assert len(calls) == 2
+    assert [choice.message.text for choice in output.choices] == ['first answer', 'second answer']
+
+
+@pytest.mark.parametrize('async_mode', [False, True], ids=['sync', 'async'])
+def test_stream_accepts_one_choice_when_provider_drops_n(monkeypatch: pytest.MonkeyPatch, async_mode: bool) -> None:
+    calls = _mock_provider(monkeypatch, lambda attempt: iter([_chunk('answer', finish_reason='stop')]))
+
+    output = _generate(
+        async_mode,
+        GenerateConfig(stream=True, n=2, retries=2, retry_interval=0),
+        model_name='anthropic/claude-sonnet-4-6',
+    )
+
+    assert len(calls) == 1
+    assert calls[0]['drop_params'] is True
+    assert output.completion == 'answer'

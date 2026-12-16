@@ -925,6 +925,22 @@ def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> A
     return last_key + 1 if starts_new_call else last_key
 
 
+def requested_choice_count(request: Dict[str, Any]) -> Optional[int]:
+    extra_body = request.get('extra_body') or {}
+    expected = extra_body.get('n', request.get('n'))
+    return expected if isinstance(expected, int) and expected >= 1 else None
+
+
+def require_stream_choices(completion: ChatCompletion, expected: Optional[int]) -> None:
+    if expected is None:
+        return
+    received = {choice.index for choice in completion.choices if 0 <= choice.index < expected}
+    if len(received) != expected:
+        raise RuntimeError(
+            f'Stream ended before sending all {expected} requested choices (received indices {sorted(received)})'
+        )
+
+
 def collect_stream_response(
     response_stream: Iterable[ChatCompletionChunk],
     request_start: Optional[float] = None,
