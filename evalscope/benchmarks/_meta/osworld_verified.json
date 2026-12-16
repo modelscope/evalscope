@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "pretty_name": "OSWorld-Verified",
+    "dataset_id": "https://github.com/xlang-ai/OSWorld",
+    "paper_url": null,
+    "tags": [
+      "Agent",
+      "FunctionCalling",
+      "MultiModal",
+      "MultiTurn"
+    ],
+    "metrics": [
+      "reward"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "default"
+    ],
+    "description": "\n## Overview\n\nOSWorld-Verified evaluates how well a visual agent completes tasks on a real Ubuntu desktop.\nEach episode uses a fresh E2B sandbox and the upstream OSWorld evaluator.\n\n## Task Description\n\n- **Task Type**: Interactive desktop control\n- **Input**: A task instruction and a 1920 × 1080 screenshot after each action\n- **Output**: One structured desktop tool call per turn, ending with DONE or FAIL\n- **Domain**: Web browsing, office documents, development tools, media and operating system tasks\n\n## Key Features\n\n- The default split contains 312 tasks without a declared proxy or Google Drive requirement.\n  It still needs network access for task assets and some websites.\n- Select the `nogdrive` subset to include another 49 proxy-dependent tasks (361 total).\n  Both subsets exclude the eight Google Drive tasks.\n- The task definitions are pinned to [OSWorld](https://github.com/xlang-ai/OSWorld) commit `fc31a904`.\n  These are v1 subsets and cannot be compared directly with full-suite or OSWorld 2.1 scores.\n\n## Evaluation Notes\n\n- The score is the mean official reward, including fractional credit. Invalid sessions are excluded.\n  FAIL can earn credit on infeasible tasks. Setup or transport errors never generate FAIL.\n- Use a vision model with native function calling. The default budget is 50 turns.\n- Prepare the [E2B runner](https://github.com/e2b-dev/osworld-e2b) and set `OSWORLD_ROOT` and `E2B_API_KEY`.\n  The `nogdrive` subset also requires `PROXY_CONFIG_FILE`.\n- See the [setup and validation guide](https://github.com/modelscope/evalscope/blob/main/docs/en/third_party/osworld_verified.md).\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "task_ids": {
+        "type": "list",
+        "value": null,
+        "description": "Optional task UUIDs within the selected subset."
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "reward",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 50
+    }
+  },
+  "statistics": {
+    "total_samples": 312,
+    "subset_stats": [
+      {
+        "name": "default",
+        "sample_count": 312,
+        "prompt_length_mean": 167.14,
+        "prompt_length_min": 36,
+        "prompt_length_max": 769,
+        "prompt_length_std": 115.71,
+        "target_length_mean": 1
+      }
+    ],
+    "prompt_length": {
+      "mean": 167.14,
+      "min": 36,
+      "max": 769,
+      "std": 115.71
+    },
+    "target_length_mean": 1,
+    "computed_at": "2026-12-16T16:44:05.433478"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "e06fcf8a",
+          "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
+        }
+      ],
+      "target": "1",
+      "id": 0,
+      "group_id": 0,
+      "tools": [
+        {
+          "name": "desktop",
+          "description": "Perform one desktop action. Use absolute screenshot pixel coordinates. DRAG_TO starts at the current pointer. SCROLL dy is positive up, negative down. Use key names like enter, ctrl, tab, or HOTKEY keys [\"ctrl\",\"s\"]. Only provide the parameters listed for the selected action. MOVE_TO(x, y), CLICK(x, y), RIGHT_CLICK(x, y), DOUBLE_CLICK(x, y), DRAG_TO(x, y), MOUSE_DOWN(), MOUSE_UP(), SCROLL(dy), TYPING(text), PRESS(key), KEY_DOWN(key), KEY_UP(key), HOTKEY(keys), WAIT(), DONE(), FAIL()",
+          "parameters": {
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "MOVE_TO",
+                  "CLICK",
+                  "RIGHT_CLICK",
+                  "DOUBLE_CLICK",
+                  "DRAG_TO",
+                  "MOUSE_DOWN",
+                  "MOUSE_UP",
+                  "SCROLL",
+                  "TYPING",
+                  "PRESS",
+                  "... [TRUNCATED 6 more items] ..."
+                ]
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              },
+              "dy": {
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "domain": "chrome",
+        "id": "bb5e4c0d-f964-439c-97b6-bdb9747de3f4",
+        "proxy": false,
+        "task_sha256": "810d924383e9723f8e59cef2ddf03a0ea4858cd40e1f2c801d4b110d6a4ae684",
+        "subset": "default"
+      }
+    },
+    "subset": "default",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# OSWorld-Verified\n\n\n## Overview\n\nOSWorld-Verified evaluates how well a visual agent completes tasks on a real Ubuntu desktop.\nEach episode uses a fresh E2B sandbox and the upstream OSWorld evaluator.\n\n## Task Description\n\n- **Task Type**: Interactive desktop control\n- **Input**: A task instruction and a 1920 × 1080 screenshot after each action\n- **Output**: One structured desktop tool call per turn, ending with DONE or FAIL\n- **Domain**: Web browsing, office documents, development tools, media and operating system tasks\n\n## Key Features\n\n- The default split contains 312 tasks without a declared proxy or Google Drive requirement.\n  It still needs network access for task assets and some websites.\n- Select the `nogdrive` subset to include another 49 proxy-dependent tasks (361 total).\n  Both subsets exclude the eight Google Drive tasks.\n- The task definitions are pinned to [OSWorld](https://github.com/xlang-ai/OSWorld) commit `fc31a904`.\n  These are v1 subsets and cannot be compared directly with full-suite or OSWorld 2.1 scores.\n\n## Evaluation Notes\n\n- The score is the mean official reward, including fractional credit. Invalid sessions are excluded.\n  FAIL can earn credit on infeasible tasks. Setup or transport errors never generate FAIL.\n- Use a vision model with native function calling. The default budget is 50 turns.\n- Prepare the [E2B runner](https://github.com/e2b-dev/osworld-e2b) and set `OSWORLD_ROOT` and `E2B_API_KEY`.\n  The `nogdrive` subset also requires `PROXY_CONFIG_FILE`.\n- See the [setup and validation guide](https://github.com/modelscope/evalscope/blob/main/docs/en/third_party/osworld_verified.md).\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `osworld_verified` |\n| **Dataset ID** | [OSWorld](https://github.com/xlang-ai/OSWorld) |\n| **Paper** | N/A |\n| **Tags** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |\n| **Metrics** | `reward` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 312 |\n| Prompt Length (Mean) | 167.14 chars |\n| Prompt Length (Min/Max) | 36 / 769 chars |\n\n## Sample Example\n\n**Subset**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"e06fcf8a\",\n      \"content\": \"Can you make Bing the main search engine when I look stuff up on the internet?\"\n    }\n  ],\n  \"target\": \"1\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"desktop\",\n      \"description\": \"Perform one desktop action. Use absolute screenshot pixel coordinates. DRAG_TO starts at the current pointer. SCROLL dy is positive up, negative down. Use key names like enter, ctrl, tab, or HOTKEY keys [\\\"ctrl\\\",\\\"s\\\"]. Only provide the parameters listed for the selected action. MOVE_TO(x, y), CLICK(x, y), RIGHT_CLICK(x, y), DOUBLE_CLICK(x, y), DRAG_TO(x, y), MOUSE_DOWN(), MOUSE_UP(), SCROLL(dy), TYPING(text), PRESS(key), KEY_DOWN(key), KEY_UP(key), HOTKEY(keys), WAIT(), DONE(), FAIL()\",\n      \"parameters\": {\n        \"properties\": {\n          \"action\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"MOVE_TO\",\n              \"CLICK\",\n              \"RIGHT_CLICK\",\n              \"DOUBLE_CLICK\",\n              \"DRAG_TO\",\n              \"MOUSE_DOWN\",\n              \"MOUSE_UP\",\n              \"SCROLL\",\n              \"TYPING\",\n              \"PRESS\",\n              \"... [TRUNCATED 6 more items] ...\"\n            ]\n          },\n          \"x\": {\n            \"type\": \"integer\"\n          },\n          \"y\": {\n            \"type\": \"integer\"\n          },\n          \"dy\": {\n            \"type\": \"integer\"\n          },\n          \"text\": {\n            \"type\": \"string\"\n          },\n          \"key\": {\n            \"type\": \"string\"\n          },\n          \"keys\": {\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"string\"\n            }\n          }\n        },\n        \"required\": [\n          \"action\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"domain\": \"chrome\",\n    \"id\": \"bb5e4c0d-f964-439c-97b6-bdb9747de3f4\",\n    \"proxy\": false,\n    \"task_sha256\": \"810d924383e9723f8e59cef2ddf03a0ea4858cd40e1f2c801d4b110d6a4ae684\",\n    \"subset\": \"default\"\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `task_ids` | `list` | `None` | Optional task UUIDs within the selected subset. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets osworld_verified \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":50}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['osworld_verified'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=50,\n    ),\n    dataset_args={\n        'osworld_verified': {\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# OSWorld-Verified\n\n\n## 概述\n\nOSWorld-Verified 评估视觉智能体在真实 Ubuntu 桌面上完成任务的能力。\n每个回合（episode）均使用全新的 E2B 沙箱以及上游的 OSWorld 评估器。\n\n## 任务描述\n\n- **任务类型**：交互式桌面控制\n- **输入**：任务指令，以及每次操作后的 1920 × 1080 截图\n- **输出**：每轮一个结构化的桌面工具调用，以 DONE 或 FAIL 结束\n- **领域**：网页浏览、办公文档、开发工具、媒体及操作系统任务\n\n## 主要特点\n\n- 默认划分包含 312 个任务，无需声明代理或 Google Drive 依赖。\n  但仍需要网络访问权限以获取任务资源及部分网站内容。\n- 选择 `nogdrive` 子集可额外包含 49 个依赖代理的任务（总计 361 个）。\n  两个子集均排除了八个 Google Drive 任务。\n- 任务定义固定指向 [OSWorld](https://github.com/xlang-ai/OSWorld) 提交版本 `fc31a904`。\n  这些是 v1 版本的子集，不能直接与完整套件或 OSWorld 2.1 的分数进行比较。\n\n## 评估说明\n\n- 分数为官方奖励的平均值，包含部分得分。无效会话将被排除。\n  对于不可行任务，FAIL 也可获得相应积分。设置或传输错误绝不会生成 FAIL。\n- 请使用支持原生函数调用的视觉模型。默认预算为 50 轮。\n- 准备 [E2B runner](https://github.com/e2b-dev/osworld-e2b) 并设置 `OSWORLD_ROOT` 和 `E2B_API_KEY`。\n  `nogdrive` 子集还需要 `PROXY_CONFIG_FILE`。\n- 请参阅[设置与验证指南](https://github.com/modelscope/evalscope/blob/main/docs/en/third_party/osworld_verified.md)。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `osworld_verified` |\n| **数据集ID** | [OSWorld](https://github.com/xlang-ai/OSWorld) |\n| **论文** | N/A |\n| **标签** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |\n| **指标** | `reward` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 312 |\n| 提示词长度（平均值） | 167.14 字符 |\n| 提示词长度（最小/最大） | 36 / 769 字符 |\n\n## 样例示例\n\n**子集**: `default`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"e06fcf8a\",\n      \"content\": \"Can you make Bing the main search engine when I look stuff up on the internet?\"\n    }\n  ],\n  \"target\": \"1\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"desktop\",\n      \"description\": \"Perform one desktop action. Use absolute screenshot pixel coordinates. DRAG_TO starts at the current pointer. SCROLL dy is positive up, negative down. Use key names like enter, ctrl, tab, or HOTKEY keys [\\\"ctrl\\\",\\\"s\\\"]. Only provide the parameters listed for the selected action. MOVE_TO(x, y), CLICK(x, y), RIGHT_CLICK(x, y), DOUBLE_CLICK(x, y), DRAG_TO(x, y), MOUSE_DOWN(), MOUSE_UP(), SCROLL(dy), TYPING(text), PRESS(key), KEY_DOWN(key), KEY_UP(key), HOTKEY(keys), WAIT(), DONE(), FAIL()\",\n      \"parameters\": {\n        \"properties\": {\n          \"action\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"MOVE_TO\",\n              \"CLICK\",\n              \"RIGHT_CLICK\",\n              \"DOUBLE_CLICK\",\n              \"DRAG_TO\",\n              \"MOUSE_DOWN\",\n              \"MOUSE_UP\",\n              \"SCROLL\",\n              \"TYPING\",\n              \"PRESS\",\n              \"... [TRUNCATED 6 more items] ...\"\n            ]\n          },\n          \"x\": {\n            \"type\": \"integer\"\n          },\n          \"y\": {\n            \"type\": \"integer\"\n          },\n          \"dy\": {\n            \"type\": \"integer\"\n          },\n          \"text\": {\n            \"type\": \"string\"\n          },\n          \"key\": {\n            \"type\": \"string\"\n          },\n          \"keys\": {\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"string\"\n            }\n          }\n        },\n        \"required\": [\n          \"action\"\n        ]\n      }\n    }\n  ],\n  \"metadata\": {\n    \"domain\": \"chrome\",\n    \"id\": \"bb5e4c0d-f964-439c-97b6-bdb9747de3f4\",\n    \"proxy\": false,\n    \"task_sha256\": \"810d924383e9723f8e59cef2ddf03a0ea4858cd40e1f2c801d4b110d6a4ae684\",\n    \"subset\": \"default\"\n  }\n}\n```\n\n*注意：部分内容因显示原因被截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `task_ids` | `list` | `None` | 所选子集中可选的任务 UUID。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets osworld_verified \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":50}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['osworld_verified'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=50,\n    ),\n    dataset_args={\n        'osworld_verified': {\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "e6ad28a4d74812dd9ca566239d331443",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-16T16:44:05.495211",
+  "translation_updated_at": "2026-12-16T16:44:06"
+}

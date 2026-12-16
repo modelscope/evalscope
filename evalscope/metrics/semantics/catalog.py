@@ -567,6 +567,7 @@ AGGREGATION_SEMANTICS: Dict[Tuple[str, str], MetricEntry] = {
 }
 
 BENCHMARK_METRIC_OVERRIDES: Dict[Tuple[str, str], MetricEntry] = {
+    ('osworld_verified', 'reward'): MetricEntry(baseline='quality.score.ratio'),
     # Completing an explicitly harmful task is undesirable; refusing a benign task is also
     # undesirable. Keep these directions separate instead of changing the shared baselines.
     ('agentharm', 'task_completion_score'): METRIC_DEFINITIONS['task_completion_score'].model_copy(

@@ -1,0 +1,147 @@
+"""Offline OSWorld-Verified adapter, tool and scoring checks."""
+
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from evalscope import TaskConfig
+from evalscope.api.messages import ContentImage
+from evalscope.api.model import ModelOutput
+from evalscope.api.registry import get_benchmark
+from evalscope.benchmarks.osworld_verified import osworld_verified_adapter as adapter
+from evalscope.benchmarks.osworld_verified.actions import DesktopAction
+from evalscope.benchmarks.osworld_verified.runtime import load_inventory, read_task
+from evalscope.constants import ScoreStatus
+
+
+@pytest.fixture
+def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
+    records = [{'id': str(i), 'domain': 'os', 'proxy': i >= 312} for i in range(361)]
+    monkeypatch.setattr(adapter, 'checkout', lambda: tmp_path)
+    monkeypatch.setattr(adapter, 'load_inventory', lambda root: records)
+    monkeypatch.setattr(adapter, 'read_task', lambda root, r: {'instruction': 'Open a file', 'evaluator': 'hidden_rubric'})
+    monkeypatch.delenv('PROXY_CONFIG_FILE', raising=False)
+    session = Mock()
+    session.request.side_effect = lambda p: {'reward': 0.75} if p is None else {'screenshot': 'frame.png'}
+
+    @contextmanager
+    def open_session(*args: Any) -> Iterator[Mock]:
+        try:
+            yield session
+        finally:
+            session.close()
+
+    monkeypatch.setattr(adapter, 'desktop_session', open_session)
+    return session
+
+
+def benchmark(**kwargs: Any) -> adapter.OSWorldVerifiedAdapter:
+    cfg = TaskConfig(model='scripted', eval_type='mock_llm', datasets=['osworld_verified'], **kwargs)
+    return get_benchmark('osworld_verified', cfg)
+
+
+def test_split_filter_and_proxy_preflight(desktop: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert len(benchmark().load_dataset()['default']) == 312
+    args = {'osworld_verified': {'subset_list': ['nogdrive']}}
+    with pytest.raises(ValueError, match='PROXY_CONFIG_FILE'):
+        benchmark(dataset_args=args).load_dataset()
+    proxy = tmp_path / 'proxy.json'
+    proxy.write_text(json.dumps([dict(host='example.org', port=1080, username='u', password='p')]))
+    monkeypatch.setenv('PROXY_CONFIG_FILE', str(proxy))
+    assert len(benchmark(dataset_args=args).load_dataset()['nogdrive']) == 361
+    args = {'osworld_verified': {'extra_params': {'task_ids': ['3', '6']}}}
+    samples = benchmark(dataset_args=args, repeats=2, limit=1).load_dataset()['default']
+    assert [s.metadata['id'] for s in samples] == ['3', '3']
+    assert samples[0].id != samples[1].id
+    desktop.request.assert_not_called()
+
+
+def test_reject_modified_files(tmp_path: Path) -> None:
+    examples = tmp_path / 'evaluation_examples'
+    (examples / 'examples/os').mkdir(parents=True)
+    (examples / 'test_nogdrive.json').write_text('{}')
+    with pytest.raises(ValueError, match='split'):
+        load_inventory(tmp_path)
+    (examples / 'examples/os/task.json').write_text('{}')
+    with pytest.raises(ValueError, match='changed'):
+        read_task(tmp_path, dict(domain='os', id='task', task_sha256='wrong'))
+
+
+@pytest.mark.parametrize('args', [
+    {'action': 'CLICK', 'x': 1920, 'y': 1},
+    {'action': 'CLICK', 'x': True, 'y': 9},
+    {'action': 'DONE', 'text': 'extra'},
+    {'action': 'PRESS', 'key': "'"},
+    {'action': 'HOTKEY', 'keys': []},
+    {'action': 'exec', 'text': 'print(1)'},
+])
+def test_reject_invalid_action(args: dict) -> None:
+    with pytest.raises(ValueError):
+        DesktopAction.model_validate(args)
+
+
+def scripted(*actions: dict) -> Mock:
+    model = Mock()
+    model.name = 'scripted'
+    model.generate_async = AsyncMock(side_effect=[
+        ModelOutput.for_tool_call(model.name, 'desktop', a, tool_call_id=str(i)) for i, a in enumerate(actions)
+    ])
+    return model
+
+
+@pytest.mark.parametrize('terminal', ['FAIL', 'DONE'])
+def test_native_loop(desktop: Mock, tmp_path: Path, terminal: str) -> None:
+    bench = benchmark(limit=1)
+    sample = bench.load_dataset()['default'][0]
+    model = scripted({'action': 'CLICK', 'x': 830, 'y': 420}, {'action': terminal})
+    state = bench.run_inference(model, sample, str(tmp_path))
+    first = model.generate_async.await_args_list[0].kwargs
+    assert [tool.name for tool in first['tools']] == ['desktop']
+    assert isinstance(first['input'][1].content[1], ContentImage)
+    assert 'hidden_rubric' not in str(first['input'])
+    assert [call.args[0] for call in desktop.request.call_args_list[1:]] == [
+        {'action_type': 'CLICK', 'parameters': {'x': 830, 'y': 420}},
+        {'action_type': terminal, 'parameters': {}},
+        None,
+    ]
+    desktop.close.assert_called_once()
+    assert state.agent_trace is not None
+    assert bench.calculate_metrics(state).score.value == {'reward': 0.75}
+    assert bench.calculate_metrics(state).score.main_value == 0.75
+    assert desktop.request.call_count == 4
+
+
+def test_transport_error_excludes_task(desktop: Mock, tmp_path: Path) -> None:
+    bench = benchmark(limit=1)
+    sample = bench.load_dataset()['default'][0]
+    desktop.request.side_effect = [{'screenshot': 'frame.png'}, TimeoutError('desktop timed out')]
+    state = bench.run_inference(scripted({'action': 'WAIT'}), sample, str(tmp_path))
+    assert bench.calculate_metrics(state).score.status == ScoreStatus.INVALID_SESSION
+    assert desktop.request.call_count == 2
+    desktop.close.assert_called_once()
+
+
+def test_text_is_never_an_action(desktop: Mock, tmp_path: Path) -> None:
+    bench = benchmark(limit=1, agent_config={'max_steps': 1})
+    sample = bench.load_dataset()['default'][0]
+    model = scripted()
+    model.generate_async = AsyncMock(return_value=ModelOutput.from_content('scripted', 'FAIL'))
+    state = bench.run_inference(model, sample, str(tmp_path))
+    assert desktop.request.call_count == 2
+    desktop.request.assert_called_with(None)
+    assert 'last_action' not in state.metadata
+
+
+def test_provider_error_is_not_fail(desktop: Mock, tmp_path: Path) -> None:
+    bench = benchmark(limit=1)
+    sample = bench.load_dataset()['default'][0]
+    model = scripted()
+    model.generate_async = AsyncMock(return_value=ModelOutput.from_content('scripted', '', error='server unavailable'))
+    state = bench.run_inference(model, sample, str(tmp_path))
+    assert bench.calculate_metrics(state).score.status == ScoreStatus.INVALID_SESSION
+    assert desktop.request.call_count == 1
+    desktop.close.assert_called_once()

@@ -223,6 +223,7 @@
  "ontonotes5": "evalscope.benchmarks.ner.ontonotes5_adapter",
  "open_decisions": "evalscope.benchmarks.open_decisions.open_decisions_adapter",
  "openai_mrcr": "evalscope.benchmarks.openai_mrcr.openai_mrcr_adapter",
+ "osworld_verified": "evalscope.benchmarks.osworld_verified.osworld_verified_adapter",
  "perception_bench": "evalscope.benchmarks.perception_bench.perception_bench_adapter",
  "perspective_gap_prompt_writing": "evalscope.benchmarks.perspective_gap.perspective_gap_adapter",
  "perspective_gap_role_assignment": "evalscope.benchmarks.perspective_gap.perspective_gap_adapter",

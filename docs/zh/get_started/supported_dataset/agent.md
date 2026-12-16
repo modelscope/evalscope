@@ -29,6 +29,7 @@
 | `miniwob` | [MiniWoB](../../benchmarks/miniwob.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `nl2repobench` | [NL2RepoBench](../../benchmarks/nl2repobench.md) | `Agent`, `Coding` |
 | `officeqa` | [OfficeQA](../../benchmarks/officeqa.md) | `Agent`, `Knowledge`, `QA` |
+| `osworld_verified` | [OSWorld-Verified](../../benchmarks/osworld_verified.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
 | `skillsbench` | [SkillsBench](../../benchmarks/skillsbench.md) | `Agent`, `MultiTurn` |
@@ -77,6 +78,7 @@
 ../../benchmarks/miniwob.md
 ../../benchmarks/nl2repobench.md
 ../../benchmarks/officeqa.md
+../../benchmarks/osworld_verified.md
 ../../benchmarks/programbench.md
 ../../benchmarks/researchrubrics.md
 ../../benchmarks/skillsbench.md
