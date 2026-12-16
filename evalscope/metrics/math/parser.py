@@ -26,6 +26,10 @@ _NON_ASCII_DIGIT_RE = re.compile(r'(?![0-9])\d')
 # A full-width point between digits (３．５) and a full-width minus sign before them (－５) belong to the number.
 _FULL_WIDTH_POINT_RE = re.compile(r'(?<=[0-9])．(?=[0-9])')
 _FULL_WIDTH_MINUS_RE = re.compile(r'(?<![0-9])－(?=[0-9])')
+# The Arabic decimal separator (١٨٫٥) and thousands separator (١٬٨٨٨) between digits are the ASCII point and comma.
+# Left as they are, the number would end at the separator and only its first part would be read.
+_ARABIC_SEPARATOR_RE = re.compile(r'(?<=[0-9])[٫٬](?=[0-9])')
+_ARABIC_SEPARATORS = {'٫': '.', '٬': ','}
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -71,10 +75,12 @@ def _math_call(function: Callable[_P, _R]) -> Callable[_P, _R]:
 def _normalize_number_formatting(text: str) -> str:
     """Join LaTeX-spaced thousands groups and drop a currency prefix so Math-Verify reads one number.
 
-    Full-width digits and the digits of other scripts are written in ASCII first.
+    Full-width digits and the digits of other scripts are written in ASCII first, with the full-width and Arabic
+    separators that sit between them.
     """
     text = _NON_ASCII_DIGIT_RE.sub(lambda digit: str(unicodedata.decimal(digit.group())), text)
     text = _FULL_WIDTH_MINUS_RE.sub('-', _FULL_WIDTH_POINT_RE.sub('.', text))
+    text = _ARABIC_SEPARATOR_RE.sub(lambda separator: _ARABIC_SEPARATORS[separator.group()], text)
     return _CURRENCY_PREFIX_RE.sub('', _DIGIT_GROUP_SPACING_RE.sub('', text))
 
 

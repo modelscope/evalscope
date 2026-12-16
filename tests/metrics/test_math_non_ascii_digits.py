@@ -21,6 +21,11 @@ MATCHES = [
     (r'\boxed{١٨}', '18'),  # Arabic-Indic
     ('１８', '18'),
     ('१८.', '18'),
+    # The Arabic decimal and thousands separators belong to the number.
+    ('١٨٫٥', '18.5'),
+    ('١٬٨٨٨', '1888'),
+    ('١٬٢٣٤٬٥٦٧', '1234567'),
+    (r'\boxed{٣٫٢٥}', '3.25'),
 ]
 
 MISMATCHES = [
@@ -28,6 +33,10 @@ MISMATCHES = [
     (r'\boxed{१८}', '81'),
     # A full-width minus between digits is not read as a subtraction.
     (r'\boxed{１－５}', '-4'),
+    # A number is not cut at an Arabic separator, so its first part does not match.
+    ('١٨٫٥', '18'),
+    ('١٬٨٨٨', '1'),
+    ('١٬٢٣٤٬٥٦٧', '1'),
 ]
 
 
@@ -54,7 +63,8 @@ def test_non_ascii_digits_match_gold(answer: str, gold: str) -> None:
 @pytest.mark.parametrize(('answer', 'gold'), MISMATCHES)
 def test_non_ascii_digits_keep_their_value(answer: str, gold: str) -> None:
     assert not math_equal(extract_answer(f'So the answer is {answer}'), gold)
-    assert score('gsm8k_indic', answer, gold) == 0.0
+    for benchmark in ('gsm8k', 'gsm8k_indic', 'mgsm'):
+        assert score(benchmark, answer, gold) == 0.0, benchmark
 
 
 def test_extracted_answer_is_written_in_ascii() -> None:
@@ -72,6 +82,11 @@ def test_extracted_answer_is_written_in_ascii() -> None:
         ('１－５', '1－5'),
         ('句点．', '句点．'),
         ('－x', '－x'),
+        # An Arabic separator is rewritten only between digits.
+        ('١٨٫٥', '18.5'),
+        ('١٬٨٨٨', '1,888'),
+        ('٫٥', '٫5'),
+        ('١٨٬', '18٬'),
     ],
 )
 def test_normalization_rewrites_only_digits(text: str, expected: str) -> None:
