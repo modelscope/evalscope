@@ -98,8 +98,8 @@ _NON_RETRYABLE_GATEWAY_CODES = {'400', '401', '402', '403', '404', '422'}
 
 
 def raise_if_error_payload(completion: ChatCompletion) -> None:
-    """Reject an error payload that the SDK deserialized as a completion."""
-    if completion.choices is not None:
+    """Reject a completion with no choices before converting it to model output."""
+    if completion.choices:
         return
     error = (completion.model_extra or {}).get('error')
     detail = f': {error}' if error else ' (no error detail in body)'
@@ -923,6 +923,22 @@ def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> A
     else:
         starts_new_call = bool(name) and bool(last['function']['name'])
     return last_key + 1 if starts_new_call else last_key
+
+
+def requested_choice_count(request: Dict[str, Any]) -> Optional[int]:
+    extra_body = request.get('extra_body') or {}
+    expected = extra_body.get('n', request.get('n'))
+    return expected if isinstance(expected, int) and expected >= 1 else None
+
+
+def require_stream_choices(completion: ChatCompletion, expected: Optional[int]) -> None:
+    if expected is None:
+        return
+    received = {choice.index for choice in completion.choices if 0 <= choice.index < expected}
+    if len(received) != expected:
+        raise RuntimeError(
+            f'Stream ended before sending all {expected} requested choices (received indices {sorted(received)})'
+        )
 
 
 def collect_stream_response(
