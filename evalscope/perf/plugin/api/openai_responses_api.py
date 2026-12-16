@@ -1,14 +1,13 @@
 import json
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import aiohttp
 
 from evalscope.models.utils.openai_responses import (
     normalize_responses_input,
     response_text_from_dict,
-    response_usage_from_dict,
 )
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
@@ -57,7 +56,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
 
         for response in reversed(responses):
             payload = response.get('response', response)
-            usage = response_usage_from_dict(payload)
+            usage = self._usage_counts(payload)
             if usage is not None:
                 return usage
 
@@ -139,7 +138,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                             elif event_type in ('response.completed', 'response.incomplete'):
                                 stream_finished = True
                                 response_payload = payload.get('response', {})
-                                usage = response_usage_from_dict(response_payload)
+                                usage = self._usage_counts(response_payload)
                                 if usage is not None:
                                     output.prompt_tokens, output.completion_tokens = usage
                                     self._set_cached_tokens(output, response_payload.get('usage', {}))
@@ -178,7 +177,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                     if payload.get('status') == 'failed':
                         output.error = json.dumps(payload, ensure_ascii=False)
                     output.generated_text = response_text_from_dict(payload)
-                    usage = response_usage_from_dict(payload)
+                    usage = self._usage_counts(payload)
                     if usage is not None:
                         output.prompt_tokens, output.completion_tokens = usage
                         self._set_cached_tokens(output, payload.get('usage', {}))
@@ -208,13 +207,45 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 return json.load(file)
         return json.loads(query_template)
 
-    @staticmethod
-    def _set_cached_tokens(output: Any, usage: Dict[str, Any]) -> None:
+    @classmethod
+    def _usage_counts(cls, payload: Dict[str, Any]) -> Optional[Tuple[int, int]]:
+        """Return the prompt/completion counts, or ``None`` when nothing usable is reported.
+
+        ``response_usage_from_dict`` returns whatever the server sent, so a wrong-typed
+        count (e.g. ``"4"``) would reach the metrics accumulator and raise ``TypeError``
+        on the ``+=`` that sums it. Validate each count here; a malformed one is treated
+        as unreported, and an explicit ``0`` is kept as a measured value.
+        """
+        usage = payload.get('usage')
+        if not isinstance(usage, dict) or not usage:
+            return None
+        if 'input_tokens' in usage or 'output_tokens' in usage:
+            input_key, output_key = 'input_tokens', 'output_tokens'
+        elif 'prompt_tokens' in usage or 'completion_tokens' in usage:
+            input_key, output_key = 'prompt_tokens', 'completion_tokens'
+        else:
+            return None
+        input_tokens = cls._as_int(usage, input_key)
+        output_tokens = cls._as_int(usage, output_key)
+        if input_tokens is None and output_tokens is None:
+            # Nothing usable was reported, so the caller must fall back to a
+            # tokenizer (or record the request as failed) rather than see 0/0.
+            return None
+        return input_tokens or 0, output_tokens or 0
+
+    @classmethod
+    def _set_cached_tokens(cls, output: Any, usage: Dict[str, Any]) -> None:
         details = usage.get('input_tokens_details') or usage.get('prompt_tokens_details')
         if details and isinstance(details, dict):
-            cached = details.get('cached_tokens')
+            cached = cls._as_int(details, 'cached_tokens', where='input_tokens_details')
             if cached is not None:
                 output.real_cached_tokens = cached
+        # Reasoning tokens (already included in output_tokens)
+        r_details = usage.get('output_tokens_details')
+        if r_details and isinstance(r_details, dict):
+            reasoning = cls._as_int(r_details, 'reasoning_tokens', where='output_tokens_details')
+            if reasoning is not None:
+                output.reasoning_tokens = reasoning
 
     def _compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False) -> Dict:
         def _set(key: str, value: Any) -> None:

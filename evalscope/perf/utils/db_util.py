@@ -313,6 +313,10 @@ def get_percentile_results(
         # NaN marks a sample with no value (e.g. Decode (tok/s) for a reply with no decode phase).
         # Leave it out: sort() can't order NaN, which would scramble every percentile of the column.
         data = [v for v in data if not (isinstance(v, float) and math.isnan(v))]
+        if not data:
+            # Every sample was NaN, so the column has no usable value; skip it rather
+            # than emitting a degenerate column.
+            continue
         metric_percentiles = calculate_percentiles(data, all_percentiles)
         transposed[metric_name] = [metric_percentiles[p] for p in all_percentiles]
 
@@ -439,7 +443,19 @@ def average_results(results_list: List[Dict]):
     # --- Metrics averaging ---
     metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
     metric_keys = metric_dicts[0].keys() if metric_dicts else []
+    # Metrics where a missing value means unknown (never zero): a run whose
+    # provider never reported the field omits the keys entirely, and filling
+    # with 0 would bias the average. Other optional metrics deliberately keep
+    # the zero-fill averaging contract (cf. sla_run.py, which special-cases
+    # only Avg TPOT).
+    unknown_when_absent = {
+        Metrics.TOTAL_REASONING_TOKENS,
+        Metrics.AVERAGE_REASONING_TOKENS_PER_REQUEST,
+        Metrics.REASONING_REQUEST_COVERAGE_PERCENT,
+    }
     for k in metric_keys:
+        if k in unknown_when_absent and any(k not in d for d in metric_dicts):
+            continue
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:
@@ -452,6 +468,10 @@ def average_results(results_list: List[Dict]):
         for k in perc_col_dicts[0].keys():
             if k == PercentileMetrics.PERCENTILES:
                 avg_perc[k] = perc_col_dicts[0][k]
+                continue
+            # A column absent from any run means no run reported it; averaging
+            # would fabricate zeros for the runs that do have it.
+            if any(k not in d for d in perc_col_dicts):
                 continue
             lists = [d.get(k, []) for d in perc_col_dicts]
             avg_list = []

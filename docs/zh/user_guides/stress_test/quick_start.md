@@ -174,6 +174,9 @@ Percentile results:
 | 输出吞吐量 | Output Throughput (tok/s) | 每秒钟输出的平均token数 | 总输出token数 / 测试总时长 |
 | 总吞吐量 | Total Throughput (tok/s) | 每秒钟处理的平均token数（输入+输出） | (总输入token数 + 总输出token数) / 测试总时长 |
 | 解码速率 | Decode (tok/s) | 汇总表和对比表按平均 TPOT 换算。例如平均 TPOT 为 20 ms，解码速率为 50 tok/s | 1000 / 平均 TPOT（ms） |
+| 推理token总数 | Total Reasoning Tokens | 上报了推理token的请求的推理token之和；仅当至少一个请求返回 `usage.completion_tokens_details.reasoning_tokens` 时展示 | 推理token求和 |
+| 平均推理token数 | Avg Reasoning Tokens | 上报了该字段的请求的平均推理token数；未上报的请求不计入分母，也不会被当作 0 | 推理token总数 / 上报推理token的请求数 |
+| 推理覆盖率(%) | Reasoning Coverage (%) | 成功请求中上报了推理token的比例，用于判断上面两个指标的代表性 | 上报推理token的请求数 / 成功请求数 × 100% |
 
 #### 多轮对话指标
 
