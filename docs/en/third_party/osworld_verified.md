@@ -45,6 +45,8 @@ run_task(TaskConfig(
 
 The model makes one native `desktop` tool call per turn using pixel coordinates. The model sees up to three recent screenshots. Plain text and Python code are never parsed as actions. Explicit `DONE` or `FAIL` and budget exhaustion trigger official `evaluate()` on the current desktop. Explicit `FAIL` can receive full credit for an infeasible task.
 
-The report JSON under `reports` shows mean `reward` across valid samples, including partial credit. Check `execution_summary` for requested, successful and errored counts. Invalid sessions are excluded. Re-review reuses the reward captured before cleanup. The report description records the suite, inventory digest and template build. Compare scores only with the subset, valid sample count and step budget stated.
+The report JSON under `reports` shows mean `reward` across valid samples, including partial credit. Check `execution_summary` for requested, successful and errored counts. Invalid sessions are excluded. The report description records the suite, inventory digest and template build. Compare scores only with the subset, valid sample count and step budget stated.
+
+To resume an interrupted run, keep the same configuration and set `use_cache` to the previous output directory. Tasks with saved rewards do not need another desktop. The official evaluator needs the live desktop, so OSWorld-Verified does not support `rerun_review=True`. To evaluate again, omit `use_cache` and use a new output directory.
 
 Inspect `predictions` and `reviews` for tool traces. Per-task screenshots, cache, worker logs and sandbox lifecycle events are under `artifacts/osworld_verified`. Keep screenshots and logs private as they may contain sensitive information.

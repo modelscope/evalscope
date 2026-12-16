@@ -121,6 +121,15 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
 
     max_steps_default = 50
 
+    def validate_judge_strategy(self) -> None:
+        """Reject forced rescoring before EvalScope updates the cached run configuration."""
+        super().validate_judge_strategy()
+        if self._task_config is not None and self._task_config.rerun_review:
+            raise ValueError(
+                'OSWorld-Verified does not support rerun_review=True because scoring requires the live desktop. '
+                'Resume with use_cache alone or start a new run to evaluate again.'
+            )
+
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
         """Load a pinned task manifest using the standard in-memory sampling pipeline."""
         if self.subset_list not in (['default'], ['nogdrive']):
@@ -261,7 +270,7 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
     ) -> Score:
-        """Read the upstream result captured before closing the desktop, also on re-review."""
+        """Read the official reward captured before the desktop was released."""
         metadata = task_state.metadata
         if metadata.get('runtime_error') or 'reward' not in metadata:
             return Score(
