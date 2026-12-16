@@ -1,4 +1,4 @@
-"""general_mcq reads option values from JSONL rows that keep numbers as numbers."""
+"""Test how general_mcq loads option columns and values."""
 import json
 from pathlib import Path
 
@@ -39,6 +39,20 @@ def test_binary_options_are_still_decoded_as_utf8():
 def test_missing_option_values_are_not_rendered_as_text(missing):
     with pytest.raises(ValidationError):
         _adapter().record_to_sample({'question': 'Pick one', 'A': 1, 'B': 2, 'C': missing, 'answer': 'A'})
+
+
+@pytest.mark.parametrize('answer', ['D', ['A', 'B']], ids=['missing-answer', 'missing-distractor'])
+def test_jsonl_rejects_gaps_in_option_columns(tmp_path: Path, answer: str | list[str]) -> None:
+    row = {'id': 'gap-1', 'question': 'Pick', 'A': 'red', 'B': 'blue', 'D': 'green', 'answer': answer}
+    (tmp_path / 'quiz_val.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
+    adapter = _adapter(
+        local_path=str(tmp_path),
+        subset_list=['quiz'],
+        extra_params={'multiple_correct': isinstance(answer, list)},
+    )
+
+    with pytest.raises(ValueError, match=r'missing option C before D .*id=gap-1'):
+        adapter.load_dataset()
 
 
 def test_jsonl_with_numeric_options_loads(tmp_path: Path):

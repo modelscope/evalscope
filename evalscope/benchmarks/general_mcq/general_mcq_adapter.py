@@ -64,7 +64,7 @@ General-MCQ is a customizable multiple-choice question answering benchmark for e
 """,
         tags=[Tags.MULTIPLE_CHOICE, Tags.CUSTOM],
         dataset_id='general_mcq',
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         subset_list=['default'],
         metric_list=['acc'],
         few_shot_num=0,
@@ -115,14 +115,20 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
     def load_from_disk(self, **kwargs):
         return super().load_from_disk(use_local_loader=True)
 
-    def record_to_sample(self, record) -> Sample:
-        # Extract choices from the record (A, B, C, D, etc.)
+    def record_to_sample(self, record: dict[str, Any]) -> Sample:
+        """Load consecutive options without silently dropping choices after a gap."""
         choices = []
+        first_missing = None
         for choice_key in self.choices:
-            if choice_key in record:
-                choices.append(_number_as_text(record[choice_key]))
-            else:
-                break  # Stop when we reach a choice key that doesn't exist
+            if choice_key not in record:
+                first_missing = first_missing or choice_key
+                continue
+            if first_missing is not None:
+                raise ValueError(
+                    f'general_mcq: missing option {first_missing} before {choice_key} '
+                    f'(id={record.get("id", "unknown")}).'
+                )
+            choices.append(_number_as_text(record[choice_key]))
 
         answer = record['answer']
         if self.multiple_correct and not isinstance(answer, list):
