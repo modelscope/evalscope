@@ -42,6 +42,28 @@ def test_invoke_status_reflects_request_outcomes(tmp_path, result, status) -> No
     finish.assert_called_once_with('task-1', status)
 
 
+def test_perf_log_keeps_worker_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(tmp_path))
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    client = create_app(outputs=str(tmp_path)).test_client()
+    # Embeddings have no TTFT. The tuner raises in the worker before any model request.
+    response = client.post(
+        '/api/v1/perf/invoke',
+        headers={'EvalScope-Task-Id': 'failed-tune'},
+        json={
+            'model': 'mock', 'api': 'embedding', 'dataset': 'openqa', 'url': 'http://example.test/v1/embeddings',
+            'sla_auto_tune': True, 'sla_params': [{'p99_ttft': '<=10ms'}],
+        },
+    )
+    assert response.status_code == 500
+    log = client.get('/api/v1/perf/log', query_string={'task_id': 'failed-tune'})
+    assert log.status_code == 200
+    text = log.get_json()['text']
+    assert text.count('Task failed (ValueError)') == 1
+    assert 'Metrics unavailable' not in text
+    assert str(tmp_path) not in text
+
+
 @pytest.mark.parametrize('sla', [False, True])
 def test_failed_invoke_preserves_diagnostics(tmp_path: Path, sla: bool) -> None:
     client = create_app(outputs=str(tmp_path)).test_client()

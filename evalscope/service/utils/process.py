@@ -15,7 +15,7 @@ from evalscope.perf.arguments import Arguments as PerfArguments
 from evalscope.perf.main import run_perf_benchmark
 from evalscope.run import run_task
 from evalscope.service.api_models.common import ActiveTaskInfo
-from evalscope.utils.logger import get_logger
+from evalscope.utils.logger import get_logger, task_log_scope
 
 logger = get_logger()
 
@@ -146,7 +146,8 @@ def _process_worker(func, result_queue, *args, **kwargs):
     stderr is captured and forwarded through the queue so the parent process
     can surface it even when the child crashes before *func* is reached.
     """
-    with _capture_stderr() as stderr_buf:
+    # Keep the task log open through the failure diagnostic below.
+    with _capture_stderr() as stderr_buf, task_log_scope():
         try:
             result = func(*args, **kwargs)
             result_queue.put({'status': 'success', 'result': result})

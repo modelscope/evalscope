@@ -1,11 +1,13 @@
 import logging
 import os
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from logging import Logger
 from time import struct_time
 from types import ModuleType
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 import colorlog
 
@@ -229,6 +231,28 @@ def get_logger(
     init_loggers[logger_name] = True
 
     return logger
+
+
+_task_handlers: ContextVar[Optional[List[logging.FileHandler]]] = ContextVar('task_handlers', default=None)
+
+
+@contextmanager
+def task_log_scope() -> Iterator[List[logging.FileHandler]]:
+    """Close registered file handlers when the outermost task exits."""
+    handlers = _task_handlers.get()
+    if handlers is not None:
+        yield handlers
+        return
+
+    handlers = []
+    token = _task_handlers.set(handlers)
+    try:
+        yield handlers
+    finally:
+        _task_handlers.reset(token)
+        for handler in handlers:
+            get_logger().removeHandler(handler)
+            handler.close()
 
 
 def configure_logging(debug: bool, log_file: Optional[str] = None) -> None:

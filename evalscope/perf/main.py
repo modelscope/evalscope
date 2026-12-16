@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import logging
 import os
 import platform
 import threading
@@ -9,7 +10,7 @@ from typing import Optional
 
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC
 from evalscope.utils.asyncio_runtime import shutdown_event_loop
-from evalscope.utils.logger import configure_logging, get_logger
+from evalscope.utils.logger import configure_logging, get_logger, task_log_scope
 from evalscope.utils.model_utils import seed_everything
 from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
 from evalscope.utils.tqdm_utils import make_tracker
@@ -168,7 +169,15 @@ def run_perf_benchmark(args):
 
     # Initialize output directory
     output_path = get_output_path(args)
+    # configure_logging can reuse a file handler already owned by the caller.
+    existing = set(logger.handlers)
     configure_logging(args.debug, os.path.join(output_path, 'benchmark.log'))
+    with task_log_scope() as handlers:
+        handlers.extend(h for h in logger.handlers if isinstance(h, logging.FileHandler) and h not in existing)
+        return _run_perf_benchmark(args, output_path)
+
+
+def _run_perf_benchmark(args: Arguments, output_path: str):
     args.warn_if_min_tokens_ignored()
     args.outputs_dir = output_path
 
