@@ -79,3 +79,48 @@ def test_prompt_sweep_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
+
+
+def test_legacy_archive_mixed_prompt_bounds_via_service(tmp_path: Path) -> None:
+    archive_dir = tmp_path / 'legacy' / 'perf'
+    for dir_name, number, prompt_len, avg_lat, duration in [
+        ('parallel_1_number_10', 10, 1024, 0.1, 12.5),
+        ('parallel_1_number_11', 11, 4096, 0.5, 28.0),
+    ]:
+        run_dir = archive_dir / dir_name
+        run_dir.mkdir(parents=True)
+        (run_dir / 'benchmark_summary.json').write_text(
+            json.dumps({
+                'Time taken for tests (s)': duration,
+                'Number of concurrency': 1,
+                'Request rate': -1,
+                'Total Requests': number,
+                'Success Requests': number,
+                'Request throughput (req/s)': 2.0,
+                'Avg Latency (s)': avg_lat,
+            }),
+            encoding='utf-8',
+        )
+        (run_dir / 'benchmark_percentile.json').write_text('[]', encoding='utf-8')
+        (run_dir / 'benchmark_args.json').write_text(
+            json.dumps({
+                'api': 'openai',
+                'model': 'stub',
+                'dataset': 'random',
+                'min_prompt_length': prompt_len,
+                'max_prompt_length': prompt_len,
+            }),
+            encoding='utf-8',
+        )
+
+    client = create_app(outputs=str(tmp_path)).test_client()
+    detail = client.get('/api/v1/perf/detail', query_string={'path': 'legacy/perf'})
+    assert detail.status_code == 200
+    body = detail.get_json()
+    assert body['mixed_prompt_lengths'] is True
+    assert body['recommendations'] == []
+    assert [row['values']['min_prompt_length'] for row in body['summary_rows']] == [1024, 4096]
+    assert [row['values']['max_prompt_length'] for row in body['summary_rows']] == [1024, 4096]
+
+    chart = client.get('/api/v1/perf/chart', query_string={'path': 'legacy/perf', 'chart_type': 'latency'})
+    assert chart.status_code == 400

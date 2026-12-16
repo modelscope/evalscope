@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -10,7 +11,14 @@ from evalscope.perf.arguments import Arguments
 from evalscope.perf.main import run_multi_benchmark
 from evalscope.perf.utils.perf_constants import Metrics
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RunData
-from evalscope.perf.utils.report.summary import build_recommendations, build_summary_table, format_summary_rows
+from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+from evalscope.perf.utils.report.perf_data import RunLoader
+from evalscope.perf.utils.report.summary import (
+    build_recommendations,
+    build_summary_table,
+    format_summary_rows,
+    has_mixed_prompt_lengths,
+)
 from evalscope.perf.utils.rich_display import print_summary
 
 
@@ -150,3 +158,83 @@ class TestPerfDashboardSweeps(unittest.TestCase):
         self.assertIn('time_taken', keys)
         self.assertEqual([r['values']['max_prompt_length'] for r in rows], [1024, 4096])
         self.assertEqual([r['values']['time_taken'] for r in rows], [12.5, 28.0])
+
+    def test_legacy_archive_mixed_prompt_bounds_without_dir_suffix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            specs = [
+                ('parallel_1_number_10', 10, 1024, 0.1, 12.5),
+                ('parallel_1_number_11', 11, 4096, 0.5, 28.0),
+            ]
+            for dir_name, number, prompt_len, avg_lat, duration in specs:
+                sub = root / dir_name
+                sub.mkdir()
+                (sub / 'benchmark_summary.json').write_text(
+                    json.dumps({
+                        Metrics.TIME_TAKEN_FOR_TESTS: duration,
+                        Metrics.NUMBER_OF_CONCURRENCY: 1,
+                        Metrics.REQUEST_RATE: -1,
+                        Metrics.TOTAL_REQUESTS: number,
+                        Metrics.SUCCEED_REQUESTS: number,
+                        Metrics.REQUEST_THROUGHPUT: 2.0,
+                        Metrics.AVERAGE_LATENCY: avg_lat,
+                    }),
+                    encoding='utf-8',
+                )
+                (sub / 'benchmark_percentile.json').write_text('[]', encoding='utf-8')
+                (sub / 'benchmark_args.json').write_text(
+                    json.dumps({
+                        'api': 'openai',
+                        'model': 'qwen',
+                        'dataset': 'random',
+                        'min_prompt_length': prompt_len,
+                        'max_prompt_length': prompt_len,
+                    }),
+                    encoding='utf-8',
+                )
+
+            runs = RunLoader.load_all(tmp, with_requests=False)
+            self.assertEqual([run.dir_name for run in runs], ['parallel_1_number_10', 'parallel_1_number_11'])
+            self.assertTrue(has_mixed_prompt_lengths(runs))
+            for order in (runs, runs[::-1]):
+                self.assertEqual(build_recommendations(order), [])
+
+            columns, rows = build_summary_table(runs, is_embedding_flag=False)
+            formatted = format_summary_rows(columns, rows)
+            for key in ('min_prompt_length', 'max_prompt_length'):
+                col_idx = next(i for i, col in enumerate(columns) if col['key'] == key)
+                self.assertEqual([row[col_idx] for row in formatted], ['1024', '4096'])
+
+            report_path = gen_perf_html_report(tmp, {}, Arguments(model='qwen', api='openai'))
+            html = Path(report_path).read_text(encoding='utf-8')
+            self.assertNotIn('data-tabgroup="latency"', html)
+            self.assertNotIn('data-tabgroup="throughput"', html)
+            self.assertIn('Min Prompt Length', html)
+            self.assertIn('Max Prompt Length', html)
+            self.assertIn('1024', html)
+            self.assertIn('4096', html)
+            self.assertIn('Parallel 1 / Number 10', html)
+            self.assertIn('Parallel 1 / Number 11', html)
+
+    def test_prompt_bounds_fallback_to_directory_suffix_when_args_missing(self):
+        runs = self._prompt_runs()
+        for run in runs:
+            run.args = {}
+        self.assertTrue(has_mixed_prompt_lengths(runs))
+
+        first, second = self._prompt_runs()
+        first.dir_name = 'parallel_1_number_10_prompt_0_32'
+        first.args = {'min_prompt_length': 0, 'max_prompt_length': 32}
+        second.dir_name = 'parallel_4_number_40_prompt_0_32'
+        second.parallel = 4
+        second.args = {}
+        self.assertFalse(has_mixed_prompt_lengths([first, second]))
+
+        legacy_a, legacy_b = self._prompt_runs()
+        legacy_a.dir_name = 'parallel_1_number_10'
+        legacy_b.dir_name = 'parallel_4_number_40'
+        legacy_b.parallel = 4
+        legacy_a.args = {'min_prompt_length': 0, 'max_prompt_length': 131072}
+        legacy_b.args = {'min_prompt_length': 0, 'max_prompt_length': 131072}
+        self.assertFalse(has_mixed_prompt_lengths([legacy_a, legacy_b]))
+        self.assertTrue(build_recommendations([legacy_a, legacy_b]))

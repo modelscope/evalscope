@@ -12,7 +12,7 @@ underscored helpers.
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from evalscope.metrics.semantics import format_perf_value, resolve_perf_semantics
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
@@ -185,11 +185,12 @@ def _summary_specs(is_embedding_flag: bool) -> list:
 def _summary_values(run: Any, is_embedding_flag: bool, show_prompt_length: bool = False) -> Dict[str, Optional[float]]:
     """Return unformatted summary values keyed by stable API field names."""
     summary = run.summary
+    run_args = getattr(run, 'args', None) or {}
     values = {
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
-        'min_prompt_length': run.args.get('min_prompt_length') if show_prompt_length else None,
-        'max_prompt_length': run.args.get('max_prompt_length') if show_prompt_length else None,
+        'min_prompt_length': run_args.get('min_prompt_length') if show_prompt_length else None,
+        'max_prompt_length': run_args.get('max_prompt_length') if show_prompt_length else None,
         'time_taken': summary.measured_average('time_taken'),
         'request_throughput': summary.request_throughput,
         'avg_latency': summary.measured_average('avg_latency'),
@@ -268,7 +269,9 @@ def build_summary_table(
     request_counts: Optional[List[Optional[Dict[str, int]]]] = None,
 ) -> tuple:
     """Build a structured, unformatted cross-run summary table."""
-    show_prompt_length = any('_prompt_' in getattr(run, 'dir_name', '') for run in runs)
+    show_prompt_length = has_mixed_prompt_lengths(runs) or any(
+        '_prompt_' in getattr(run, 'dir_name', '') for run in runs
+    )
     specs = _summary_specs(is_embedding_flag)
     values_by_run = [_summary_values(run, is_embedding_flag, show_prompt_length=show_prompt_length) for run in runs]
     specs = [
@@ -361,9 +364,34 @@ def build_best_config(runs: list) -> OrderedDict:
     return best
 
 
+def _int_bound(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _prompt_length_bounds(run: Any) -> Optional[Tuple[Optional[int], Optional[int]]]:
+    """Return recorded ``(min, max)`` prompt bounds or fall back to ``_prompt_`` suffix."""
+    args = getattr(run, 'args', None) or {}
+    min_len = _int_bound(args.get('min_prompt_length'))
+    max_len = _int_bound(args.get('max_prompt_length'))
+    if min_len is not None or max_len is not None:
+        return (min_len, max_len)
+
+    dir_name = getattr(run, 'dir_name', '') or ''
+    _, sep, suffix = dir_name.partition('_prompt_')
+    if sep and suffix:
+        parts = suffix.split('_')
+        if len(parts) == 1 and parts[0].isdigit():
+            val = int(parts[0])
+            return (val, val)
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            return (int(parts[0]), int(parts[1]))
+    return None
+
+
 def has_mixed_prompt_lengths(runs: list) -> bool:
     """Load trends require a single prompt range across the sweep."""
-    return len({run.dir_name.partition('_prompt_')[2] for run in runs}) > 1
+    bounds = {b for b in (_prompt_length_bounds(run) for run in runs) if b is not None}
+    return len(bounds) > 1
 
 
 def build_recommendations(runs: list) -> List[str]:
