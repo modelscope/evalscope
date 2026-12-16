@@ -71,14 +71,12 @@ async def stream_openai_response(
     # an empty-delta chunk while the upstream model is generating. Most SDKs
     # tolerate it; without it we risk the client timing out before the first
     # real delta arrives.
-    output: ModelOutput
-    while True:
-        try:
-            output = await asyncio.wait_for(asyncio.shield(generate_task), timeout=PING_INTERVAL_S)
-            break
-        except asyncio.TimeoutError:
-            ka = _base_chunk(chunk_id, model_name)
-            yield _sse(ka)
+    # Wait for completion separately so an upstream TimeoutError reaches the handler.
+    while not generate_task.done():
+        done, _ = await asyncio.wait({generate_task}, timeout=PING_INTERVAL_S)
+        if not done:
+            yield _sse(_base_chunk(chunk_id, model_name))
+    output = generate_task.result()
 
     if output.error:
         err = _base_chunk(chunk_id, model_name)

@@ -16,21 +16,25 @@ playwright install chromium
 
 ## 快速开始
 
+选择同时支持图像输入和工具调用的模型。以下命令使用 DashScope 服务，请先设置环境变量 `DASHSCOPE_API_KEY`。首次运行选 10 个任务，每个任务运行一次。
+
 ```bash
 evalscope eval \
   --model qwen3-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
   --datasets miniwob \
   --limit 10 \
   --eval-batch-size 4
 ```
 
-观测同时包含无障碍树和截图，因此模型需要支持图像输入和 function calling。
-
-默认数据集为 125 个任务各生成一个确定性 episode。使用 `--repeats 5` 可运行完整的五种子调度：
+先看 `error_rate` 确认浏览器和模型调用是否正常，再查看 `success_rate`。完整评测对 125 个任务各运行 5 次，共 625 次。确认调用预算后再执行下方命令。
 
 ```bash
 evalscope eval \
   --model qwen3-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
   --datasets miniwob \
   --repeats 5 \
   --eval-batch-size 4

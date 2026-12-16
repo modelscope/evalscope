@@ -1,12 +1,12 @@
 (opencompass)=
 # OpenCompass
 
-To facilitate the use of the OpenCompass evaluation backend, we have customized the OpenCompass source code and named it `ms-opencompass`. This version optimizes task configuration and execution and supports installation via PyPI, enabling users to initiate lightweight OpenCompass evaluation tasks through EvalScope. Additionally, we initially provide an interface for evaluation tasks based on the OpenAI API format. You can deploy model services using [ms-swift](https://github.com/modelscope/swift) , [vLLM](https://github.com/vllm-project/vllm) , [LMDeploy](https://github.com/InternLM/lmdeploy) , [Ollama](https://ollama.ai/), etc., to launch model inference services.
+Use this backend to reuse OpenCompass datasets and scoring with an OpenAI-compatible model service. The installation below includes `ms-opencompass`. Skip Section 3 if the service is already running.
 
 ## 1. Environment Setup
 ```shell
 # Install OpenCompass dependencies
-pip install evalscope[opencompass] -U
+pip install -U 'evalscope[opencompass]'
 ```
 
 ## 2. Data Preparation
@@ -16,18 +16,7 @@ You can view the dataset name list using the following code:
 ```python
 from evalscope.backend.opencompass import OpenCompassBackendManager
 # list datasets
-OpenCompassBackendManager.list_datasets()
-
->>> ['summedits', 'humaneval', 'lambada', 
-'ARC_c', 'ARC_e', 'CB', 'C3', 'cluewsc', 'piqa',
- 'bustm', 'storycloze', 'lcsts', 'Xsum', 'winogrande', 
- 'ocnli', 'AX_b', 'math', 'race', 'hellaswag', 
- 'WSC', 'eprstmt', 'siqa', 'agieval', 'obqa',
- 'afqmc', 'GaokaoBench', 'triviaqa', 'CMRC', 
- 'chid', 'gsm8k', 'ceval', 'COPA', 'ReCoRD', 
- 'ocnli_fc', 'mbpp', 'csl', 'tnews', 'RTE', 
- 'cmnli', 'AX_g', 'nq', 'cmb', 'BoolQ', 'strategyqa', 
- 'mmlu', 'WiC', 'MultiRC', 'DRCD', 'cmmlu']
+print(OpenCompassBackendManager.list_datasets())
 ```
 ````
 
@@ -168,7 +157,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 
 ```shell
 # Default port is 11434
-ollama server
+ollama serve
 ```
 
 ```{tip}
@@ -204,24 +193,27 @@ ollama create llama3 -f ./Modelfile
 ## 4. Model Evaluation
 
 ### Configuration File
-There are three ways to write the configuration file:
+Choose one format to try five GSM8K samples. Use the model name exposed by the service for `path` and the full request URL for `openai_api_base`. Add `key` to the same model entry if authentication is required.
+
 ::::{tab-set}
-:::{tab-item} Python Dictionary
+:::{tab-item} Python
 ```python
-task_cfg_dict = dict(
-    eval_backend='OpenCompass',
-    eval_config={
-        'datasets': ["mmlu", "ceval", 'ARC_c', 'gsm8k'],
-        'models': [
-            {'path': 'Qwen2-0.5B-Instruct', 
-            'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions', 
+from evalscope import run_task
+
+run_task(task_cfg={
+    'eval_backend': 'OpenCompass',
+    'eval_config': {
+        'datasets': ['gsm8k'],
+        'limit': 5,
+        'work_dir': 'outputs/opencompass',
+        'models': [{
+            'path': 'Qwen2-0.5B-Instruct',
+            'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions',
             'is_chat': True,
-            'batch_size': 16},
-        ],
-        'work_dir': 'outputs/qwen2_eval_result',
-        'limit': 10,
-        },
-    )
+            'temperature': 0.0,
+        }],
+    },
+})
 ```
 :::
 
@@ -231,14 +223,13 @@ task_cfg_dict = dict(
 
 eval_backend: OpenCompass
 eval_config:
-  datasets:
-    - mmlu
-    - ceval
-    - ARC_c
-    - gsm8k
+  datasets: [gsm8k]
+  limit: 5
+  work_dir: outputs/opencompass
   models:
-    - openai_api_base: http://127.0.0.1:8000/v1/chat/completions
-      path: Qwen2-0.5B-Instruct                                   
+    - path: Qwen2-0.5B-Instruct
+      openai_api_base: http://127.0.0.1:8000/v1/chat/completions
+      is_chat: true
       temperature: 0.0
 ```
 :::
@@ -246,22 +237,19 @@ eval_config:
 :::{tab-item} JSON
 ```{code-block} json
 :caption: eval_openai_api.json
+
 {
   "eval_backend": "OpenCompass",
   "eval_config": {
-    "datasets": [
-      "mmlu",
-      "ceval",
-      "ARC_c",
-      "gsm8k"
-    ],
-    "models": [
-      {
-        "path": "Qwen2-0.5B-Instruct",
-        "openai_api_base": "http://127.0.0.1:8000/v1/chat/completions",
-        "temperature": 0.0
-      }
-    ]
+    "datasets": ["gsm8k"],
+    "limit": 5,
+    "work_dir": "outputs/opencompass",
+    "models": [{
+      "path": "Qwen2-0.5B-Instruct",
+      "openai_api_base": "http://127.0.0.1:8000/v1/chat/completions",
+      "is_chat": true,
+      "temperature": 0.0
+    }]
   }
 }
 ```
@@ -269,13 +257,11 @@ eval_config:
 ::::
 
 #### Parameter Descriptions
-- `eval_backend`: Default value is `OpenCompass`, indicating the use of the OpenCompass evaluation backend.
+- Set `eval_backend` explicitly to `OpenCompass`.
 - `eval_config`: A dictionary containing the following fields:
   - `datasets`: A list, referring to the [currently supported datasets](#2-data-preparation).
   - `models`: A list of dictionaries, each dictionary must contain the following fields:
     - `path`: The model name for OpenAI API requests.
-      - If deploying with `ms-swift`, set to the value of `--model_type`;
-      - If deploying with `vLLM` or `LMDeploy`, set to model ID;
       - If deploying with `Ollama`, set to `model_name`, and use the `ollama list` command to check.
     - `openai_api_base`: The URL for the OpenAI API.
     - `is_chat`: Boolean value, set to `True` indicates a chat model; set to `False` indicates a base model.
@@ -285,54 +271,13 @@ eval_config:
 For other optional attributes, refer to `opencompass.cli.arguments.ApiModelConfig`.
 
 ### Run Script
-After configuring the configuration file, run the following script:
-```{code-block} python
-:caption: example_eval_openai_api.py
 
-from evalscope.run import run_task
+The Python example runs as written. For YAML or JSON, save the file using the name above and run the following in the same directory. For JSON, change the filename to `eval_openai_api.json`.
 
-def run_eval():
-    # Option 1: Python dictionary
-    task_cfg = task_cfg_dict
+```python
+from evalscope import run_task
 
-    # Option 2: YAML configuration file
-    # task_cfg = 'eval_openai_api.yaml'
-
-    # Option 3: JSON configuration file
-    # task_cfg = 'eval_openai_api.json'
-    
-    run_task(task_cfg=task_cfg)
-
-run_eval()
+run_task(task_cfg='eval_openai_api.yaml')
 ```
-Run the following command:
-```shell
-python example_eval_openai_api.py
-```
-You will see the final output as follows:
 
-```text
-dataset                                 version    metric         mode    Qwen2-0.5B-Instruct
---------------------------------------  ---------  -------------  ------  ---------------------
---------- 考试 Exam ---------           -          -              -       -
-ceval                                   -          naive_average  gen     30.00
-agieval                                 -          -              -       -
-mmlu                                    -          naive_average  gen     42.28
-GaokaoBench                             -          -              -       -
-ARC-c                                   1e0de5     accuracy       gen     60.00
---------- 语言 Language ---------       -          -              -       -
-WiC                                     -          -              -       -
-summedits                               -          -              -       -
-winogrande                              -          -              -       -
-flores_100                              -          -              -       -
---------- 推理 Reasoning ---------      -          -              -       -
-cmnli                                   -          -              -       -
-ocnli                                   -          -              -       -
-ocnli_fc-dev                            -          -              -       -
-AX_b                                    -          -              -       -
-AX_g                                    -          -              -       -
-strategyqa                              -          -              -       -
-math                                    -          -              -       -
-gsm8k                                   1d7fe4     accuracy       gen     40.00
-...
-```
+Check `accuracy` on the `gsm8k` row in the terminal and inspect logs and summaries under `outputs/opencompass/`. Five samples only check the workflow. The limit applies separately to the selected datasets. Removing it runs the full evaluation.

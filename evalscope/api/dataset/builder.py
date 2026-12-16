@@ -115,6 +115,7 @@ def load_local_file_dataset(
     limit: Optional[Union[int, float]],
     repeats: int,
     shuffle: bool,
+    shuffle_choices: Optional[Union[bool, int]] = None,
 ) -> MemoryDataset:
     """Load a local JSONL/CSV/TSV file or directory with the standard LocalDataLoader."""
     return LocalDataLoader(
@@ -125,5 +126,6 @@ def load_local_file_dataset(
         limit=limit,
         repeats=repeats,
         shuffle=shuffle,
+        shuffle_choices=shuffle_choices,
         seed=adapter.seed,
     ).load()

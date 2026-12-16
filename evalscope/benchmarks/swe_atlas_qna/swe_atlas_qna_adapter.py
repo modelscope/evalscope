@@ -181,6 +181,7 @@ class SweAtlasEnclaveEnvironment(SweAtlasSandboxMixin, EnclaveAgentEnvironment):
 @register_benchmark(
     BenchmarkMeta(
         name='swe_atlas_qna',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-Atlas-QnA',
         tags=[Tags.CODING, Tags.AGENT, Tags.MULTI_TURN],
         description=DESCRIPTION,

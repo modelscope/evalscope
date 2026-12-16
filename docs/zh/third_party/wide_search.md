@@ -28,28 +28,28 @@ pip install 'evalscope[wide_search,sandbox]'  # Docker sandbox
 默认环境是每题独立的临时本地目录，能够使用主机网络，并会在题目完成后清理。该环境不是安全沙箱：模型仍可通过
 绝对路径访问主机文件，因此只应运行可信模型。
 
+以下三个示例独立运行，均需配置两个兼容 OpenAI 的服务。被测模型须支持工具调用，设置 `MODEL_ID`、`MODEL_API_URL`、`MODEL_API_KEY`。裁判负责对齐列名和实体，设置 `JUDGE_MODEL_ID`、`JUDGE_API_URL`、`JUDGE_API_KEY`。地址填服务根地址，例如 `https://dashscope.aliyuncs.com/compatible-mode/v1`。
+
 ```python
 import os
-
 from evalscope import TaskConfig, run_task
 
 run_task(TaskConfig(
-    model='YOUR_AGENT_MODEL',
-    api_url='OPENAI_COMPATIBLE_URL',
-    api_key=os.getenv('MODEL_API_KEY'),
-    eval_type='openai_api',
+    model=os.environ['MODEL_ID'],
+    api_url=os.environ['MODEL_API_URL'],
+    api_key=os.environ['MODEL_API_KEY'],
     datasets=['wide_search'],
     judge={
         'strategy': 'llm',
         'models': {
-            'model_id': 'YOUR_JUDGE_MODEL',
-            'api_url': 'OPENAI_COMPATIBLE_JUDGE_URL',
-            'api_key': os.getenv('JUDGE_API_KEY'),
+            'model_id': os.environ['JUDGE_MODEL_ID'],
+            'api_url': os.environ['JUDGE_API_URL'],
+            'api_key': os.environ['JUDGE_API_KEY'],
             'generation_config': {'temperature': 0.0},
         },
     },
     eval_batch_size=1,
-    limit=1,  # 正式评测 200 题时删除
+    limit=1,
 ))
 ```
 
@@ -60,61 +60,87 @@ run_task(TaskConfig(
 
 通过 EvalScope 统一的 sandbox 配置启用 Docker。默认镜像为 `python:3.11-slim`，并允许网络访问。
 
+Docker 模式要求 Docker daemon 正常运行，并安装 `evalscope[sandbox]`。
+
 ```python
+import os
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.config import SandboxTaskConfig
 
 run_task(TaskConfig(
-    model='YOUR_AGENT_MODEL',
+    model=os.environ['MODEL_ID'],
+    api_url=os.environ['MODEL_API_URL'],
+    api_key=os.environ['MODEL_API_KEY'],
     datasets=['wide_search'],
-    agent_config=NativeAgentConfig(max_steps=50, command_timeout=120),
     sandbox=SandboxTaskConfig(
         enabled=True,
-        default_config={
-            'image': 'python:3.11-slim',
-            'network_enabled': True,
-        },
+        default_config={'image': 'python:3.11-slim', 'network_enabled': True},
     ),
-    judge={'strategy': 'llm', 'models': {'model_id': 'YOUR_JUDGE_MODEL'}},
+    agent_config=NativeAgentConfig(
+        max_steps=50,
+        command_timeout=120,
+    ),
+    judge={
+        'strategy': 'llm',
+        'models': {
+            'model_id': os.environ['JUDGE_MODEL_ID'],
+            'api_url': os.environ['JUDGE_API_URL'],
+            'api_key': os.environ['JUDGE_API_KEY'],
+            'generation_config': {'temperature': 0.0},
+        },
+    },
+    eval_batch_size=1,
     limit=1,
 ))
 ```
 
-Docker 模式要求 Docker daemon 正常运行，并安装 `evalscope[sandbox]`。
-
 ## Fetch MCP 与论文 repeats 配置
 
-MCP 不是必需依赖。下面的配置保留 bash，同时加入官方 Fetch MCP server，并为每道题运行四次，以生成论文形式的
-`Avg@4`、`Pass@4` 和 `Max@4` 报告。
+安装 `pip install 'evalscope[wide_search,sandbox,mcp]'`。这个示例继续在 Docker 中运行 bash，另在宿主机上启动 Fetch MCP 以读取已知网址。先对一题独立运行四次。完整复现时移除 `limit`，200 题将运行 800 次，每次都可能产生多轮模型调用和裁判费用。
 
 ```python
+import os
 import sys
-
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.agent.mcp import MCPServerConfigStdio
+from evalscope.config import SandboxTaskConfig
 
 run_task(TaskConfig(
-    model='YOUR_AGENT_MODEL',
+    model=os.environ['MODEL_ID'],
+    api_url=os.environ['MODEL_API_URL'],
+    api_key=os.environ['MODEL_API_KEY'],
     datasets=['wide_search'],
-    repeats=4,
+    sandbox=SandboxTaskConfig(
+        enabled=True,
+        default_config={'image': 'python:3.11-slim', 'network_enabled': True},
+    ),
     agent_config=NativeAgentConfig(
         max_steps=50,
         command_timeout=120,
         mcp_servers=[
-            MCPServerConfigStdio(
-                command=sys.executable,
-                args=['-m', 'mcp_server_fetch', '--ignore-robots-txt'],
-                name='fetch',
-            )
+            MCPServerConfigStdio(name='fetch', command=sys.executable, args=['-m', 'mcp_server_fetch']),
         ],
     ),
-    judge={'strategy': 'llm', 'models': {'model_id': 'YOUR_JUDGE_MODEL'}},
+    judge={
+        'strategy': 'llm',
+        'models': {
+            'model_id': os.environ['JUDGE_MODEL_ID'],
+            'api_url': os.environ['JUDGE_API_URL'],
+            'api_key': os.environ['JUDGE_API_KEY'],
+            'generation_config': {'temperature': 0.0},
+        },
+    },
+    repeats=4,
+    eval_batch_size=1,
+    limit=1,
 ))
 ```
 
 ## 评分与报告
+
+在 `outputs/<timestamp>/reports/` 先看整表成功率。若整表未通过，用 `row_recall` 检查是否漏行，再用 `item_f1` 判断单元格内容是否正确。
 
 评分器会解析 Markdown 表格、归一化列名、使用 judge 对齐语义等价的列名和主键实体、连接预测与 gold 行，并按数据集
 配置执行预处理和指标计算。支持的官方操作包括 `norm_str`、`extract_number`、`norm_date`、`exact_match`、

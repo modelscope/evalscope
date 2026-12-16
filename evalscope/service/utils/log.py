@@ -162,6 +162,8 @@ def build_task_info(
             summary[key] = value
 
     if kind == 'eval':
+        limit = summary.get('limit')
+        summary['limit_mode'] = 'all' if limit is None else 'percent' if isinstance(limit, float) else 'count'
         generation = getattr(config, 'generation_config', None)
         for key in ('temperature', 'top_p', 'top_k', 'max_tokens'):
             if isinstance(generation, dict):

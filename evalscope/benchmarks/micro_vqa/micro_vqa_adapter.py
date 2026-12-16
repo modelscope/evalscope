@@ -5,7 +5,6 @@ from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
-from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_character, prompt
 
@@ -51,6 +50,7 @@ MicroVQA is an expert-curated benchmark for multimodal reasoning in microscopy-b
         metric_list=['acc'],
         eval_split='test',
         prompt_template=MULT_CHOICE_PROMPT,
+        evaluation_version='v1.1',
     )
 )
 class MicroVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -65,11 +65,9 @@ class MicroVQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         input_text = prompt(question=question, choices=answers_list, template=self.prompt_template)
         content_list.append(ContentText(text=input_text))
 
-        images = record.get('images_list')
-        if len(images) > 0:
-            for image in images:
-                image_base64 = bytes_to_base64(image['bytes'], format='png', add_header=True)
-                content_list.append(ContentImage(image=image_base64))
+        for image in record.get('images_list') or []:
+            image_base64 = self._image_bytes_to_base64(image['bytes'], default_format='png', guess_mimetype=True)
+            content_list.append(ContentImage(image=image_base64))
 
         target = answer_character(record['correct_index'])
 

@@ -143,6 +143,9 @@ class BenchmarkMeta:
     sandbox_config: Optional[Dict[str, Any]] = field(default_factory=dict)
     """Configuration for sandboxed code execution environments."""
 
+    execution_environments: Optional[Tuple[Literal['host', 'docker', 'e2b', 'volcengine'], ...]] = None
+    """Explicit execution choices for tasks that run code. None means no choice is required."""
+
     max_image_bytes: Optional[Union[int, str]] = None
     """Maximum image size for vision-language benchmarks.
     When set, images exceeding this limit are re-encoded (JPEG compression + downscale)
@@ -349,7 +352,13 @@ class BenchmarkMeta:
         """Update instance with provided arguments, maintaining backward compatibility."""
         args = copy.deepcopy(args)
 
-        protected_fields = {'evaluation_version', 'few_shot_mode', 'allowed_few_shot_nums', 'supports_choice'}
+        protected_fields = {
+            'execution_environments',
+            'evaluation_version',
+            'few_shot_mode',
+            'allowed_few_shot_nums',
+            'supports_choice',
+        }
         overridden_fields = protected_fields & args.keys()
         if overridden_fields:
             fields = ', '.join(sorted(overridden_fields))

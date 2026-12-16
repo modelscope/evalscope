@@ -41,7 +41,7 @@ def openai_request_to_messages(body: Dict[str, Any]) -> List[ChatMessage]:
         if not isinstance(entry, dict):
             continue
         role = entry.get('role')
-        if role == 'system':
+        if role in ('system', 'developer'):
             messages.append(ChatMessageSystem(content=_extract_text(entry.get('content'))))
         elif role == 'user':
             messages.append(ChatMessageUser(content=_extract_text(entry.get('content'))))

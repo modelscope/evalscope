@@ -115,3 +115,10 @@ def test_reasoning_then_message_keeps_reasoning_in_front_of_text():
     assert types == ['ContentReasoning', 'ContentText']
     assert assistant.content[0].reasoning == 'because of physics'
     assert assistant.content[1].text == 'the answer is 42'
+
+
+def test_string_input_translates_to_user_message() -> None:
+    messages = responses_request_to_messages({'instructions': 'Be concise.', 'input': 'What is 2 + 2?'})
+    assert [m.role for m in messages] == ['system', 'user']
+    assert messages[0].text == 'Be concise.'
+    assert messages[1].text == 'What is 2 + 2?'

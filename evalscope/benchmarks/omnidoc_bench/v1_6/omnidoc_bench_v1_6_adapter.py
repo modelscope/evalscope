@@ -67,6 +67,7 @@ OmniDocBench v1.6 evaluates end-to-end document parsing for text, formulas, tabl
 @register_benchmark(
     BenchmarkMeta(
         name='omni_doc_bench_v1_6',
+        execution_environments=('docker',),
         pretty_name='OmniDocBench-v1.6',
         tags=[Tags.MULTI_MODAL, Tags.KNOWLEDGE, Tags.QA],
         description=DESCRIPTION,

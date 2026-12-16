@@ -3,6 +3,26 @@ from typing import Any, Dict, List, Literal, Optional
 from .common import ApiResponseModel
 
 
+class EvalOptionsResponse(ApiResponseModel):
+    datasets: List[str]
+    environments: Dict[str, List[str]]
+    dataset_environments: Dict[str, List[str]]
+    group_fields: Dict[str, List[str]]
+
+
+class EvalPreviewResponse(ApiResponseModel):
+    model: str
+    model_id: str
+    eval_type: str
+    datasets: List[str]
+    limit: int | float | None
+    repeats: int
+    eval_batch_size: int
+    environment: str | None
+    generation_config: Dict[str, str | int | float | bool]
+    settings: Dict[str, int | str | bool | None]
+
+
 class EvalInvokeResponse(ApiResponseModel):
     status: Literal['ok', 'completed', 'error', 'stopped']
     task_id: str

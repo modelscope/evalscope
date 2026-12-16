@@ -1,17 +1,14 @@
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser
-from evalscope.api.metric import Score
+from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.metrics.aggregators import METRIC_WEIGHTS_KEY
 from evalscope.utils.import_utils import check_import
-from evalscope.utils.logger import get_logger
-
-logger = get_logger()
 
 
 @register_benchmark(
@@ -63,7 +60,7 @@ IFEval (Instruction-Following Eval) is a benchmark for evaluating how well langu
         ],
         primary_metric='prompt_level_strict',
         aggregation='weighted_mean',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         few_shot_num=0,
         train_split=None,
         eval_split='train',
@@ -100,29 +97,19 @@ class IFEvalAdapter(DefaultDataAdapter):
         """
         from evalscope.benchmarks.ifeval.utils import process_results
 
-        # Initialize the score object with prediction details
-        score = Score(
-            extracted_prediction=filtered_prediction,
-            prediction=original_prediction,
-        )
-
         doc = task_state.metadata
         try:
-            # Process results using the existing ifeval utility
             results = process_results(doc, [filtered_prediction])
-            score.value.update(results)
+        except Exception as exc:
+            raise MetricUnavailableError(f'IFEval scoring failed: {exc}') from exc
 
-            instruction_count = len(doc.get('instruction_id_list') or [])
-            score.metadata[METRIC_WEIGHTS_KEY] = {
-                'inst_level_strict': instruction_count,
-                'inst_level_loose': instruction_count,
-            }
-
-            # Set main score name
-            score.main_score_name = 'prompt_level_strict'
-
-        except Exception as e:
-            logger.error(f'Error calculating ifeval metrics: {e}')
-            score.value = {}
-
-        return score
+        instruction_count = len(doc['instruction_id_list'])
+        return Score(
+            prediction=original_prediction,
+            extracted_prediction=filtered_prediction,
+            value=results,
+            main_score_name='prompt_level_strict',
+            metadata={
+                METRIC_WEIGHTS_KEY: {'inst_level_strict': instruction_count, 'inst_level_loose': instruction_count},
+            },
+        )

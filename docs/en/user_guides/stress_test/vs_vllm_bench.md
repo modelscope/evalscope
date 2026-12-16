@@ -1,14 +1,19 @@
 # vLLM Bench vs Evalscope Perf Load Testing Comparison
 
-Goal: To present a reproducible, comparable, and extensible load testing methodology, enabling `evalscope perf` and `vllm bench serve` to output consistent request metrics and statistics for the same vLLM model service.
+Two clients can report similar throughput for the same service yet see different waits for the first token. These historical results used an A100 80 GB, vLLM 0.17.0 and EvalScope 1.5.0 with 50 concurrent requests and 1,000 requests in total.
 
-Conclusion:
-- With identical request parameters and concurrency configurations, `evalscope perf` achieves consistent metrics (TTFT, TPOT, ITL, throughput, etc.) with `vllm bench serve`.
-- This guide provides parameter mappings and validation steps to help you quickly reproduce and extend tests.
+| Client | Output tokens/s | Mean TTFT (ms) | P99 TTFT (ms) |
+| --- | ---: | ---: | ---: |
+| vLLM Bench | 10,808.22 | 73.18 | 144.48 |
+| EvalScope Perf | 10,530.70 | 113.10 | 430.20 |
+
+P99 time to first token (TTFT) differed by a factor of about three. These results alone do not establish why. Check the server logs with the single-request examples below, then alternate clients across repeated runs with the same warmup and compare throughput and tail latency separately.
 
 ---
 
 ## TL;DR: Quick Comparison Recipe
+
+Set `TOKENIZER_PATH` to the local tokenizer directory for this model. Start the service on port 8801 and run the clients from another terminal. EvalScope sends an extra connection probe by default and excludes it from the reported request count.
 
 1) Start vLLM OpenAI Chat Service
 ```bash
@@ -17,7 +22,6 @@ python -m vllm.entrypoints.openai.api_server \
   --model Qwen/Qwen2.5-0.5B-Instruct \
   --gpu-memory-utilization 0.5 \
   --served-model-name Qwen2.5-0.5B-Instruct \
-  --trust-remote-code \
   --port 8801 \
   --no-enable-prefix-caching
 ```
@@ -34,7 +38,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -81,7 +85,6 @@ python -m vllm.entrypoints.openai.api_server \
   --model Qwen/Qwen2.5-0.5B-Instruct \
   --gpu-memory-utilization 0.5 \
   --served-model-name Qwen2.5-0.5B-Instruct \
-  --trust-remote-code \
   --port 8801 \
   --no-enable-prefix-caching
 ```
@@ -132,7 +135,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -165,7 +168,7 @@ Sample Logs:
 INFO ... Received request ... params: SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.1, temperature=0.0, top_p=1.0, top_k=0, min_p=0.0, seed=None, stop=[], stop_token_ids=[], bad_words=[], include_stop_str_in_output=False, ignore_eos=True, max_tokens=100, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, truncate_prompt_tokens=None, guided_decoding=None, extra_args=None), prompt_token_ids: None, prompt_embeds shape: None, lora_request: None, prompt_adapter_request: None.
 ```
 
-Comparison Results: Both tools produce consistent request parameters (metric methodologies for TTFT, TPOT, and ITL also align).
+These log excerpts let you check the generation settings received by the server. They do not establish that the clients measure time or queue requests identically.
 
 ---
 
@@ -183,7 +186,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -209,29 +212,29 @@ evalscope perf \
 vLLM Output:
 ```text
 ============ Serving Benchmark Result ============
-Successful requests:                     1000      
-Failed requests:                         0         
-Maximum request concurrency:             50        
-Benchmark duration (s):                  9.25      
-Total input tokens:                      100000    
-Total generated tokens:                  100000    
-Request throughput (req/s):              108.08    
-Output token throughput (tok/s):         10808.22  
-Peak output token throughput (tok/s):    11399.00  
-Peak concurrent requests:                176.00    
-Total token throughput (tok/s):          21616.43  
+Successful requests:                     1000
+Failed requests:                         0
+Maximum request concurrency:             50
+Benchmark duration (s):                  9.25
+Total input tokens:                      100000
+Total generated tokens:                  100000
+Request throughput (req/s):              108.08
+Output token throughput (tok/s):         10808.22
+Peak output token throughput (tok/s):    11399.00
+Peak concurrent requests:                176.00
+Total token throughput (tok/s):          21616.43
 ---------------Time to First Token----------------
-Mean TTFT (ms):                          73.18     
-Median TTFT (ms):                        74.81     
-P99 TTFT (ms):                           144.48    
+Mean TTFT (ms):                          73.18
+Median TTFT (ms):                        74.81
+P99 TTFT (ms):                           144.48
 -----Time per Output Token (excl. 1st token)------
-Mean TPOT (ms):                          3.85      
-Median TPOT (ms):                        3.85      
-P99 TPOT (ms):                           4.14      
+Mean TPOT (ms):                          3.85
+Median TPOT (ms):                        3.85
+P99 TPOT (ms):                           4.14
 ---------------Inter-token Latency----------------
-Mean ITL (ms):                           3.86      
-Median ITL (ms):                         3.63      
-P99 ITL (ms):                            12.26     
+Mean ITL (ms):                           3.86
+Median ITL (ms):                         3.63
+P99 ITL (ms):                            12.26
 ==================================================
 ```
 
@@ -298,7 +301,7 @@ To better understand the outputs from both tools, here's a comparison of key met
 - **Successful/Failed Requests**
   - **vLLM:** `Successful requests`
   - **Evalscope:** `Succeed requests` / `Failed requests`
-  
+
 - **Request Throughput**
   - **vLLM:** `Request throughput (req/s)`
   - **Evalscope:** `Request throughput (req/s)`
@@ -309,7 +312,7 @@ To better understand the outputs from both tools, here's a comparison of key met
 
 - **Latency Metrics (Unit Differences)**
   - **vLLM:** Reports in milliseconds (`ms`) for TTFT (Time to First Token), TPOT (Time Per Output Token), and ITL (Inter-Token Latency).
-  - **Evalscope:** Reports in seconds (`s`) for TTFT, TPOT, and ITL, as well as for overall latency.
+  - The EvalScope 1.5.0 logs above use seconds for TTFT, TPOT, ITL and latency. Current reports show the first three in milliseconds and latency in seconds. Check the column headings before converting. Here, 0.4302 seconds equals 430.2 milliseconds.
   - Conversion between the two: `1 ms = 0.001 s`
 
 - **Percentiles**

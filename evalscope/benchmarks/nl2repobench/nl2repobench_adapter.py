@@ -53,6 +53,7 @@ async def _run_workspace_bash(call: ToolCall, env: EnclaveAgentEnvironment) -> s
 @register_benchmark(
     BenchmarkMeta(
         name='nl2repobench',
+        execution_environments=('e2b',),
         pretty_name='NL2RepoBench',
         dataset_id=DATASET,
         dataset_revision=DATASET_REVISION,

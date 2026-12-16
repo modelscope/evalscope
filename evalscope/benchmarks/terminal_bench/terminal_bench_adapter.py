@@ -3,6 +3,7 @@ import math
 import os
 import shutil
 import uuid
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime
 from importlib.metadata import version
@@ -14,7 +15,7 @@ from packaging.version import Version
 
 from evalscope.api.agent import AgentTrace, AgentTraceEvent, EventType
 from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
-from evalscope.api.dataset import DatasetDict, Sample, build_dataset_from_records
+from evalscope.api.dataset import DatasetDict, DatasetHub, Sample, build_dataset_from_records
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
 from evalscope.api.metric import Score
@@ -101,6 +102,20 @@ V4_EXTRA_PARAMS['task_names'] = {
     'value': None,
 }
 
+V4_1_EXTRA_PARAMS = deepcopy(V4_EXTRA_PARAMS)
+V4_1_EXTRA_PARAMS['environment_kwargs']['description'] += (
+    ' E2B provider options such as docker_host go under `kwargs`. '
+    'Leave prebuilt_template_id unset to preserve the official verifier image.'
+)
+V4_1_EXTRA_PARAMS['task_names'].update(
+    description='Optional task directory names or glob patterns, e.g. bun-sourcemap-leak or ctr-*.',
+)
+V4_1_EXTRA_PARAMS['exclude_task_names'] = {
+    'type': 'list',
+    'description': 'Optional task directory names or glob patterns to exclude, e.g. the GPU tasks of the CPU-only subset.',
+    'value': None,
+}
+
 
 def _validate_environment_requirements(environment_type: str):
     environment_type = (environment_type or '').strip().lower()
@@ -134,6 +149,8 @@ class _TerminalBenchBase(AgentAdapter):
     """Shared logic for Terminal-Bench adapters."""
 
     hub_dataset_name: str = ''
+    min_harbor_version: Optional[str] = None
+    max_harbor_version: Optional[str] = None
     _suppress_doc_sample_example = True
     _suppress_doc_prompt_statistics = True
 
@@ -141,6 +158,7 @@ class _TerminalBenchBase(AgentAdapter):
         super().__init__(**kwargs)
 
         check_import('harbor', extra='terminal_bench', raise_error=True, feature_name=self.pretty_name)
+        self._check_harbor_version()
         self.environment_type = self.extra_params.get('environment_type', 'docker')
         self.agent_name = self.extra_params.get('agent_name', 'terminus-2')
         self.timeout_multiplier = self.extra_params.get('timeout_multiplier', 1.0)
@@ -155,12 +173,27 @@ class _TerminalBenchBase(AgentAdapter):
         self.max_turns = self.extra_params.get('max_turns', 200)
         self.environment_kwargs = self.extra_params.get('environment_kwargs', {})
 
-    def load(self):
-        _validate_environment_requirements(self.environment_type)
+    def _check_harbor_version(self) -> None:
+        """Reject unsupported Harbor versions before any dataset or environment I/O."""
+        if self.min_harbor_version is None and self.max_harbor_version is None:
+            return
 
+        harbor_version = version('harbor')
+        installed_version = Version(harbor_version)
+        too_old = self.min_harbor_version is not None and installed_version < Version(self.min_harbor_version)
+        too_new = self.max_harbor_version is not None and installed_version >= Version(self.max_harbor_version)
+        if too_old or too_new:
+            raise ImportError(
+                f'{self.pretty_name} requires Harbor>={self.min_harbor_version},<{self.max_harbor_version}; '
+                f'found {harbor_version}. '
+                "Please run `pip install --upgrade 'evalscope[terminal_bench]'`."
+            )
+
+    def _build_dataset_config(self) -> Any:
+        """Return the Harbor dataset config this benchmark loads its tasks from."""
         from harbor.models.job.config import DatasetConfig
 
-        config = DatasetConfig(
+        return DatasetConfig(
             name=self.hub_dataset_name,
             ref=self.benchmark_meta.dataset_revision,
             task_names=self.extra_params.get('task_names'),
@@ -168,15 +201,22 @@ class _TerminalBenchBase(AgentAdapter):
             download_dir=Path(os.path.join(DEFAULT_EVALSCOPE_CACHE_DIR, self.name)),
         )
 
-        logger.info(f'Downloading dataset for {self.pretty_name} from Harbor Hub...')
-        task_configs = AsyncioLoopRunner.run(config.get_task_configs())
+    def _dataset_location(self) -> str:
+        """Return the location recorded for loaded samples."""
+        return self.hub_dataset_name
+
+    def load(self):
+        _validate_environment_requirements(self.environment_type)
+
+        logger.info(f'Loading dataset for {self.pretty_name} from {self._dataset_location()}...')
+        task_configs = AsyncioLoopRunner.run(self._build_dataset_config().get_task_configs())
 
         datasets = {}
         dataset = build_dataset_from_records(
             records=[tc.model_dump(mode='json') for tc in task_configs],
             sample_fields=self.record_to_sample,
             name=self.eval_split,
-            location=self.hub_dataset_name,
+            location=self._dataset_location(),
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
@@ -618,14 +658,98 @@ class TerminalBenchV4Adapter(_TerminalBenchBase):
     """Run the fixed Terminal-Bench 4.0 dataset through Harbor."""
 
     hub_dataset_name = 'terminal-bench/terminal-bench'
+    min_harbor_version = '0.14.0'
+    max_harbor_version = '1.0.0'
+
+
+@register_benchmark(
+    BenchmarkMeta(
+        name='terminal_bench_v4_1',
+        pretty_name='Terminal-Bench-4.1',
+        tags=[Tags.CODING],
+        description="""
+## Overview
+
+Terminal-Bench 4.1 evaluates agents on 66 terminal tasks using the official Harbor harness.
+
+## Task Description
+
+- **Task Type**: Command-line agent evaluation
+- **Input**: Task instructions and an isolated terminal environment
+- **Output**: Task completion and artifacts checked by the official verifier
+- **Domain**: Software engineering, machine learning, security, science, and operations
+
+## Key Features
+
+- Keeps the 4.0 task set and strengthens its verifiers.
+- The official prebuilt task bundle is mirrored on ModelScope.
+
+## Evaluation Notes
+
+- Accuracy is the mean of valid official verifier rewards (0 or 1).
+- Requires Python 3.12+, Harbor 0.28.0 to below 1.0.0, and `pip install 'evalscope[terminal_bench]'`.
+  The default setup uses Docker and terminus-2.
+- A full run includes multi-container tasks and three tasks requiring an H100 GPU. On E2B, select the CPU tasks.
+- [Setup and usage](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)
+""",
+        dataset_id='evalscope/terminal-bench',
+        dataset_revision='v4.1.0',
+        metric_list=['acc'],
+        eval_split='test',
+        prompt_template='{question}',
+        extra_params=V4_1_EXTRA_PARAMS,
+        evaluation_version='v1.0',
+    )
+)
+class TerminalBenchV4_1Adapter(_TerminalBenchBase):
+    """Run Terminal-Bench 4.1 from the ModelScope mirror through Harbor."""
+
+    min_harbor_version = '0.28.0'
+    max_harbor_version = '1.0.0'
+    _tasks_dir: Optional[Path] = None
 
     def __init__(self, **kwargs: Any) -> None:
-        """Initialize the adapter and reject unsupported Harbor versions."""
+        """Keep the official verifier image when using E2B."""
         super().__init__(**kwargs)
-        harbor_version = version('harbor')
-        installed_version = Version(harbor_version)
-        if not Version('0.14.0') <= installed_version < Version('1.0.0'):
-            raise ImportError(
-                f'Terminal-Bench 4.0 requires Harbor>=0.14.0,<1.0.0; found {harbor_version}. '
-                "Please run `pip install --upgrade 'evalscope[terminal_bench]'`."
+        provider_kwargs = (
+            self.environment_kwargs.get('kwargs') if isinstance(self.environment_kwargs, Mapping) else None
+        )
+        if (
+            self.environment_type == 'e2b'
+            and isinstance(provider_kwargs, Mapping)
+            and provider_kwargs.get('prebuilt_template_id') is not None
+        ):
+            raise ValueError(
+                'Terminal-Bench 4.1 on E2B does not support environment_kwargs.kwargs.prebuilt_template_id. '
+                'Remove this option so Harbor uses the official verifier image.'
             )
+
+    def _snapshot_tasks_dir(self) -> Path:
+        """Download the ModelScope snapshot once and return its tasks directory."""
+        if self._tasks_dir is None:
+            snapshot_root = Path(
+                DatasetHub(
+                    data_id_or_path=self.dataset_id,
+                    data_source=self.dataset_hub,
+                    revision=self.dataset_revision,
+                    force_redownload=self.force_redownload,
+                    cache_dir=str(Path(DEFAULT_EVALSCOPE_CACHE_DIR) / self.name / 'snapshots'),
+                ).download_snapshot()
+            )
+            tasks_dir = snapshot_root / 'tasks'
+            if not tasks_dir.is_dir():
+                raise FileNotFoundError(f'Terminal-Bench snapshot must contain a tasks directory: {tasks_dir}')
+            self._tasks_dir = tasks_dir
+        return self._tasks_dir
+
+    def _build_dataset_config(self) -> Any:
+        from harbor.models.job.config import DatasetConfig
+
+        return DatasetConfig(
+            path=self._snapshot_tasks_dir(),
+            task_names=self.extra_params.get('task_names'),
+            exclude_task_names=self.extra_params.get('exclude_task_names'),
+        )
+
+    def _dataset_location(self) -> str:
+        return str(self._snapshot_tasks_dir())

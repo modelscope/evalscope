@@ -1,14 +1,19 @@
 # vLLM Bench vs Evalscope Perf 压测对比
 
-目的：给出一套“可比、可复现、可扩展”的压测方案，让 `evalscope perf` 与 `vllm bench serve` 在同一 vLLM 模型服务上输出一致的请求与统计指标。
+对同一个服务压测，两个工具的吞吐量接近，用户等到首个 token 的时间却可能不同。下表汇总了本文在 A100 80 GB 上的历史记录（vLLM 0.17.0、EvalScope 1.5.0，50 并发、1,000 个请求）。
 
-结论：
-- 在相同请求参数与并发配置下，`evalscope perf` 能与 `vllm bench serve` 达到一致的负载和指标（TTFT、TPOT、ITL、吞吐等）表现。
-- 本文提供参数一一映射与校验步骤，帮助你快速复现并扩展测试。
+| 工具 | 输出吞吐量（token/s） | 平均 TTFT（ms） | P99 TTFT（ms） |
+| --- | ---: | ---: | ---: |
+| vLLM Bench | 10,808.22 | 73.18 | 144.48 |
+| EvalScope Perf | 10,530.70 | 113.10 | 430.20 |
+
+P99 首 token 延迟相差约 3 倍。仅凭这轮结果无法确定原因。复现时，先用下文的单请求示例核对服务端收到的参数，再用相同预热条件轮流多次压测，分别比较吞吐量和尾延迟。
 
 ---
 
 ## TL;DR
+
+先将环境变量 `TOKENIZER_PATH` 设为该模型的本地分词器目录。以下命令使用 8801 端口，启动服务后在另一个终端执行压测。EvalScope 默认会先发一次连通性检查请求，不计入报告中的请求数。
 
 1) 启动 vLLM OpenAI Chat 服务
 ```bash
@@ -17,7 +22,6 @@ python -m vllm.entrypoints.openai.api_server \
   --model Qwen/Qwen2.5-0.5B-Instruct \
   --gpu-memory-utilization 0.5 \
   --served-model-name Qwen2.5-0.5B-Instruct \
-  --trust-remote-code \
   --port 8801 \
   --no-enable-prefix-caching
 ```
@@ -34,7 +38,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -81,7 +85,6 @@ python -m vllm.entrypoints.openai.api_server \
   --model Qwen/Qwen2.5-0.5B-Instruct \
   --gpu-memory-utilization 0.5 \
   --served-model-name Qwen2.5-0.5B-Instruct \
-  --trust-remote-code \
   --port 8801 \
   --no-enable-prefix-caching
 ```
@@ -132,7 +135,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -165,7 +168,7 @@ evalscope perf \
 INFO ... Received request ... params: SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.1, temperature=0.0, top_p=1.0, top_k=0, min_p=0.0, seed=None, stop=[], stop_token_ids=[], bad_words=[], include_stop_str_in_output=False, ignore_eos=True, max_tokens=100, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, truncate_prompt_tokens=None, guided_decoding=None, extra_args=None), prompt_token_ids: None, prompt_embeds shape: None, lora_request: None, prompt_adapter_request: None.
 ```
 
-对比结果：两者请求参数一致（TTFT/TPOT/ITL 的测量口径也相同）。
+这两条日志可以核对服务端收到的生成参数。客户端怎样计时、请求何时排队，还要结合规模压测的结果判断。
 
 ---
 
@@ -183,7 +186,7 @@ vllm bench serve \
   --dataset-name random \
   --random-input-len 100 \
   --random-output-len 100 \
-  --tokenizer /root/.cache/modelscope/hub/models/Qwen/Qwen2.5-0.5B-Instruct \
+  --tokenizer "$TOKENIZER_PATH" \
   --endpoint /v1/chat/completions \
   --ignore-eos
 ```
@@ -191,29 +194,29 @@ vllm bench serve \
 vLLM 输出：
 ```text
 ============ Serving Benchmark Result ============
-Successful requests:                     1000      
-Failed requests:                         0         
-Maximum request concurrency:             50        
-Benchmark duration (s):                  9.25      
-Total input tokens:                      100000    
-Total generated tokens:                  100000    
-Request throughput (req/s):              108.08    
-Output token throughput (tok/s):         10808.22  
-Peak output token throughput (tok/s):    11399.00  
-Peak concurrent requests:                176.00    
-Total token throughput (tok/s):          21616.43  
+Successful requests:                     1000
+Failed requests:                         0
+Maximum request concurrency:             50
+Benchmark duration (s):                  9.25
+Total input tokens:                      100000
+Total generated tokens:                  100000
+Request throughput (req/s):              108.08
+Output token throughput (tok/s):         10808.22
+Peak output token throughput (tok/s):    11399.00
+Peak concurrent requests:                176.00
+Total token throughput (tok/s):          21616.43
 ---------------Time to First Token----------------
-Mean TTFT (ms):                          73.18     
-Median TTFT (ms):                        74.81     
-P99 TTFT (ms):                           144.48    
+Mean TTFT (ms):                          73.18
+Median TTFT (ms):                        74.81
+P99 TTFT (ms):                           144.48
 -----Time per Output Token (excl. 1st token)------
-Mean TPOT (ms):                          3.85      
-Median TPOT (ms):                        3.85      
-P99 TPOT (ms):                           4.14      
+Mean TPOT (ms):                          3.85
+Median TPOT (ms):                        3.85
+P99 TPOT (ms):                           4.14
 ---------------Inter-token Latency----------------
-Mean ITL (ms):                           3.86      
-Median ITL (ms):                         3.63      
-P99 ITL (ms):                            12.26     
+Mean ITL (ms):                           3.86
+Median ITL (ms):                         3.63
+P99 ITL (ms):                            12.26
 ==================================================
 ```
 
@@ -271,7 +274,7 @@ Benchmarking summary:
 +-----------------------------------+------------+
 | Average output tokens per request |   100      |
 +-----------------------------------+------------+
-2026-03-16 11:18:02 - evalscope - INFO:                                                                               
+2026-03-16 11:18:02 - evalscope - INFO:
 Percentile results:
 +-------------+----------+---------+----------+-------------+--------------+---------------+----------------+---------------+
 | Percentiles | TTFT (s) | ITL (s) | TPOT (s) | Latency (s) | Input tokens | Output tokens | Output (tok/s) | Total (tok/s) |
@@ -303,7 +306,7 @@ Percentile results:
   - Evalscope: Output token throughput / Total token throughput
 - 时延（单位差异）
   - vLLM: ms（TTFT/TPOT/ITL）
-  - Evalscope: s（TTFT/TPOT/ITL/Latency）
+  - 本文的 EvalScope 1.5.0 日志以秒记录 TTFT、TPOT、ITL 和总延迟。当前报告中前三项以毫秒显示，Latency 仍用秒。请按表头换算，例如旧表的 0.4302 秒等于 430.2 毫秒。
   - 换算：1 ms = 0.001 s
 - 分位数
   - Evalscope 默认打印多分位（10/25/50/75/90/95/98/99%），便于 tail 分析

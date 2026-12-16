@@ -119,6 +119,7 @@ Your final message may summarize what you produced, but files requested by the t
 @register_benchmark(
     BenchmarkMeta(
         name='job_bench',
+        execution_environments=('docker',),
         pretty_name='JobBench',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_DESCRIPTION,

@@ -7,7 +7,7 @@
 ## 何时使用
 
 - **评测模型的多步推理与工具调用能力**
-  例：qwen-plus 在 GSM8K 上是否会主动调用 `python_exec` 验证计算，在 AIME 上能否逐步推导并自我检查。
+  例：模型在 GSM8K 上是否会主动调用 `python_exec` 验证计算，在 AIME 上能否逐步推导并自我检查。
 
 - **让模型在代码修复任务中自主探索**
   例：在 SWE-bench 上让模型通过 `bash` 工具读代码、跑测试、提交补丁，全程无需人工介入。
@@ -17,16 +17,18 @@
 
 ## 快速开始
 
-最小可运行示例：让 qwen-plus 在求解 GSM8K 时通过 `python_exec` 验证计算。
+用 5 道 GSM8K 数学题检查模型是否会调用 `python_exec` 验算。请先按 {ref}`本地 Docker 指南 <local-docker>` 安装沙箱依赖并启动 Docker。将 DashScope API 密钥保存到环境变量 `DASHSCOPE_API_KEY`。一次解题可能调用模型多次并产生费用。
 
 ```python
+import os
+
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent import NativeAgentConfig
 
 task_config = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key='<your-key>',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',
     datasets=['gsm8k'],
     limit=5,
@@ -47,7 +49,7 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-EvalScope 自动给模型注入 `python_exec` 工具定义，在 Docker 容器里执行模型生成的 Python 代码，把 stdout/stderr 作为观察回填给模型，直到模型用 `submit` 工具提交答案。
+运行后打开[样本详情](index.md#trace-可视化)。如果轨迹中有 `python_exec`，展开这一步，查看容器中的执行结果或错误信息。如果只看到了 `submit`，说明模型直接提交了答案，没有调用 Python 验算。
 
 ## 常用配置
 

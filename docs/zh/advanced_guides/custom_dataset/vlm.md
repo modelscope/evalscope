@@ -16,6 +16,10 @@ General-VQA 支持**两种输入风格**：
 
 ### OpenAI 消息数据
 
+先用两张图片验证流程。可以从[示例图片目录](https://github.com/modelscope/evalscope/tree/main/custom_eval/multimodal/images)取用素材。将一张狗的照片和一张博物馆的照片放在 `custom_eval/multimodal/images/` 下，命名为 `dog.jpg` 和 `AMNH.jpg`。把下面两行保存为 `custom_eval/multimodal/vqa/example_openai.jsonl`。请从包含 `custom_eval` 的目录运行示例。
+
+下方 Python 和 CLI 二选一。先设置 `DASHSCOPE_API_KEY`，确认服务支持所选模型并检查费用。示例会将题目和图片发送给模型服务，使用裁判还会产生额外请求。
+
 在此格式中，每条记录包含一个遵循 OpenAI 聊天补全模式的 `messages` 数组。媒体（图片、音频、视频）作为结构化内容部分直接嵌入到用户消息中。
 
 **JSONL 示例** (`example_openai.jsonl`):
@@ -23,6 +27,120 @@ General-VQA 支持**两种输入风格**：
 {"messages": [{"role": "user", "content": [{"type": "text", "text": "What animal is this?"}, {"type": "image_url", "image_url": {"url": "custom_eval/multimodal/images/dog.jpg"}}]}], "answer": "Dog"}
 {"messages": [{"role": "user", "content": [{"type": "text", "text": "What building is this?"}, {"type": "image_url", "image_url": {"url": "custom_eval/multimodal/images/AMNH.jpg"}}]}], "answer": "Museum"}
 ```
+
+### 2. 配置评测任务
+
+使用 Python API 或 CLI 进行评测：
+
+**Python API**:
+```python
+from evalscope.run import run_task
+from evalscope.config import TaskConfig
+from os import environ as env
+
+task_cfg = TaskConfig(
+    model='qwen-vl-plus',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=env.get('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    datasets=['general_vqa'],
+    dataset_args={
+        'general_vqa': {
+            'local_path': 'custom_eval/multimodal/vqa',  # 数据集目录
+            'subset_list': ['example_openai'],  # 文件名（不含扩展名）
+        }
+    },
+    limit=5,  # 可选：限制评测样本数
+)
+
+result = run_task(task_cfg=task_cfg)
+```
+
+**CLI**:
+```bash
+evalscope eval \
+    --model qwen-vl-plus \
+    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+    --api-key "$DASHSCOPE_API_KEY" \
+    --eval-type openai_api \
+    --datasets general_vqa \
+    --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
+    --limit 5
+```
+
+确认 `example_openai` 的 `Num` 为 2。BLEU 和 ROUGE 衡量回答和参考答案的文字重合度。若模型回答了完整句子而参考答案只有一个词，建议结合 `predictions/` 检查原文，再决定是否改用语义评分。
+
+### 3. 配置裁判模型
+
+使用 `judge` 让裁判根据题目、模型回答和样本中已有的 `answer` 判断对错。这个例子适合能靠文字判断的回答。裁判不会替你补写参考答案，也不会独立检查图片中的事实。
+
+```python
+from evalscope.run import run_task
+from evalscope.config import TaskConfig
+from os import environ as env
+
+task_cfg = TaskConfig(
+    model='qwen-vl-plus',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=env.get('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    datasets=['general_vqa'],
+    dataset_args={
+        'general_vqa': {
+            'local_path': 'custom_eval/multimodal/vqa',
+            'subset_list': ['example_openai'],
+        }
+    },
+    limit=5,
+    judge={
+        'strategy': 'llm',
+        'models': {
+            'model_id': 'qwen3.8-flash', # 无需是多模态模型
+            'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
+        },
+    },
+    eval_batch_size=5,
+)
+result = run_task(task_cfg=task_cfg)
+```
+
+**CLI**（等效配置）:
+```bash
+judge_config=$(python - <<'PY'
+import json
+import os
+
+print(json.dumps({
+    'strategy': 'llm',
+    'models': {
+        'model_id': 'qwen3.8-flash',
+        'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        'api_key': os.environ['DASHSCOPE_API_KEY'],
+        'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
+    },
+}))
+PY
+)
+
+evalscope eval \
+  --model qwen-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
+  --eval-type openai_api \
+  --datasets general_vqa \
+  --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
+  --limit 5 \
+  --eval-batch-size 5 \
+  --judge "$judge_config"
+```
+
+结果中的准确率表示有效裁判判定中答对的比例。若 `Num` 小于 2，先在 `reviews/` 核对缺失判定的原因。裁判回复格式无效会导致该题被排除。
+
+### 其他输入格式
+
+如果已有两条样本的 TSV 文件，可用同一子集名替代上面的 JSONL 文件。每个子集只保留一种文件格式。以下多行对象用于展示结构，写入 JSONL 时每条样本应占一行。
 
 **TSV 示例** (`example_openai.tsv`):
 ```text
@@ -218,143 +336,13 @@ messages	answer
 
 **注意**：只有用户消息（`"role": "user"`）且 `content` 为纯文本字符串的消息才会被扫描占位符。已经具有结构化内容（内容部分列表）的消息或其他角色（system、assistant、tool）的消息保持不变。
 
-### 2. 配置评测任务
-
-使用 Python API 或 CLI 进行评测：
-
-**Python API**:
-```python
-from evalscope.run import run_task
-from evalscope.config import TaskConfig
-from os import environ as env
-
-task_cfg = TaskConfig(
-    model='qwen-vl-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=env.get('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['general_vqa'],
-    dataset_args={
-        'general_vqa': {
-            'local_path': 'custom_eval/multimodal/vqa',  # 数据集目录
-            'subset_list': ['example_openai'],  # 文件名（不含扩展名）
-        }
-    },
-    limit=5,  # 可选：限制评测样本数
-)
-
-result = run_task(task_cfg=task_cfg)
-```
-
-**CLI**:
-```bash
-evalscope eval \
-    --model qwen-vl-plus \
-    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
-    --api-key "$DASHSCOPE_API_KEY" \
-    --eval-type openai_api \
-    --datasets general_vqa \
-    --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
-    --limit 5
-```
-
-评测将输出 BLEU 和 Rouge 指标：
-```text
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| Model        | Dataset     | Metric                         | Subset         | Num | Score | Cat.0   |
-+==============+=============+================================+================+=====+=======+=========+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 1              | example_openai | 5   | 0.7%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 2              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 3              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 4              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · Recall    | example_openai | 5   | 40%   | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · Precision | example_openai | 5   | 0.6%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · F1        | example_openai | 5   | 1.2%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · Recall    | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · Precision | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · F1        | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · Recall           | example_openai | 5   | 40%   | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · Precision        | example_openai | 5   | 0.5%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · F1               | example_openai | 5   | 0.9%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-```
-
-### 3. 配置裁判模型
-
-可以通过 `judge_model` 参数指定裁判模型，用于生成参考答案进行评测，将获取准确率指标：
-
-```python
-from evalscope.run import run_task
-from evalscope.constants import EvalType
-from os import environ as env
-
-task_cfg = TaskConfig(
-    model='qwen-vl-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=env.get('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['general_vqa'],
-    dataset_args={
-        'general_vqa': {
-            'local_path': 'custom_eval/multimodal/vqa',
-            'subset_list': ['example_openai'],
-        }
-    },
-    limit=5,
-    judge={
-        'strategy': 'llm',
-        'models': {
-            'model_id': 'qwen-plus', # 无需是多模态模型
-            'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
-            'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
-        },
-    },
-    eval_batch_size=5,
-)
-result = run_task(task_cfg=task_cfg)
-```
-
-**CLI**（等效配置）:
-```bash
-evalscope eval \
-  --model qwen-vl-plus \
-  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
-  --api-key "$DASHSCOPE_API_KEY" \
-  --eval-type openai_api \
-  --datasets general_vqa \
-  --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
-  --limit 5 \
-  --eval-batch-size 5 \
-  --judge '{"strategy": "llm", "models": {"model_id": "qwen-plus", "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "$DASHSCOPE_API_KEY", "generation_config": {"temperature": 0.0, "max_tokens": 4096}}}'
-```
-
-评测将输出准确率指标（输出指标较ROUGE和BLEU更直观）：
-```text
-+--------------+-------------+------------+----------------+-----+-------+---------+
-| Model        | Dataset     | Metric     | Subset         | Num | Score | Cat.0   |
-+==============+=============+============+================+=====+=======+=========+
-| qwen-vl-plus | general_vqa | Accuracy ↑ | example_openai | 5   | 100%  | default |
-+--------------+-------------+------------+----------------+-----+-------+---------+
-```
-
 ## 通用选择题格式（General-VMCQ）
 
 ### 1. 数据准备
 
-General-VMCQ 采用与 MMMU 相似的结构：问题文本中可包含图片占位符 `<image x>`、视频占位符 `<video x>` 和音频占位符 `<audio x>`；`options` 为 Python 列表字符串，选项可为文本或媒体占位符。媒体文件通过[媒体占位符机制][mp-feature]章节中描述的媒体列（`image_k`、`images`、`video_k`、`audio_k` 等）提供。
+General-VMCQ 采用与 MMMU 相似的结构：问题文本中可包含图片占位符 `<image x>`、视频占位符 `<video x>` 和音频占位符 `<audio x>`；`options` 在 JSONL 中为数组，在 TSV 中写为 JSON 数组字符串，选项可为文本或媒体占位符。媒体文件通过[媒体占位符机制][mp-feature]章节中描述的媒体列（`image_k`、`images`、`video_k`、`audio_k` 等）提供。
+
+在 `custom_eval/multimodal/mcq/` 中保存以下 JSONL 或 TSV。请按样本中的路径提供额外图片和视频。视频示例可使用[仓库中的短片](https://github.com/modelscope/evalscope/blob/main/custom_eval/multimodal/videos/sample.mp4)。若服务只支持图片，请使用两条图片样本，省略视频题。
 
 **JSONL 示例**（`example.jsonl`）：
 ```json
@@ -417,14 +405,7 @@ evalscope eval \
 
 ### 3. 评测结果
 
-评测将输出准确率指标：
-```text
-+--------------+--------------+------------+---------+-----+-------+---------+
-| Model        | Dataset      | Metric     | Subset  | Num | Score | Cat.0   |
-+==============+==============+============+=========+=====+=======+=========+
-| qwen-vl-plus | general_vmcq | Accuracy ↑ | example | 3   | 100%  | default |
-+--------------+--------------+------------+---------+-----+-------+---------+
-```
+检查 `example` 子集的准确率与题数。上面两道图片题的正确选项依次是 A、D，视频题为 C。只运行图片题时应有 2 条结果，包含视频时应有 3 条。
 
 ## 媒体占位符机制
 [mp-feature]: #媒体占位符机制
@@ -448,8 +429,9 @@ General-VQA 和 General-VMCQ 共享媒体规范化工具，但验证媒体列的
 
 要绕过此机制，可以为 General-VQA 消息提供结构化内容，或移除 General-VMCQ 问题/选项中的占位符。以下是一个 General-VQA 示例：
 
+<image 1> 标签不会被替换，因为它被结构化为 `{"type": "text"}` 字典
+
 ```json
-// <image 1> 标签不会被替换，因为它被结构化为 `{"type": "text"}` 字典
 {"answer": "Dog",
  "messages": [{"role": "user",
                "content": [{"type": "text",
@@ -493,7 +475,7 @@ General-VQA 和 General-VMCQ 共享媒体规范化工具，但验证媒体列的
 
 Legacy 格式需要额外依赖 VLMEvalKit：
 ```bash
-pip install evalscope[vlmeval]
+pip install 'evalscope[vlmeval]'
 ```
 参考：[使用VLMEvalKit评测后端](../../user_guides/backend/vlmevalkit_backend.md)
 ````

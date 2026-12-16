@@ -1,7 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentProps } from 'react'
+
+type Props = Pick<ComponentProps<'details'>, 'children' | 'className' | 'name' | 'open' | 'onToggle'>
 
 /** A native disclosure for menus that close on outside click or Escape. */
-export default function DismissibleDetails({ className, children }: { className?: string; children: ReactNode }) {
+export default function DismissibleDetails({ children, ...props }: Props) {
   const ref = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
@@ -21,10 +23,15 @@ export default function DismissibleDetails({ className, children }: { className?
 
   return (
     <details
+      {...props}
       ref={ref}
-      className={className}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') event.currentTarget.open = false
+        const details = event.currentTarget
+        if (event.key !== 'Escape' || !details.open) return
+        event.preventDefault()
+        event.stopPropagation()
+        details.open = false
+        details.querySelector('summary')?.focus()
       }}
     >
       {children}

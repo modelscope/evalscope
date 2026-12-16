@@ -134,7 +134,7 @@ class ModelScopeAPI(ModelAPI):
     ) -> ModelOutput:
 
         # create chat
-        chat = self.ms_chat(input, tools)
+        chat = self.ms_chat(input, tools, extra_body=config.extra_body)
         chat = self._strip_duplicate_prefix(chat)
 
         assert isinstance(self.tokenizer_call_args, dict)
@@ -180,9 +180,6 @@ class ModelScopeAPI(ModelAPI):
 
         # Handle extra_body parameters
         if config.extra_body:
-            # Extract known parameters that should be passed to chat template
-            self.enable_thinking = config.extra_body.get('enable_thinking', self.enable_thinking)
-
             # Pass through other extra_body parameters to generator if they're valid
             for key, value in config.extra_body.items():
                 if key not in ['enable_thinking'] and key not in kwargs:
@@ -296,7 +293,9 @@ class ModelScopeAPI(ModelAPI):
             return chat
         return stripped
 
-    def ms_chat(self, messages: List[ChatMessage], tools: List[ToolInfo]) -> str:
+    def ms_chat(
+        self, messages: List[ChatMessage], tools: List[ToolInfo], *, extra_body: Optional[Dict[str, Any]] = None
+    ) -> str:
         # convert to ms format
         tools_list = []
         ms_messages = copy.deepcopy(messages)
@@ -314,8 +313,9 @@ class ModelScopeAPI(ModelAPI):
             }
             if len(tools_list) > 0:
                 template_kwargs['tools'] = tools_list
-            if self.enable_thinking is not None:
-                template_kwargs['enable_thinking'] = self.enable_thinking
+            enable_thinking = (extra_body or {}).get('enable_thinking', self.enable_thinking)
+            if enable_thinking is not None:
+                template_kwargs['enable_thinking'] = enable_thinking
 
             # Chat templates take messages as plain dicts; transformers>=5.23 calls `.items()` on each one.
             chat = self.tokenizer.apply_chat_template(

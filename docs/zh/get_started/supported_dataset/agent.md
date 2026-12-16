@@ -29,6 +29,7 @@
 | `miniwob` | [MiniWoB](../../benchmarks/miniwob.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `nl2repobench` | [NL2RepoBench](../../benchmarks/nl2repobench.md) | `Agent`, `Coding` |
 | `officeqa` | [OfficeQA](../../benchmarks/officeqa.md) | `Agent`, `Knowledge`, `QA` |
+| `osworld_verified` | [OSWorld-Verified](../../benchmarks/osworld_verified.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
 | `skillsbench` | [SkillsBench](../../benchmarks/skillsbench.md) | `Agent`, `MultiTurn` |
@@ -44,6 +45,7 @@
 | `terminal_bench_v2` | [Terminal-Bench-2.0](../../benchmarks/terminal_bench_v2.md) | `Coding` |
 | `terminal_bench_v2_1` | [Terminal-Bench-2.1](../../benchmarks/terminal_bench_v2_1.md) | `Coding` |
 | `terminal_bench_v4` | [Terminal-Bench-4.0](../../benchmarks/terminal_bench_v4.md) | `Coding` |
+| `terminal_bench_v4_1` | [Terminal-Bench-4.1](../../benchmarks/terminal_bench_v4_1.md) | `Coding` |
 | `toolathlon` | [Toolathlon Official Service Wrapper](../../benchmarks/toolathlon.md) | `Agent`, `FunctionCalling`, `MultiTurn` |
 | `wide_search` | [WideSearch](../../benchmarks/wide_search.md) | `Agent`, `MultiTurn`, `Retrieval` |
 
@@ -76,6 +78,7 @@
 ../../benchmarks/miniwob.md
 ../../benchmarks/nl2repobench.md
 ../../benchmarks/officeqa.md
+../../benchmarks/osworld_verified.md
 ../../benchmarks/programbench.md
 ../../benchmarks/researchrubrics.md
 ../../benchmarks/skillsbench.md
@@ -91,6 +94,7 @@
 ../../benchmarks/terminal_bench_v2.md
 ../../benchmarks/terminal_bench_v2_1.md
 ../../benchmarks/terminal_bench_v4.md
+../../benchmarks/terminal_bench_v4_1.md
 ../../benchmarks/toolathlon.md
 ../../benchmarks/wide_search.md
 :::
