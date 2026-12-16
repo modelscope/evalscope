@@ -32,7 +32,7 @@ SUBSET_LIST = ['Text Dominant', 'Text Lite', 'Vision Intensive', 'Vision Dominan
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='math_verse',
         pretty_name='MathVerse',
         dataset_id='evalscope/MathVerse',

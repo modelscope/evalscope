@@ -13,7 +13,7 @@ logger = get_logger()
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='math_500',
         pretty_name='MATH-500',
         tags=[Tags.MATH, Tags.REASONING],
