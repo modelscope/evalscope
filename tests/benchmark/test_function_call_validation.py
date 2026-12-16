@@ -1,19 +1,27 @@
 """Tool payload errors must survive parsing, caching and schema-score aggregation."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from openai.types.chat import ChatCompletionMessage
 
 from evalscope.api.benchmark import FunctionCallAdapter
+from evalscope.api.dataset import MemoryDataset, Sample
 from evalscope.api.evaluator import TaskState
+from evalscope.api.evaluator.cache import CacheManager
 from evalscope.api.messages import ChatMessageAssistant
 from evalscope.api.metric import SampleScore
-from evalscope.api.model import ChatCompletionChoice, ModelOutput
+from evalscope.api.model import ChatCompletionChoice, GenerateConfig, Model, ModelOutput
 from evalscope.api.registry import get_benchmark
+from evalscope.api.tool import ToolCall, ToolFunction
 from evalscope.config import TaskConfig
+from evalscope.models.openai_compatible import OpenAICompatibleAPI
 from evalscope.models.utils.openai import chat_tool_calls_from_openai
+from evalscope.utils.io_utils import OutputsStructure
 
 BENCHMARKS = ['general_fc', 'k2_verifier', 'minimax_verifier']
 CASES = [
@@ -108,6 +116,119 @@ def test_required_arguments_remain_enforced(
     assert schema_score(adapter, [score]) == expected
 
 
+@pytest.mark.parametrize('name', ['general_fc', 'k2_verifier'])
+@pytest.mark.parametrize('explicit_empty_schema', [False, True], ids=['omitted-schema', 'empty-schema'])
+@pytest.mark.parametrize('collection_round_trip', [False, True], ids=['direct-sample', 'collection-sample'])
+@pytest.mark.parametrize(
+    ('arguments', 'search_arguments', 'expected', 'error'),
+    [
+        pytest.param('{}', None, 1, '', id='empty-object'),
+        pytest.param('', None, 1, '', id='empty-string'),
+        pytest.param('  ', None, 1, '', id='whitespace'),
+        pytest.param('{"query": "weather"}', None, 0, 'Additional properties are not allowed', id='unexpected-key'),
+        pytest.param('[]', None, 0, 'Argument parsing failed', id='array'),
+        pytest.param('null', None, 0, 'Argument parsing failed', id='null'),
+        pytest.param('garbage', None, 0, 'Argument parsing failed', id='bare-text'),
+        pytest.param('{"query":', None, 0, 'Argument parsing failed', id='truncated-object'),
+        pytest.param('{}', 'weather', 1, '', id='valid-parallel-calls'),
+        pytest.param('[]', '{"query": "weather"}', 0, 'Argument parsing failed', id='mixed-parallel-calls'),
+    ],
+)
+def test_tool_without_parameters_uses_the_default_empty_schema(
+    name: str,
+    explicit_empty_schema: bool,
+    collection_round_trip: bool,
+    arguments: str,
+    search_arguments: str | None,
+    expected: int,
+    error: str,
+    tmp_path: Path,
+) -> None:
+    adapter = get_benchmark(name, TaskConfig(model='mock', datasets=[name]))
+    status_function: dict[str, Any] = {'name': 'get_status', 'description': 'Get the current status.'}
+    if explicit_empty_schema:
+        status_function['parameters'] = {}
+    functions = [status_function]
+    calls = [('get_status', arguments)]
+    if search_arguments is not None:
+        functions.append({
+            'name': 'search', 'description': 'Search for the query.',
+            'parameters': {'type': 'object', 'properties': {'query': {'type': 'string'}}, 'required': ['query']},
+        })
+        calls.insert(0, ('search', search_arguments))
+    sample = adapter.record_to_sample({
+        'messages': [{'role': 'user', 'content': 'Get the current status.'}],
+        'tools': [{'type': 'function', 'function': function} for function in functions],
+        'should_call_tool': True,
+    })
+    if collection_round_trip:
+        # Dataset collections serialize Sample prompts and validate them again when loaded.
+        sample = Sample.model_validate(sample.model_dump(exclude_none=True))
+    sample.id = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        status_schema = json.loads(request.content)['tools'][0]['function']['parameters']
+        assert status_schema == {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
+        return httpx.Response(200, json={
+            'id': 'completion', 'model': 'mock', 'object': 'chat.completion', 'created': 0,
+            'choices': [{
+                'index': 0, 'finish_reason': 'tool_calls',
+                'message': {
+                    'role': 'assistant', 'content': None, 'tool_calls': [
+                        {'id': f'call-{index}', 'type': 'function', 'function': {'name': tool, 'arguments': raw}}
+                        for index, (tool, raw) in enumerate(calls)
+                    ],
+                },
+            }],
+        })
+
+    config = GenerateConfig(stream=False)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        api = OpenAICompatibleAPI(
+            'mock', base_url='https://example.invalid/v1', api_key='test', config=config, http_client=client
+        )
+        state = adapter.run_inference(Model(api, config=config), sample, str(tmp_path))
+    assert state.output.error is None
+
+    cache = CacheManager(OutputsStructure(str(tmp_path)), 'mock', name)
+    cache.save_prediction_cache('default', state)
+    cache.close()
+    [restored], remaining = cache.filter_prediction_cache('default', MemoryDataset([sample]))
+    assert len(remaining) == 0
+    assert restored.output.message.tool_calls == state.output.message.tool_calls
+    for prediction in (state, restored):
+        score = adapter.calculate_metrics(prediction)
+        assert score.score.value['successful_tool_call'] == expected
+        assert score.score.value['finish_reason_tool_call'] == 1
+        assert schema_score(adapter, [score]) == expected
+        if name == 'general_fc':
+            assert score.score.value['passed'] is bool(expected)
+        if error:
+            assert error in score.score.metadata['error_reason']
+        else:
+            assert not (score.score.metadata or {}).get('error_reason')
+
+
+@pytest.mark.parametrize('schema', [None, False, 0, '', []])
+def test_invalid_falsy_tool_schemas_do_not_default(schema: Any) -> None:
+    call = ToolCall(id='call-0', function=ToolFunction(name='get_status', arguments={}))
+    tools = [{'function': {'name': 'get_status', 'parameters': schema}}]
+
+    success, _ = FunctionCallAdapter.validate_tool_call([call], tools)
+
+    assert success is False
+
+
+def test_explicit_empty_object_constraint_is_enforced() -> None:
+    call = ToolCall(id='call-0', function=ToolFunction(name='get_status', arguments={}))
+    tools = [{'function': {'name': 'get_status', 'parameters': {'type': 'object', 'minProperties': 1}}}]
+
+    success, error = FunctionCallAdapter.validate_tool_call([call], tools)
+
+    assert success is False
+    assert 'Schema validation failed' in error
+
+
 def test_normal_no_call_is_not_a_validation_error(adapter: FunctionCallAdapter) -> None:
     score = adapter.calculate_metrics(make_state(adapter, None, stop_reason='stop', expected_call=False))
     assert not (score.score.metadata or {}).get('error_reason')
@@ -151,7 +272,8 @@ def test_mixed_run_scores_and_reports_only_valid_calls(adapter: FunctionCallAdap
 
 
 def test_evaluation_version_changes_with_scoring(adapter: FunctionCallAdapter) -> None:
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    expected = {'general_fc': 'v1.2', 'k2_verifier': 'v1.2', 'minimax_verifier': 'v1.1'}
+    assert adapter.benchmark_meta.evaluation_version == expected[adapter.name]
 
 
 @pytest.mark.parametrize(('arguments', 'expected'), [

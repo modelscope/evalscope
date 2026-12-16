@@ -7,7 +7,7 @@ from jsonschema import SchemaError, ValidationError, validate
 from evalscope.utils import get_logger
 
 from .tool_call import ToolCall, ToolFunction
-from .tool_info import ToolInfo
+from .tool_info import ToolInfo, ToolParams
 
 logger = get_logger()
 
@@ -53,6 +53,10 @@ def parse_tool_call(id: str, function: str, arguments: str, tools: Optional[List
             except yaml.error.YAMLError:
                 # If the yaml parser fails, we treat it as a string argument.
                 arguments_dict[param_names[0]] = arguments
+        elif any(tool.name == function and tool.parameters == ToolParams() for tool in tools):
+            # A serialized sample may spell out the default schema. Use its values to
+            # distinguish a no-argument tool from a non-default schema without properties.
+            report_parse_error(ValueError('Tool call arguments must be a JSON object.'))
 
     # return ToolCall with error payload
     return ToolCall(
