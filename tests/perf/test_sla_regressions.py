@@ -75,7 +75,7 @@ def test_missing_percentile_fails_without_turning_into_zero() -> None:
     assert check_sla(_result(0.0), parse_sla_params([{'p99_ttft': '<=10ms'}]))
 
 
-def _streamed_run(replies: list[tuple[int, float]]) -> dict:
+def _streamed_run(replies: list[tuple[int, float]], cached_tokens: int | None = None) -> dict:
     accumulator = MetricsAccumulator(concurrency=1)
     for start, (tokens, decode_seconds) in enumerate(replies):
         latency = 0.125 + decode_seconds
@@ -83,6 +83,7 @@ def _streamed_run(replies: list[tuple[int, float]]) -> dict:
             BenchmarkData(
                 start_time=start, completed_time=start + latency, success=True, is_stream=True,
                 first_chunk_latency=0.125, query_latency=latency, prompt_tokens=10, completion_tokens=tokens,
+                cached_tokens=cached_tokens,
             ),
             api_plugin=None,
         )
@@ -116,6 +117,40 @@ def test_repeated_tpot_probe_requires_a_measurement_in_every_run(missing_first: 
     result = _tune({1: lambda: next(runs)}, criteria, runs=2)
     assert result.selections[0].selected_value is None
     assert not check_sla(next(iter(result.values())), parse_sla_params(criteria))
+
+
+@pytest.mark.parametrize(
+    ('cached_tokens', 'expected_hit_rate', 'expected_coverage'),
+    [
+        ([8, None], 80.0, 50.0),
+        ([None, 8], 80.0, 50.0),
+        ([8, 0], 40.0, 100.0),
+        ([None, 0], 0.0, 50.0),
+        ([None, None], None, None),
+    ],
+)
+def test_repeated_probe_cache_reporting(
+    cached_tokens: list[int | None], expected_hit_rate: float | None, expected_coverage: float | None
+) -> None:
+    runs = iter(_streamed_run([(2, 0.04)], cached_tokens=n) for n in cached_tokens)
+    result = _tune({1: lambda: next(runs)}, [{'avg_latency': '<=2s'}], runs=len(cached_tokens))
+    metrics = result['parallel_1']['metrics']
+    assert metrics.get(Metrics.AVERAGE_CACHED_PERCENT) == expected_hit_rate
+    assert metrics.get(Metrics.CACHE_REQUEST_COVERAGE_PERCENT) == expected_coverage
+    assert metrics.get(Metrics.CACHE_TOKEN_COVERAGE_PERCENT) == expected_coverage
+
+
+def test_cache_coverage_ignores_failed_runs_and_legacy_reports_without_coverage() -> None:
+    measured = _streamed_run([(2, 0.04)], cached_tokens=8)
+    legacy = _result(0.2)
+    legacy['metrics'][Metrics.AVERAGE_CACHED_PERCENT] = 0.0
+    failed = _latency_run(0.2, succeeded=0, total=1)
+    runs = iter([failed, measured, legacy])
+    result = _tune({1: lambda: next(runs)}, [{'success_rate': '>=50%'}], runs=3)
+    metrics = result['parallel_1']['metrics']
+    assert metrics[Metrics.AVERAGE_CACHED_PERCENT] == 40.0
+    assert metrics[Metrics.CACHE_REQUEST_COVERAGE_PERCENT] == 100.0
+    assert metrics[Metrics.CACHE_TOKEN_COVERAGE_PERCENT] == 100.0
 
 
 def test_repeated_probe_preserves_other_optional_metric_averages() -> None:

@@ -438,9 +438,30 @@ def average_results(results_list: List[Dict]):
 
     # --- Metrics averaging ---
     metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
-    metric_keys = metric_dicts[0].keys() if metric_dicts else []
+    coverage_fields = (Metrics.CACHE_REQUEST_COVERAGE_PERCENT, Metrics.CACHE_TOKEN_COVERAGE_PERCENT)
+    metric_keys = list(metric_dicts[0])
+    for field in (Metrics.AVERAGE_CACHED_PERCENT, *coverage_fields):
+        if field not in metric_keys and any(field in d for d in metric_dicts[1:]):
+            metric_keys.append(field)
+
     for k in metric_keys:
-        vals = [d.get(k, 0) for d in metric_dicts]
+        if k == Metrics.AVERAGE_CACHED_PERCENT:
+            # A missing report is unknown, whereas an explicit zero is a cache miss.
+            vals = [d.get(k) for d in metric_dicts]
+        elif k in coverage_fields:
+            # Only runs with eligible requests and no reports contribute an implicit zero.
+            vals = [
+                d.get(k, 0)
+                for d in metric_dicts
+                if k in d
+                or (
+                    d.get(Metrics.AVERAGE_CACHED_PERCENT) is None
+                    and (d.get(Metrics.SUCCEED_REQUESTS) or 0) > 0
+                    and (d.get(Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST) or 0) > 0
+                )
+            ]
+        else:
+            vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:
             avg_metrics[k] = sum(vals) / len(vals)
