@@ -55,6 +55,34 @@ def test_jsonl_rejects_gaps_in_option_columns(tmp_path: Path, answer: str | list
         adapter.load_dataset()
 
 
+@pytest.mark.parametrize('answer', ['C', ['A', 'C']], ids=['single', 'multiple'])
+def test_answer_must_refer_to_an_existing_option(answer: str | list[str]) -> None:
+    adapter = _adapter(extra_params={'multiple_correct': isinstance(answer, list)})
+    row = {'id': 'bad-target', 'question': 'Pick', 'A': 'x', 'B': 'y', 'answer': answer}
+
+    with pytest.raises(ValueError, match=r'C.*id=bad-target'):
+        adapter.record_to_sample(row)
+
+
+@pytest.mark.parametrize('options', [{}, {'A': 'x'}])
+def test_at_least_two_options_are_required(options: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match=r'at least two options.*id=too-few'):
+        _adapter().record_to_sample({'id': 'too-few', 'question': 'Pick', **options, 'answer': 'A'})
+
+
+def test_multiple_choice_requires_a_nonempty_answer() -> None:
+    adapter = _adapter(extra_params={'multiple_correct': True})
+    with pytest.raises(ValueError, match=r'answer.*id=empty'):
+        adapter.record_to_sample({'id': 'empty', 'question': 'Pick', 'A': 'x', 'B': 'y', 'answer': []})
+
+
+@pytest.mark.parametrize('answer', ['b', ['A', 'B']], ids=['single', 'multiple'])
+def test_two_options_accept_valid_answers(answer: str | list[str]) -> None:
+    adapter = _adapter(extra_params={'multiple_correct': isinstance(answer, list)})
+    sample = adapter.record_to_sample({'question': 'Pick', 'A': 'x', 'B': 'y', 'answer': answer})
+    assert sample.target == answer
+
+
 def test_jsonl_with_numeric_options_loads(tmp_path: Path):
     rows = [
         {'id': 1, 'question': 'What is 2 + 2?', 'A': 3, 'B': 4, 'C': 5, 'D': 6, 'answer': 'B'},

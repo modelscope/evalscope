@@ -116,7 +116,8 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
         return super().load_from_disk(use_local_loader=True)
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
-        """Load consecutive options without silently dropping choices after a gap."""
+        """Require consecutive options and answers that refer to those options."""
+        record_id = record.get('id', 'unknown')
         choices = []
         first_missing = None
         for choice_key in self.choices:
@@ -124,23 +125,31 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
                 first_missing = first_missing or choice_key
                 continue
             if first_missing is not None:
-                raise ValueError(
-                    f'general_mcq: missing option {first_missing} before {choice_key} '
-                    f'(id={record.get("id", "unknown")}).'
-                )
+                raise ValueError(f'general_mcq: missing option {first_missing} before {choice_key} (id={record_id}).')
             choices.append(_number_as_text(record[choice_key]))
+
+        if len(choices) < 2:
+            raise ValueError(f'general_mcq: expected at least two options (id={record_id}).')
 
         answer = record['answer']
         if self.multiple_correct and not isinstance(answer, list):
             raise ValueError(
                 f"general_mcq with multiple_correct=True requires 'answer' as a list "
                 f"of letters (e.g., ['A', 'C']), got {type(answer).__name__}: {answer!r} "
-                f'(id={record.get("id", "unknown")}).'
+                f'(id={record_id}).'
             )
 
-        return Sample(
+        sample = Sample(
             input=record['question'],
             choices=choices,
             target=answer,
-            metadata={'id': record.get('id', 'unknown')},
+            metadata={'id': record_id},
         )
+        labels = self.choices[: len(choices)]
+        targets = sample.target if isinstance(sample.target, list) else [sample.target]
+        if not targets:
+            raise ValueError(f'general_mcq: expected at least one answer (id={record_id}).')
+        for target in targets:
+            if target.strip().upper() not in labels:
+                raise ValueError(f'general_mcq: answer {target!r} is not among options {labels} (id={record_id}).')
+        return sample
