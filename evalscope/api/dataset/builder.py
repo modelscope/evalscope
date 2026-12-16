@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Optional, Union
 
-from .dataset import DatasetDict, FieldSpec, MemoryDataset, Sample, validate_dataset_repeats
+from .dataset import DatasetDict, FieldSpec, MemoryDataset, Sample, validate_dataset_limit, validate_dataset_repeats
 from .hub import DatasetHub
 from .loader import LocalDataLoader, _build_memory_dataset, _shuffle_in_place
 from .utils import record_to_sample_fn
@@ -33,17 +33,13 @@ def build_dataset_from_records(
         level duplication, which callers relying on k-metric grouping should be aware of.
     """
     repeats = validate_dataset_repeats(repeats)
+    limit = validate_dataset_limit(limit)
     record_list = list(records)
     if shuffle:
         _shuffle_in_place(record_list, seed)
 
-    if limit is not None:
-        if isinstance(limit, float):
-            if not (0.0 <= limit <= 1.0):
-                raise ValueError('Limit must be a non-negative integer or a float between 0 and 1.')
-            limit = int(len(record_list) * limit)
-        elif isinstance(limit, int) and limit < 0:
-            raise ValueError('Limit must be a non-negative integer or a float between 0 and 1.')
+    if isinstance(limit, float):
+        limit = int(len(record_list) * limit)
 
     data_to_sample = record_to_sample_fn(sample_fields)
     return _build_memory_dataset(
@@ -119,6 +115,7 @@ def load_local_file_dataset(
     limit: Optional[Union[int, float]],
     repeats: int,
     shuffle: bool,
+    shuffle_choices: Optional[Union[bool, int]] = None,
 ) -> MemoryDataset:
     """Load a local JSONL/CSV/TSV file or directory with the standard LocalDataLoader."""
     return LocalDataLoader(
@@ -129,5 +126,6 @@ def load_local_file_dataset(
         limit=limit,
         repeats=repeats,
         shuffle=shuffle,
+        shuffle_choices=shuffle_choices,
         seed=adapter.seed,
     ).load()

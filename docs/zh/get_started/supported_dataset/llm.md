@@ -57,6 +57,7 @@
 | `cross_ner` | [CrossNER](../../benchmarks/cross_ner.md) | `Knowledge`, `NER` |
 | `crosssum_in` | [CrossSum-IN](../../benchmarks/crosssum_in.md) | `MultiLingual` |
 | `data_collection` | [Data-Collection](../../benchmarks/data_collection.md) | `Custom` |
+| `delegate_ci` | [DelegateCI-Bench](../../benchmarks/delegate_ci.md) | `InstructionFollowing`, `Safety` |
 | `docmath` | [DocMath](../../benchmarks/docmath.md) | `LongContext`, `Math`, `Reasoning` |
 | `drivel_binary` | [DrivelologyBinaryClassification](../../benchmarks/drivel_binary.md) | `Yes/No` |
 | `drivel_multilabel` | [DrivelologyMultilabelClassification](../../benchmarks/drivel_multilabel.md) | `MCQ` |
@@ -84,6 +85,7 @@
 | `harvey_ner` | [HarveyNER](../../benchmarks/harvey_ner.md) | `Knowledge`, `NER` |
 | `health_bench` | [HealthBench](../../benchmarks/health_bench.md) | `Knowledge`, `Medical`, `QA` |
 | `health_bench_professional` | [HealthBench Professional](../../benchmarks/health_bench_professional.md) | `Knowledge`, `Medical`, `QA` |
+| `healthcare_escalation_bench` | [Healthcare Escalation Bench](../../benchmarks/healthcare_escalation_bench.md) | `Medical`, `Reasoning`, `Safety` |
 | `hellaswag` | [HellaSwag](../../benchmarks/hellaswag.md) | `Commonsense`, `Knowledge`, `MCQ` |
 | `hellaswag_hi` | [HellaSwag-Hindi](../../benchmarks/hellaswag_hi.md) | `MCQ`, `Reasoning` |
 | `hle` | [Humanity's-Last-Exam](../../benchmarks/hle.md) | `Knowledge`, `QA` |
@@ -158,6 +160,7 @@
 | `salad_bench_mcq` | [SALAD-Bench MCQ](../../benchmarks/salad_bench_mcq.md) | `MCQ`, `Safety` |
 | `sanskriti` | [Sanskriti](../../benchmarks/sanskriti.md) | `Knowledge`, `MCQ` |
 | `scicode` | [SciCode](../../benchmarks/scicode.md) | `Coding` |
+| `scicode_verified` | [SciCode-Verified](../../benchmarks/scicode_verified.md) | `Coding` |
 | `sciq` | [SciQ](../../benchmarks/sciq.md) | `Knowledge`, `MCQ`, `ReadingComprehension` |
 | `seed_tts_eval` | [Seed-TTS-Eval](../../benchmarks/seed_tts_eval.md) | `Audio`, `TextToSpeech` |
 | `simple_qa` | [SimpleQA](../../benchmarks/simple_qa.md) | `Knowledge`, `QA` |
@@ -241,6 +244,7 @@
 ../../benchmarks/cross_ner.md
 ../../benchmarks/crosssum_in.md
 ../../benchmarks/data_collection.md
+../../benchmarks/delegate_ci.md
 ../../benchmarks/docmath.md
 ../../benchmarks/drivel_binary.md
 ../../benchmarks/drivel_multilabel.md
@@ -268,6 +272,7 @@
 ../../benchmarks/harvey_ner.md
 ../../benchmarks/health_bench.md
 ../../benchmarks/health_bench_professional.md
+../../benchmarks/healthcare_escalation_bench.md
 ../../benchmarks/hellaswag.md
 ../../benchmarks/hellaswag_hi.md
 ../../benchmarks/hle.md
@@ -342,6 +347,7 @@
 ../../benchmarks/salad_bench_mcq.md
 ../../benchmarks/sanskriti.md
 ../../benchmarks/scicode.md
+../../benchmarks/scicode_verified.md
 ../../benchmarks/sciq.md
 ../../benchmarks/seed_tts_eval.md
 ../../benchmarks/simple_qa.md

@@ -22,6 +22,7 @@ from its observable behavior and documentation.
 
 - `resolved` is the primary metric and measures the share of tasks that pass all scored tests.
   `test_pass_rate` averages the share of tests passed per task.
+- Test archives load from ModelScope by default. Set `dataset_hub='huggingface'` to use the upstream repository.
 - Install `evalscope[programbench]` and set `TaskConfig.sandbox.engine='e2b'` for official E2B or Aliyun Agent Sandbox.
   See the [sandbox guide](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#programbench-e2b)
   to configure the remote grading template.
@@ -32,7 +33,7 @@ from its observable behavior and documentation.
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `programbench` |
-| **Dataset ID** | [ProgramBench-Tests](https://huggingface.co/datasets/programbench/ProgramBench-Tests) |
+| **Dataset ID** | [evalscope/ProgramBench-Tests](https://modelscope.cn/datasets/evalscope/ProgramBench-Tests/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2605.03546) |
 | **Tags** | `Agent`, `Coding` |
 | **Metrics** | `test_pass_rate`, `resolved` |
@@ -56,7 +57,7 @@ from its observable behavior and documentation.
 {
   "input": [
     {
-      "id": "e3142177",
+      "id": "f417bd99",
       "content": "Reimplement the program independently using its observable behavior and bundled documentation.\n\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\n\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\nfrom your submission without internet access. When your implementation is ready, end with a final response.\n"
     }
   ],

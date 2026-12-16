@@ -88,7 +88,7 @@
 | `--datasets` | `list[str]` | 数据集名称列表，空格分隔<br>参考[数据集列表](./supported_dataset/llm.md) | - |
 | `--dataset-dir` | `str` | 数据集下载路径 | `~/.cache/modelscope/datasets` |
 | `--dataset-hub` | `str` | 数据集下载源 | `modelscope`<br>（可选：`huggingface`） |
-| `--limit` | `int`/`float` | 每个数据集最大评测数据量<br>• int：评测前N条数据<br>• float：评测前N%数据<br>示例：`100`或`0.1` | `None`（全部评测） |
+| `--limit` | `int`/`float` | 每个子集分别取样，再按 `--repeats` 重复。整数 `5` 表示每个子集最多取 5 条。小数 `0.1` 表示各取 10%，条数向下取整。`1` 只取一条，`1.0` 取全部。 | `None`（全部评测） |
 | `--repeats` | `int` | 重复推理一个样例多次 | `1` |
 | `--dataset-args` | `str` | 数据集配置参数（JSON字符串），详见下表 | `{}` |
 
@@ -242,18 +242,22 @@ EvalScope 使用嵌套的 `--sandbox` 配置（对应 `SandboxTaskConfig`）统�
 
 ## Agent 参数
 
-`--agent-config` / `agent_config` 用于启用 [Agent 评测](../user_guides/agent/index.md)：当设置后，所有基于 `DefaultDataAdapter` 的基准会改用 [内置 AgentLoop](../user_guides/agent/native.md) 进行推理，或通过 [外部 Agent Bridge](../user_guides/agent/bridge.md) 转交给 Claude Code / Codex 等成品 CLI。`AgentLoopAdapter` 子类（如 `swe_bench_*_agentic`）保留 benchmark 默认值，同时接受其支持的显式覆盖，例如策略、步数和工具。
+通过 `--agent-config`（命令行）或 `TaskConfig.agent_config`（Python）选择[内置 AgentLoop](../user_guides/agent/native.md) 或[外部 Agent Bridge](../user_guides/agent/bridge.md)。例如，给 GSM8K 增加工具调用时使用内置模式，评测 Codex 等 CLI 时使用外部模式。
+
+SWE-bench Agentic 等自带工具的基准支持调整 `strategy` 和 `max_steps`。内置模式下，`tools` 可添加工具，遇到同名工具时优先使用基准提供的实现。
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `--agent-config` | `dict \| NativeAgentConfig` | Agent 全局配置，详见下表 | `None`（关闭 Agent 模式） |
+| `--agent-config` | JSON | `mode` 默认为 `native`。选择 `external` 时还需指定 `framework`。 | `None`（沿用基准默认行为） |
 
 ### agent-config 配置项
+
+下表列出内置模式的常用字段。Python 中可以传入字典、`NativeAgentConfig` 或 `ExternalAgentConfig`。
 
 | 字段 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
 | `strategy` | `str` | 策略名称：`function_calling` / `react` / `swe_bench_toolcall` / `swe_bench_backticks` | `function_calling` |
-| `tools` | `list[str]` | 工具白名单：`bash` / `python_exec`（`submit` 由策略自动注入） | `[]` |
+| `tools` | `list[str]` | 要添加的工具，如 `bash` 或 `python_exec`。`submit` 由策略提供。 | `[]` |
 | `environment` | `str \| None` | Agent 命令执行环境，例如 `local` 或 `docker` | `None` |
 | `environment_extra` | `dict` | Agent 环境构造参数；Docker 镜像放在 `sandbox_config.image` | `{}` |
 | `max_steps` | `int` | 循环迭代硬上限 | `10` |

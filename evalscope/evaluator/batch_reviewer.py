@@ -165,6 +165,10 @@ class BatchReviewer:
                         task_states=batch_states,
                         sample_scores=batch_scores,
                     )
+                    if len(updated_scores) != len(batch_states):
+                        raise ValueError(
+                            f'Batch review returned {len(updated_scores)} scores for {len(batch_states)} task states.'
+                        )
                 except Exception as exc:
                     if on_error is None:
                         raise

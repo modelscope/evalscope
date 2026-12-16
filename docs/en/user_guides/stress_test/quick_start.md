@@ -1,15 +1,16 @@
 # Quick Start
-Below is a quick guide for using EvalScope to conduct model inference performance testing. It supports OpenAI API format model services and various dataset formats, making it convenient for users to perform performance evaluations.
+
+Use `evalscope perf` to compare latency and throughput at different concurrency levels. Check the request success rate first, then compare how long users wait for the first token and how many tokens the service produces per second.
 
 ## Environment Preparation
 
-EvalScope supports usage in Python environments. Users can install EvalScope via pip or from source. Here are examples of both installation methods:
+Install EvalScope with the performance dependencies using either method.
 
 ::::{tab-set}
 :::{tab-item} pip installation
 ```shell
 # Install additional dependencies
-pip install evalscope[perf] -U
+pip install -U 'evalscope[perf]'
 ```
 :::
 
@@ -23,9 +24,10 @@ pip install -e '.[perf]'
 ::::
 
 ## Basic Usage
-You can start the model inference performance testing tool using the following two methods (command line/Python script):
 
-The example below demonstrates performance testing of the Qwen2.5-0.5B-Instruct model using the vLLM framework on an A100, with fixed input of 1024 tokens and output of 1024 tokens. Users can modify parameters according to their needs.
+The example uses Qwen2.5-0.5B-Instruct served by vLLM on an A100, with 1,024 input and 1,024 output tokens. Start an OpenAI-compatible service and set the URL, model name and tokenizer path to match it. If the service requires authentication, set the API key as described in the [parameters guide](./parameters.md).
+
+Choose either the CLI or Python example. Both test five concurrency levels with 730 requests in total. To check connectivity first, use `--parallel 1 --number 2` or set `parallel=[1], number=[2]` in Python.
 
 ::::{tab-set}
 :::{tab-item} Command line startup
@@ -96,7 +98,9 @@ The output test report summary includes basic information (model, dataset, API t
 3. **Per-Trace Metrics**: Trace-level metrics for multi-turn conversations (only shown in multi-turn mode)
 4. **Workload Throughput**: Global token throughput rates across time windows (Overall / Last 30s / Steady)
 
-![multi_perf](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/stress_test/multi_perf.jpg)
+The **Performance Overview** below uses simulated data. Check **Success** first, then compare **RPS** (completed requests per second) and **Gen/s** (generated tokens per second).
+
+![Request counts, throughput and success rates at concurrency levels 1, 10, 50, 100 and 200](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/performance.webp)
 
 ```{note}
 - The summary report covers test results across multiple concurrency levels, allowing users to compare model performance under different concurrency settings. No summary report is generated for a single concurrency level.
@@ -104,7 +108,9 @@ The output test report summary includes basic information (model, dataset, API t
 - For explanations of the metrics in the table below, please refer to the "Metric Descriptions" section that follows. Results will be saved in `outputs/<timestamp>/<model>/benchmark.log`.
 ```
 
-Additionally, the test results for each concurrency level are output separately, including metrics such as the number of requests, successful requests, failed requests, average latency, and average latency per token for each concurrency level.
+Each concurrency level also gets a separate report. In the run below, all 400 requests succeeded at concurrency 200 in 38.31 seconds. **Test Duration (s)** measures the time from the first request starting to the last one finishing. When `--duration` expires, scheduling stops but outstanding requests still have time to finish, so the run can take longer.
+
+The Performance dashboard and HTML report also show the duration per run. A missing value appears as `—`. The column is hidden if all durations are missing.
 
 ```text
 Benchmarking summary:
@@ -158,8 +164,8 @@ Percentile results:
 | Req Throughput (req/s) | Average number of successful requests processed per second | Successful requests / Test Duration |
 | Avg Latency (s) | Average time from sending a request to receiving a complete response | Total latency / Successful requests |
 | TTFT (ms) | Average time from sending a request to receiving the first response token | Total first chunk latency / Successful requests |
-| TPOT (ms) | Average time required to generate each output token (excluding first token) | Total time per output token / Successful requests |
-| ITL (ms) | Average time interval between generating each output token | Total inter-token latency / Successful requests |
+| TPOT (ms) | Time per output token after the first token | Mean request TPOT across streamed replies with a decode phase |
+| ITL (ms) | Average gap between successive streamed chunks, each of which may contain multiple tokens | Sum of all inter-chunk intervals / Number of intervals |
 | Steady ITL (ms) | Optional metric shown only with `--enable-pd-metrics`; average inter-output chunk interval after excluding each request's first interval | Total inter-output chunk latency after the first interval / Number of post-handoff intervals |
 | PD Handoff Latency (ms) | Optional metric shown only with `--enable-pd-metrics`; first interval after the first streamed output chunk, used as a P-D handoff latency proxy in PD-disaggregated serving | First inter-output chunk latency |
 | PD Handoff Overhead (ms) | Optional metric shown only with `--enable-pd-metrics`; estimated extra P-D handoff cost after subtracting steady decode latency | max(0, first inter-output chunk latency - median(subsequent inter-output chunk latencies)) |
@@ -167,7 +173,7 @@ Percentile results:
 | Avg Output Tokens | Average number of output tokens per request | Total output tokens / Successful requests |
 | Output Throughput (tok/s) | Average number of output tokens processed per second | Total output tokens / Test Duration |
 | Total Throughput (tok/s) | Average number of tokens (input + output) processed per second | (Total input tokens + Total output tokens) / Test Duration |
-| Decode toks/s | Number of decoded output tokens per second (excluding first token) | 1000 / TPOT |
+| Decode (tok/s) | Summary and comparison tables use the average TPOT. An average of 20 ms gives 50 tok/s. | 1000 / average TPOT in ms |
 
 #### Multi-Turn Metrics
 
@@ -191,13 +197,13 @@ The following metrics are only shown in speculative decoding scenarios.
 
 #### Percentile Metrics
 
-> Statistics are collected per individual request. Data is divided into 100 equal parts; the nth percentile means n% of data points fall below this value.
+> For latency, P99 is the time within which about 99% of requests finished. ITL measures gaps between streamed chunks, so one request can contribute several intervals.
 
 | Metric | Explanation |
 |--------|-------------|
-| Latency (s) | The time from sending a request to receiving a complete response (in seconds): TTFT + TPOT * Output tokens. |
+| Latency (s) | Time from sending the request to receiving the complete response. With TTFT and TPOT in milliseconds, latency in seconds for a streamed request is `(TTFT + TPOT × (output tokens − 1)) / 1000`. |
 | TTFT (ms) | The time from sending a request to generating the first token (in milliseconds), assessing the initial packet delay. |
-| ITL (ms) | The time interval between generating each output token (in milliseconds), assessing the smoothness of output. |
+| ITL (ms) | Percentiles across the gaps between successive streamed chunks. A high P99 can indicate occasional long pauses. |
 | Steady ITL (ms) | Optional `--enable-pd-metrics` metric. It excludes the first inter-output chunk interval from each request and reports percentiles over the remaining intervals. |
 | PD Handoff Latency (ms) | Optional `--enable-pd-metrics` metric. It uses the first inter-output chunk interval as a proxy for P-D handoff latency. |
 | PD Handoff Overhead (ms) | Optional `--enable-pd-metrics` metric. It subtracts the median of later inter-output chunk intervals from the first interval and clamps negative values to 0. |
@@ -206,7 +212,7 @@ The following metrics are only shown in speculative decoding scenarios.
 | Output tokens | The number of tokens generated in the response. |
 | Output (tok/s) | The number of tokens output per second: Output tokens / Latency. |
 | Total (tok/s) | The number of tokens processed per second: (Input tokens + Output tokens) / Latency. |
-| Decode (tok/s) | The number of decoded output tokens per second. |
+| Decode (tok/s) | Calculate `1000 / TPOT` for each request using TPOT in milliseconds, then take percentiles of those rates. |
 
 #### Per-Trace and Workload Throughput Metrics
 

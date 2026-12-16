@@ -1,6 +1,5 @@
 import ast
 import json
-import re
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
@@ -9,6 +8,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
+from evalscope.utils.multi_choices import extract_answer_line
 
 DROP_EXAMPLES = """Some examples of passages and Q&A are provided below.
 
@@ -34,7 +34,7 @@ Answer:  43
 @register_benchmark(
     BenchmarkMeta(
         name='drop',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='DROP',
         tags=[Tags.REASONING],
         description="""
@@ -130,9 +130,8 @@ class DROPAdapter(DefaultDataAdapter):
         """
         Extract the answer from the model prediction.
         """
-        matches = re.findall(r'(?i)Answer\s*:\s*([^\n]+)', prediction)
-        extracted_answer = matches[-1] if matches else prediction
-        return extracted_answer
+        answer = extract_answer_line(prediction)
+        return answer if answer is not None else prediction
 
     def match_score(
         self,

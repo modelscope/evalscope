@@ -205,6 +205,7 @@ class DefaultApiPlugin(ApiPluginBase):
                                 if data.get('error') is not None or data.get('object') == 'error':
                                     output.error = json.dumps(data, ensure_ascii=False)
 
+                                appended = False
                                 if choices := data.get('choices'):
                                     has_response_event = True
                                     if data.get('object') == 'text_completion':
@@ -230,6 +231,7 @@ class DefaultApiPlugin(ApiPluginBase):
 
                                     generated_text += content
                                     output.response_messages.append(data)
+                                    appended = True
                                 if usage := data.get('usage'):
                                     has_response_event = True
                                     output.prompt_tokens = usage.get('prompt_tokens')
@@ -240,6 +242,8 @@ class DefaultApiPlugin(ApiPluginBase):
                                         _cached = _details.get('cached_tokens')
                                         if _cached is not None:
                                             output.real_cached_tokens = _cached
+                                    if not appended:
+                                        output.response_messages.append(data)
 
                                 most_recent_timestamp = timestamp
 

@@ -1,11 +1,13 @@
 # Large Language Model
 
-This framework supports multiple-choice questions, question-answering questions, and function calling, with three predefined dataset formats. The usage process is as follows:
+Choose a format based on what the model needs to produce. Use [`general_mcq`](#multiple-choice-question-format-mcq) to score fixed choices, [`general_qa`](#question-answering-format-qa) for free-form answers with references or a judge, and [`general_fc`](#function-calling-format-fc) to check tool selection and argument structure.
+
+Paths are relative to the working directory of your Python script. The MCQ and QA examples download a local model. Before using a hosted model or judge, set `DASHSCOPE_API_KEY`, check model availability and fees, and confirm that the service may receive your data.
 
 To evaluate decision probabilities for Choice, Noul or Score tasks, use the separate [decision-model dataset format](decision.md).
 
 ## Multiple-Choice Question Format (MCQ)
-Suitable for scenarios where users need multiple-choice questions. The evaluation metric is accuracy.
+List the choices for each question and use the letter of the correct choice for scoring.
 
 ### Data Preparation
 
@@ -14,7 +16,7 @@ Prepare files in multiple-choice question format, supporting both CSV and JSONL 
 **CSV Format**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_dev.csv   # (Optional) File name composed of `{subset_name}_dev.csv`, used for few-shot evaluation
 └── example_val.csv   # File name composed of `{subset_name}_val.csv`, used for actual evaluation data
 ```
@@ -23,14 +25,14 @@ CSV files should be in the following format:
 
 ```text
 id,question,A,B,C,D,answer
-1,Generally speaking, the amino acids that make up animal proteins are ____,4 types,22 types,20 types,19 types,C
-2,Among the substances present in the blood, which one is not a metabolic end product?____,Urea,Uric acid,Pyruvic acid,Carbon dioxide,C
+1,"Generally speaking, the amino acids that make up animal proteins are ____",4 types,22 types,20 types,19 types,C
+2,"Among the substances present in the blood, which one is not a metabolic end product?____",Urea,Uric acid,Pyruvic acid,Carbon dioxide,C
 ```
 
 **JSONL Format**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_dev.jsonl # (Optional) File name composed of `{subset_name}_dev.jsonl`, used for few-shot evaluation
 └── example_val.jsonl # File name composed of `{subset_name}_val.jsonl`, used for actual evaluation data
 ```
@@ -50,15 +52,7 @@ Where:
 
 ### Configuration Task
 
-````{note}
-The default `prompt_template` supports four options, as shown below, where `{query}` is the placeholder for the prompt. If you need fewer or more options, you can customize the `prompt_template`.
-```text
-Please answer the question and select the correct answer from the options. The last line of your answer should be in the following format: "答案是：LETTER" (without quotes), where LETTER is one of A, B, C, or D.
-{query}
-```
-````
-
-Run the following code to start the evaluation:
+Choose CSV or JSONL. The default Chinese template derives the letters from 2 to 10 consecutive option columns. For a custom prompt, uncomment `prompt_template` below. Keep `{question}` and `{choices}`. The optional `{letters}` lists the available letters.
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -68,7 +62,7 @@ task_cfg = TaskConfig(
     datasets=['general_mcq'],  # Data format: for multiple-choice questions, use 'general_mcq'
     dataset_args={
         'general_mcq': {
-            # 'prompt_template': 'xxx',  # You can customize the prompt template if needed
+            # 'prompt_template': '{question}\n{choices}\nReply with ANSWER: followed by one of {letters}.',
             "local_path": "custom_eval/text/mcq",  # Path to your custom dataset
             "subset_list": [
                 "example"  # Name of the evaluation dataset (the subset_name above)
@@ -79,14 +73,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-Results:
-```text
-+---------------------+-------------+------------+---------+-----+-------+---------+
-| Model               | Dataset     | Metric     | Subset  | Num | Score | Cat.0   |
-+=====================+=============+============+=========+=====+=======+=========+
-| Qwen2-0.5B-Instruct | general_mcq | Accuracy ↑ | example | 12  | 58.3% | default |
-+---------------------+-------------+------------+---------+-----+-------+---------+
-```
+For the two rows above, check that `example` has `Num=2`. Selecting C twice gives 100% accuracy. One correct answer gives 50%. If the score differs from expectations, inspect the extracted letters under `reviews/` in the run directory.
 
 ### Multiple Correct Answers
 
@@ -95,7 +82,7 @@ When a question has more than one correct option, enable multiple-answer mode vi
 **Data format**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_multi_dev.jsonl  # (Optional) Few-shot samples, answer is also a list
 └── example_multi_val.jsonl  # Evaluation data
 ```
@@ -144,7 +131,7 @@ When `multiple_correct=True`, a `ValueError` is raised at data-loading time if t
 This framework accommodates two formats for question-and-answer tasks: those with reference answers and those without.
 
 1. **Reference Answer** Q&A: Suitable for questions with clear correct answers, with default evaluation metrics being `ROUGE` and `BLEU`. It can also be configured with an LLM judge for semantic correctness assessment.
-2. **Reference-free Answer** Q&A: Suitable for questions without definitive correct answers, such as open-ended questions. By default, no evaluation metrics are provided, but an LLM judge can be configured to score the generated answers.
+2. **Reference-free Answer** Q&A: Suitable for questions without definitive correct answers, such as open-ended questions. Configure a judge to rate the answer. Text overlap has no useful interpretation without a reference.
 
 Here's how to use it:
 
@@ -153,16 +140,16 @@ Here's how to use it:
 Prepare a JSONL file in the Q&A format, for example, a directory containing a file:
 
 ```text
-qa/
+custom_eval/text/qa/
 └── example.jsonl
 ```
 
-This JSONL file contains one sample per line and supports the following three structures (please choose one and keep it consistent within the same file):
+This JSONL file contains one sample per line and supports the following three structures:
 
 ```json
 {"system": "You are a geographer", "query": "What is the capital of China?", "response": "The capital of China is Beijing"}
 {"query": "What is the highest mountain in the world?", "response": "It is Mount Everest"}
-{"messages": [{"role": "system", "content": "You are a geographer"}, {"role": "user", "content": "What is the largest desert in the world?"}], "response": "It is the Sahara Desert"}
+{"messages": [{"role": "system", "content": "You are a geographer"}, {"role": "user", "content": "What is the largest hot desert in the world?"}], "response": "It is the Sahara Desert"}
 ```
 
 Field descriptions and required fields:
@@ -196,7 +183,7 @@ task_cfg = TaskConfig(
             "local_path": "custom_eval/text/qa",  # Custom dataset path
             "subset_list": [
                 # Evaluation dataset name, the * in *.jsonl above, multiple subsets can be configured
-                "example"       
+                "example"
             ]
         }
     },
@@ -205,40 +192,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>Click to view evaluation results</summary>
-
-```text
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric                         | Subset  | Num | Score | Cat.0   |
-+=======================+============+================================+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · Recall    | example | 12  | 69.4% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · Precision | example | 12  | 17.6% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · F1        | example | 12  | 22.8% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · Recall    | example | 12  | 46.7% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · Precision | example | 12  | 9.4%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · F1        | example | 12  | 12.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · Recall           | example | 12  | 65.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · Precision        | example | 12  | 16.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · F1               | example | 12  | 20.6% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 1              | example | 12  | 16.4% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 2              | example | 12  | 9.4%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 3              | example | 12  | 6.6%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 4              | example | 12  | 5.6%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-```
-</details>
+All three examples have references. BLEU and ROUGE measure text overlap, so paraphrases can score poorly. Start with ROUGE-L recall and inspect individual answers under `reviews/`. To judge semantic correctness, use the following example.
 
 **Method 2: Evaluation based on LLM**
 
@@ -284,7 +238,7 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_qa': {
-            'dataset_id': 'custom_eval/text/qa',
+            'local_path': 'custom_eval/text/qa',
             'subset_list': [
                 'example'
             ],
@@ -293,7 +247,7 @@ task_cfg = TaskConfig(
     judge={
         'strategy': 'llm',
         'models': {
-            'model_id': 'qwen2.5-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
             'api_key': os.getenv('DASHSCOPE_API_KEY'),
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
@@ -307,22 +261,15 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>Click to view evaluation results</summary>
-
-```text
-+-----------------------+------------+------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric     | Subset  | Num | Score | Cat.0   |
-+=======================+============+============+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | Accuracy ↑ | example | 12  | 58.3% | default |
-+-----------------------+------------+------------+---------+-----+-------+---------+
-```
-</details>
+Check the count and accuracy. If `Num` is below 3, inspect judge responses under `reviews/`.
 
 ### Reference-free Answer Q&A
 
-If the dataset lacks reference answers, an LLM judge can be used to evaluate the model's output answers. Without configuring an LLM, no scoring results will be available.
+Save the following record separately as `custom_eval/text/qa/open.jsonl`, omitting `response`. A `numeric` judge rates the answer from 0 to 1. A higher score means the judge considers the answer more helpful for the task.
 
-Below is an example using the preset `numeric` JSON contract to automatically assess model output scores from dimensions such as accuracy, relevance, and usefulness. Higher scores indicate better model output.
+```json
+{"query":"Explain friction to a primary school student using an everyday example."}
+```
 
 For a complete explanation of judge parameters, please refer to [documentation](../../get_started/parameters.md#judge-parameters).
 ```python
@@ -336,16 +283,16 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_qa': {
-            'dataset_id': 'custom_eval/text/qa',
+            'local_path': 'custom_eval/text/qa',
             'subset_list': [
-                'example'
+                'open'
             ],
         }
     },
     judge={
         'strategy': 'llm',
         'models': {
-            'model_id': 'qwen2.5-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
             'api_key': os.getenv('DASHSCOPE_API_KEY'),
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
@@ -359,17 +306,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>Click to view evaluation results</summary>
-
-```text
-+-----------------------+------------+------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric     | Subset  | Num | Score | Cat.0   |
-+=======================+============+============+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | Accuracy ↑ | example | 12  | 63.8% | default |
-+-----------------------+------------+------------+---------+-----+-------+---------+
-```
-
-</details>
+Review the judge’s reasoning under `reviews/`. This is a rating for one answer. It does not measure the fraction of questions answered correctly.
 
 ## Function Calling Format (FC)
 
@@ -383,7 +320,7 @@ The data is synthesized from official MoonshotAI [public samples](https://github
 
 Data is provided in JSONL format, with one sample per line, containing conversation context, tool definitions, and labels indicating whether tools should be triggered.
 
-Example structure (one JSON object per line):
+The expanded record below illustrates the structure. Method 2 provides three ready-to-use JSONL lines.
 ```json
 {
     "messages": [
@@ -443,16 +380,18 @@ Field descriptions:
 **Using model API services** is recommended for function calling evaluation, and ensure the model supports function calling. Local model inference does not currently support function calling.
 ```
 
-Method 1: Using preset dataset ([evalscope/GeneralFunctionCall-Test](https://modelscope.cn/datasets/evalscope/GeneralFunctionCall-Test/dataPeview))
+Method 1: Using preset dataset ([evalscope/GeneralFunctionCall-Test](https://modelscope.cn/datasets/evalscope/GeneralFunctionCall-Test))
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    limit=3,
     datasets=['general_fc'],  # Function calling format is fixed as 'general_fc'
     # To explicitly specify, add dataset_args={"general_fc": {"dataset_id": "evalscope/GeneralFunctionCall-Test"}}
 )
@@ -463,7 +402,7 @@ Method 2: Using custom local dataset
 
 Example directory structure:
 ```text
-fc/
+custom_eval/text/fc/
 └── example.jsonl  # One sample per line, structure as described above
 ```
 
@@ -481,9 +420,11 @@ import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    limit=3,
     datasets=['general_fc'],
     dataset_args={
         'general_fc': {
@@ -503,17 +444,4 @@ general_fc outputs the following metrics:
 - `schema_accuracy`: Among samples attempting tool calls, proportion of parameters passing validation
 - `tool_call_f1`: Binary classification F1 based on label `should_call_tool` and whether model calls tool
 
-Example output:
-```text
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| Model     | Dataset    | Metric                        | Subset  | Num | Score  | Cat.0   |
-+===========+============+===============================+=========+=====+========+=========+
-| qwen-plus | general_fc | count_finish_reason_tool_call | default | 10  | 3      | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | count_successful_tool_call    | default | 10  | 2      | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | schema_accuracy               | default | 10  | 0.6667 | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | tool_call_f1                  | default | 10  | 0.5    | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-```
+The local file contains three cases. The first and third require a tool call. If both calls have valid names and argument structures and the second case makes no call, `schema_accuracy` and `tool_call_f1` are both 1. Schema checks alone cannot establish that the values are correct or the tool ran.

@@ -2,6 +2,7 @@ import json
 import math
 import os
 from collections import defaultdict
+from copy import deepcopy
 from typing import Any, Dict, List, Union
 
 from evalscope.perf.arguments import Arguments
@@ -73,8 +74,7 @@ class OpenaiPlugin(DefaultApiPlugin):
             else:
                 query = json.loads(param.query_template)
 
-            # replace template messages with input messages.
-            query['messages'] = messages
+            query = self._render_query_template(query, messages, param.model)
         elif isinstance(messages, dict):
             # A complete request body (e.g. a line_by_line JSON object). Honor the
             # user-provided fields and only fill in generation params that are
@@ -85,6 +85,67 @@ class OpenaiPlugin(DefaultApiPlugin):
         else:
             query = {'messages': messages}
         return self.__compose_query_from_parameter(query, param)
+
+    def _render_query_template(
+        self, query: Dict, messages: Union[List[Dict], str, List[int], Dict], model: str
+    ) -> Dict:
+        """Fill `%m` and `%p` in a `--query-template` body with the model name and the dataset prompt."""
+        if model is not None:
+            self.replace_values(query, model, '%p')  # `%m` only, before any dataset text is inserted
+
+        history = [{'role': 'user', 'content': messages}] if isinstance(messages, str) else messages
+        if not isinstance(history, list):
+            history = []
+        prompts = [m.get('content') for m in history if isinstance(m, dict) and m.get('role') == 'user']
+
+        template_messages = query.pop('messages', None)
+        fills_field = '%p' in json.dumps(query)
+        if prompts:
+            content = prompts[-1]
+            if isinstance(content, list):
+                content = '\n'.join(part['text'] for part in content if part.get('type') == 'text')
+            self.replace_values(query, '%m', content)
+
+        slots = [i for i, message in enumerate(template_messages or []) if '%p' in json.dumps(message.get('content'))]
+        if slots and prompts:
+            # The last `%p` message wraps every user turn; the messages around it are sent once, so
+            # multi-turn and multi-message histories keep the same template on each request.
+            slot = slots[-1]
+            prefix = [self._fill_prompt(m, prompts[0]) for m in template_messages[:slot]]
+            turns = [
+                self._fill_prompt(template_messages[slot], m.get('content')) if m.get('role') == 'user' else m
+                for m in history
+            ]
+            query['messages'] = prefix + turns + template_messages[slot + 1 :]
+        elif template_messages is not None or not fills_field:
+            # No `%p` to fill in the messages: send the dataset messages as they are.
+            query['messages'] = messages
+        return query
+
+    def _fill_prompt(self, template_message: Dict, prompt: Union[str, List[Dict]]) -> Dict:
+        """Return a copy of `template_message` with `%p` replaced by a text or multimodal prompt."""
+        message = deepcopy(template_message)
+        if isinstance(prompt, str):
+            self.replace_values(message, '%m', prompt)
+            return message
+
+        content = message.get('content')
+        if '%p' not in json.dumps(content):
+            return message
+        parts = [{'type': 'text', 'text': content}] if isinstance(content, str) else content
+        filled = []
+        for part in parts:
+            if part.get('type') != 'text' or '%p' not in part['text']:
+                filled.append(part)
+                continue
+            # Splice the dataset's content parts (text, images, ...) where `%p` stands.
+            for index, text in enumerate(part['text'].split('%p')):
+                if index:
+                    filled.extend(prompt)
+                if text:
+                    filled.append({**part, 'text': text})
+        message['content'] = filled
+        return message
 
     def _messages_to_token_ids(self, messages: Union[List[Dict], str, List[int]], param: Arguments) -> List[int]:
         """Convert messages / plain text / existing token IDs to a flat token-ID list.
@@ -187,32 +248,106 @@ class OpenaiPlugin(DefaultApiPlugin):
             last_response_js = responses[-1]
             usage = last_response_js.get('usage') if isinstance(last_response_js, dict) else None
             if isinstance(usage, dict) and ('prompt_tokens' in usage or 'completion_tokens' in usage):
-                # Use .get() with safe defaults so a missing or null
-                # `completion_tokens` does not erase a valid `prompt_tokens`,
-                # and vice versa. Some OpenAI-compatible endpoints (e.g.
-                # Vertex AI's Gemini 2.5 reasoning mode) omit
-                # `completion_tokens` from the usage block when `max_tokens`
-                # is reached with only reasoning tokens emitted and no
-                # surface text. Bracket access used to raise KeyError, which
-                # the broad except caught and turned into (0, 0), silently
-                # discarding the valid `prompt_tokens`.
-                input_tokens = usage.get('prompt_tokens') or 0
-                output_tokens = usage.get('completion_tokens') or 0
-                return input_tokens, output_tokens
+                # Some OpenAI-compatible endpoints (e.g. Vertex AI's Gemini 2.5
+                # reasoning mode) omit `completion_tokens` (or set it to null)
+                # when `max_tokens` is reached with only reasoning tokens emitted.
+                # Derive any missing count from `total_tokens` or
+                # `completion_tokens_details.reasoning_tokens`, falling back to
+                # content counting when a tokenizer is configured.
+                input_tokens = usage.get('prompt_tokens')
+                output_tokens = usage.get('completion_tokens')
+                total_tokens = usage.get('total_tokens')
+
+                def _is_non_negative_int(value: Any) -> bool:
+                    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+                if output_tokens is None:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(input_tokens)
+                        and (total_tokens >= input_tokens)
+                    ):
+                        output_tokens = total_tokens - input_tokens
+                    elif not self._has_visible_text(responses):
+                        details = usage.get('completion_tokens_details')
+                        reasoning_tokens = details.get('reasoning_tokens') if isinstance(details, dict) else None
+                        if _is_non_negative_int(reasoning_tokens):
+                            output_tokens = reasoning_tokens
+
+                if input_tokens is None:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(output_tokens)
+                        and (total_tokens >= output_tokens)
+                    ):
+                        input_tokens = total_tokens - output_tokens
+
+                if input_tokens is None and self.tokenizer is not None and request is not None:
+                    try:
+                        input_tokens = self._count_input_tokens(request)
+                    except Exception as e:
+                        logger.warning(f'Failed to count input tokens from request for partial usage: {e}')
+
+                if output_tokens is None and self.tokenizer is not None:
+                    try:
+                        delta_contents = self._collect_delta_contents(responses)
+                        output_tokens = sum(
+                            self._count_output_tokens(''.join(choice_contents))
+                            for choice_contents in delta_contents.values()
+                        )
+                    except Exception as e:
+                        logger.warning(f'Failed to count output tokens from content for partial usage: {e}')
+
+                if input_tokens is None or output_tokens is None:
+                    missing = [
+                        name
+                        for name, value in (('prompt_tokens', input_tokens), ('completion_tokens', output_tokens))
+                        if value is None
+                    ]
+                    logger.warning(
+                        f'Partial usage block is missing {", ".join(missing)} and could not be derived '
+                        f'or counted; defaulting missing count(s) to 0 (TPOT/output throughput metrics '
+                        f'may be omitted or understated). Configure --tokenizer-path to count tokens from content.'
+                    )
+
+                return input_tokens or 0, output_tokens or 0
         except Exception as e:
             logger.error(f'Failed to parse usage from response: {e}. Response: {responses}')
             return 0, 0
 
         # no usage information in the response, parse the response to get the tokens
+        delta_contents = self._collect_delta_contents(responses)
+        input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
+        return input_tokens, output_tokens
+
+    @staticmethod
+    def _has_visible_text(responses: List[Dict]) -> bool:
+        """Return True if any response choice carries visible non-reasoning text."""
+        for response in responses:
+            if not isinstance(response, dict):
+                continue
+            choices = response.get('choices')
+            if not isinstance(choices, list):
+                continue
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    continue
+                if isinstance(choice.get('text'), str) and choice['text']:
+                    return True
+                for key in ('delta', 'message'):
+                    payload = choice.get(key)
+                    if isinstance(payload, dict) and isinstance(payload.get('content'), str) and payload['content']:
+                        return True
+        return False
+
+    def _collect_delta_contents(self, responses: List[Dict]) -> Dict[int, List[str]]:
         delta_contents = defaultdict(list)
         for response in responses:
             if 'object' in response:
                 self.__process_response_object(response, delta_contents)
             else:
                 self.__process_no_object(response, delta_contents)
-
-        input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
-        return input_tokens, output_tokens
+        return delta_contents
 
     def __process_response_object(self, response, delta_contents):
         if not response.get('choices'):

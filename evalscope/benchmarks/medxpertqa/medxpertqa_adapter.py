@@ -2,7 +2,8 @@
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
-from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import DatasetDict, Sample, download_dataset_file
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
@@ -61,10 +62,10 @@ challenging medical examination questions and reviewed by licensed physicians.
         eval_split='test',
         prompt_template=MultipleChoiceTemplate.SINGLE_ANSWER_COT,
         system_prompt='You are a helpful medical assistant.',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
-class MedXpertQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
+class MedXpertQAAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     """Data adapter for the Text and MM tracks of MedXpertQA."""
 
     def __init__(self, **kwargs: Any) -> None:
@@ -112,6 +113,7 @@ class MedXpertQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             target=record['label'].strip(),
             metadata={
                 'id': record['id'],
+                'question': question,
                 'medical_task': record['medical_task'],
                 'body_system': record['body_system'],
                 'question_type': record['question_type'],

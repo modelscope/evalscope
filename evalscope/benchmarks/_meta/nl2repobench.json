@@ -1,0 +1,1155 @@
+{
+  "meta": {
+    "pretty_name": "NL2RepoBench",
+    "dataset_id": "evalscope/NL2RepoBench-Index",
+    "paper_url": "https://proceedings.mlr.press/v306/ding26j.html",
+    "tags": [
+      "Agent",
+      "Coding"
+    ],
+    "metrics": [
+      "test_pass_rate",
+      "resolved"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "aiofiles",
+      "arguably",
+      "arxiv-mcp-server",
+      "asteval",
+      "autojump",
+      "autopep8",
+      "autorccar",
+      "binaryalert",
+      "bleach",
+      "boltons",
+      "boto",
+      "box",
+      "cachier",
+      "cerberus",
+      "cherry",
+      "cookiecutter",
+      "coverage_shield",
+      "databases",
+      "dbutils",
+      "decouple",
+      "deepdiff",
+      "deslib",
+      "dictdatabase",
+      "docopt-ng",
+      "emoji",
+      "fastapi-users",
+      "flask-restful",
+      "flasky",
+      "freezegun",
+      "frontmatter",
+      "ftfy",
+      "funcy",
+      "fuzzywuzzy",
+      "gitingest",
+      "google-images-download",
+      "graphneuralnetwork",
+      "humanize",
+      "icecream",
+      "ipytest",
+      "jinja",
+      "jsonlines",
+      "justext",
+      "markdownify",
+      "markupsafe",
+      "math-verify",
+      "mechanicalsoup",
+      "mootdx",
+      "more-itertools",
+      "paillier",
+      "pandarallel",
+      "parse",
+      "pathlib2",
+      "pdfplumber-stable",
+      "plac",
+      "pss",
+      "pyautogui",
+      "pyjwt",
+      "pylama",
+      "pyperclip",
+      "pypinyin",
+      "pyquery",
+      "pysondb-v2",
+      "pytest-cov",
+      "pytestify",
+      "python-dotenv",
+      "python-fsutil",
+      "python-jose",
+      "python-pathspec",
+      "python-patterns",
+      "python-pytest-cases",
+      "python-slugify",
+      "pythonprojecttemplate",
+      "pytorch-grad-cam",
+      "pytz",
+      "records",
+      "requests-html",
+      "retrying",
+      "rich-click",
+      "schedule-master",
+      "schema",
+      "six",
+      "sklearn",
+      "sortedcontainers",
+      "sqlparse",
+      "stable-baselines3",
+      "stamina",
+      "structlog",
+      "synthetic",
+      "tablib",
+      "tenacity",
+      "tinydb",
+      "tqdm",
+      "trimming",
+      "tsfresh",
+      "typing_extensions",
+      "uiautomator",
+      "unidecode",
+      "unittest-parametrize",
+      "verifiers",
+      "voluptuous",
+      "wifiphisher",
+      "wsgidav",
+      "xlrd",
+      "ydata-profiling"
+    ],
+    "description": "\n## Overview\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) evaluates whether coding agents can\nbuild a Python repository from a natural-language specification and an empty project directory.\n\n## Task Description\n\n- **Task Type**: Repository generation with a native Bash agent\n- **Input**: An upstream project specification in `start.md`\n- **Output**: The completed Python source tree\n- **Domain**: Python libraries\n\n## Key Features\n\n- The ModelScope index contains all 104 upstream tasks. Each repository is a named subset with its own prediction\n  cache and uses the same adapter with its pinned test configuration.\n- The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.\n\n## Evaluation Notes\n\n- `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.\n  `resolved` requires all expected tests to pass. The grader stages the submitted workspace, preserves the\n  image's packaging configuration and hidden tests, and runs the task's official setup and pytest commands.\n  Model-generated test files and pytest configuration are excluded from grading.\n- Collection errors are reported separately from individual test failures. Empty submissions and submissions\n  that reach the pytest time limit score zero. Missing upstream test assets and failures to start the grader\n  or retrieve its report leave the score unavailable.\n- Grading containers run offline. The grader supplements selected pinned images with checksum-verified\n  assets before starting the offline container. These include dependency wheels, upstream test fixtures,\n  desktop packages, and TorchVision weights. Setup failures are reported separately from test outcomes.\n- The grading image protects hidden test sources and leaves required test resources writable. The grader\n  counts outcomes from the unprivileged pytest runner and checks them against its exit status. It requires\n  the target project to be imported from the submitted workspace.\n- Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template\n  with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same\n  Docker image ID. The `pytorch-grad-cam` reference completed on an E2B template with 4 vCPUs,\n  8 GiB of memory, and 25,600 MiB of free disk. The inference environment uses the provider's `base`\n  template by default and runs offline.\n- The grader restores the `pytz` test layout and builds the missing timezone fixture from the matching\n  publisher release. The `pyautogui` keyboard tests run in a focused terminal inside the virtual display.\n- Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building\n  the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in\n  `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.\n\n## Usage\n\nSet `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.\nUse `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.\nSelect a few subsets for a smoke test, or omit the selection to evaluate all 104 repositories.\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"subset_list\":[\"aiofiles\"],\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### Using Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'subset_list': ['aiofiles'], 'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "agent_template": {
+        "type": "str",
+        "value": "base",
+        "description": "Clean E2B Python agent template."
+      },
+      "grader_template": {
+        "type": "str",
+        "value": null,
+        "description": "E2B template with a running Docker daemon."
+      },
+      "grader_timeout": {
+        "type": "int",
+        "value": 600,
+        "description": "Time limit in seconds for the hidden pytest run and for pulling the image."
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "test_pass_rate",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 300
+    }
+  },
+  "statistics": {
+    "total_samples": 104,
+    "subset_stats": [
+      {
+        "name": "aiofiles",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "arguably",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "arxiv-mcp-server",
+        "sample_count": 1,
+        "prompt_length_mean": 280,
+        "prompt_length_min": 280,
+        "prompt_length_max": 280,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "asteval",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "autojump",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "autopep8",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "autorccar",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "binaryalert",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "bleach",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "boltons",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "boto",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "box",
+        "sample_count": 1,
+        "prompt_length_mean": 267,
+        "prompt_length_min": 267,
+        "prompt_length_max": 267,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "cachier",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "cerberus",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "cherry",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "cookiecutter",
+        "sample_count": 1,
+        "prompt_length_mean": 276,
+        "prompt_length_min": 276,
+        "prompt_length_max": 276,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "coverage_shield",
+        "sample_count": 1,
+        "prompt_length_mean": 279,
+        "prompt_length_min": 279,
+        "prompt_length_max": 279,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "databases",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "dbutils",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "decouple",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "deepdiff",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "deslib",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "dictdatabase",
+        "sample_count": 1,
+        "prompt_length_mean": 276,
+        "prompt_length_min": 276,
+        "prompt_length_max": 276,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "docopt-ng",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "emoji",
+        "sample_count": 1,
+        "prompt_length_mean": 269,
+        "prompt_length_min": 269,
+        "prompt_length_max": 269,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "fastapi-users",
+        "sample_count": 1,
+        "prompt_length_mean": 277,
+        "prompt_length_min": 277,
+        "prompt_length_max": 277,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "flask-restful",
+        "sample_count": 1,
+        "prompt_length_mean": 277,
+        "prompt_length_min": 277,
+        "prompt_length_max": 277,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "flasky",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "freezegun",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "frontmatter",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "ftfy",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "funcy",
+        "sample_count": 1,
+        "prompt_length_mean": 269,
+        "prompt_length_min": 269,
+        "prompt_length_max": 269,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "fuzzywuzzy",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "gitingest",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "google-images-download",
+        "sample_count": 1,
+        "prompt_length_mean": 286,
+        "prompt_length_min": 286,
+        "prompt_length_max": 286,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "graphneuralnetwork",
+        "sample_count": 1,
+        "prompt_length_mean": 282,
+        "prompt_length_min": 282,
+        "prompt_length_max": 282,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "humanize",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "icecream",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "ipytest",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "jinja",
+        "sample_count": 1,
+        "prompt_length_mean": 269,
+        "prompt_length_min": 269,
+        "prompt_length_max": 269,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "jsonlines",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "justext",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "markdownify",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "markupsafe",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "math-verify",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "mechanicalsoup",
+        "sample_count": 1,
+        "prompt_length_mean": 278,
+        "prompt_length_min": 278,
+        "prompt_length_max": 278,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "mootdx",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "more-itertools",
+        "sample_count": 1,
+        "prompt_length_mean": 278,
+        "prompt_length_min": 278,
+        "prompt_length_max": 278,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "paillier",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pandarallel",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "parse",
+        "sample_count": 1,
+        "prompt_length_mean": 269,
+        "prompt_length_min": 269,
+        "prompt_length_max": 269,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pathlib2",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pdfplumber-stable",
+        "sample_count": 1,
+        "prompt_length_mean": 281,
+        "prompt_length_min": 281,
+        "prompt_length_max": 281,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "plac",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pss",
+        "sample_count": 1,
+        "prompt_length_mean": 267,
+        "prompt_length_min": 267,
+        "prompt_length_max": 267,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pyautogui",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pyjwt",
+        "sample_count": 1,
+        "prompt_length_mean": 269,
+        "prompt_length_min": 269,
+        "prompt_length_max": 269,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pylama",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pyperclip",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pypinyin",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pyquery",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pysondb-v2",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pytest-cov",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pytestify",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-dotenv",
+        "sample_count": 1,
+        "prompt_length_mean": 277,
+        "prompt_length_min": 277,
+        "prompt_length_max": 277,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-fsutil",
+        "sample_count": 1,
+        "prompt_length_mean": 277,
+        "prompt_length_min": 277,
+        "prompt_length_max": 277,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-jose",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-pathspec",
+        "sample_count": 1,
+        "prompt_length_mean": 279,
+        "prompt_length_min": 279,
+        "prompt_length_max": 279,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-patterns",
+        "sample_count": 1,
+        "prompt_length_mean": 279,
+        "prompt_length_min": 279,
+        "prompt_length_max": 279,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-pytest-cases",
+        "sample_count": 1,
+        "prompt_length_mean": 283,
+        "prompt_length_min": 283,
+        "prompt_length_max": 283,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "python-slugify",
+        "sample_count": 1,
+        "prompt_length_mean": 278,
+        "prompt_length_min": 278,
+        "prompt_length_max": 278,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pythonprojecttemplate",
+        "sample_count": 1,
+        "prompt_length_mean": 285,
+        "prompt_length_min": 285,
+        "prompt_length_max": 285,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pytorch-grad-cam",
+        "sample_count": 1,
+        "prompt_length_mean": 280,
+        "prompt_length_min": 280,
+        "prompt_length_max": 280,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "pytz",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "records",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "requests-html",
+        "sample_count": 1,
+        "prompt_length_mean": 277,
+        "prompt_length_min": 277,
+        "prompt_length_max": 277,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "retrying",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "rich-click",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "schedule-master",
+        "sample_count": 1,
+        "prompt_length_mean": 279,
+        "prompt_length_min": 279,
+        "prompt_length_max": 279,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "schema",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "six",
+        "sample_count": 1,
+        "prompt_length_mean": 267,
+        "prompt_length_min": 267,
+        "prompt_length_max": 267,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "sklearn",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "sortedcontainers",
+        "sample_count": 1,
+        "prompt_length_mean": 280,
+        "prompt_length_min": 280,
+        "prompt_length_max": 280,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "sqlparse",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "stable-baselines3",
+        "sample_count": 1,
+        "prompt_length_mean": 281,
+        "prompt_length_min": 281,
+        "prompt_length_max": 281,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "stamina",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "structlog",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "synthetic",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "tablib",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "tenacity",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "tinydb",
+        "sample_count": 1,
+        "prompt_length_mean": 270,
+        "prompt_length_min": 270,
+        "prompt_length_max": 270,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "tqdm",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "trimming",
+        "sample_count": 1,
+        "prompt_length_mean": 272,
+        "prompt_length_min": 272,
+        "prompt_length_max": 272,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "tsfresh",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "typing_extensions",
+        "sample_count": 1,
+        "prompt_length_mean": 281,
+        "prompt_length_min": 281,
+        "prompt_length_max": 281,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "uiautomator",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "unidecode",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "unittest-parametrize",
+        "sample_count": 1,
+        "prompt_length_mean": 284,
+        "prompt_length_min": 284,
+        "prompt_length_max": 284,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "verifiers",
+        "sample_count": 1,
+        "prompt_length_mean": 273,
+        "prompt_length_min": 273,
+        "prompt_length_max": 273,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "voluptuous",
+        "sample_count": 1,
+        "prompt_length_mean": 274,
+        "prompt_length_min": 274,
+        "prompt_length_max": 274,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "wifiphisher",
+        "sample_count": 1,
+        "prompt_length_mean": 275,
+        "prompt_length_min": 275,
+        "prompt_length_max": 275,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "wsgidav",
+        "sample_count": 1,
+        "prompt_length_mean": 271,
+        "prompt_length_min": 271,
+        "prompt_length_max": 271,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "xlrd",
+        "sample_count": 1,
+        "prompt_length_mean": 268,
+        "prompt_length_min": 268,
+        "prompt_length_max": 268,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      },
+      {
+        "name": "ydata-profiling",
+        "sample_count": 1,
+        "prompt_length_mean": 279,
+        "prompt_length_min": 279,
+        "prompt_length_max": 279,
+        "prompt_length_std": null,
+        "target_length_mean": null
+      }
+    ],
+    "prompt_length": {
+      "mean": 273.56,
+      "min": 267,
+      "max": 286,
+      "std": 4.18
+    },
+    "target_length_mean": null,
+    "computed_at": "2026-12-07T17:51:07.006709"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "5320ac0f",
+          "content": "Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready."
+        }
+      ],
+      "target": "",
+      "id": 0,
+      "group_id": 0,
+      "tools": [
+        {
+          "name": "bash",
+          "description": "Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.",
+          "parameters": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute."
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Maximum execution time in seconds (default: 60).",
+                "default": 60
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        }
+      ],
+      "subset_key": "aiofiles",
+      "metadata": {
+        "instance_id": "aiofiles"
+      }
+    },
+    "subset": "aiofiles",
+    "truncated": false
+  },
+  "readme": {
+    "en": "# NL2RepoBench\n\n\n## Overview\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) evaluates whether coding agents can\nbuild a Python repository from a natural-language specification and an empty project directory.\n\n## Task Description\n\n- **Task Type**: Repository generation with a native Bash agent\n- **Input**: An upstream project specification in `start.md`\n- **Output**: The completed Python source tree\n- **Domain**: Python libraries\n\n## Key Features\n\n- The ModelScope index contains all 104 upstream tasks. Each repository is a named subset with its own prediction\n  cache and uses the same adapter with its pinned test configuration.\n- The agent reads the specification from the pinned upstream Git revision. Hidden tests run in a separate sandbox.\n\n## Evaluation Notes\n\n- `test_pass_rate` divides the number of passed hidden tests by the expected test count for the repository.\n  `resolved` requires all expected tests to pass. The grader stages the submitted workspace, preserves the\n  image's packaging configuration and hidden tests, and runs the task's official setup and pytest commands.\n  Model-generated test files and pytest configuration are excluded from grading.\n- Collection errors are reported separately from individual test failures. Empty submissions and submissions\n  that reach the pytest time limit score zero. Missing upstream test assets and failures to start the grader\n  or retrieve its report leave the score unavailable.\n- Grading containers run offline. The grader supplements selected pinned images with checksum-verified\n  assets before starting the offline container. These include dependency wheels, upstream test fixtures,\n  desktop packages, and TorchVision weights. Setup failures are reported separately from test outcomes.\n- The grading image protects hidden test sources and leaves required test resources writable. The grader\n  counts outcomes from the unprivileged pytest runner and checks them against its exit status. It requires\n  the target project to be imported from the submitted workspace.\n- Install `evalscope[sandbox]`, enable the E2B sandbox engine, and set `extra_params.grader_template` to a template\n  with a running x86-64 Docker daemon. It can pull the pinned image from GHCR or use a preloaded copy with the same\n  Docker image ID. The `pytorch-grad-cam` reference completed on an E2B template with 4 vCPUs,\n  8 GiB of memory, and 25,600 MiB of free disk. The inference environment uses the provider's `base`\n  template by default and runs offline.\n- The grader restores the `pytz` test layout and builds the missing timezone fixture from the matching\n  publisher release. The `pyautogui` keyboard tests run in a focused terminal inside the virtual display.\n- Set shared `sandbox_timeout` and `env_vars` in `sandbox.default_config`. Set CPU, memory and disk when building\n  the E2B templates. The coding environment accepts `interpreter` and `expected_duration` in\n  `agent_config.environment_extra`; use `agent_config.command_timeout` for the Bash tool's default timeout.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `nl2repobench` |\n| **Dataset ID** | [evalscope/NL2RepoBench-Index](https://modelscope.cn/datasets/evalscope/NL2RepoBench-Index/summary) |\n| **Paper** | [Paper](https://proceedings.mlr.press/v306/ding26j.html) |\n| **Tags** | `Agent`, `Coding` |\n| **Metrics** | `test_pass_rate`, `resolved` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 104 |\n| Prompt Length (Mean) | 273.56 chars |\n| Prompt Length (Min/Max) | 267 / 286 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `aiofiles` | 1 | 272 | 272 | 272 |\n| `arguably` | 1 | 272 | 272 | 272 |\n| `arxiv-mcp-server` | 1 | 280 | 280 | 280 |\n| `asteval` | 1 | 271 | 271 | 271 |\n| `autojump` | 1 | 272 | 272 | 272 |\n| `autopep8` | 1 | 272 | 272 | 272 |\n| `autorccar` | 1 | 273 | 273 | 273 |\n| `binaryalert` | 1 | 275 | 275 | 275 |\n| `bleach` | 1 | 270 | 270 | 270 |\n| `boltons` | 1 | 271 | 271 | 271 |\n| `boto` | 1 | 268 | 268 | 268 |\n| `box` | 1 | 267 | 267 | 267 |\n| `cachier` | 1 | 271 | 271 | 271 |\n| `cerberus` | 1 | 272 | 272 | 272 |\n| `cherry` | 1 | 270 | 270 | 270 |\n| `cookiecutter` | 1 | 276 | 276 | 276 |\n| `coverage_shield` | 1 | 279 | 279 | 279 |\n| `databases` | 1 | 273 | 273 | 273 |\n| `dbutils` | 1 | 271 | 271 | 271 |\n| `decouple` | 1 | 272 | 272 | 272 |\n| `deepdiff` | 1 | 272 | 272 | 272 |\n| `deslib` | 1 | 270 | 270 | 270 |\n| `dictdatabase` | 1 | 276 | 276 | 276 |\n| `docopt-ng` | 1 | 273 | 273 | 273 |\n| `emoji` | 1 | 269 | 269 | 269 |\n| `fastapi-users` | 1 | 277 | 277 | 277 |\n| `flask-restful` | 1 | 277 | 277 | 277 |\n| `flasky` | 1 | 270 | 270 | 270 |\n| `freezegun` | 1 | 273 | 273 | 273 |\n| `frontmatter` | 1 | 275 | 275 | 275 |\n| `ftfy` | 1 | 268 | 268 | 268 |\n| `funcy` | 1 | 269 | 269 | 269 |\n| `fuzzywuzzy` | 1 | 274 | 274 | 274 |\n| `gitingest` | 1 | 273 | 273 | 273 |\n| `google-images-download` | 1 | 286 | 286 | 286 |\n| `graphneuralnetwork` | 1 | 282 | 282 | 282 |\n| `humanize` | 1 | 272 | 272 | 272 |\n| `icecream` | 1 | 272 | 272 | 272 |\n| `ipytest` | 1 | 271 | 271 | 271 |\n| `jinja` | 1 | 269 | 269 | 269 |\n| `jsonlines` | 1 | 273 | 273 | 273 |\n| `justext` | 1 | 271 | 271 | 271 |\n| `markdownify` | 1 | 275 | 275 | 275 |\n| `markupsafe` | 1 | 274 | 274 | 274 |\n| `math-verify` | 1 | 275 | 275 | 275 |\n| `mechanicalsoup` | 1 | 278 | 278 | 278 |\n| `mootdx` | 1 | 270 | 270 | 270 |\n| `more-itertools` | 1 | 278 | 278 | 278 |\n| `paillier` | 1 | 272 | 272 | 272 |\n| `pandarallel` | 1 | 275 | 275 | 275 |\n| `parse` | 1 | 269 | 269 | 269 |\n| `pathlib2` | 1 | 272 | 272 | 272 |\n| `pdfplumber-stable` | 1 | 281 | 281 | 281 |\n| `plac` | 1 | 268 | 268 | 268 |\n| `pss` | 1 | 267 | 267 | 267 |\n| `pyautogui` | 1 | 273 | 273 | 273 |\n| `pyjwt` | 1 | 269 | 269 | 269 |\n| `pylama` | 1 | 270 | 270 | 270 |\n| `pyperclip` | 1 | 273 | 273 | 273 |\n| `pypinyin` | 1 | 272 | 272 | 272 |\n| `pyquery` | 1 | 271 | 271 | 271 |\n| `pysondb-v2` | 1 | 274 | 274 | 274 |\n| `pytest-cov` | 1 | 274 | 274 | 274 |\n| `pytestify` | 1 | 273 | 273 | 273 |\n| `python-dotenv` | 1 | 277 | 277 | 277 |\n| `python-fsutil` | 1 | 277 | 277 | 277 |\n| `python-jose` | 1 | 275 | 275 | 275 |\n| `python-pathspec` | 1 | 279 | 279 | 279 |\n| `python-patterns` | 1 | 279 | 279 | 279 |\n| `python-pytest-cases` | 1 | 283 | 283 | 283 |\n| `python-slugify` | 1 | 278 | 278 | 278 |\n| `pythonprojecttemplate` | 1 | 285 | 285 | 285 |\n| `pytorch-grad-cam` | 1 | 280 | 280 | 280 |\n| `pytz` | 1 | 268 | 268 | 268 |\n| `records` | 1 | 271 | 271 | 271 |\n| `requests-html` | 1 | 277 | 277 | 277 |\n| `retrying` | 1 | 272 | 272 | 272 |\n| `rich-click` | 1 | 274 | 274 | 274 |\n| `schedule-master` | 1 | 279 | 279 | 279 |\n| `schema` | 1 | 270 | 270 | 270 |\n| `six` | 1 | 267 | 267 | 267 |\n| `sklearn` | 1 | 271 | 271 | 271 |\n| `sortedcontainers` | 1 | 280 | 280 | 280 |\n| `sqlparse` | 1 | 272 | 272 | 272 |\n| `stable-baselines3` | 1 | 281 | 281 | 281 |\n| `stamina` | 1 | 271 | 271 | 271 |\n| `structlog` | 1 | 273 | 273 | 273 |\n| `synthetic` | 1 | 273 | 273 | 273 |\n| `tablib` | 1 | 270 | 270 | 270 |\n| `tenacity` | 1 | 272 | 272 | 272 |\n| `tinydb` | 1 | 270 | 270 | 270 |\n| `tqdm` | 1 | 268 | 268 | 268 |\n| `trimming` | 1 | 272 | 272 | 272 |\n| `tsfresh` | 1 | 271 | 271 | 271 |\n| `typing_extensions` | 1 | 281 | 281 | 281 |\n| `uiautomator` | 1 | 275 | 275 | 275 |\n| `unidecode` | 1 | 273 | 273 | 273 |\n| `unittest-parametrize` | 1 | 284 | 284 | 284 |\n| `verifiers` | 1 | 273 | 273 | 273 |\n| `voluptuous` | 1 | 274 | 274 | 274 |\n| `wifiphisher` | 1 | 275 | 275 | 275 |\n| `wsgidav` | 1 | 271 | 271 | 271 |\n| `xlrd` | 1 | 268 | 268 | 268 |\n| `ydata-profiling` | 1 | 279 | 279 | 279 |\n\n## Sample Example\n\n**Subset**: `aiofiles`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"5320ac0f\",\n      \"content\": \"Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready.\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"subset_key\": \"aiofiles\",\n  \"metadata\": {\n    \"instance_id\": \"aiofiles\"\n  }\n}\n```\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `agent_template` | `str` | `base` | Clean E2B Python agent template. |\n| `grader_template` | `str` | `None` | E2B template with a running Docker daemon. |\n| `grader_timeout` | `int` | `600` | Time limit in seconds for the hidden pytest run and for pulling the image. |\n\n## Usage\n\nSet `E2B_API_KEY` and `DASHSCOPE_API_KEY` in the environment to run these examples on official E2B.\nUse `dataset_args.nl2repobench.subset_list` to select repositories by name. The limit applies per subset.\nSelect a few subsets for a smoke test, or omit the selection to evaluate all 104 repositories.\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"subset_list\":[\"aiofiles\"],\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### Using Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'subset_list': ['aiofiles'], 'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```\n\n\n",
+    "zh": "# NL2RepoBench\n\n## 概述\n\n[NL2RepoBench](https://github.com/multimodal-art-projection/NL2RepoBench) 评估编码代理是否能够根据自然语言规范和一个空的项目目录构建一个 Python 仓库。\n\n## 任务描述\n\n- **任务类型**：使用原生 Bash 代理进行仓库生成\n- **输入**：位于 `start.md` 中的上游项目规范\n- **输出**：完成的 Python 源代码树\n- **领域**：Python 库\n\n## 主要特点\n\n- ModelScope 索引包含全部 104 个上游任务。每个仓库都是一个命名的子集，拥有独立的预测缓存，并使用带有固定测试配置的相同适配器。\n- 智能体从固定的上游 Git 修订版本中读取规范。隐藏测试在单独的沙箱中运行。\n\n## 评估说明\n\n- `test_pass_rate` 通过将通过的隐藏测试数量除以该仓库的预期测试总数来计算得分。\n  `resolved` 要求所有预期测试必须全部通过。评分器会暂存提交的工作区，保留镜像的打包配置和隐藏测试，并运行任务的官方 setup 和 pytest 命令。\n  模型生成的测试文件和 pytest 配置不参与评分。\n- 收集错误（Collection errors）与单个测试失败分开报告。空提交以及达到 pytest 时间限制的提交得分为零。如果缺少上游测试资源或无法启动评分器/获取其报告，则分数不可用。\n- 评分容器在离线模式下运行。评分器会在启动离线容器之前，使用经过校验和验证的资源补充选定的固定镜像。这些资源包括依赖 wheel 包、上游测试夹具（fixtures）、桌面软件包以及 TorchVision 权重。安装失败与测试结果分开报告。\n- 评分镜像保护隐藏测试源代码，同时保持必需的测试资源可写。评分器统计非特权 pytest 运行器的结果，并将其与退出状态进行核对。它要求目标项目必须从提交的工作区中导入。\n- 安装 `evalscope[sandbox]`，启用 E2B 沙箱引擎，并将 `extra_params.grader_template` 设置为具有运行中的 x86-64 Docker 守护进程的模板。它可以拉取来自 GHCR 的固定镜像，或使用具有相同 Docker 镜像 ID 的预加载副本。`pytorch-grad-cam` 引用在具有 4 vCPUs、8 GiB 内存和 25,600 MiB 可用磁盘空间的 E2B 模板上完成。推理环境默认使用提供商的 `base` 模板并在离线模式下运行。\n- 评分器恢复 `pytz` 测试布局，并从匹配的发布者版本构建缺失的时区夹具。`pyautogui` 键盘测试在虚拟显示器内的聚焦终端中运行。\n- 在 `sandbox.default_config` 中设置共享的 `sandbox_timeout` 和 `env_vars`。在构建 E2B 模板时设置 CPU、内存和磁盘。编码环境接受在 `agent_config.environment_extra` 中设置 `interpreter` 和 `expected_duration`；使用 `agent_config.command_timeout` 作为 Bash 工具的默认超时时间。\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `nl2repobench` |\n| **数据集ID** | [evalscope/NL2RepoBench-Index](https://modelscope.cn/datasets/evalscope/NL2RepoBench-Index/summary) |\n| **论文** | [Paper](https://proceedings.mlr.press/v306/ding26j.html) |\n| **标签** | `Agent`, `Coding` |\n| **指标** | `test_pass_rate`, `resolved` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 104 |\n| 提示词长度（平均值） | 273.56 字符 |\n| 提示词长度（最小/最大） | 267 / 286 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `aiofiles` | 1 | 272 | 272 | 272 |\n| `arguably` | 1 | 272 | 272 | 272 |\n| `arxiv-mcp-server` | 1 | 280 | 280 | 280 |\n| `asteval` | 1 | 271 | 271 | 271 |\n| `autojump` | 1 | 272 | 272 | 272 |\n| `autopep8` | 1 | 272 | 272 | 272 |\n| `autorccar` | 1 | 273 | 273 | 273 |\n| `binaryalert` | 1 | 275 | 275 | 275 |\n| `bleach` | 1 | 270 | 270 | 270 |\n| `boltons` | 1 | 271 | 271 | 271 |\n| `boto` | 1 | 268 | 268 | 268 |\n| `box` | 1 | 267 | 267 | 267 |\n| `cachier` | 1 | 271 | 271 | 271 |\n| `cerberus` | 1 | 272 | 272 | 272 |\n| `cherry` | 1 | 270 | 270 | 270 |\n| `cookiecutter` | 1 | 276 | 276 | 276 |\n| `coverage_shield` | 1 | 279 | 279 | 279 |\n| `databases` | 1 | 273 | 273 | 273 |\n| `dbutils` | 1 | 271 | 271 | 271 |\n| `decouple` | 1 | 272 | 272 | 272 |\n| `deepdiff` | 1 | 272 | 272 | 272 |\n| `deslib` | 1 | 270 | 270 | 270 |\n| `dictdatabase` | 1 | 276 | 276 | 276 |\n| `docopt-ng` | 1 | 273 | 273 | 273 |\n| `emoji` | 1 | 269 | 269 | 269 |\n| `fastapi-users` | 1 | 277 | 277 | 277 |\n| `flask-restful` | 1 | 277 | 277 | 277 |\n| `flasky` | 1 | 270 | 270 | 270 |\n| `freezegun` | 1 | 273 | 273 | 273 |\n| `frontmatter` | 1 | 275 | 275 | 275 |\n| `ftfy` | 1 | 268 | 268 | 268 |\n| `funcy` | 1 | 269 | 269 | 269 |\n| `fuzzywuzzy` | 1 | 274 | 274 | 274 |\n| `gitingest` | 1 | 273 | 273 | 273 |\n| `google-images-download` | 1 | 286 | 286 | 286 |\n| `graphneuralnetwork` | 1 | 282 | 282 | 282 |\n| `humanize` | 1 | 272 | 272 | 272 |\n| `icecream` | 1 | 272 | 272 | 272 |\n| `ipytest` | 1 | 271 | 271 | 271 |\n| `jinja` | 1 | 269 | 269 | 269 |\n| `jsonlines` | 1 | 273 | 273 | 273 |\n| `justext` | 1 | 271 | 271 | 271 |\n| `markdownify` | 1 | 275 | 275 | 275 |\n| `markupsafe` | 1 | 274 | 274 | 274 |\n| `math-verify` | 1 | 275 | 275 | 275 |\n| `mechanicalsoup` | 1 | 278 | 278 | 278 |\n| `mootdx` | 1 | 270 | 270 | 270 |\n| `more-itertools` | 1 | 278 | 278 | 278 |\n| `paillier` | 1 | 272 | 272 | 272 |\n| `pandarallel` | 1 | 275 | 275 | 275 |\n| `parse` | 1 | 269 | 269 | 269 |\n| `pathlib2` | 1 | 272 | 272 | 272 |\n| `pdfplumber-stable` | 1 | 281 | 281 | 281 |\n| `plac` | 1 | 268 | 268 | 268 |\n| `pss` | 1 | 267 | 267 | 267 |\n| `pyautogui` | 1 | 273 | 273 | 273 |\n| `pyjwt` | 1 | 269 | 269 | 269 |\n| `pylama` | 1 | 270 | 270 | 270 |\n| `pyperclip` | 1 | 273 | 273 | 273 |\n| `pypinyin` | 1 | 272 | 272 | 272 |\n| `pyquery` | 1 | 271 | 271 | 271 |\n| `pysondb-v2` | 1 | 274 | 274 | 274 |\n| `pytest-cov` | 1 | 274 | 274 | 274 |\n| `pytestify` | 1 | 273 | 273 | 273 |\n| `python-dotenv` | 1 | 277 | 277 | 277 |\n| `python-fsutil` | 1 | 277 | 277 | 277 |\n| `python-jose` | 1 | 275 | 275 | 275 |\n| `python-pathspec` | 1 | 279 | 279 | 279 |\n| `python-patterns` | 1 | 279 | 279 | 279 |\n| `python-pytest-cases` | 1 | 283 | 283 | 283 |\n| `python-slugify` | 1 | 278 | 278 | 278 |\n| `pythonprojecttemplate` | 1 | 285 | 285 | 285 |\n| `pytorch-grad-cam` | 1 | 280 | 280 | 280 |\n| `pytz` | 1 | 268 | 268 | 268 |\n| `records` | 1 | 271 | 271 | 271 |\n| `requests-html` | 1 | 277 | 277 | 277 |\n| `retrying` | 1 | 272 | 272 | 272 |\n| `rich-click` | 1 | 274 | 274 | 274 |\n| `schedule-master` | 1 | 279 | 279 | 279 |\n| `schema` | 1 | 270 | 270 | 270 |\n| `six` | 1 | 267 | 267 | 267 |\n| `sklearn` | 1 | 271 | 271 | 271 |\n| `sortedcontainers` | 1 | 280 | 280 | 280 |\n| `sqlparse` | 1 | 272 | 272 | 272 |\n| `stable-baselines3` | 1 | 281 | 281 | 281 |\n| `stamina` | 1 | 271 | 271 | 271 |\n| `structlog` | 1 | 273 | 273 | 273 |\n| `synthetic` | 1 | 273 | 273 | 273 |\n| `tablib` | 1 | 270 | 270 | 270 |\n| `tenacity` | 1 | 272 | 272 | 272 |\n| `tinydb` | 1 | 270 | 270 | 270 |\n| `tqdm` | 1 | 268 | 268 | 268 |\n| `trimming` | 1 | 272 | 272 | 272 |\n| `tsfresh` | 1 | 271 | 271 | 271 |\n| `typing_extensions` | 1 | 281 | 281 | 281 |\n| `uiautomator` | 1 | 275 | 275 | 275 |\n| `unidecode` | 1 | 273 | 273 | 273 |\n| `unittest-parametrize` | 1 | 284 | 284 | 284 |\n| `verifiers` | 1 | 273 | 273 | 273 |\n| `voluptuous` | 1 | 274 | 274 | 274 |\n| `wifiphisher` | 1 | 275 | 275 | 275 |\n| `wsgidav` | 1 | 271 | 271 | 271 |\n| `xlrd` | 1 | 268 | 268 | 268 |\n| `ydata-profiling` | 1 | 279 | 279 | 279 |\n\n## 样例示例\n\n**子集**: `aiofiles`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"5320ac0f\",\n      \"content\": \"Implement the complete Python project described in start.md in the current working directory. Read start.md with Bash and follow the repository layout described there for aiofiles. The coding sandbox is offline. End with a final response once your implementation is ready.\"\n    }\n  ],\n  \"target\": \"\",\n  \"id\": 0,\n  \"group_id\": 0,\n  \"tools\": [\n    {\n      \"name\": \"bash\",\n      \"description\": \"Execute a bash command inside the sandbox environment. Returns the combined stdout / stderr output of the command.\",\n      \"parameters\": {\n        \"properties\": {\n          \"command\": {\n            \"type\": \"string\",\n            \"description\": \"The bash command to execute.\"\n          },\n          \"timeout\": {\n            \"type\": \"number\",\n            \"description\": \"Maximum execution time in seconds (default: 60).\",\n            \"default\": 60\n          }\n        },\n        \"required\": [\n          \"command\"\n        ]\n      }\n    }\n  ],\n  \"subset_key\": \"aiofiles\",\n  \"metadata\": {\n    \"instance_id\": \"aiofiles\"\n  }\n}\n```\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `agent_template` | `str` | `base` | 纯净的 E2B Python agent 模板。 |\n| `grader_template` | `str` | `None` | 包含运行中 Docker daemon 的 E2B 模板。 |\n| `grader_timeout` | `int` | `600` | 隐藏 pytest 运行及拉取镜像的时间限制（秒）。 |\n\n## 使用方法\n\n在环境中设置 `E2B_API_KEY` 和 `DASHSCOPE_API_KEY`，以便在官方 E2B 上运行这些示例。\n使用 `dataset_args.nl2repobench.subset_list` 按名称选择仓库。该限制适用于每个子集。\n选择几个子集进行冒烟测试，或省略选择以评估全部 104 个仓库。\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model qwen3.8-flash \\\n    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \\\n    --api-key \"$DASHSCOPE_API_KEY\" \\\n    --datasets nl2repobench \\\n    --sandbox '{\"enabled\":true,\"engine\":\"e2b\"}' \\\n    --dataset-args '{\"nl2repobench\":{\"subset_list\":[\"aiofiles\"],\"extra_params\":{\"grader_template\":\"e2b-with-docker\"}}}' \\\n    --agent-config '{\"mode\":\"native\",\"max_steps\":25}' \\\n    --generation-config '{\"temperature\":0.0,\"max_tokens\":6144,\"extra_body\":{\"enable_thinking\":false}}' \\\n    --limit 1\n```\n\n### 使用 Python\n\n```python\nimport os\n\nfrom evalscope import TaskConfig, run_task\n\nrun_task(TaskConfig(\n    model='qwen3.8-flash',\n    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',\n    api_key=os.environ['DASHSCOPE_API_KEY'],\n    datasets=['nl2repobench'],\n    sandbox={'enabled': True, 'engine': 'e2b'},\n    dataset_args={'nl2repobench': {'subset_list': ['aiofiles'], 'extra_params': {'grader_template': 'e2b-with-docker'}}},\n    agent_config={'mode': 'native', 'max_steps': 25},\n    generation_config={'temperature': 0.0, 'max_tokens': 6144, 'extra_body': {'enable_thinking': False}},\n    limit=1,\n))\n```",
+    "content_hash": "facfad1ad8607e70cc895e5d6b99b217",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-07T19:44:34.101986",
+  "translation_updated_at": "2026-12-07T19:44:36"
+}

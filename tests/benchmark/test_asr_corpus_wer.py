@@ -20,9 +20,9 @@ UTTERANCES = [
     ),
 ]
 CASES = {
-    'librispeech': ({}, 'v1.3'),
-    'fleurs': ({'lang_id': 'en'}, 'v1.2'),
-    'common_voice_15': ({'locale': 'en'}, 'v1.2'),
+    'librispeech': ({}, 'v1.4'),
+    'fleurs': ({'lang_id': 'en'}, 'v1.3'),
+    'common_voice_15': ({'locale': 'en'}, 'v1.3'),
 }
 
 

@@ -3,7 +3,7 @@
 
 ## 概述
 
-[ProgramBench](https://github.com/facebookresearch/ProgramBench) 评估智能体能否根据程序的可观测行为和文档重建该程序。
+[ProgramBench](https://github.com/facebookresearch/ProgramBench) 评估智能体能否根据程序的可观察行为和文档重建该程序。
 
 ## 任务描述
 
@@ -15,15 +15,16 @@
 ## 主要特点
 
 - 包含来自 ProgramBench 1.2.5 的 200 个官方任务。
-- 原生 Bash 智能体离线运行。官方评估器会在单独的远程沙箱中编译并测试其提交内容。
+- 原生 Bash 智能体离线运行。官方评估器在独立的远程沙箱中编译并测试其提交内容。
 
 ## 评估说明
 
-- `resolved` 是主要指标，用于衡量通过所有评分测试的任务占比。
+- `resolved` 是主要指标，衡量通过所有评分测试的任务比例。
   `test_pass_rate` 计算每个任务通过的测试比例的平均值。
-- 安装 `evalscope[programbench]` 并为官方 E2B 或阿里云 Agent Sandbox 设置 `TaskConfig.sandbox.engine='e2b'`。
+- 测试归档默认从 ModelScope 加载。设置 `dataset_hub='huggingface'` 以使用上游仓库。
+- 安装 `evalscope[programbench]` 并设置 `TaskConfig.sandbox.engine='e2b'` 以使用官方 E2B 或阿里云 Agent Sandbox。
   请参阅 [沙箱指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#programbench-e2b)
-  以配置远程评分模板。
+  配置远程评分模板。
 
 
 ## 属性
@@ -31,7 +32,7 @@
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `programbench` |
-| **数据集ID** | [ProgramBench-Tests](https://huggingface.co/datasets/programbench/ProgramBench-Tests) |
+| **数据集ID** | [evalscope/ProgramBench-Tests](https://modelscope.cn/datasets/evalscope/ProgramBench-Tests/summary) |
 | **论文** | [Paper](https://arxiv.org/abs/2605.03546) |
 | **标签** | `Agent`, `Coding` |
 | **指标** | `test_pass_rate`, `resolved` |
@@ -55,7 +56,7 @@
 {
   "input": [
     {
-      "id": "e3142177",
+      "id": "f417bd99",
       "content": "Reimplement the program independently using its observable behavior and bundled documentation.\n\nThe reference program is ./executable in /workspace. Use its normal interface and read the bundled documentation.\nThe sandbox is offline. Use only ... [TRUNCATED 173 chars] ... ace its execution.\n\nWrite your source files in /workspace. Provide ./compile.sh in that directory. It must build a fresh ./executable\nfrom your submission without internet access. When your implementation is ready, end with a final response.\n"
     }
   ],
@@ -105,7 +106,7 @@
 |-----------|------|---------|-------------|
 | `instance_id` | `str` | `None` | 可选的精确官方任务标识符。 |
 | `grader_template` | `str` | `None` | 带有运行中的 Docker 守护进程的远程评分模板。 |
-| `grader_python` | `str` | `python3` | 带有固定版本 ProgramBench 包的 Python 可执行文件。 |
+| `grader_python` | `str` | `python3` | 包含固定版本 ProgramBench 包的 Python 可执行文件。 |
 | `grader_timeout` | `int` | `1800` | 评分命令的最大秒数。 |
 
 ## 使用方法

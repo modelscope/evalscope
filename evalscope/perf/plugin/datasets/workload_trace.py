@@ -1,4 +1,5 @@
 import json
+import math
 from typing import Any, Dict, Iterator, List, Optional
 
 import numpy as np
@@ -44,8 +45,8 @@ class WorkloadTraceArgs(BaseDatasetArgs):
     @field_validator('speed')
     @classmethod
     def _speed_must_be_positive(cls, v: float) -> float:
-        if v <= 0:
-            raise ValueError(f'speed must be > 0, got {v}')
+        if not math.isfinite(v) or v <= 0:
+            raise ValueError(f'speed must be finite and > 0, got {v}')
         return v
 
 
@@ -91,7 +92,10 @@ class TraceRecord(BaseModel):
     @field_validator('timestamp', mode='before')
     @classmethod
     def _parse_timestamp(cls, v: Any) -> float:
-        return _normalise_timestamp(v)
+        timestamp = _normalise_timestamp(v)
+        if not math.isfinite(timestamp):
+            raise ValueError(f'timestamp must be finite, got {v!r}')
+        return timestamp
 
     @field_validator('body', mode='before')
     @classmethod

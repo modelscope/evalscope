@@ -8,7 +8,7 @@
 |------|------|
 | Faithfulness（忠实性） | 生成答案是否基于检索到的上下文，无虚构内容 |
 | AnswerRelevancy（答案相关性） | 生成答案是否直接回应了用户问题 |
-| ContextPrecision（上下文精准度） | 检索到的上下文中相关信息的占比 |
+| ContextPrecision（上下文精准度） | 有助于回答问题的检索片段是否排在前面 |
 | ContextRecall（上下文召回率） | 回答所需信息是否被完整检索到 |
 | AnswerCorrectness（答案正确性） | 生成答案与标准答案的一致程度 |
 
@@ -17,7 +17,7 @@
 ## 环境准备
 
 ```shell
-pip install evalscope[rag] -U
+pip install -U 'evalscope[rag]'
 ```
 
 ## 场景一：用现有数据集评测 RAG（Quick Start）
@@ -35,7 +35,7 @@ pip install evalscope[rag] -U
 | `retrieved_contexts` | 检索到的上下文列表 |
 | `reference` | 标准答案（ground truth） |
 
-示例：
+创建 `outputs/` 目录，将下面的 JSON 数组保存为 `outputs/rag_predictions.json`。示例需要在 `http://127.0.0.1:8000/v1` 提供兼容 OpenAI 的裁判服务。请按实际服务修改模型名、地址和密钥。本例用两个文本指标检查回答和证据。裁判服务需支持结构化输出。这里用 `EMPTY` 表示本地服务无需认证。当前版本要求填写 `embeddings`，这两个指标不会请求嵌入服务。如需增加 `AnswerRelevancy` 或 `AnswerCorrectness`，请先配置可用的嵌入模型。
 
 ```json
 [
@@ -60,20 +60,20 @@ eval_task_cfg = {
     "eval_config": {
         "tool": "RAGAS",
         "eval": {
-            "testset_file": "outputs/testset.json",
+            "testset_file": "outputs/rag_predictions.json",
             "critic_llm": {
                 "model_name": "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4",
                 "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
             "embeddings": {
-                "model_name_or_path": "AI-ModelScope/m3e-base",
+                "provider": "openai",
+                "model_name_or_path": "text-embedding-3-small",
+                "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
-            "metrics": [
-                "Faithfulness",
-                "AnswerRelevancy",
-                "ContextPrecision",
-                "AnswerCorrectness",
-            ],
+            "metrics": ["Faithfulness", "ContextPrecision"],
+            "raise_exceptions": True,
             "language": "chinese",
         },
     },
@@ -84,14 +84,7 @@ run_task(task_cfg=eval_task_cfg)
 
 ### 结果解读
 
-评测完成后，输出结果如下所示：
-
-```{figure} images/eval_result.png
-
-评测结果
-```
-
-每条数据将附带各指标得分，整体报告展示所有指标的平均分。
+在 `outputs/rag_predictions_score.json` 里逐题核对回答、检索片段和各项得分。日志给出每项指标的均值。忠实度低时先检查回答有无检索依据，上下文精确率低时检查有用片段是否排在前面。
 
 ### 该场景关键参数
 
@@ -133,6 +126,7 @@ generate_testset_task_cfg = {
             "generator_llm": {
                 "model_name": "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4",
                 "api_base": "http://127.0.0.1:8000/v1",
+                "api_key": "EMPTY",
             },
             "embeddings": {
                 "model_name_or_path": "AI-ModelScope/m3e-base",
@@ -145,7 +139,12 @@ generate_testset_task_cfg = {
 run_task(task_cfg=generate_testset_task_cfg)
 ```
 
-生成完成后，数据将保存到 `output_file` 指定路径，格式与场景一的输入格式相同。
+生成器会写出两份文件。请按评测目的选择输入。
+
+- `outputs/testset.json` 保存生成的问题、参考上下文和参考答案。评测自己的 RAG 系统时，把每条 `user_input` 交给它，保留 `reference`，把实际检索到的片段写入 `retrieved_contexts`，把实际回答写入 `response`。按场景一的格式保存为 `outputs/rag_predictions.json` 后再评分。
+- `outputs/testset_with_answer.json` 使用参考上下文和生成器给出的回答。只想检查评分流程时，可将场景一的 `testset_file` 指向它。所得分数不能代表你的检索和回答质量。
+
+评分前请抽查输入。直接用原始题集评分时，缺少的回答和检索内容会被当成空值。
 
 ### 该场景关键参数
 
@@ -163,11 +162,11 @@ run_task(task_cfg=generate_testset_task_cfg)
 **LLM 输出格式错误**
 
 ````{note}
-`generator_llm` 需要指令遵循能力较强的模型。7B 及以下规模的模型可能出现如下错误：
+生成中断时，先查看第一条报错。例如：
 ```
 ragas.testset.transforms.engine - ERROR - unable to apply transformation: 'Generation' object has no attribute 'message'
 ```
-这是因为小模型输出格式不符合预期，导致解析失败。解决方案：使用更大规模的模型（如 `Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4`）或闭源模型（如 `GPT-4o`）。
+先核对 RAGAS、LangChain 和模型接口的返回格式是否兼容。此错误只表示缺少预期字段，不能据此推断模型规模不足。
 ````
 
 **文档过短**
@@ -182,87 +181,28 @@ ValueError: Documents appears to be too short (ie 100 tokens or less). Please pr
 
 ## 场景三：多模态图文 RAG 评测
 
-> 适用于：评测包含图片理解能力的 RAG 系统，上下文中可能包含图片。
-
 ### 数据格式
 
-与场景一的数据格式相同，区别在于 `retrieved_contexts` 中可以包含图片路径（本地路径或网络 URL）：
-
-```json
-[
-    {
-        "user_input": "图片中的汽车品牌是什么？",
-        "retrieved_contexts": [
-            "custom_eval/multimodal/images/tesla.jpg"
-        ],
-        "response": "特斯拉是一个汽车品牌。",
-        "reference": "图片中的汽车品牌是特斯拉。"
-    }
-]
-```
+每条记录都需要问题、实际回答和这次检索到的图片。只在本地保存了图片路径时，请先把图片转成带媒体类型的 data URI，以便远程裁判读取。
 
 ### 配置与运行
 
-```python
-from evalscope.run import run_task
-
-multi_modal_task_cfg = {
-    "eval_backend": "RAGEval",
-    "eval_config": {
-        "tool": "RAGAS",
-        "eval": {
-            "testset_file": "outputs/testset_multi_modal.json",
-            "critic_llm": {
-                "model_name": "gpt-4o",
-                "api_base": "http://127.0.0.1:8088/v1",
-                "api_key": "EMPTY",
-            },
-            "embeddings": {
-                "model_name_or_path": "AI-ModelScope/bge-large-zh",
-            },
-            "metrics": [
-                "MultiModalFaithfulness",
-                "MultiModalRelevance",
-            ],
-        },
-    },
-}
-
-run_task(task_cfg=multi_modal_task_cfg)
-```
-
-输出结果示例：
-
-```json
-[
-    {
-        "user_input": "图片中的汽车品牌是什么？",
-        "retrieved_contexts": ["custom_eval/multimodal/images/tesla.jpg"],
-        "response": "特斯拉是一个汽车品牌。",
-        "reference": "图片中的汽车品牌是特斯拉。",
-        "faithful_rate": true,
-        "relevance_rate": true
-    }
-]
-```
+按[多模态 RAG 评测示例](../../../blog/RAG/multimodal_RAG.md)配置视觉裁判。`MultiModalFaithfulness` 检查回答是否有图文依据，`MultiModalRelevance` 检查回答能否结合检索内容回答问题。
 
 ### 该场景注意事项
 
-- `critic_llm` 必须使用支持多模态图文交错输入的模型（如 `gpt-4o`）。
-- 多模态专用指标为 `MultiModalFaithfulness` 和 `MultiModalRelevance`。
-- 不涉及图片的通用指标（如 `AnswerCorrectness`）同样可用，参考 [metrics 列表](https://docs.ragas.io/en/latest/concepts/metrics/index.html)。
-- `embeddings` 为可选参数，可不指定。
+在 Ragas 0.4.4 中，通过 EvalScope 默认的 `InstructorLLM` 运行这两个指标会报 `unexpected keyword argument 'n'`。上面的示例直接向指标传入 `ChatOpenAI`。下面的配置参考适用于文本评测。
 
 ## 完整参数参考
 
 ### 通用配置
 
-```python
+```text
 task_cfg = {
     "eval_backend": "RAGEval",       # 固定值
     "eval_config": {
         "tool": "RAGAS",             # 固定值
-        "eval": { ... },             # 评测配置（场景一/三）
+        "eval": { ... },             # 评测配置（场景一）
         "testset_generation": { ... } # 数据生成配置（场景二）
     },
 }
@@ -325,7 +265,7 @@ task_cfg = {
 |------|----------|-------------------|
 | `Faithfulness` | 答案是否忠于上下文（无幻觉） | 否 |
 | `AnswerRelevancy` | 答案是否与问题相关 | 否 |
-| `ContextPrecision` | 上下文中相关信息占比 | 是 |
+| `ContextPrecision` | 有助于回答问题的检索片段是否排在前面 | 是 |
 | `ContextRecall` | 回答所需信息的检索完整度 | 是 |
 | `AnswerCorrectness` | 答案与标准答案的一致性 | 是 |
 | `MultiModalFaithfulness` | 多模态答案是否忠于图文上下文 | 否 |
@@ -333,6 +273,6 @@ task_cfg = {
 
 ### 模型选择建议
 
-- **评测模型（critic_llm）**：建议使用 70B+ 参数的指令模型或闭源模型（如 GPT-4o），以确保评分稳定可靠。
-- **生成模型（generator_llm）**：同样建议 70B+ 参数的模型，小模型容易输出格式错误导致生成失败。
+- **评测模型（critic_llm）**：先用已知正确和缺乏依据的回答各试一条，核对返回格式和评分依据。
+- **生成模型（generator_llm）**：抽查生成的问题是否能从原文得到答案，检查参考答案和上下文是否对应。
 - **嵌入模型（embeddings）**：可使用轻量模型如 `AI-ModelScope/m3e-base` 或 `AI-ModelScope/bge-large-zh`。

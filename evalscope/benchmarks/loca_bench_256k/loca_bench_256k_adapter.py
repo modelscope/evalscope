@@ -38,6 +38,7 @@ SUBSETS = [
 @register_benchmark(
     BenchmarkMeta(
         name='loca_bench_256k',
+        execution_environments=('docker', 'e2b'),
         pretty_name='LOCA-Bench 256K',
         evaluation_version='v1.0',
         dataset_id='evalscope/LOCA-Bench-256K',

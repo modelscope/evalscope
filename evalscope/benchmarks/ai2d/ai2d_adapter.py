@@ -1,6 +1,7 @@
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
@@ -57,19 +58,20 @@ AI2D (AI2 Diagrams) is a benchmark dataset for evaluating AI systems' ability to
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
         eval_split='test',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template=MULT_CHOICE_PROMPT,
     )
 )
-class Ai2dAdapter(VisionLanguageAdapter):
+class Ai2dAdapter(ImageChoiceAdapter):
     answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
+        question = record['question']
         answers_list: list[str] = record['options']
-        input_text = prompt(question=record['question'], choices=answers_list, template=self.prompt_template)
+        input_text = prompt(question=question, choices=answers_list, template=self.prompt_template)
         content_list: list[Content] = [ContentText(text=input_text)]
         image = record.get('image')
         if image:
@@ -79,7 +81,12 @@ class Ai2dAdapter(VisionLanguageAdapter):
 
         label_answer = chr(int(record['answer']) + ord('A'))
 
-        return Sample(input=[ChatMessageUser(content=content_list)], choices=answers_list, target=label_answer)
+        return Sample(
+            input=[ChatMessageUser(content=content_list)],
+            choices=answers_list,
+            target=label_answer,
+            metadata={'question': question},
+        )
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         answers = parse_answers(task_state, completion=prediction)

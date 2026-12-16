@@ -14,6 +14,7 @@ from unittest.mock import patch
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator, is_stream_body
 from evalscope.perf.utils.db_util import create_result_table, get_percentile_results, insert_benchmark_data
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
+from evalscope.perf.utils.perf_models import BenchmarkSummary
 
 
 def _make(**kwargs):
@@ -69,7 +70,9 @@ class TestAccumulatorBucketing(unittest.TestCase):
             intervals.extend(values)
             steady_intervals.extend(values[1:])
             result = acc.to_result()
-            self.assertAlmostEqual(result.avg_inter_token_latency, sum(intervals) / len(intervals) if intervals else 0.0)
+            # No inter-token interval yet: ITL is not applicable, same -1
+            # sentinel as steady ITL, not a fake 0 ms average.
+            self.assertAlmostEqual(result.avg_inter_token_latency, sum(intervals) / len(intervals) if intervals else -1)
             self.assertAlmostEqual(
                 result.avg_steady_inter_token_latency,
                 sum(steady_intervals) / len(steady_intervals) if steady_intervals else -1,
@@ -163,15 +166,17 @@ class TestAccumulatorBucketing(unittest.TestCase):
         self.assertEqual(result.avg_time_per_output_token, -1)
 
     def test_no_stream_falls_back_to_all_requests(self):
-        # Pure non-stream run: streaming metrics fall back to the all-request
-        # computation (backward compatible) rather than reporting -1.
+        # Pure non-stream run: TTFT / TPOT fall back to the all-request
+        # computation (backward compatible) rather than reporting -1. ITL has
+        # no inter-token interval to average, so it stays not-applicable (-1)
+        # instead of a fake 0 ms average.
         acc = MetricsAccumulator()
         acc.update(_make(fcl=1.5, latency=2.0, itl=[], is_stream=False), self.plugin)
         result = acc.to_result()
         self.assertEqual(result.avg_first_chunk_latency, 1.5)
         # finalize derives TPOT = (latency - fcl) / (completion_tokens - 1)
         self.assertAlmostEqual(result.avg_time_per_output_token, (2.0 - 1.5) / 49)
-        self.assertEqual(result.avg_inter_token_latency, 0.0)
+        self.assertEqual(result.avg_inter_token_latency, -1)
 
 
 class TestPdMetrics(unittest.TestCase):
@@ -412,6 +417,36 @@ class TestPercentileBucketing(unittest.TestCase):
                 os.unlink(db)
 
 
+class TestUnavailableLatencyRoundTrip(unittest.TestCase):
+    """A latency with no sample behind it must stay absent from the persisted summary."""
+
+    def setUp(self):
+        self.plugin = _DummyPlugin(10, 50)
+
+    def test_all_failed_run_persists_neither_ttft_nor_itl(self) -> None:
+        acc = MetricsAccumulator()
+        for _ in range(3):
+            acc.update(_make(success=False), self.plugin)
+        message = acc.to_result().create_message(api_type='openai')
+
+        self.assertNotIn(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, message)
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, message)
+
+        summary = BenchmarkSummary.from_dict(message)
+        self.assertNotIn(Metrics.AVERAGE_TIME_TO_FIRST_TOKEN, summary.to_dict())
+        self.assertNotIn(Metrics.AVERAGE_INTER_TOKEN_LATENCY, summary.to_dict())
+        self.assertIsNone(summary.measured_average('avg_ttft'))
+        self.assertIsNone(summary.measured_average('avg_itl'))
+
+    def test_measured_run_still_persists_ttft_and_itl(self) -> None:
+        acc = MetricsAccumulator()
+        acc.update(_make(), self.plugin)
+        summary = BenchmarkSummary.from_dict(acc.to_result().create_message(api_type='openai'))
+
+        self.assertEqual(summary.to_dict()[Metrics.AVERAGE_TIME_TO_FIRST_TOKEN], 300.0)
+        self.assertEqual(summary.to_dict()[Metrics.AVERAGE_INTER_TOKEN_LATENCY], 20.0)
+
+
 class TestSingleTurnCachedTokenSync(unittest.TestCase):
     """Cache-hit normalization for single-turn (open-loop / closed-loop) runs.
 
@@ -443,6 +478,61 @@ class TestSingleTurnCachedTokenSync(unittest.TestCase):
         acc.update(data, self.plugin)
         result = acc.to_result()
         self.assertAlmostEqual(result.avg_cached_percent, 128 / 152 * 100.0)
+
+
+class TestCachedTokensPersistence(unittest.TestCase):
+    """cached_tokens must survive a finalize() → insert → DB round-trip."""
+
+    def setUp(self):
+        self.db = tempfile.mktemp(suffix='.db')
+        self.con = sqlite3.connect(self.db)
+        cur = self.con.cursor()
+        create_result_table(cur)
+        self.con.commit()
+        self.plugin = _DummyPlugin(100, 50)
+
+    def tearDown(self):
+        self.con.close()
+        os.unlink(self.db)
+
+    def _round_trip(self, cached_tokens, prompt=100, completion=50):
+        """finalize() a BenchmarkData, insert it, and read cached_tokens back."""
+        data = _make(prompt_tokens=prompt, completion_tokens=completion, is_stream=True)
+        data.real_cached_tokens = cached_tokens
+        data.finalize(self.plugin)
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        return cur.fetchone()[0]
+
+    def test_positive_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(80), 80)
+
+    def test_zero_cached_tokens_round_trip(self):
+        self.assertEqual(self._round_trip(0), 0)
+
+    def test_none_cached_tokens_round_trip(self):
+        """Unreported cache usage persists as NULL."""
+        self.assertIsNone(self._round_trip(None))
+
+    def test_failed_request_has_null_cached_tokens(self):
+        """Failed requests don't insert token columns; cached_tokens is NULL."""
+        data = _make(success=False)
+        data.cached_tokens = 80
+        data.real_cached_tokens = 80
+        insert_benchmark_data(self.con.cursor(), data)
+        self.con.commit()
+        cur = self.con.cursor()
+        cur.execute('SELECT cached_tokens FROM result')
+        self.assertIsNone(cur.fetchone()[0])
+
+    def test_get_percentile_results_does_not_crash(self):
+        """get_percentile_results should work on a DB with cached_tokens rows."""
+        self._round_trip(80)
+        self._round_trip(50)
+        result = get_percentile_results(self.db, api_type='openai')
+        self.assertIsNotNone(result)
 
 
 if __name__ == '__main__':

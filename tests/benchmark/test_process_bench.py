@@ -9,6 +9,22 @@ from evalscope.report import Report
 from evalscope.report.data_frames import get_acc_report_df
 
 
+def test_prompt_requests_the_answer_format_the_parser_reads() -> None:
+    adapter = get_benchmark('process_bench', TaskConfig(datasets=['process_bench']))
+    sample = adapter.record_to_sample({
+        'problem': 'What is 1 + 1?',
+        'steps': ['1 + 1 = 3'],
+        'label': 0,
+        'final_answer_correct': False,
+    })
+
+    instruction = adapter.format_prompt_template(sample).strip().splitlines()[-1]
+
+    # Last line of code/templates/critique_template.txt in https://github.com/QwenLM/ProcessBench
+    assert instruction == r'Please put your final answer (i.e., the index) in \boxed{}.'
+    assert adapter._extract_answer_from_text(instruction.replace('{}', '{0}')) == sample.target
+
+
 def test_comparison_matches_the_published_subset_average(tmp_path: Path) -> None:
     # Rounded subset F1 scores from Table 3 of https://arxiv.org/html/2412.06559v2
     adapter = get_benchmark('process_bench', TaskConfig(datasets=['process_bench']))

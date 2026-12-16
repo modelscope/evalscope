@@ -192,7 +192,8 @@ class BridgeTraceRecorder:
         with self._lock:
             self._ingest_initial_messages(request_body, messages_key=messages_key)
 
-            tool_results = extract_tool_results(request_body.get(messages_key) or [])
+            raw_entries = request_body.get(messages_key)
+            tool_results = extract_tool_results(raw_entries if isinstance(raw_entries, list) else [])
             if tool_results:
                 next_step = self._step + 1
                 for tc_id, text, is_error in tool_results:
@@ -330,16 +331,27 @@ class BridgeTraceRecorder:
         if self._step >= 0:
             return  # past the first turn; later requests just re-send history.
 
-        # Top-level system instruction — OpenAI/Anthropic use ``instructions``,
-        # Gemini uses ``systemInstruction.parts[].text``.
+        # Top-level system instruction — OpenAI Responses uses ``instructions``,
+        # Anthropic Messages uses ``system`` (string or content-block list),
+        # and Gemini uses ``systemInstruction.parts[].text``.
         if instr := request_body.get('instructions'):
             self._messages.append(ChatMessageSystem(content=str(instr)))
+        elif (sys_prompt := request_body.get('system')) is not None:
+            text = _user_text_from_content(sys_prompt)
+            if text:
+                self._messages.append(ChatMessageSystem(content=text))
         elif sys_instr := request_body.get('systemInstruction') or request_body.get('system_instruction'):
             text = _text_from_gemini_parts(sys_instr.get('parts') if isinstance(sys_instr, dict) else [])
             if text:
                 self._messages.append(ChatMessageSystem(content=text))
 
-        for entry in request_body.get(messages_key) or []:
+        raw_entries = request_body.get(messages_key)
+        if isinstance(raw_entries, str):
+            if raw_entries:
+                self._messages.append(ChatMessageUser(content=raw_entries))
+            return
+
+        for entry in raw_entries if isinstance(raw_entries, list) else []:
             if not isinstance(entry, dict):
                 continue
             entry_type = entry.get('type')

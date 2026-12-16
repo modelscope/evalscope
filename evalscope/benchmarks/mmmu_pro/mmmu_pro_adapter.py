@@ -2,8 +2,9 @@ import ast
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import MEDIA_PLACEHOLDER_PATTERN
 from evalscope.api.dataset import Sample
-from evalscope.api.messages import ChatMessageUser, Content, ContentText
+from evalscope.api.messages import ChatMessage, ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_character, prompt
@@ -92,7 +93,7 @@ MMMU-PRO is an enhanced multimodal benchmark designed to rigorously assess the g
         metric_list=['acc'],
         eval_split='test',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         extra_params={
             'dataset_format': {
                 'type': 'str',
@@ -109,9 +110,18 @@ class MMMUPROAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'MMMU-Pro shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
+
         self.reformat_subset = True
         self.dataset_format = self.extra_params.get('dataset_format', 'standard (4 options)')
         self.default_subset = self.dataset_format
+        if self.dataset_format == 'vision' and self.shuffle_choices:
+            raise ValueError(
+                'Set shuffle_choices=False for MMMU-Pro vision because the choices are printed in the image.'
+            )
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
 
@@ -124,6 +134,7 @@ class MMMUPROAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         }
 
         answers_list: List[str] = ast.literal_eval(record['options'])
+        message_metadata = None
 
         if self.dataset_format == 'vision':
             letters = ','.join(answer_character(i) for i in range(len(answers_list)))
@@ -142,11 +153,38 @@ class MMMUPROAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
             # Parse and replace image placeholders
             content_list = self._parse_text_with_media(input_text, image_map=image_map)
+            if self.shuffle_choices:
+                # Keep the indices of the rendered images so repeated or option-only images can move with the text.
+                indices = [
+                    int(index) for kind, index in MEDIA_PLACEHOLDER_PATTERN.findall(input_text) if kind == 'image'
+                ]
+                message_metadata = {
+                    'mmmu_pro_prompt': {
+                        'question': record['question'],
+                        'image_indices': [i for i in indices if i in image_map],
+                    }
+                }
 
         return Sample(
-            input=[ChatMessageUser(content=content_list)],
+            input=[ChatMessageUser(content=content_list, metadata=message_metadata)],
             choices=answers_list,
             target=record['answer'],
             subset_key=record['subject'],
             metadata=metadata,
         )
+
+    def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
+        """Render shuffled standard choices with their original inline images."""
+        messages = super().process_sample_messages_input(sample, subset)
+        user = messages[-1]
+        metadata = dict(user.metadata or {})
+        source = metadata.pop('mmmu_pro_prompt', None)
+        if source is None:
+            return messages
+
+        images = (part.image for part in user.content if isinstance(part, ContentImage))
+        image_map = dict(zip(source['image_indices'], images))
+        text = prompt(question=source['question'], choices=sample.choices, template=MULT_CHOICE_PROMPT)
+        content = self._parse_text_with_media(text, image_map=image_map)
+        messages[-1] = user.model_copy(update={'content': content, 'metadata': metadata or None})
+        return messages

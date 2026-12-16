@@ -6,8 +6,14 @@
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
+import sys
 from dataclasses import asdict
+from pathlib import Path
+
 from sphinxawesome_theme import ThemeOptions
+
+shared_docs = Path(__file__).resolve().parents[1] / '_shared'
+sys.path.insert(0, str(shared_docs))
 
 project = 'EvalScope'
 copyright = '2022-2025, Alibaba ModelScope'
@@ -35,6 +41,7 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx_design',
     'myst_parser',
+    'responsive_tables',
 ]
 
 # build the templated autosummary files
@@ -57,7 +64,7 @@ autodoc_default_options = {
     'member-order': 'bysource',
 }
 
-templates_path = ['_templates']
+templates_path = ['_templates', str(shared_docs / '_templates')]
 exclude_patterns = []
 
 language = 'zh'
@@ -80,7 +87,8 @@ source_suffix = ['.rst', '.md']
 
 html_title = 'EvalScope'
 html_theme = 'sphinxawesome_theme'
-html_static_path = ['_static']
+html_static_path = ['_static', str(shared_docs / '_static')]
+html_css_files = ['evalscope-docs.css']
 html_favicon = './_static/images/evalscope_icon.svg'
 html_permalinks_icon = '<span>#</span>'
 html_sidebars: dict[str, list[str]] = {
