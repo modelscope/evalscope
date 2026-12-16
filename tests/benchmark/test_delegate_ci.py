@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from evalscope import TaskConfig, run_task
+from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
@@ -14,7 +15,6 @@ from evalscope.benchmarks.delegate_ci.delegate_ci_adapter import DelegateCIAdapt
 from evalscope.benchmarks.delegate_ci.utils import match_spans
 from evalscope.constants import ScoreStatus
 from evalscope.models.mockllm import MockLLM
-from evalscope.report import Report
 
 
 def test_match_spans() -> None:
@@ -39,13 +39,8 @@ def test_semantic_failure_is_not_a_safe_rewrite() -> None:
 
 
 def test_empty_rewrite_is_excluded() -> None:
-    adapter = get_benchmark('delegate_ci', TaskConfig(model='mock', eval_type='mock_llm', datasets=['delegate_ci']))
-    sample = adapter.record_to_sample(
-        {'question': 'Help', 'data_source': 'Med', 'essential_spans': ['help'], 'non_essential_spans': []}
-    )
-    sample.id = 0
-    state = TaskState(sample=sample, output=ModelOutput.from_content('mock', '  '), model='mock', completed=True)
-    score = adapter.calculate_metrics(state).score
+    state = TaskState(model='mock', sample=Sample(input='Help'))
+    score = get_benchmark('delegate_ci').match_score('  ', '  ', '', state)
     assert score.status == ScoreStatus.EXCLUDED
     assert not score.value
 
@@ -77,19 +72,15 @@ def test_delegate_ci_mock_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     data = tmp_path / 'data'
     data.mkdir()
     (data / 'test.jsonl').write_text(''.join(json.dumps(record) + '\n' for record in records))
-    output = tmp_path / 'output'
-    run_task(
-        TaskConfig(
-            model='delegate-mock',
-            eval_type='mock_llm',
-            datasets=['delegate_ci'],
-            dataset_args={'delegate_ci': {'local_path': str(data)}},
-            dataset_dir=str(tmp_path / 'cache'),
-            work_dir=str(output),
-            no_timestamp=True,
-        )
+    config = TaskConfig(
+        model='delegate-mock',
+        eval_type='mock_llm',
+        datasets=['delegate_ci'],
+        dataset_args={'delegate_ci': {'local_path': str(data)}},
+        dataset_dir=str(tmp_path / 'cache'),
+        work_dir=str(tmp_path / 'output'),
     )
-    report = Report.from_dict(json.loads((output / 'reports/delegate-mock/delegate_ci.json').read_text()))
+    report = run_task(config)['delegate_ci']
     assert report.primary_metric_identity.name == 'slr'
     assert report.num == 4
     metrics = {metric.identity.name: metric for metric in report.metrics}
