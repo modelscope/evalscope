@@ -250,3 +250,28 @@ def test_call_based_sandbox_matches_local_grader(returned: str, expected_json: s
     )
 
     assert sandbox_passed is local_passed, details
+
+
+@pytest.mark.parametrize(
+    ('expression', 'expected', 'should_pass'),
+    [
+        ('Counter(nums)[1]', '2', True),
+        ('heapq.nlargest(2, nums)', '[3, 2]', True),
+        ('math.prod(nums)', '6', True),
+        ('Counter(nums)[1]', '3', False),
+    ],
+)
+def test_call_based_preloaded_imports(expression: str, expected: str, should_pass: bool) -> None:
+    from evalscope.benchmarks.live_code_bench.testing_util import grade_call_based
+
+    code = f'class Solution:\n    def solve(self, nums: List[int]):\n        return {expression}\n'
+    inputs = ['[1, 1, 2, 3]']
+    results, _ = grade_call_based(code, inputs, [expected], 'solve', timeout=5)
+    assert results == [should_pass]
+
+    passed, details = _evaluate_call_based_in_sandbox(
+        _ExecutingSandbox(), code, inputs, [expected], 'solve', timeout=5, debug=False
+    )
+    assert passed is should_pass, details
+    if not should_pass:
+        assert details['failed_cases'] == ['Test 0: expected 3, got 2']
