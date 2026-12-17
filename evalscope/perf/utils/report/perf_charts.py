@@ -457,9 +457,10 @@ def build_success_chart(runs: List[RunData], theme: str = 'dark') -> str:
 
 
 # ---------------------------------------------------------------------------
-# Cross-run comparison chart (one line per selected run directory)
+# Cross-run comparison chart (one line per report, workload mode and repetition)
 # ---------------------------------------------------------------------------
 
+_RUN_DASHES = ('solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot')
 _COMPARE_PALETTE = [ACCENT, GREEN, PURPLE, YELLOW, RED, '#f472b6', '#22d3ee', '#a3e635']
 
 _COMPARE_Y_TITLE = {
@@ -508,10 +509,17 @@ def build_compare_chart(
     for i, (display_name, runs) in enumerate(series):
         run_id = f'R{i + 1}'
         color = _COMPARE_PALETTE[i % len(_COMPARE_PALETTE)]
-        by_mode: dict[bool, list[RunData]] = defaultdict(list)
+        sweeps: dict[tuple[bool, Optional[int]], list[RunData]] = defaultdict(list)
         for run in runs:
-            by_mode[run.is_open_loop].append(run)
-        for index, (open_loop, sweep) in enumerate(by_mode.items()):
+            sweeps[run.is_open_loop, run.run_index].append(run)
+
+        # Both axes share one legend entry for each repetition in this report.
+        shown: set[Optional[int]] = set()
+        for (open_loop, run_index), sweep in sweeps.items():
+            suffix = f' / Run {run_index}' if run_index is not None else ''
+            line = dict(color=color, width=2)
+            if run_index is not None:
+                line['dash'] = _RUN_DASHES[(run_index - 1) % len(_RUN_DASHES)]
             xs, _ = _x_axis(sweep)
             traces.append(
                 dict(
@@ -519,15 +527,16 @@ def build_compare_chart(
                     xaxis='x2' if split_axes and open_loop else 'x',
                     y=[_finite_metric(_compare_y(metric, run, is_embedding)) for run in sweep],
                     mode='markers' if len(xs) <= 1 else 'lines+markers',
-                    name=f'{run_id} · {display_name}',
-                    legendgroup=run_id,
-                    showlegend=index == 0,
-                    line=dict(color=color, width=2),
+                    name=f'{run_id} · {display_name}{suffix}',
+                    legendgroup=f'{run_id}{suffix}',
+                    showlegend=run_index not in shown,
+                    line=line,
                     marker=dict(size=8),
                     connectgaps=False,
-                    hovertemplate=f'%{{y}}<extra>{run_id}</extra>',
+                    hovertemplate=f'%{{y}}<extra>{run_id}{suffix}</extra>',
                 )
             )
+            shown.add(run_index)
 
     # Share the metric (y) axis while keeping the two workload units on disjoint x domains.
     layout = (

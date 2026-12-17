@@ -682,6 +682,36 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertIn('Unknown x_axis', invalid.get_json()['error'])
 
+    def test_compare_chart_separates_repetitions_per_report_and_mode(self) -> None:
+        from evalscope.perf.utils.perf_constants import Metrics
+
+        for report, mode in [('closed', 'parallel'), ('open', 'rate')]:
+            for point in (1, 2, 4):
+                for index in (1, 2, 3):
+                    _make_run(
+                        os.path.join(self.tmp, report),
+                        with_html=False,
+                        sub_name=f'{mode}_{point}_number_4/run_{index}',
+                        summary_values={Metrics.REQUEST_RATE: point, Metrics.REQUEST_THROUGHPUT: 10 * index + point},
+                    )
+
+        response = self._compare(['closed', 'open'], chart_type='rps')
+        self.assertEqual(response.status_code, 200)
+        traces, _ = _chart_figure(response.get_data(as_text=True))
+        self.assertEqual(len(traces), 6)
+        self.assertEqual(len({t['legendgroup'] for t in traces}), 6)
+        self.assertNotEqual(traces[0]['line']['color'], traces[3]['line']['color'])
+        for report, axis in enumerate(('x', 'x2'), start=1):
+            group = [t for t in traces if t.get('xaxis', 'x') == axis]
+            self.assertEqual(len({t['line']['color'] for t in group}), 1)
+            self.assertEqual(len({t['line']['dash'] for t in group}), 3)
+            for index, trace in enumerate(group, start=1):
+                self.assertEqual(trace['x'], [1, 2, 4])
+                self.assertEqual(trace['y'], [10 * index + point for point in (1, 2, 4)])
+                self.assertTrue(trace['showlegend'])
+                self.assertEqual(trace['name'], f'R{report} · my-model / Run {index}')
+                self.assertIn(f'R{report} / Run {index}', trace['hovertemplate'])
+
     def test_workload_chart_separates_concurrency_and_rate_axes(self):
         from evalscope.perf.utils.perf_constants import Metrics
 
