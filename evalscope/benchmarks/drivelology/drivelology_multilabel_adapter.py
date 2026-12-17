@@ -1,7 +1,7 @@
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import DataLoader, Dataset, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, ContentText
 from evalscope.api.metric.scorer import AggScore, SampleScore, Score
@@ -71,7 +71,7 @@ The entire content of your response should be of the following format: 'ANSWER: 
         aggregation='f1_weighted',
         eval_split='test',
         prompt_template='{question}',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
@@ -79,6 +79,11 @@ class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'Drivelology shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
+
         self.categories = ['inversion', 'wordplay', 'switchbait', 'paradox', 'misdirection']
         self.choices = {'A': 'inversion', 'B': 'wordplay', 'C': 'switchbait', 'D': 'paradox', 'E': 'misdirection'}
         self.categories_to_letters = {v: k for k, v in self.choices.items()}
@@ -87,19 +92,31 @@ class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
         text: str = record['text']
         label: List[str] = record['label']
         question = f'Text to classify: {text}'
-        choices_list = [f'{key}. {value}' for key, value in self.choices.items()]
-        input_text = prompt(question=question, choices=choices_list, template=MULTIPLE_ANSWER_TEMPLATE)
-        content_list = [ContentText(text=input_text)]
-        target_letters = ''.join(
-            sorted([self.categories_to_letters[cat] for cat in label if cat in self.categories_to_letters])
+        letters = [self.categories_to_letters[cat] for cat in label if cat in self.categories_to_letters]
+        sample = Sample(
+            input=question, choices=self.categories, target=letters, metadata={'text': text, 'label': label}
         )
-        metadata = {'text': text, 'label': label, 'target_letters': target_letters}
-        return Sample(
-            input=[ChatMessageUser(content=content_list)],
-            choices=choices_list,
-            target=target_letters,
-            metadata=metadata,
-        )
+        if not self.shuffle_choices:
+            self._render_sample(sample)
+        return sample
+
+    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
+        dataset = super().load_subset(subset, data_loader)
+        if self.shuffle_choices:
+            # The loader remaps individual letters. Join them only after the permutation.
+            for sample in dataset:
+                self._render_sample(sample)
+        return dataset
+
+    def _render_sample(self, sample: Sample) -> None:
+        choices = dict(zip(self.choices, sample.choices, strict=True))
+        if choices != self.choices:
+            sample.metadata['choice_categories'] = choices
+        sample.choices = [f'{key}. {value}' for key, value in choices.items()]
+        sample.target = ''.join(sorted(sample.target))
+        sample.metadata['target_letters'] = sample.target
+        text = prompt(question=sample.input, choices=sample.choices, template=MULTIPLE_ANSWER_TEMPLATE)
+        sample.input = [ChatMessageUser(content=[ContentText(text=text)])]
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         return ''.join(sorted(parse_answers(task_state, multiple_correct=True, completion=prediction)))
@@ -125,13 +142,9 @@ class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
             prediction=original_prediction,
         )
 
-        # Convert letter answers to category sets
-        pred_categories = set(self.choices.get(letter, '') for letter in filtered_prediction)
-        target_categories = set(self.choices.get(letter, '') for letter in reference)
-
-        # Remove empty strings (may be caused by invalid letters)
-        pred_categories = {cat for cat in pred_categories if cat}
-        target_categories = {cat for cat in target_categories if cat}
+        choices = task_state.metadata.get('choice_categories', self.choices)
+        pred_categories = {choices[letter] for letter in filtered_prediction if letter in choices}
+        target_categories = {choices[letter] for letter in reference if letter in choices}
 
         # Calculate TP (true positives), FP (false positives), and FN (false negatives)
         tp = len(pred_categories & target_categories)  # intersection
