@@ -31,13 +31,13 @@ def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
         files[path.name] = {'sha256': adapter.file_sha256(path)}
     manifest.write_text(json.dumps({'files': files}))
     monkeypatch.setattr(adapter, '_MANIFEST', adapter.file_sha256(manifest))
-    monkeypatch.setattr(adapter, 'checkout', lambda: tmp_path)
+    monkeypatch.setattr(adapter, 'release_file', lambda name, digest: tmp_path / name)
     monkeypatch.setenv('OSWORLD_V2_TASKS', str(tasks))
     monkeypatch.setenv('OSWORLD_FILE_BASE_URL', str(tmp_path / 'assets'))
     index = tmp_path / '.evalscope/assets.json'
     index.parent.mkdir()
     index.write_text('{}')
-    monkeypatch.setattr(adapter, 'ASSET_DIGEST', adapter.file_sha256(index))
+    monkeypatch.setattr(adapter, 'asset_index', lambda: json.loads(index.read_bytes()))
     session = Mock()
     session.request.side_effect = lambda payload: {'reward': 0.25} if payload is None else {'screenshot': 'frame.png', 'instruction': 'Task instruction'}
 
@@ -97,16 +97,16 @@ def test_assets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     index = tmp_path / '.evalscope/assets.json'
     index.parent.mkdir()
     index.write_text(json.dumps({'task_012/input': hashlib.sha256(b'data').hexdigest()}))
-    monkeypatch.setattr(adapter, 'ASSET_DIGEST', adapter.file_sha256(index))
+    monkeypatch.setattr(adapter, 'asset_index', lambda: json.loads(index.read_bytes()))
     with pytest.raises(FileNotFoundError):
-        adapter.verify_assets(tmp_path, tmp_path, '012')
+        adapter.verify_assets(tmp_path, '012')
     path = tmp_path / 'task_012/input'
     path.parent.mkdir()
     path.write_bytes(b'bad')
     with pytest.raises(ValueError, match='revision'):
-        adapter.verify_assets(tmp_path, tmp_path, '012')
+        adapter.verify_assets(tmp_path, '012')
     path.write_bytes(b'data')
-    adapter.verify_assets(tmp_path, tmp_path, '012')
+    adapter.verify_assets(tmp_path, '012')
 
 
 def test_phase_and_question(tmp_path: Path, desktop: Mock) -> None:
@@ -182,7 +182,7 @@ def test_modelscope_selection_and_hash_check(tmp_path: Path, desktop: Mock, monk
     monkeypatch.delenv('OSWORLD_FILE_BASE_URL')
     index = tmp_path / '.evalscope/assets.json'
     index.write_text(json.dumps({'task_012/input': hashlib.sha256(b'input').hexdigest()}))
-    monkeypatch.setattr(adapter, 'ASSET_DIGEST', adapter.file_sha256(index))
+    monkeypatch.setattr(adapter, 'asset_index', lambda: json.loads(index.read_bytes()))
     assets = tmp_path / 'assets'
     (assets / 'task_012').mkdir(parents=True)
     (assets / 'task_012/input').write_bytes(b'input')
@@ -209,7 +209,7 @@ def test_asset_index_rejects_incomplete_mirror(monkeypatch: pytest.MonkeyPatch) 
     get_files = Mock(return_value=rows)
     monkeypatch.setattr(HubApi, 'get_dataset_files', get_files)
     with pytest.raises(ValueError, match='metadata'):
-        prepare._asset_index()
+        prepare.asset_index()
     assert get_files.call_args.kwargs['revision'] == prepare.ASSET_REVISION
 
 
@@ -217,85 +217,6 @@ def test_hitl_asset_is_required(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     index = tmp_path / '.evalscope/assets.json'
     index.parent.mkdir()
     index.write_text(json.dumps({'task_007_hitl/input': '0' * 64}))
-    monkeypatch.setattr(adapter, 'ASSET_DIGEST', adapter.file_sha256(index))
+    monkeypatch.setattr(adapter, 'asset_index', lambda: json.loads(index.read_bytes()))
     with pytest.raises(FileNotFoundError, match='task_007_hitl'):
-        adapter.verify_assets(tmp_path, tmp_path, '007')
-
-
-def test_first_run_retry_and_concurrent_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-
-    root = tmp_path.resolve() / 'osworld'
-    monkeypatch.setenv('OSWORLD_V2_ROOT', str(root))
-    monkeypatch.delenv('OSWORLD_V2_PYTHON', raising=False)
-    monkeypatch.setattr(prepare, 'ASSET_DIGEST', hashlib.sha256(b'{}').hexdigest())
-    monkeypatch.setattr(prepare, '_asset_index', lambda: '{}')
-
-    def checkout(repo: str, commit: str, path: Path, *folders: str) -> None:
-        if commit == prepare.OSWORLD_COMMIT:
-            env = path / 'desktop_env'
-            (env / 'providers').mkdir(parents=True, exist_ok=True)
-            (env / 'providers/__init__.py').write_text('    if provider_name == "vmware":')
-            (env / 'desktop_env.py').write_text('{"aliyun", "volcengine"}:')
-        else:
-            (path / 'provider').mkdir(parents=True, exist_ok=True)
-            (path / 'provider/provider.py').touch()
-            (path / 'e2b_policy.py').touch()
-
-    monkeypatch.setattr(prepare, '_checkout', checkout)
-    install = Mock(side_effect=[RuntimeError('interrupted'), None])
-    monkeypatch.setattr(prepare, '_install_dependencies', install)
-    with pytest.raises(RuntimeError, match='interrupted'):
-        prepare.checkout()
-    assert not (root / '.evalscope/version').exists()
-    python = root / '.venv/bin/python'
-    python.parent.mkdir(parents=True)
-    python.touch()
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda _: prepare.checkout(), range(3)))
-    assert results == [root] * 3
-    assert prepare.checkout() == root
-    assert install.call_count == 2
-    assert 'E2BProvider' in (root / '.evalscope/desktop_env/providers/__init__.py').read_text()
-    assert 'E2BProvider' not in (root / 'desktop_env/providers/__init__.py').read_text()
-
-
-@pytest.mark.parametrize('text', ['missing', 'anchor anchor'])
-def test_provider_patch_requires_unique_anchor(tmp_path: Path, text: str) -> None:
-    path = tmp_path / 'provider.py'
-    path.write_text(text)
-    with pytest.raises(ValueError, match='provider layout'):
-        prepare._patch(path, 'anchor', 'patched')
-    assert path.read_text() == text
-
-
-def test_image_tools_only_use_available_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / '.evalscope').mkdir()
-    monkeypatch.setenv('PATH', str(tmp_path))
-    with pytest.raises(RuntimeError, match='ImageMagick'):
-        prepare.worker_path(tmp_path, '051')
-    for name in ('identify', 'convert'):
-        command = tmp_path / name
-        command.touch(mode=0o700)
-    assert str(tmp_path) in prepare.worker_path(tmp_path, '051').split(':')
-
-
-def test_media_install_is_lazy_and_respects_custom_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import subprocess
-
-    monkeypatch.delenv('OSWORLD_V2_PYTHON', raising=False)
-    monkeypatch.setattr(prepare, '_uv', lambda root: 'uv')
-    installer = Mock(side_effect=subprocess.CalledProcessError(1, 'uv'))
-    monkeypatch.setattr(prepare.subprocess, 'run', installer)
-    (tmp_path / '.evalscope').mkdir()
-    prepare.worker_path(tmp_path, '012')
-    installer.assert_not_called()
-    with pytest.raises(RuntimeError, match='FFmpeg'):
-        prepare.worker_path(tmp_path, '056')
-    binary = tmp_path / '.venv/bin/ffprobe'
-    binary.parent.mkdir(parents=True)
-    binary.touch()
-    assert prepare.worker_path(tmp_path, '056').split(':')[0] == str(binary.parent)
-    monkeypatch.setenv('OSWORLD_V2_PYTHON', str(tmp_path / 'custom/python'))
-    prepare.worker_path(tmp_path, '056')
-    installer.assert_called_once()
+        adapter.verify_assets(tmp_path, '007')

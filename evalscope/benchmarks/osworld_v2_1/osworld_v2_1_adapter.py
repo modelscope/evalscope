@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import uuid
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
@@ -17,21 +16,21 @@ from evalscope.api.dataset.hub import download_dataset_snapshot
 from evalscope.api.dataset.loader import DataLoader
 from evalscope.api.registry import register_benchmark
 from evalscope.benchmarks.osworld_verified.actions import DESKTOP_TOOL
+from evalscope.benchmarks.osworld_verified.cloud import Desktop, desktop_session
 from evalscope.benchmarks.osworld_verified.osworld_verified_adapter import OSWorldVerifiedAdapter
-from evalscope.benchmarks.osworld_verified.runtime import DEFAULT_TEMPLATE, Desktop, desktop_session
+from evalscope.benchmarks.osworld_verified.runtime import DEFAULT_TEMPLATE
 from evalscope.constants import Tags
 from evalscope.report import Report
 from evalscope.utils.download_utils import file_sha256
 
 from .prepare import (
-    ASSET_DIGEST,
     ASSET_REPO,
     ASSET_REVISION,
     OSWORLD_COMMIT,
     TASK_REPO,
     TASK_REVISION,
-    checkout,
-    worker_path,
+    asset_index,
+    release_file,
 )
 
 _MANIFEST = 'c54d428329be5ca72742a6becd49ee83cf739df5dea429bba182e1f3f21badfb'
@@ -59,7 +58,8 @@ OSWorld 2.1 tests whether a vision model can complete multi-step tasks on an Ubu
 - Official task evaluators check the final desktop state and award 0–1 points. The report averages valid rewards.
 - Report the subset, step budget and number of valid tasks. The shared template alone cannot run all 108 tasks.
 - Some tasks require additional apps, disk space, a simulator, judges or self-hosted websites, even in the offline list.
-- Request access to both ModelScope datasets and sign in. Use an E2B key and a vision model with function calling. [Setup guide](../third_party/osworld_v2_1.md).
+- Install `e2b>=2.63.0` and use a vision model with function calling. Allow one E2B sandbox for the official evaluator plus one per active desktop.
+- Request access to both ModelScope datasets and sign in. [Setup guide](../third_party/osworld_v2_1.md).
 """
 
 
@@ -82,12 +82,10 @@ def task_record(tasks: Path, task_id: str, digest: str) -> dict[str, str]:
     return record
 
 
-def verify_assets(root: Path, assets: Path, task_id: str) -> None:
-    """Verify task assets against the pinned ModelScope index before opening a sandbox."""
-    index = root / '.evalscope/assets.json'
-    if file_sha256(index) != ASSET_DIGEST:
-        raise ValueError('Unexpected OSWorld asset index. Check OSWORLD_V2_ROOT.')
-    for name, expected in json.loads(index.read_bytes()).items():
+def verify_assets(assets: Path, task_id: str) -> dict[str, str]:
+    """Stage only the current task's files, including its user simulator inputs."""
+    files = {}
+    for name, expected in asset_index().items():
         if not name.startswith((f'task_{task_id}/', f'task_{task_id}_')):
             continue
         path = assets / name
@@ -95,9 +93,11 @@ def verify_assets(root: Path, assets: Path, task_id: str) -> None:
             raise FileNotFoundError(f'Missing OSWorld asset {name}. Check OSWORLD_FILE_BASE_URL.')
         if file_sha256(path) != expected:
             raise ValueError(f'Wrong OSWorld 2.1 asset revision: {name}')
+        files[name] = expected
+    return files
 
 
-def task_ids(root: Path, subset: str) -> list[str]:
+def task_ids(subset: str) -> list[str]:
     """Read the released split order. The desktop selection is EvalScope-specific."""
     if subset == 'desktop':
         return list(_DESKTOP)
@@ -111,7 +111,7 @@ def task_ids(root: Path, subset: str) -> list[str]:
     if subset not in splits:
         raise ValueError('Choose one OSWorld 2.1 subset: desktop, offline or all.')
     name, digest = splits[subset]
-    index = root / 'evaluation_examples' / name
+    index = release_file(f'evaluation_examples/{name}', digest)
     if file_sha256(index) != digest:
         raise ValueError(f'Unexpected OSWorld 2.1 split: {name}')
     return json.loads(index.read_bytes())['tasks']
@@ -147,14 +147,13 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
 
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
         """Use only the GitHub release hashes, not the stale task repository manifest."""
-        root = checkout()
-        path = root / 'benchmark_releases/osworld-v2.1.task_hashes.json'
+        path = release_file('benchmark_releases/osworld-v2.1.task_hashes.json', _MANIFEST)
         if file_sha256(path) != _MANIFEST:
             raise ValueError('Unexpected OSWorld 2.1 task hash manifest')
         hashes = json.loads(path.read_bytes())['files']
         if self.subset_list != [subset]:
             raise ValueError('OSWorld 2.1 subsets overlap. Choose only one.')
-        selected = task_ids(root, subset)
+        selected = task_ids(subset)
         ids = self.extra_params.get('task_ids')
         if ids is not None:
             if not isinstance(ids, list) or not ids or any(i not in selected for i in ids):
@@ -187,10 +186,10 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
     def _episode(
         self, metadata: dict[str, Any], directory: Path, template: str, key: str, timeout: int
     ) -> tuple[AbstractContextManager[Desktop], dict[str, Any]]:
-        root = checkout()
         task_id = metadata['id']
         record = {name: metadata[name] for name in ('id', 'task_path', 'task_sha256')}
-        if file_sha256(Path(record['task_path'])) != record['task_sha256']:
+        path = Path(record['task_path'])
+        if file_sha256(path) != record['task_sha256']:
             raise ValueError('OSWorld task changed after loading')
         source = os.getenv('OSWORLD_FILE_BASE_URL') or download_dataset_snapshot(
             ASSET_REPO,
@@ -199,7 +198,10 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             allow_file_pattern=[f'task_{task_id}/*', f'task_{task_id}_*/*'],
         )
         assets = Path(source).expanduser().resolve()
-        verify_assets(root, assets, task_id)
+        record['assets'] = verify_assets(assets, task_id)
+        files = {f'assets/{name}': assets / name for name in record['assets']}
+        files[path.name] = path
+        record['task_path'] = path.name
         metadata.update(
             template=template,
             osworld_commit=OSWORLD_COMMIT,
@@ -208,17 +210,7 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             asset_repo=ASSET_REPO,
             asset_revision=ASSET_REVISION,
         )
-        worker = Path(__file__).with_name('runner.py').resolve()
-        env = {
-            'PYTHONPATH': os.pathsep.join(
-                map(str, [root / '.evalscope', root, worker.parent.parent / 'osworld_verified'])
-            ),
-            'OSWORLD_CAMPAIGN_ID': f'evalscope-{uuid.uuid4().hex}',
-            'OSWORLD_FILE_BASE_URL': str(assets),
-            'TMPDIR': str(directory),
-            'PATH': worker_path(root, task_id),
-            'OSWORLD_STRICT_SETUP_TRANSPORT': '1',
-        }
+        env = {}
         for name in (
             'WEBSITE_HOST_SUFFIX',
             'GITLAB_URL',
@@ -231,14 +223,16 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             if os.getenv(name):
                 env[name] = os.environ[name]
         return desktop_session(
-            root,
+            self._evaluator,
             directory,
             template,
             key,
             bool(os.getenv('PROXY_CONFIG_FILE')),
             timeout,
-            worker=worker,
-            python=os.getenv('OSWORLD_V2_PYTHON') or str(root / '.venv/bin/python'),
+            repo='xlang-ai/OSWorld-V2',
+            commit=OSWORLD_COMMIT,
+            task_id=task_id,
+            files=files,
             extra_env=env,
         ), record
 

@@ -4,11 +4,9 @@ Use a vision model with native function calling to control a remote Ubuntu deskt
 
 ## First run
 
-On macOS or Linux, install EvalScope and Git. Request access to the [task code](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks) and [assets](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated) on ModelScope. Set `MODELSCOPE_API_TOKEN` for the approved account or use an existing ModelScope login.
+Install `evalscope` and `e2b>=2.63.0`. Request access to the [task code](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks) and [assets](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated) on ModelScope. Sign in with the approved account or set `MODELSCOPE_API_TOKEN`.
 
-The first run downloads pinned versions of [OSWorld 2.1](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1) and the E2B provider. EvalScope sets up Python 3.12 in `~/.cache/osworld-v2-1` and installs uv there via pip if needed. Allow time and disk space for a large initial download. Later runs reuse the environment and download and verify selected tasks and assets on demand. Use a trusted host. The desktop runs on E2B, while the official evaluator runs locally with access to the E2B key.
-
-Of the five default tasks, only task 051 needs ImageMagick on the host. If `identify` or `convert` is missing, EvalScope uses an existing Conda installation to install ImageMagick in the cache. Without Conda, install ImageMagick first or choose another task.
+EvalScope verifies the selected files and sends them to a private E2B sandbox running the [official evaluator](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1). Setup can take a few minutes. The evaluator is shared across tasks in one run and released at the end. With `eval_batch_size=1`, allow two concurrent sandboxes, one for evaluation and one for the desktop. Both incur charges.
 
 ## Run one task
 
@@ -37,10 +35,12 @@ Omit `dataset_args` to run tasks 012, 040, 051, 054 and 099. The default budget 
 
 The official evaluator checks the desktop before the sandbox closes. Inspect each `result.json` under `artifacts/osworld_v2_1` for the original result. The report averages valid `reward` values, including partial credit. Check `execution_summary` for successful and failed sessions. Keep screenshots, task content and logs private.
 
+Some evaluators change the desktop during scoring. For example, task 054 may export a missing image from GIMP. Use the saved first result when comparing runs.
+
 To resume, point `use_cache` at the previous output directory and keep the selection, order, model, template and step budget unchanged. Live scoring cannot be repeated after teardown, so `rerun_review=True` is unsupported.
 
 ## Other subsets
 
-Select one official list with `subset_list` set to `['offline']` (82 tasks) or `['all']` (108 tasks), then filter with `task_ids`. Provision any required apps, disk space, sites, proxies or additional model services first. Even the offline list can require extra setup. EvalScope installs FFmpeg on demand for media tasks. Use `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` for a compatible 1920 × 1080 desktop. Only the five default tasks have been tested on the public template. Report their scores separately from full benchmark results.
+Select one official list with `subset_list` set to `['offline']` (82 tasks) or `['all']` (108 tasks), then filter with `task_ids`. Provision any required apps, disk space, sites, proxies or additional model services first. Even the offline list can require extra setup. Use `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` for a compatible 1920 × 1080 desktop. Only the five default tasks have been tested on the public template. Report their scores separately from full benchmark results.
 
-Set `OSWORLD_V2_ROOT` to change the runtime directory or `OSWORLD_V2_PYTHON` to use an interpreter with dependencies already installed. If you have the pinned files, set `OSWORLD_V2_TASKS` and `OSWORLD_FILE_BASE_URL` to the local folders containing `task_012.py` and `task_012/`, respectively.
+If you have the pinned files, set `OSWORLD_V2_TASKS` and `OSWORLD_FILE_BASE_URL` to the local folders containing `task_012.py` and `task_012/`, respectively.

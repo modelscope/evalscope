@@ -1,24 +1,14 @@
 # Run OSWorld-Verified on E2B
 
-EvalScope runs model requests and the official evaluator on the host. Each task uses a fresh remote Ubuntu desktop. The shared E2B build includes GNOME, Chrome, VS Code, LibreOffice, VLC and GIMP. Users need no local Docker, Node.js or image build.
+Install `evalscope` and `e2b>=2.63.0`. EvalScope calls your model locally and starts the official evaluator in a private E2B sandbox. Each task gets a fresh Ubuntu desktop in a separate sandbox. No local OSWorld, Docker or image build is required.
 
-EvalScope downloads setup files and reference outputs from the [public ModelScope dataset](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache) without signing in. The pinned OSWorld checkout provides the task definitions and evaluators. Some tasks also visit specific websites.
+The first uncached task prepares the evaluator. Allow a few minutes for setup. Tasks in the same run share the evaluator, which closes when the run finishes. Start with `eval_batch_size=1` and allow two concurrent sandboxes. Both incur E2B charges.
 
-## Prepare the runner once
-
-Install EvalScope, Git and uv on macOS or Linux. The following commands prepare an isolated Python 3.12 environment and the OSWorld E2B provider. Allow for a large initial dependency download. The host needs network access to the model API, E2B and task assets.
-
-```bash
-git clone https://github.com/e2b-dev/osworld-e2b.git "$HOME/.cache/osworld-e2b"
-git -C "$HOME/.cache/osworld-e2b" checkout --detach d762ce2d248085d9cf64624c56d6dedf2e327171
-bash "$HOME/.cache/osworld-e2b/runner/setup.sh" --profile current-v1
-```
-
-The default checkout is `~/.cache/osworld-e2b/runner/OSWorld`. For another location set `OSWORLD_ROOT` to the directory containing `desktop_env` and `evaluation_examples`. Set `OSWORLD_PYTHON` to override its `.venv/bin/python`. Use only a trusted runner since it receives the E2B credential and executes the upstream evaluator.
+Task definitions come from a pinned GitHub release. Setup files and reference outputs come from the [public ModelScope dataset](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache). Some tasks also visit external sites.
 
 ## Try one task
 
-Set `E2B_API_KEY` and the model provider's `DASHSCOPE_API_KEY` in your environment. This example allows four model turns. Model and E2B charges apply. Each sandbox uses 4 vCPUs and 8 GiB of RAM. Start at concurrency one because the upstream provider replaces the sandbox on the initial reset.
+Set `E2B_API_KEY` and your model provider's `DASHSCOPE_API_KEY`. This example allows four model turns.
 
 ```python
 import os
@@ -45,10 +35,12 @@ run_task(TaskConfig(
 
 ## Read the results
 
+Some official checks run commands on the desktop. The separate evaluator protects its own files and credentials, but those checks still depend on the desktop’s response.
+
 The model makes one native `desktop` tool call per turn using pixel coordinates. The model sees up to three recent screenshots. Plain text and Python code are never parsed as actions. Explicit `DONE` or `FAIL` and budget exhaustion trigger official `evaluate()` on the current desktop. Explicit `FAIL` can receive full credit for an infeasible task.
 
 The report JSON under `reports` shows mean `reward` across valid samples, including partial credit. Check `execution_summary` for requested, successful and errored counts. Invalid sessions are excluded. The report description records the suite, inventory digest and template build. Compare scores only with the subset, valid sample count and step budget stated.
 
 To resume an interrupted run, keep the same configuration and set `use_cache` to the previous output directory. Tasks with saved rewards do not need another desktop. The official evaluator needs the live desktop, so OSWorld-Verified does not support `rerun_review=True`. To evaluate again, omit `use_cache` and use a new output directory.
 
-Inspect `predictions` and `reviews` for tool traces. Per-task screenshots, cache, worker logs and sandbox lifecycle events are under `artifacts/osworld_verified`. Keep screenshots and logs private as they may contain sensitive information.
+Inspect `predictions` and `reviews` for tool traces. Per-task screenshots and official results are under `artifacts/osworld_verified`. Keep screenshots and logs private as they may contain sensitive information.

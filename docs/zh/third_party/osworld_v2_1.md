@@ -4,11 +4,9 @@
 
 ## 首次运行
 
-在 macOS 或 Linux 上安装 EvalScope 和 Git，申请 ModelScope 的[任务代码](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks)和[素材](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated)访问权限。设置获批账号的 `MODELSCOPE_API_TOKEN` 即可。已用该账号登录 ModelScope 的用户可以直接运行。
+本地安装 `evalscope` 和 `e2b>=2.63.0`。申请 ModelScope 的[任务代码](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks)和[素材](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated)访问权限，用获批账号登录或设置 `MODELSCOPE_API_TOKEN`。
 
-首次评测时，EvalScope 自动下载固定版本的 [OSWorld 2.1](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1) 和 E2B 驱动，在 `~/.cache/osworld-v2-1` 准备独立的 Python 3.12 环境。未安装 uv 时会通过 pip 将它装到缓存目录。首次下载较大，后续直接复用。任务脚本和素材按需下载并校验。桌面在 E2B 上运行，官方判分代码在本机执行，可以访问 E2B 密钥，请使用可信环境。
-
-默认五题中，只有第 051 题需要本机的 ImageMagick。若缺少 `identify` 和 `convert`，EvalScope 会用已有的 Conda 在缓存目录单独安装。没有 Conda 时请先安装 ImageMagick，或选其他题目。
+EvalScope 校验所选题目的文件后，将其发送到独立的 E2B 沙箱，在云端运行[官方判分程序](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1)。自动准备环境可能需要几分钟。同一次评测的任务共用判分沙箱，评测结束后自动释放。`eval_batch_size=1` 时需要两个并发沙箱名额，判分和桌面沙箱都会计费。
 
 ## 先跑一道题
 
@@ -37,10 +35,12 @@ run_task(TaskConfig(
 
 官方判分器在沙箱释放前检查桌面。查看 `artifacts/osworld_v2_1` 下的 `result.json` 获取原始得分。报告的 `reward` 是有效得分的均值，保留部分分。用 `execution_summary` 核对有效题数和异常数。截图、任务内容和日志请保存在受信任的环境中。
 
+部分任务在判分时会改变桌面状态。例如第 054 题在找不到输出时会尝试从 GIMP 导出图片。比较结果时请使用保存的首次判分。
+
 保持选题、顺序、模型、模板和步数配置不变，将 `use_cache` 设为上次的输出目录即可续跑。无法在桌面释放后重新判分，所以不支持 `rerun_review=True`。
 
 ## 扩展范围
 
-`subset_list` 可单选 `['offline']`（82 题）或 `['all']`（108 题），再用 `task_ids` 筛选。请先准备所需软件、磁盘空间、网站、代理或额外模型服务。离线清单也可能有这些依赖。扩展任务用到的 FFmpeg 会按需安装。可通过 `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` 指定兼容的 1920 × 1080 桌面。公共模板只验证了默认 5 题，不可将该子集均分当作官方全量成绩。
+`subset_list` 可单选 `['offline']`（82 题）或 `['all']`（108 题），再用 `task_ids` 筛选。请先准备所需软件、磁盘空间、网站、代理或额外模型服务。离线清单也可能有这些依赖。可通过 `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` 指定兼容的 1920 × 1080 桌面。公共模板只验证了默认 5 题，不可将该子集均分当作官方全量成绩。
 
-可用 `OSWORLD_V2_ROOT` 指定运行目录，`OSWORLD_V2_PYTHON` 指定已装好依赖的解释器。已有对应版本的任务和素材时，可将 `OSWORLD_V2_TASKS` 和 `OSWORLD_FILE_BASE_URL` 分别指向包含 `task_012.py` 和 `task_012/` 的本地目录。
+已有对应版本的任务和素材时，可将 `OSWORLD_V2_TASKS` 和 `OSWORLD_FILE_BASE_URL` 分别指向包含 `task_012.py` 和 `task_012/` 的本地目录。

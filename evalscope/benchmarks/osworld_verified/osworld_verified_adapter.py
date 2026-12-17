@@ -32,6 +32,7 @@ from evalscope.report import Report
 from evalscope.utils.argument_utils import get_secret_value
 
 from .actions import ASK_USER_TOOL, DESKTOP_TOOL, DesktopAction
+from .cloud import Desktop, Evaluator, desktop_session
 from .runtime import (
     ASSET_REPO,
     ASSET_REVISION,
@@ -39,11 +40,9 @@ from .runtime import (
     OSWORLD_COMMIT,
     TASKS_HASH,
     TEMPLATE_VERSIONS,
-    Desktop,
     checkout,
-    desktop_session,
+    history_files,
     load_inventory,
-    prepare_history,
     proxy_config,
     read_task,
 )
@@ -69,7 +68,8 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 
 - The official evaluator checks the final desktop state. Scores average valid task rewards (0–1), including partial credit.
 - If a task is impossible, only the `FAIL` action earns credit.
-- Use a vision model with function calling and an E2B API key. No local Docker is needed.
+- Install `e2b>=2.63.0` and use a vision model with function calling. An E2B key with at least two sandbox slots is required.
+- EvalScope prepares the official evaluator in a separate E2B sandbox and reuses it for the run. No local OSWorld or Docker is needed.
   [Try one task](../third_party/osworld_verified.md).
 """
 
@@ -134,6 +134,17 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
     max_steps_default = 50
     desktop_prompt = _PROMPT
 
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._evaluator = Evaluator()
+
+    def finalize(self, *args: Any, **kwargs: Any) -> None:
+        """Release the shared evaluator even when inference failed."""
+        try:
+            self._evaluator.close()
+        finally:
+            super().finalize(*args, **kwargs)
+
     def validate_judge_strategy(self) -> None:
         """Reject forced rescoring before EvalScope updates the cached run configuration."""
         super().validate_judge_strategy()
@@ -194,11 +205,20 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
         self, metadata: dict[str, Any], directory: Path, template: str, key: str, timeout: int
     ) -> tuple[AbstractContextManager[Desktop], dict[str, Any]]:
         metadata.update(template=template, osworld_commit=OSWORLD_COMMIT, manifest_sha256=TASKS_HASH)
-        root = checkout()
-        task = read_task(root, metadata)
-        prepare_history(task, directory, self.dataset_dir)
+        task = read_task(checkout(), metadata)
         metadata.update(asset_repo=ASSET_REPO, asset_revision=ASSET_REVISION)
-        return desktop_session(root, directory, template, key, metadata['proxy'], timeout), task
+        return desktop_session(
+            self._evaluator,
+            directory,
+            template,
+            key,
+            metadata['proxy'],
+            timeout,
+            repo='xlang-ai/OSWorld',
+            commit=OSWORLD_COMMIT,
+            task_id=metadata['id'],
+            files=history_files(task, self.dataset_dir),
+        ), task
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
         agent = self._task_config.agent_config if self._task_config else None

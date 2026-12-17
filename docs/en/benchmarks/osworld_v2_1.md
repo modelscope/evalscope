@@ -23,7 +23,8 @@ OSWorld 2.1 tests whether a vision model can complete multi-step tasks on an Ubu
 - Official task evaluators check the final desktop state and award 0–1 points. The report averages valid rewards.
 - Report the subset, step budget and number of valid tasks. The shared template alone cannot run all 108 tasks.
 - Some tasks require additional apps, disk space, a simulator, judges or self-hosted websites, even in the offline list.
-- Request access to both ModelScope datasets and sign in. Use an E2B key and a vision model with function calling. [Setup guide](../third_party/osworld_v2_1.md).
+- Install `e2b>=2.63.0` and use a vision model with function calling. Allow one E2B sandbox for the official evaluator plus one per active desktop.
+- Request access to both ModelScope datasets and sign in. [Setup guide](../third_party/osworld_v2_1.md).
 
 
 ## Properties

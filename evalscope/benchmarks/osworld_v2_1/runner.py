@@ -7,11 +7,15 @@ import json
 import math
 import os
 import subprocess
-import sys
 import time
-from contextlib import closing, redirect_stdout
+from contextlib import closing
 from pathlib import Path
 from typing import Any, TextIO
+
+if __package__:
+    from evalscope.benchmarks.osworld_verified.worker import save_result
+else:
+    from worker import save_result
 
 
 def evaluate(env: Any, directory: Path) -> dict[str, Any]:
@@ -36,18 +40,6 @@ def evaluate(env: Any, directory: Path) -> dict[str, Any]:
     for path in missing:
         env.setup_controller.execute(['test', '!', '-e', path], check=True)
     return save_result(result, directory)
-
-
-def save_result(result: Any, directory: Path) -> dict[str, Any]:
-    """Validate a canonical score and preserve the upstream breakdown."""
-    score = float(result['score'] if isinstance(result, dict) else result)
-    if not math.isfinite(score) or not 0 <= score <= 1:
-        raise ValueError('Invalid OSWorld score')
-    (directory / 'result.json').write_text(json.dumps(result, allow_nan=False, default=str))
-    response = {'reward': score}
-    if isinstance(result, dict) and 'partial_scores' in result:
-        response['partial_scores'] = result['partial_scores']
-    return response
 
 
 def finish_phase(env: Any, phases: list[dict[str, Any]], scores: list[float], directory: Path) -> dict[str, Any]:
@@ -122,11 +114,19 @@ def serve(out: TextIO) -> None:
     path = Path(record['task_path'])
     if hashlib.sha256(path.read_bytes()).hexdigest() != record['task_sha256']:
         raise ValueError('OSWorld task file changed after loading')
+    assets = Path(os.environ['OSWORLD_FILE_BASE_URL'])
+    for name, expected in record['assets'].items():
+        with (assets / name).open('rb') as asset:
+            if hashlib.file_digest(asset, 'sha256').hexdigest() != expected:
+                raise ValueError('OSWorld asset changed during upload')
     task = load_task_from_file(str(path))
     if task.id != record['id']:
         raise ValueError('Unexpected OSWorld task ID')
     if task.proxy and not os.environ.get('PROXY_CONFIG_FILE'):
         raise ValueError('This task requires an OSWorld proxy')
+    if task.id == '054':
+        # The upstream helper stages reference photos through the model-controlled guest.
+        task._download_helper_zip = lambda env: str(assets / 'task_054/evaluation_photos.zip')
     if task.id == '051':
         # The upstream fallback attempts to install packages on the host.
         for name in ('identify', 'convert'):
@@ -139,11 +139,14 @@ def serve(out: TextIO) -> None:
             action_space='computer_13',
             headless=True,
             require_a11y_tree=False,
-            volume_size=task.volume_size,
             enable_proxy=bool(task.proxy),
             cache_dir=str(artifacts / 'cache'),
         )
     ) as env:
+        if task.volume_size:
+            from desktop_env.providers.volume import verify_linux_guest_volume
+
+            verify_linux_guest_volume(env.setup_controller, task.volume_size)
         obs = reset(env, task)
         phases = task.get_phases() if hasattr(task, 'get_phases') else []
         scores: list[float] = []
@@ -165,8 +168,3 @@ def serve(out: TextIO) -> None:
             {'instruction': env.instruction, 'ask_user': env.user_simulator is not None},
             finish,
         )
-
-
-if __name__ == '__main__':
-    with redirect_stdout(sys.stderr):
-        serve(sys.__stdout__)

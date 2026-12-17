@@ -21,7 +21,8 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 
 - The official evaluator checks the final desktop state. Scores average valid task rewards (0–1), including partial credit.
 - If a task is impossible, only the `FAIL` action earns credit.
-- Use a vision model with function calling and an E2B API key. No local Docker is needed.
+- Install `e2b>=2.63.0` and use a vision model with function calling. An E2B key with at least two sandbox slots is required.
+- EvalScope prepares the official evaluator in a separate E2B sandbox and reuses it for the run. No local OSWorld or Docker is needed.
   [Try one task](../third_party/osworld_verified.md).
 
 
@@ -54,7 +55,7 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 {
   "input": [
     {
-      "id": "0ff34380",
+      "id": "4a2739d1",
       "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
     }
   ],
