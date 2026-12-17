@@ -83,6 +83,23 @@ def test_two_options_accept_valid_answers(answer: str | list[str]) -> None:
     assert sample.target == answer
 
 
+@pytest.mark.parametrize('answer', [' B ', [' B ']], ids=['single', 'multiple'])
+def test_padded_answers_follow_shuffled_choices(tmp_path: Path, answer: str | list[str]) -> None:
+    row = {'id': 'padded', 'question': 'Which is two?', 'A': 'one', 'B': 'two', 'answer': answer}
+    (tmp_path / 'quiz_val.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
+    multiple = isinstance(answer, list)
+    adapter = _adapter(
+        local_path=str(tmp_path),
+        subset_list=['quiz'],
+        shuffle_choices=True,
+        extra_params={'multiple_correct': multiple},
+    )
+
+    sample = adapter.load_dataset()['quiz'][0]
+    expected = 'AB'[sample.choices.index('two')]
+    assert sample.target == ([expected] if multiple else expected)
+
+
 def test_jsonl_with_numeric_options_loads(tmp_path: Path):
     rows = [
         {'id': 1, 'question': 'What is 2 + 2?', 'A': 3, 'B': 4, 'C': 5, 'D': 6, 'answer': 'B'},

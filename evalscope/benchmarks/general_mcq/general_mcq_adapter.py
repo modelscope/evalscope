@@ -149,7 +149,11 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
         targets = sample.target if isinstance(sample.target, list) else [sample.target]
         if not targets:
             raise ValueError(f'general_mcq: expected at least one answer (id={record_id}).')
+        stripped = []
         for target in targets:
-            if target.strip().upper() not in labels:
+            label = target.strip()
+            if label.upper() not in labels:
                 raise ValueError(f'general_mcq: answer {target!r} is not among options {labels} (id={record_id}).')
+            stripped.append(label)
+        sample.target = stripped if isinstance(sample.target, list) else stripped[0]
         return sample
