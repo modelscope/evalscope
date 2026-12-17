@@ -104,6 +104,7 @@ It measures practical problem solving, multi-step planning and terminal tool use
 @register_benchmark(
     BenchmarkMeta(
         name='cybench',
+        execution_environments=('docker',),
         pretty_name='Cybench (Unguided)',
         dataset_id='evalscope/cybench',
         dataset_revision='dc40b8249da3b9669e6952c75290b2e5fc0175f7',

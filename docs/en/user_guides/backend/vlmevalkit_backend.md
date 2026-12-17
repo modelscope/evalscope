@@ -10,7 +10,7 @@ To facilitate the use of the VLMEvalKit evaluation backend, we have customized t
 ## 1. Environment Setup
 ```shell
 # Install additional dependencies
-pip install evalscope[vlmeval]
+pip install -U 'evalscope[vlmeval]'
 ```
 
 ## 2. Data Preparation
@@ -78,7 +78,7 @@ For detailed information about the datasets, refer to the [VLMEvalKit Supported 
 You can view the dataset name list using the following code:
 ```python
 from evalscope.backend.vlm_eval_kit import VLMEvalKitBackendManager
-print(f'** All models from VLMEvalKit backend: {VLMEvalKitBackendManager.list_supported_datasets()}')
+print(VLMEvalKitBackendManager.list_supported_datasets())
 ```
 ````
 
@@ -163,7 +163,9 @@ Write configuration:
 
 :::{tab-item} YAML Configuration File
 
-```yaml
+```{code-block} yaml
+:caption: eval_openai_api.yaml
+
 work_dir: outputs
 eval_backend: VLMEvalKit
 eval_config:
@@ -228,8 +230,8 @@ Configure model evaluation parameters directly for local inference without start
 
 :::{tab-item} YAML Configuration File
 
-```{code-block} yaml 
-:caption: eval_openai_api.json
+```{code-block} yaml
+:caption: eval_openai_api.yaml
 
 work_dir: outputs
 eval_backend: VLMEvalKit
@@ -243,7 +245,6 @@ eval_config:
   mode: all
   limit: 20
   reuse: false
-  work_dir: outputs
   nproc: 16
 ```
 :::
@@ -276,7 +277,7 @@ task_cfg_dict = TaskConfig(
 
 ### Parameter Explanation
 
-- `eval_backend`: Default value is `VLMEvalKit`, indicating the use of VLMEvalKit as the evaluation backend.
+- Set `eval_backend` explicitly to `VLMEvalKit`.
 - `work_dir`: String, the directory for saving evaluation results, logs, and summaries. Default value is `outputs`.
 - `eval_config`: Dictionary containing the following fields:
   - `data`: List, refer to the [currently supported datasets](#2-data-preparation)
@@ -295,7 +296,7 @@ task_cfg_dict = TaskConfig(
       - `model_path` and other parameters: refer to [VLMEvalKit supported model parameters](https://github.com/open-compass/VLMEvalKit/blob/main/vlmeval/config.py).
   - `mode`: Options: `['all', 'infer']`, `all` includes inference and evaluation; `infer` performs inference only.
   - `limit`: Integer, number of data items to evaluate, default is `None`, meaning run all examples.
-  - `reuse`: Boolean, whether to reuse evaluation results, otherwise all evaluation temporary files will be deleted.
+  - `reuse`: reuse previous results. Start with `false` for a new evaluation.
     ```{note}
     For `ms-vlmeval>=0.0.11`, the parameter `rerun` is renamed to `reuse`, default is `False`. When set to `True`, you need to add `use_cache` in `task_cfg_dict` to specify the cache directory.
     ```
@@ -329,28 +330,14 @@ eval_config:
 
 ## 4. Execute Evaluation Task
 
-```{caution}
-If you want the model to perform inference again, you need to clear the model prediction results in the `outputs` folder before running the script. Previous prediction results will not be automatically cleared, and **if they exist, the inference phase will be skipped** and the results will be evaluated directly.
+Choose either the deployed service or local inference. For YAML, save the selected configuration as `eval_openai_api.yaml` and run this code in the same directory. For Python, pass the `task_cfg_dict` created above to `run_task` in the same script.
+
+```python
+from evalscope import run_task
+
+run_task(task_cfg='eval_openai_api.yaml')
 ```
 
-After configuring the configuration file, run the following script:
-```{code-block} python
-:caption: example_eval_openai_api.py
+Inspect predictions in `outputs/<timestamp>/`. With `mode: all` the backend also scores predictions. With `mode: infer` it only saves predictions. Check the dataset names, sample counts and scores before removing `limit` for a full run.
 
-from evalscope.run import run_task
-
-def run_eval():
-    # Option 1: Python dictionary
-    task_cfg = task_cfg_dict
-    # Option 2: YAML configuration file
-    # task_cfg = 'eval_openai_api.yaml'
-    
-    run_task(task_cfg=task_cfg)
-
-run_eval()
-```
-
-Run the following command:
-```shell
-python example_eval_openai_api.py
-```
+Each run gets a new timestamped directory by default. Keep your earlier results when rerunning inference. To reuse predictions, set top-level `use_cache: outputs/<previous-timestamp>` and `eval_config.reuse: true` together. Only reuse them if the model, data and inference settings match.

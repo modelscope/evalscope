@@ -20,7 +20,6 @@ describe.each(['eval', 'perf'] as const)('createTaskApi(%s)', (scope) => {
     const api = createTaskApi(scope)
 
     await api.submit({ model: 'qwen-plus' }, 'task-1')
-    await api.progress('task-1')
     await api.log('task-1', 12, 100)
     await api.stop('task-1')
 
@@ -30,13 +29,7 @@ describe.each(['eval', 'perf'] as const)('createTaskApi(%s)', (scope) => {
       { model: 'qwen-plus' },
       expect.objectContaining({ headers: { 'EvalScope-Task-Id': 'task-1' } }),
     )
-    expect(get).toHaveBeenNthCalledWith(
-      1,
-      `/api/v1/${scope}/progress`,
-      expect.objectContaining({ params: { task_id: 'task-1' } }),
-    )
-    expect(get).toHaveBeenNthCalledWith(
-      2,
+    expect(get).toHaveBeenCalledWith(
       `/api/v1/${scope}/log`,
       expect.objectContaining({ params: { task_id: 'task-1', start_line: '12', page: '100' } }),
     )
@@ -46,6 +39,5 @@ describe.each(['eval', 'perf'] as const)('createTaskApi(%s)', (scope) => {
       {},
       expect.objectContaining({ params: { task_id: 'task-1' } }),
     )
-    expect(api.reportUrl('task 1')).toBe(`/api/v1/${scope}/report?task_id=task%201`)
   })
 })

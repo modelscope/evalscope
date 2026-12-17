@@ -2,12 +2,12 @@
 
 # OpenCompass
 
-为便于使用OpenCompass 评测后端，我们基于OpenCompass源码做了定制，命名为`ms-opencompass`，该版本在原版基础上对评测任务的配置和执行做了一些优化，并支持pypi安装方式，使得用户可以通过EvalScope发起轻量化的OpenCompass评测任务。同时，我们先期开放了基于OpenAI API格式的接口评测任务，您可以使用[ms-swift](https://github.com/modelscope/swift)、[vLLM](https://github.com/vllm-project/vllm)、[LMDeploy](https://github.com/InternLM/lmdeploy)、[Ollama](https://ollama.ai/)等模型服务，来拉起模型推理服务。
+如果需要复用 OpenCompass 的数据集和评分方式，安装 `ms-opencompass` 后即可通过 EvalScope 调用兼容 OpenAI 的模型服务。已有服务时可以跳过第 3 节。
 
 ## 1. 环境准备
 ```shell
 # 安装opencompass依赖
-pip install evalscope[opencompass] -U
+pip install -U 'evalscope[opencompass]'
 ```
 
 ## 2. 数据准备
@@ -22,18 +22,7 @@ pip install evalscope[opencompass] -U
 ```python
 from evalscope.backend.opencompass import OpenCompassBackendManager
 # 显示支持的数据集名称列表
-OpenCompassBackendManager.list_datasets()
-
->>> ['summedits', 'humaneval', 'lambada', 
-'ARC_c', 'ARC_e', 'CB', 'C3', 'cluewsc', 'piqa',
- 'bustm', 'storycloze', 'lcsts', 'Xsum', 'winogrande', 
- 'ocnli', 'AX_b', 'math', 'race', 'hellaswag', 
- 'WSC', 'eprstmt', 'siqa', 'agieval', 'obqa',
- 'afqmc', 'GaokaoBench', 'triviaqa', 'CMRC', 
- 'chid', 'gsm8k', 'ceval', 'COPA', 'ReCoRD', 
- 'ocnli_fc', 'mbpp', 'csl', 'tnews', 'RTE', 
- 'cmnli', 'AX_g', 'nq', 'cmb', 'BoolQ', 'strategyqa', 
- 'mmlu', 'WiC', 'MultiRC', 'DRCD', 'cmmlu']
+print(OpenCompassBackendManager.list_datasets())
 ```
 ````
 
@@ -216,80 +205,76 @@ ollama create llama3 -f ./Modelfile
 ## 4. 模型评测
 
 ### 配置文件
-有如下三种方式编写配置文件：
+任选一种格式，在 GSM8K 上先试跑 5 条。`path` 填服务实际返回的模型名，`openai_api_base` 填完整请求地址。需要鉴权时在同一个模型配置中添加 `key`。
+
 ::::{tab-set}
-:::{tab-item} Python 字典
+:::{tab-item} Python
 ```python
-task_cfg_dict = dict(
-    eval_backend='OpenCompass',
-    eval_config={
-        'datasets': ["mmlu", "ceval",'ARC_c', 'gsm8k'],
-        'models': [
-            {'path': 'Qwen2-0.5B-Instruct', 
-            'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions', 
+from evalscope import run_task
+
+run_task(task_cfg={
+    'eval_backend': 'OpenCompass',
+    'eval_config': {
+        'datasets': ['gsm8k'],
+        'limit': 5,
+        'work_dir': 'outputs/opencompass',
+        'models': [{
+            'path': 'Qwen2-0.5B-Instruct',
+            'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions',
             'is_chat': True,
-            'batch_size': 16},
-        ],
-        'work_dir': 'outputs/qwen2_eval_result',
-        'limit': 10,
-        },
-    )
+            'temperature': 0.0,
+        }],
+    },
+})
 ```
 :::
 
-:::{tab-item} yaml 配置文件
+:::{tab-item} YAML
 ```{code-block} yaml
 :caption: eval_openai_api.yaml
 
 eval_backend: OpenCompass
 eval_config:
-  datasets:
-    - mmlu
-    - ceval
-    - ARC_c
-    - gsm8k
+  datasets: [gsm8k]
+  limit: 5
+  work_dir: outputs/opencompass
   models:
-    - openai_api_base: http://127.0.0.1:8000/v1/chat/completions
-      path: Qwen2-0.5B-Instruct                                   
+    - path: Qwen2-0.5B-Instruct
+      openai_api_base: http://127.0.0.1:8000/v1/chat/completions
+      is_chat: true
       temperature: 0.0
 ```
 :::
 
-:::{tab-item} json 配置文件
+:::{tab-item} JSON
 ```{code-block} json
 :caption: eval_openai_api.json
+
 {
   "eval_backend": "OpenCompass",
   "eval_config": {
-    "datasets": [
-      "mmlu",
-      "ceval",
-      "ARC_c",
-      "gsm8k"
-    ],
-    "models": [
-      {
-        "path": "Qwen2-0.5B-Instruct",
-        "openai_api_base": "http://127.0.0.1:8000/v1/chat/completions",
-        "temperature": 0.0
-      }
-    ]
+    "datasets": ["gsm8k"],
+    "limit": 5,
+    "work_dir": "outputs/opencompass",
+    "models": [{
+      "path": "Qwen2-0.5B-Instruct",
+      "openai_api_base": "http://127.0.0.1:8000/v1/chat/completions",
+      "is_chat": true,
+      "temperature": 0.0
+    }]
   }
 }
-
 ```
 :::
 ::::
 
 #### 参数说明
 
-- `eval_backend`：默认值为 `OpenCompass`，表示使用 OpenCompass 评测后端
+- `eval_backend`：显式指定 `OpenCompass`。
 - `eval_config`：字典，包含以下字段：
   - `datasets`：列表，参考[目前支持的数据集](#2-数据准备)
   - `models`：字典列表，每个字典必须包含以下字段：
     - `path`：OpenAI API 请求模型名称。
-      - 若使用`ms-swift`部署，设置为 `--model_type` 的值；
-      - 若使用 `vLLM` 或 `LMDeploy` 部署模型，则设置为对应的 model ID；
       - 若使用 `Ollama` 部署模型，则设置为 `model_name`，使用`ollama list`命令查看。
     - `openai_api_base`：OpenAI API 的URL。
     - `is_chat`：布尔值，设置为 `True` 表示聊天模型，设置为 `False` 表示基础模型。
@@ -300,57 +285,13 @@ eval_config:
 有关其他可选属性，请参考 `opencompass.cli.arguments.ApiModelConfig`。
 
 ### 运行脚本
-配置好配置文件后，运行以下脚本即可
 
-```{code-block} python
-:caption: example_eval_openai_api.py
+Python 示例可以直接运行。选择 YAML 或 JSON 时，按上方文件名保存配置，在同一目录运行以下代码。使用 JSON 时将文件名改成 `eval_openai_api.json`。
 
-from evalscope.run import run_task
+```python
+from evalscope import run_task
 
-def run_eval():
-    # 选项 1: python 字典
-    task_cfg = task_cfg_dict
-
-    # 选项 2: yaml 配置文件
-    # task_cfg = 'eval_openai_api.yaml'
-
-    # 选项 3: json 配置文件
-    # task_cfg = 'eval_openai_api.json'
-
-    run_task(task_cfg=task_cfg)
-
-run_eval()
-```
-运行以下命令：
-```shell
-python eval_openai_api.py
+run_task(task_cfg='eval_openai_api.yaml')
 ```
 
-
-可以看到最终输出如下：
-
-```text
-dataset                                 version    metric         mode    Qwen2-0.5B-Instruct
---------------------------------------  ---------  -------------  ------  ---------------------
---------- 考试 Exam ---------           -          -              -       -
-ceval                                   -          naive_average  gen     30.00
-agieval                                 -          -              -       -
-mmlu                                    -          naive_average  gen     42.28
-GaokaoBench                             -          -              -       -
-ARC-c                                   1e0de5     accuracy       gen     60.00
---------- 语言 Language ---------       -          -              -       -
-WiC                                     -          -              -       -
-summedits                               -          -              -       -
-winogrande                              -          -              -       -
-flores_100                              -          -              -       -
---------- 推理 Reasoning ---------      -          -              -       -
-cmnli                                   -          -              -       -
-ocnli                                   -          -              -       -
-ocnli_fc-dev                            -          -              -       -
-AX_b                                    -          -              -       -
-AX_g                                    -          -              -       -
-strategyqa                              -          -              -       -
-math                                    -          -              -       -
-gsm8k                                   1d7fe4     accuracy       gen     40.00
-...
-```
+在终端查看 `gsm8k` 行的 `accuracy`，并在 `outputs/opencompass/` 下检查日志和摘要。5 条样本只用于确认流程。增加数据集时，`limit` 分别作用于所选数据，去掉限制后将进行全量评测。

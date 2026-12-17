@@ -12,7 +12,8 @@ import {
 import TasksPage from './TasksPage'
 
 vi.mock('@/api/eval', () => ({
-  listBenchmarks: vi.fn(() => new Promise(() => {})),
+  previewEval: vi.fn(),
+  evalOptions: vi.fn(() => new Promise(() => {})),
   submitEvalTask: vi.fn(() => new Promise(() => {})),
   stopEvalTask: vi.fn(),
   getEvalLog: vi.fn(() => new Promise(() => {})),
@@ -24,10 +25,12 @@ vi.mock('@/api/perf', () => ({
 }))
 vi.mock('@/api/tasks', () => ({
   listActiveTasks: vi.fn(() => new Promise(() => {})),
+  listRecentTasks: vi.fn(() => new Promise(() => {})),
   getTask: vi.fn(() => new Promise(() => {})),
 }))
 
-import { submitEvalTask } from '@/api/eval'
+import { DomainError } from '@/api/errors'
+import { evalOptions, submitEvalTask, previewEval } from '@/api/eval'
 import { submitPerfTask } from '@/api/perf'
 
 afterEach(async () => {
@@ -49,7 +52,7 @@ function mount(search = '', expandConnection = true) {
       </MemoryRouter>
     </LocaleProvider>,
   )
-  const edit = screen.queryByRole('button', { name: 'Edit connection' })
+  const edit = screen.queryByRole('button', { name: 'Model connection · Edit connection' })
   if (expandConnection && edit) fireEvent.click(edit)
   return view
 }
@@ -64,10 +67,16 @@ function fillConnection() {
   change('connection-url', 'http://localhost:18101/v1')
   change('connection-apiKey', 'fake-key-for-tests')
 }
+function openSave(name: string, group: string) {
+  const controls = within(screen.getByLabelText(group, { selector: 'div[role="group"]' }))
+  fireEvent.click(controls.getByRole('button', { name: group === 'Model connection' ? 'Save connection' : 'Save template' }))
+  const dialog = within(screen.getByRole('alertdialog'))
+  fireEvent.change(dialog.getByRole('textbox'), { target: { value: name } })
+  return dialog
+}
 function save(name: string, group: string) {
-  const controls = within(screen.getByRole('group', { name: group }))
-  fireEvent.change(controls.getByRole('textbox'), { target: { value: name } })
-  fireEvent.click(controls.getByRole('button', { name: 'Save' }))
+  const dialog = openSave(name, group)
+  fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
 }
 async function flushDraft() {
   await act(async () => {
@@ -77,10 +86,37 @@ async function flushDraft() {
 }
 
 describe('Task workspace', () => {
+  it('opens one header menu and closes the task menu from the keyboard or outside', () => {
+    mount()
+    const manage = screen.getByText('Manage configurations', { selector: 'summary' })
+    const tasks = screen.getByText(/^Tasks · /, { selector: 'summary' })
+    const manageMenu = manage.closest('details')
+    const taskMenu = tasks.closest('details')
+
+    fireEvent.click(tasks)
+    expect(taskMenu).toHaveAttribute('open')
+    fireEvent.click(manage)
+    expect(taskMenu).not.toHaveAttribute('open')
+    expect(manageMenu).toHaveAttribute('open')
+    fireEvent.click(tasks)
+    expect(manageMenu).not.toHaveAttribute('open')
+    expect(taskMenu).toHaveAttribute('open')
+
+    fireEvent.keyDown(tasks, { key: 'Escape' })
+    expect(taskMenu).not.toHaveAttribute('open')
+    expect(tasks).toHaveFocus()
+    fireEvent.click(tasks)
+    fireEvent.click(screen.getByRole('heading', { name: 'New task' }))
+    expect(taskMenu).not.toHaveAttribute('open')
+  })
+
   it('dismisses More actions on outside click or Escape', () => {
     mount()
-    const title = screen.getByRole('heading', { name: 'Task workspace' })
-    const triggers = screen.getAllByText('More actions', { selector: 'summary' })
+    expect(screen.queryByLabelText(/ · More actions$/)).not.toBeInTheDocument()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    const title = screen.getByRole('heading', { name: 'New task' })
+    const triggers = screen.getAllByLabelText(/ · More actions$/)
     expect(triggers.length).toBeGreaterThan(1)
 
     for (const trigger of triggers) {
@@ -99,21 +135,23 @@ describe('Task workspace', () => {
 
   it('summarizes a saved connection and opens invalid fields when submitting', () => {
     const state = emptyWorkspace()
-    state.connection = { ...state.connection, url: 'http://localhost/v1' }
+    state.connection = { ...state.connection, model: 'saved-model', url: 'http://localhost/v1' }
     state.connections = [{ id: 'a', name: 'Saved server', value: { ...state.connection }, rememberKey: false }]
     state.selectedConnection = 'a'
     state.eval.datasets = 'gsm8k'
     writeWorkspace(state)
     mount('', false)
-    expect(screen.getByRole('button', { name: 'Edit connection' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Model connection · Edit connection' })).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('connection-model')).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Model connection · Edit connection' }))
+    change('connection-model', '')
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
-    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Model connection · Collapse' })).toHaveAttribute('aria-expanded', 'true')
     expect(document.getElementById('connection-model')).toBeVisible()
     expect(submitEvalTask).not.toHaveBeenCalled()
     change('connection-model', 'review-model')
     expect(document.getElementById('connection-model')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Collapse' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Model connection · Collapse' })).toBeEnabled()
   })
   it('submits evaluation and performance with one shared connection', () => {
     mount()
@@ -128,6 +166,7 @@ describe('Task workspace', () => {
       }),
       expect.any(String),
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Back to create' }))
     tab('perf')
     change('perf-parallel', '1,2')
     change('perf-number', '4,8')
@@ -142,17 +181,18 @@ describe('Task workspace', () => {
       }),
       expect.any(String),
     )
-    expect(screen.getAllByRole('textbox', { name: /Model Name/ })).toHaveLength(1)
+    expect(screen.queryByRole('textbox', { name: /Model Name/ })).not.toBeInTheDocument()
   })
   it('preserves independent task drafts and restores them after reload', async () => {
     const view = mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
-    change('eval-limit', '.25')
+    change('eval-limitMode', 'percent')
+    change('eval-limit', '25')
     tab('perf')
     change('perf-number', '16')
     tab('eval')
-    expect(document.getElementById('eval-limit')).toHaveValue(0.25)
+    expect(document.getElementById('eval-limit')).toHaveValue(25)
     await flushDraft()
     view.unmount()
     mount()
@@ -164,17 +204,23 @@ describe('Task workspace', () => {
   it('saves credentials only after opting in and confirming, then loads them', () => {
     const view = mount()
     fillConnection()
-    fireEvent.click(screen.getByRole('switch', { name: 'Save API Key on this browser' }))
-    save('Server A', 'Model connection')
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('plaintext')
+    const keyOption = 'Save API Key on this browser'
+    expect(screen.queryByRole('checkbox', { name: keyOption })).not.toBeInTheDocument()
+    let dialog = openSave('Server A', 'Model connection')
+    fireEvent.click(dialog.getByRole('checkbox', { name: keyOption }))
+    expect(dialog.getByText(/API Key is stored in plaintext/)).toBeVisible()
     expect(localStorage.getItem(CONFIG_STORAGE_KEY)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    dialog = openSave('Server A', 'Model connection')
+    expect(dialog.getByRole('checkbox', { name: keyOption })).not.toBeChecked()
+    fireEvent.click(dialog.getByRole('checkbox', { name: keyOption }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
     expect(localStorage.getItem(CONFIG_STORAGE_KEY)).toContain('fake-key-for-tests')
     view.unmount()
     mount()
     expect(document.getElementById('connection-apiKey')).toHaveValue('fake-key-for-tests')
   })
-  it('keeps credential controls when switching a remembered OpenAI preset to Anthropic', () => {
+  it('requires a new credential opt-in when switching a remembered OpenAI preset to Anthropic', () => {
     const state = emptyWorkspace()
     state.connection = { ...state.connection, model: 'm', url: 'http://localhost/v1', apiKey: 'fake-saved' }
     state.connections = [{ id: 'a', name: 'Saved server', value: { ...state.connection }, rememberKey: true }]
@@ -182,19 +228,21 @@ describe('Task workspace', () => {
     writeWorkspace(state)
     mount()
     change('connection-api', 'anthropic')
-    change('connection-apiKey', 'anthropic-key')
-    expect(screen.getByRole('switch', { name: 'Save API Key on this browser' })).toBeChecked()
-    expect(screen.getByText(/API Key is stored in plaintext/)).toBeVisible()
+    change('connection-apiKey', 'fake-saved')
     expect(screen.getByRole('button', { name: 'Remove saved API Key' })).toBeEnabled()
-    save('Saved server', 'Model connection')
+    const dialog = openSave('Saved server', 'Model connection')
+    const remember = dialog.getByRole('checkbox', { name: 'Save API Key on this browser' })
+    expect(remember).not.toBeChecked()
+    fireEvent.click(remember)
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(readWorkspace()).toMatchObject({
       ok: true,
-      value: { connections: [{ rememberKey: true, value: { api: 'anthropic', apiKey: 'anthropic-key' } }] },
+      value: { connections: [{ rememberKey: true, value: { api: 'anthropic', apiKey: 'fake-saved' } }] },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Remove saved API Key' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('anthropic-key')
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('fake-saved')
   })
   it('clears credentials on service changes without changing a saved profile', () => {
     mount()
@@ -207,44 +255,122 @@ describe('Task workspace', () => {
     mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
-    change('eval-limit', '.25')
+    change('eval-limitMode', 'percent')
+    change('eval-limit', '25')
     save('QA', 'Evaluation template')
     const selected = readWorkspace()
     if (!selected.ok) throw new Error('Expected saved workspace')
     const id = selected.value.selectedEval
     change('eval-limit', '5')
-    const controls = within(screen.getByRole('group', { name: 'Evaluation template' }))
+    const controls = within(screen.getByLabelText('Evaluation template', { selector: 'div[role="group"]' }))
     expect(controls.getByRole('combobox')).toHaveValue(id)
-    fireEvent.click(controls.getByRole('button', { name: 'Load' }))
+    fireEvent.click(controls.getByLabelText('Evaluation template · More actions'))
+    fireEvent.click(controls.getByRole('button', { name: 'Restore saved version' }))
     expect(screen.getByRole('alertdialog')).toHaveTextContent('current draft will be replaced')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(document.getElementById('eval-limit')).toHaveValue(5)
-    fireEvent.click(controls.getByRole('button', { name: 'Load' }))
+    fireEvent.click(controls.getByLabelText('Evaluation template · More actions'))
+    fireEvent.click(controls.getByRole('button', { name: 'Restore saved version' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(document.getElementById('eval-limit')).toHaveValue(0.25)
+    expect(document.getElementById('eval-limit')).toHaveValue(25)
     expect(document.getElementById('connection-apiKey')).toHaveValue('fake-key-for-tests')
   })
-  it('submits Extra Config from the current page while keeping it out of evaluation templates', () => {
+  it('renames and deletes a saved preset from Manage configurations while retaining the draft', () => {
+    const state = emptyWorkspace()
+    state.eval = { ...state.eval, datasets: 'gsm8k' }
+    state.selectedEval = 'saved'
+    state.evalTemplates = [{ id: 'saved', name: 'Original', value: { ...state.eval } }]
+    writeWorkspace(state)
+    mount()
+
+    const manage = screen.getByText('Manage configurations', { selector: 'summary' })
+    fireEvent.click(manage)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Saved configuration' }), { target: { value: 'evalTemplates:saved' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    const renameDialog = within(screen.getByRole('alertdialog'))
+    fireEvent.change(renameDialog.getByRole('textbox'), { target: { value: 'Renamed' } })
+    fireEvent.click(renameDialog.getByRole('button', { name: 'Confirm' }))
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ name: 'Renamed' }] } })
+
+    if (!manage.closest('details')?.open) fireEvent.click(manage)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete configuration' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }))
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [], selectedEval: '' } })
+    expect(document.getElementById('eval-datasets')).toHaveValue('gsm8k')
+  })
+  it('saves only the active environment and preserves the other draft when switching back', async () => {
+    const name = 'terminal_bench_v4_1'
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: [name, 'humaneval'],
+      environments: { [name]: [], humaneval: ['host', 'docker'] },
+      group_fields: {},
+      dataset_environments: { [name]: ['docker', 'e2b'] },
+    })
+    await act(async () => { mount() })
+    change('eval-datasets', 'humaneval')
+    change('eval-sandboxEngine', 'docker')
+    change('eval-sandboxUrl', 'invalid')
+    change('eval-datasets', name)
+    change('eval-environment-' + name, 'e2b')
+    save('Harbor', 'Evaluation template')
+    const state = readWorkspace()
+    if (!state.ok) throw new Error('Expected saved workspace')
+    const template = state.value.evalTemplates[0].value
+    expect(template.sandbox).toEqual({})
+    expect(template.dataset_args[name]).toEqual({ extra_params: { environment_type: 'e2b' } })
+    change('eval-datasets', 'humaneval')
+    expect(document.getElementById('eval-sandboxUrl')).toHaveValue('invalid')
+  })
+  it('restores a failed template name after the form is corrected', () => {
+    mount()
+    save('First run', 'Evaluation template')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    change('eval-datasets', 'gsm8k')
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
+    const dialog = within(screen.getByRole('alertdialog'))
+    expect(dialog.getByRole('textbox')).toHaveValue('First run')
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ name: 'First run' }] } })
+  })
+  it('keeps a temporary judge key across JSON edits until the destination changes', async () => {
     mount()
     fillConnection()
     change('eval-datasets', 'gsm8k')
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
-    const datasetArgs = '{"gsm8k":{"few_shot_num":4}}'
-    const extraConfig = '{"agent_config":{"max_steps":20},"dataset_args":{"gsm8k":{"few_shot_num":9}}}'
-    change('eval-datasetArgs', datasetArgs)
-    change('eval-extraConfig', extraConfig)
-    save('Agent run', 'Evaluation template')
-    expect(document.getElementById('eval-extraConfig')).toHaveValue(extraConfig)
-    expect(readWorkspace()).toMatchObject({
-      ok: true,
-      value: { evalTemplates: [{ name: 'Agent run', value: { datasets: 'gsm8k', datasetArgs, extraConfig: '' } }] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /More Parameters.*Extra Config entered/ }))
+    fireEvent.click(screen.getByText('Judge and agent settings'))
+    change('eval-judgeModel', 'judge')
+    change('eval-judgeUrl', 'https://judge.example/v1')
+    change('eval-judgeKey', 'temporary-test-key')
+    fireEvent.click(document.getElementById('eval-judge')!)
+    const text = (document.getElementById('eval-editor') as HTMLTextAreaElement).value
+    expect(text).not.toContain('temporary-test-key')
+    change('eval-editor', JSON.stringify({ ...JSON.parse(text), repeats: 2 }))
+    fireEvent.click(screen.getByText('Apply'))
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
-    expect(submitEvalTask).toHaveBeenCalledWith(
-      expect.objectContaining({ agent_config: { max_steps: 20 }, dataset_args: { gsm8k: { few_shot_num: 4 } } }),
-      expect.any(String),
-    )
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({
+      judge: { models: [{ model_id: 'judge', api_url: 'https://judge.example/v1', api_key: 'temporary-test-key' }], repeats: 2 },
+    }), expect.any(String))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to create' }))
+    fireEvent.click(screen.getByRole('button', { name: /More Parameters/ }))
+    change('eval-judgeUrl', 'https://another.example/v1')
+    expect(document.getElementById('eval-judgeKey')).toHaveValue('')
+    await flushDraft()
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('temporary-test-key')
+  })
+  it('keeps arbitrary dataset extensions in memory only and blocks unfinished template edits', () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
+    fireEvent.click(document.getElementById('eval-dataset_args')!)
+    change('eval-editor', '{"gsm8k":{"few_shot_num":4}}')
+    save('Pending', 'Evaluation template')
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [] } })
+    fireEvent.click(screen.getByText('Apply'))
+    save('QA', 'Evaluation template')
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ value: { dataset_args: {}, omitted: ['dataset_args'] } }] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ dataset_args: { gsm8k: { few_shot_num: 4 } } }), expect.any(String))
   })
   it('keeps Local performance settings from being used for Evaluation', () => {
     mount()
@@ -305,6 +431,7 @@ describe('Task workspace', () => {
   })
   it('previews imports without exposing their keys and adds only after confirmation', async () => {
     mount()
+    fireEvent.click(screen.getByText('Manage configurations', { selector: 'summary' }))
     const state = emptyWorkspace()
     state.connections = [
       {
@@ -323,5 +450,93 @@ describe('Task workspace', () => {
     expect(screen.getByRole('alertdialog')).not.toHaveTextContent('fake-imported-key')
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(readWorkspace()).toMatchObject({ ok: true, value: { connections: [{ name: 'Imported' }] } })
+  })
+
+  it('keeps an E2B key for returning to the draft and excludes it from storage', async () => {
+    const view = mount()
+    fillConnection()
+    change('eval-datasets', 'humaneval')
+    fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
+    change('eval-sandboxEngine', 'e2b')
+    change('eval-e2bConnection', 'custom')
+    change('eval-sandboxE2BUrl', 'https://api.sandbox.example')
+    change('eval-sandboxE2BDomain', 'sandbox.example')
+    change('eval-sandboxE2BKey', 'temporary-e2b-fixture')
+    save('E2B preset', 'Evaluation template')
+    fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({
+      sandbox: { enabled: true, engine: 'e2b', manager_config: {
+        api_url: 'https://api.sandbox.example', domain: 'sandbox.example', api_key: 'temporary-e2b-fixture',
+      } },
+    }), expect.any(String))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to create' }))
+    expect(document.getElementById('eval-sandboxE2BKey')).toHaveValue('temporary-e2b-fixture')
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('temporary-e2b-fixture')
+    const saved = readWorkspace()
+    if (!saved.ok) throw new Error('Expected saved workspace')
+    expect(exportLibrary(saved.value, true)).not.toContain('temporary-e2b-fixture')
+    change('eval-sandboxE2BDomain', 'next.sandbox.example')
+    expect(document.getElementById('eval-sandboxE2BKey')).toHaveValue('')
+    change('eval-sandboxE2BKey', 'second-temporary-e2b-fixture')
+    view.unmount()
+    mount()
+    expect(document.getElementById('eval-sandboxE2BKey')).toHaveValue('')
+    expect(document.getElementById('eval-sandboxE2BDomain')).toHaveValue('next.sandbox.example')
+  })
+
+  it('uses the same sparse payload for optional preview and launch', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    vi.mocked(previewEval).mockResolvedValueOnce({
+      model: 'same-model', model_id: 'same-model', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: { temperature: 0 }, settings: {},
+    })
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    expect(screen.getByText('Effective settings')).toBeVisible()
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(document.getElementById('eval-preview')).toHaveFocus()
+    const more = screen.getByRole('button', { name: 'More Parameters' })
+    more.focus()
+    fireEvent.click(more)
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(more).toHaveFocus()
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0]).toEqual(vi.mocked(previewEval).mock.calls[0][0])
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0]).not.toHaveProperty('generation_config')
+  })
+  it('invalidates stale previews and still allows launch after a service outage', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    let finish!: (value: Awaited<ReturnType<typeof previewEval>>) => void
+    vi.mocked(previewEval).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    fireEvent.click(screen.getByText('Preview settings'))
+    change('eval-limit', '1')
+    await act(async () => { finish({
+      model: 'stale', model_id: 'm', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: {}, settings: {},
+    }) })
+    expect(screen.queryByText('Effective settings')).not.toBeInTheDocument()
+    vi.mocked(previewEval).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    expect(screen.getByText(/Preview unavailable/)).toBeVisible()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ limit: 1 }), expect.any(String))
+  })
+  it('blocks a rejected preview until the draft changes', async () => {
+    mount()
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    vi.mocked(previewEval).mockRejectedValueOnce(new DomainError('http-4xx', 'Invalid field', 400, 'generation_config'))
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(document.getElementById('eval-generation_config')).toHaveFocus()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    change('eval-temperature', '0.2')
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).toHaveBeenCalledOnce()
   })
 })

@@ -7,7 +7,7 @@ Turn a regular benchmark (GSM8K, AIME, IFEval, SWE-bench, …) into a **multi-tu
 ## When to use
 
 - **Evaluate a model's multi-step reasoning and tool-use ability**
-  Example: does qwen-plus proactively call `python_exec` to verify arithmetic on GSM8K? Can it reason step-by-step and self-check on AIME?
+  Example: does the model proactively call `python_exec` to verify arithmetic on GSM8K? Can it reason step-by-step and self-check on AIME?
 
 - **Let a model autonomously explore code-fix tasks**
   Example: on SWE-bench, give the model a `bash` tool to read code, run tests, and submit patches — no human in the loop.
@@ -17,16 +17,18 @@ Turn a regular benchmark (GSM8K, AIME, IFEval, SWE-bench, …) into a **multi-tu
 
 ## Quick start
 
-Smallest runnable example — have `qwen-plus` verify GSM8K answers with `python_exec`.
+Use five GSM8K problems to check whether the model calls `python_exec` to verify calculations. Follow the {ref}`local Docker guide <local-docker>` to install sandbox dependencies and start Docker. Set `DASHSCOPE_API_KEY` to your DashScope API key. Each problem may trigger multiple billable requests.
 
 ```python
+import os
+
 from evalscope import TaskConfig, run_task
 from evalscope.api.agent import NativeAgentConfig
 
 task_config = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key='<your-key>',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',
     datasets=['gsm8k'],
     limit=5,
@@ -47,7 +49,7 @@ task_config = TaskConfig(
 run_task(task_config)
 ```
 
-EvalScope auto-injects the `python_exec` tool definition into the model's context, executes the generated Python in a Docker container, feeds stdout/stderr back as an observation, and loops until the model uses `submit` to deliver its answer.
+Open [Samples](index.md#trace-visualization) after the run. If the trace includes `python_exec`, expand that step to inspect the output or error from Docker. A trace with only a `submit` call means the model answered without running Python.
 
 ## Common configuration
 

@@ -97,6 +97,7 @@ sys.exit(1)
 @register_benchmark(
     BenchmarkMeta(
         name='scicode_verified',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SciCode-Verified',
         tags=[Tags.CODING],
         description="""

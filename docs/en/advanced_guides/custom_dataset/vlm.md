@@ -16,6 +16,10 @@ Both formats support **JSONL** or **TSV** files.
 
 ### OpenAI Messages Data
 
+Start with two images from the [sample images directory](https://github.com/modelscope/evalscope/tree/main/custom_eval/multimodal/images). Place a photo of a dog and one of a museum under `custom_eval/multimodal/images/` as `dog.jpg` and `AMNH.jpg`. Save the next two lines in `custom_eval/multimodal/vqa/example_openai.jsonl`. Run the examples from the directory containing `custom_eval`.
+
+Choose either Python or the CLI. Set `DASHSCOPE_API_KEY` and check model availability and pricing. These examples send questions and images to the model service. Enabling a judge adds requests.
+
 In this format, each record contains a `messages` array following the OpenAI chat completion schema. Media (images, audio, video) are embedded directly as structured content parts within user messages.
 
 **JSONL Example** (`example_openai.jsonl`):
@@ -23,6 +27,120 @@ In this format, each record contains a `messages` array following the OpenAI cha
 {"messages": [{"role": "user", "content": [{"type": "text", "text": "What animal is this?"}, {"type": "image_url", "image_url": {"url": "custom_eval/multimodal/images/dog.jpg"}}]}], "answer": "Dog"}
 {"messages": [{"role": "user", "content": [{"type": "text", "text": "What building is this?"}, {"type": "image_url", "image_url": {"url": "custom_eval/multimodal/images/AMNH.jpg"}}]}], "answer": "Museum"}
 ```
+
+### 2. Configure Evaluation Task
+
+Evaluate using Python API or CLI:
+
+**Python API**:
+```python
+from evalscope.run import run_task
+from evalscope.config import TaskConfig
+from os import environ as env
+
+task_cfg = TaskConfig(
+    model='qwen-vl-plus',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=env.get('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    datasets=['general_vqa'],
+    dataset_args={
+        'general_vqa': {
+            'local_path': 'custom_eval/multimodal/vqa',  # Dataset directory
+            'subset_list': ['example_openai'],  # Filename (without extension)
+        }
+    },
+    limit=5,  # Optional: limit number of evaluation samples
+)
+
+result = run_task(task_cfg=task_cfg)
+```
+
+**CLI**:
+```bash
+evalscope eval \
+    --model qwen-vl-plus \
+    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+    --api-key "$DASHSCOPE_API_KEY" \
+    --eval-type openai_api \
+    --datasets general_vqa \
+    --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
+    --limit 5
+```
+
+Check for `Num=2` on `example_openai`. BLEU and ROUGE measure text overlap with the reference. If the model replies in full sentences to a one-word reference, inspect `predictions/` and consider semantic grading.
+
+### 3. Configure Judge Model
+
+Use `judge` to compare the model response with the question and the existing `answer`. This example suits answers that can be graded from text. The judge neither generates a reference nor independently verifies the image.
+
+```python
+from evalscope.run import run_task
+from evalscope.config import TaskConfig
+from os import environ as env
+
+task_cfg = TaskConfig(
+    model='qwen-vl-plus',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=env.get('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    datasets=['general_vqa'],
+    dataset_args={
+        'general_vqa': {
+            'local_path': 'custom_eval/multimodal/vqa',
+            'subset_list': ['example_openai'],
+        }
+    },
+    limit=5,
+    judge={
+        'strategy': 'llm',
+        'models': {
+            'model_id': 'qwen3.8-flash',  # Does not need to be a multimodal model
+            'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+            'api_key': env.get('DASHSCOPE_API_KEY'),
+            'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
+        },
+    },
+    eval_batch_size=5,
+)
+result = run_task(task_cfg=task_cfg)
+```
+
+**CLI** (equivalent):
+```bash
+judge_config=$(python - <<'PY'
+import json
+import os
+
+print(json.dumps({
+    'strategy': 'llm',
+    'models': {
+        'model_id': 'qwen3.8-flash',
+        'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        'api_key': os.environ['DASHSCOPE_API_KEY'],
+        'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
+    },
+}))
+PY
+)
+
+evalscope eval \
+  --model qwen-vl-plus \
+  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --api-key "$DASHSCOPE_API_KEY" \
+  --eval-type openai_api \
+  --datasets general_vqa \
+  --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
+  --limit 5 \
+  --eval-batch-size 5 \
+  --judge "$judge_config"
+```
+
+Accuracy is the share of valid judgments graded correct. If `Num` is below 2, inspect `reviews/` for missing judgments. Invalid judge replies exclude the affected cases.
+
+### Other input formats
+
+You can use a TSV with the same subset name in place of the JSONL above. Keep one file format per subset. The multiline objects below illustrate the structure. Write each sample on a single line in a JSONL file.
 
 **TSV Example** (`example_openai.tsv`):
 ```text
@@ -219,143 +337,13 @@ In this format, the `messages` field keeps the user message as a **plain-text st
 **Note**: Only user messages (`"role": "user"`) with plain-text `content` are scanned for placeholders. Messages that already have structured content (a list of content parts) or messages with other roles (system, assistant, tool) are left untouched.
 
 
-### 2. Configure Evaluation Task
-
-Evaluate using Python API or CLI:
-
-**Python API**:
-```python
-from evalscope.run import run_task
-from evalscope.config import TaskConfig
-from os import environ as env
-
-task_cfg = TaskConfig(
-    model='qwen-vl-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=env.get('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['general_vqa'],
-    dataset_args={
-        'general_vqa': {
-            'local_path': 'custom_eval/multimodal/vqa',  # Dataset directory
-            'subset_list': ['example_openai'],  # Filename (without extension)
-        }
-    },
-    limit=5,  # Optional: limit number of evaluation samples
-)
-
-result = run_task(task_cfg=task_cfg)
-```
-
-**CLI**:
-```bash
-evalscope eval \
-    --model qwen-vl-plus \
-    --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
-    --api-key "$DASHSCOPE_API_KEY" \
-    --eval-type openai_api \
-    --datasets general_vqa \
-    --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
-    --limit 5
-```
-
-Evaluation will output BLEU and Rouge metrics:
-```text
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| Model        | Dataset     | Metric                         | Subset         | Num | Score | Cat.0   |
-+==============+=============+================================+================+=====+=======+=========+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 1              | example_openai | 5   | 0.7%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 2              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 3              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | BLEU ↑ · n-gram 4              | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · Recall    | example_openai | 5   | 40%   | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · Precision | example_openai | 5   | 0.6%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 1 · F1        | example_openai | 5   | 1.2%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · Recall    | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · Precision | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · n-gram 2 · F1        | example_openai | 5   | 0%    | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · Recall           | example_openai | 5   | 40%   | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · Precision        | example_openai | 5   | 0.5%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-| qwen-vl-plus | General-VQA | ROUGE ↑ · L · F1               | example_openai | 5   | 0.9%  | default |
-+--------------+-------------+--------------------------------+----------------+-----+-------+---------+
-```
-
-### 3. Configure Judge Model
-
-You can specify a judge model through the `judge_model` parameter to generate reference answers for evaluation, which will obtain accuracy metrics:
-
-```python
-from evalscope.run import run_task
-from evalscope.constants import EvalType
-from os import environ as env
-
-task_cfg = TaskConfig(
-    model='qwen-vl-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=env.get('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['general_vqa'],
-    dataset_args={
-        'general_vqa': {
-            'local_path': 'custom_eval/multimodal/vqa',
-            'subset_list': ['example_openai'],
-        }
-    },
-    limit=5,
-    judge={
-        'strategy': 'llm',
-        'models': {
-            'model_id': 'qwen-plus',  # Does not need to be a multimodal model
-            'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            'api_key': env.get('DASHSCOPE_API_KEY'),
-            'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
-        },
-    },
-    eval_batch_size=5,
-)
-result = run_task(task_cfg=task_cfg)
-```
-
-**CLI** (equivalent):
-```bash
-evalscope eval \
-  --model qwen-vl-plus \
-  --api-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
-  --api-key "$DASHSCOPE_API_KEY" \
-  --eval-type openai_api \
-  --datasets general_vqa \
-  --dataset-args '{"general_vqa": {"local_path": "custom_eval/multimodal/vqa", "subset_list": ["example_openai"]}}' \
-  --limit 5 \
-  --eval-batch-size 5 \
-  --judge '{"strategy": "llm", "models": {"model_id": "qwen-plus", "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "$DASHSCOPE_API_KEY", "generation_config": {"temperature": 0.0, "max_tokens": 4096}}}'
-```
-
-Evaluation will output accuracy metrics:
-```text
-+--------------+-------------+------------+----------------+-----+-------+---------+
-| Model        | Dataset     | Metric     | Subset         | Num | Score | Cat.0   |
-+==============+=============+============+================+=====+=======+=========+
-| qwen-vl-plus | general_vqa | Accuracy ↑ | example_openai | 5   | 100%  | default |
-+--------------+-------------+------------+----------------+-----+-------+---------+
-```
-
 ## General-VMCQ Format
 
 ### 1. Data Preparation
 
-General-VMCQ adopts a structure similar to MMMU: question text can contain image placeholders `<image x>`, video placeholders `<video x>`, and audio placeholders `<audio x>`; `options` is a Python list string, options can be text or media placeholders. Media files are supplied via media columns (`image_k`, `images`, `video_k`, `audio_k`, etc.) described in the [Media Placeholder Mechanism][mp-feature] section.
+General-VMCQ adopts a structure similar to MMMU: question text can contain image placeholders `<image x>`, video placeholders `<video x>`, and audio placeholders `<audio x>`; `options` is an array in JSONL and a JSON-encoded array in TSV, options can be text or media placeholders. Media files are supplied via media columns (`image_k`, `images`, `video_k`, `audio_k`, etc.) described in the [Media Placeholder Mechanism][mp-feature] section.
+
+Save the JSONL or TSV below in `custom_eval/multimodal/mcq/`. Supply the additional images and video at the indicated paths. The [sample video](https://github.com/modelscope/evalscope/blob/main/custom_eval/multimodal/videos/sample.mp4) is available in the repository. For an image-only service, use the two image samples and omit the video question.
 
 **JSONL Example** (`example.jsonl`):
 ```json
@@ -418,14 +406,7 @@ evalscope eval \
 
 ### 3. Evaluation Results
 
-Evaluation will output accuracy metrics:
-```text
-+--------------+--------------+------------+---------+-----+-------+---------+
-| Model        | Dataset      | Metric     | Subset  | Num | Score | Cat.0   |
-+==============+==============+============+=========+=====+=======+=========+
-| qwen-vl-plus | general_vmcq | Accuracy ↑ | example | 3   | 100%  | default |
-+--------------+--------------+------------+---------+-----+-------+---------+
-```
+Check the accuracy and sample count for `example`. The two image answers are A and D. The video answer is C. Expect two results for images alone or three with the video.
 
 ## Media Placeholder Mechanism
 [mp-feature]: #media-placeholder-mechanism
@@ -449,8 +430,9 @@ Placeholders like `<image 1>`, `<video 1>`, or `<audio 1>` in plain text are rep
 
 To bypass it, you can provide structured content for General-VQA messages, or remove placeholders in General-VMCQ questions/options. A General-VQA example is provided below:
 
+<image 1> tag will not be replaced, because it's structured into `{"type": "text"}` dict
+
 ```json
-// <image 1> tag will not be replaced, because it's structured into `{"type": "text"}` dict
 {"answer": "Dog",
  "messages": [{"role": "user",
                "content": [{"type": "text",
@@ -494,7 +476,7 @@ The following format is the Legacy version. It is recommended to use the **Gener
 
 Legacy format requires additional VLMEvalKit dependencies:
 ```bash
-pip install evalscope[vlmeval]
+pip install 'evalscope[vlmeval]'
 ```
 Reference: [Evaluating with VLMEvalKit Backend](../../user_guides/backend/vlmevalkit_backend.md)
 ````

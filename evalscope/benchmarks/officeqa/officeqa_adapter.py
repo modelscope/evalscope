@@ -78,6 +78,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
 @register_benchmark(
     BenchmarkMeta(
         name='officeqa',
+        execution_environments=('docker',),
         pretty_name='OfficeQA',
         dataset_id='evalscope/officeqa',
         hf_dataset_id='databricks/officeqa',

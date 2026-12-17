@@ -57,6 +57,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `cross_ner` | [CrossNER](../../benchmarks/cross_ner.md) | `Knowledge`, `NER` |
 | `crosssum_in` | [CrossSum-IN](../../benchmarks/crosssum_in.md) | `MultiLingual` |
 | `data_collection` | [Data-Collection](../../benchmarks/data_collection.md) | `Custom` |
+| `delegate_ci` | [DelegateCI-Bench](../../benchmarks/delegate_ci.md) | `InstructionFollowing`, `Safety` |
 | `docmath` | [DocMath](../../benchmarks/docmath.md) | `LongContext`, `Math`, `Reasoning` |
 | `drivel_binary` | [DrivelologyBinaryClassification](../../benchmarks/drivel_binary.md) | `Yes/No` |
 | `drivel_multilabel` | [DrivelologyMultilabelClassification](../../benchmarks/drivel_multilabel.md) | `MCQ` |
@@ -243,6 +244,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/cross_ner.md
 ../../benchmarks/crosssum_in.md
 ../../benchmarks/data_collection.md
+../../benchmarks/delegate_ci.md
 ../../benchmarks/docmath.md
 ../../benchmarks/drivel_binary.md
 ../../benchmarks/drivel_multilabel.md

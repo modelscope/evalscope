@@ -20,6 +20,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='multiple_humaneval',
+        execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='MultiPL-E HumanEval',
         tags=[Tags.CODING],
         description="""

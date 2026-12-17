@@ -85,6 +85,9 @@ def setup_work_directory(task_cfg: TaskConfig):
         logger.info(f'Set resume from {task_cfg.work_dir}')
     elif not task_cfg.no_timestamp:
         task_cfg.work_dir = os.path.join(task_cfg.work_dir, run_time)
+    # Expand '~' once here: benchmarks and backends build paths from task_cfg.work_dir directly, so it
+    # must name the same directory as the outputs and cache, not a literal '~' under the current directory.
+    task_cfg.work_dir = os.path.expanduser(task_cfg.work_dir)
 
     outputs = OutputsStructure(outputs_dir=task_cfg.work_dir)
 

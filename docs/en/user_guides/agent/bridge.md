@@ -1,6 +1,6 @@
 # External Agent Bridge Mode
 
-Evaluate off-the-shelf agent CLIs such as Claude Code, Codex, OpenCode, Gemini CLI, Hermes, or DeepSeek Harness directly through EvalScope. You point `TaskConfig` at an evaluation model, and EvalScope sits between the CLI and the backend model as a **protocol translator** (claude-code speaks Anthropic Messages, codex/opencode speak OpenAI Responses, gemini-cli speaks Gemini generateContent, and hermes/DeepSeek Harness speak OpenAI Chat Completions, while the backend only needs to support OpenAI Chat Completions). The whole interaction is recorded as an `AgentTrace` for [replay in the UI](index.md#trace-visualization). The CLI itself is untouched.
+Use Agent Bridge to compare different agent CLIs with one model, or different models with the same CLI. EvalScope forwards CLI requests to an OpenAI Chat Completions compatible service and records the conversation.
 
 > To wrap GSM8K / AIME and other regular benchmarks in the model's own multi-turn tool-use loop, see [Native AgentLoop Mode](native.md).
 
@@ -17,30 +17,26 @@ Evaluate off-the-shelf agent CLIs such as Claude Code, Codex, OpenCode, Gemini C
 
 ## Quick start
 
-Smallest runnable example — Claude Code running locally against GSM8K with `qwen-plus`.
+Start with one GSM8K question to check that the bridge returns a response and records a trace. The first run downloads the dataset. The built-in mock CLI and model require no external CLI installation or paid model calls.
 
 ```python
 from evalscope import TaskConfig, run_task
 from evalscope.agent.external import ExternalAgentConfig
 
-task_config = TaskConfig(
-    model='qwen-plus',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key='<your-key>',
-    eval_type='openai_api',
+run_task(TaskConfig(
+    model='mock_llm',
+    eval_type='mock_llm',
     datasets=['gsm8k'],
-    limit=3,
-    agent_config=ExternalAgentConfig(
-        framework='claude-code',
-        environment='local',
-    ),
-)
-run_task(task_config)
+    limit=1,
+    agent_config=ExternalAgentConfig(framework='mock', environment='local'),
+))
 ```
 
-EvalScope prepares Claude Code in a local subprocess (auto `npm install` if needed), routes its API requests to `qwen-plus`, writes the results to `outputs/`, and lets you replay the agent trajectory step by step in the Web UI.
+Inspect the mock reply under `outputs/<timestamp>/predictions/` or [replay the trace](index.md#trace-visualization) to check the request and response. The mock score carries no information about model quality.
 
-> Note that `qwen-plus` speaks OpenAI Chat Completions while claude-code emits Anthropic Messages — the bridge translates between them transparently, so the backend never needs to support the Anthropic protocol natively.
+```{warning}
+Choose an environment before switching to Claude Code. In `local` mode the CLI runs directly on your machine with access to local files. If the CLI is missing, the runner attempts to install Node.js and a global npm package by default. Claude Code also skips tool permission prompts by default. Use the [pre-built Docker image](#bridge-images) below and set `kwargs={'auto_install': False}` to disable automatic installation. The separate `skip_permissions` option controls permission prompts.
+```
 
 ## Supported agent CLIs
 
@@ -78,6 +74,8 @@ Most-tweaked `kwargs` keys (largely shared between claude-code and codex; full l
 | `install_timeout_s` | both | 300 (claude-code) / 600 (codex) | Bump on slow networks / cold-start timeouts |
 | `home_override` | both | tempdir | Set to a path when you need to reuse the host's CLI configuration |
 
+For the real-model examples below, install `pip install -U 'evalscope[sandbox]'`, start Docker and set `DASHSCOPE_API_KEY` for DashScope. Model calls may incur charges.
+
 ## Agent Skills
 
 Set `ExternalAgentConfig.skills_dir` to a host directory whose child folders contain `SKILL.md` files. EvalScope makes
@@ -89,13 +87,18 @@ those skills available to the wrapped runner before it starts, and adds a short 
 Let Claude Code autonomously fix code inside a container; when the sample finishes EvalScope automatically takes `git diff` from the working tree as the final patch.
 
 ```python
+import os
+
+from evalscope import TaskConfig, run_task
+from evalscope.agent.external import ExternalAgentConfig
+
 task_config = TaskConfig(
-    model='qwen-plus',
-    api_url='...',
-    api_key='...',
+    model='qwen3.8-flash',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',
     datasets=['swe_bench_pro'],
-    limit=3,
+    limit=1,
     agent_config=ExternalAgentConfig(
         framework='claude-code',
         timeout=1800.0,
@@ -108,7 +111,7 @@ run_task(task_config)
 
 ## Prerequisites
 
-- **`local` environment**: no extra dependencies — the main package is enough.
+- **`local` environment**: the built-in `mock` needs only the main package. Check dependencies, permissions and installation settings before using a real CLI.
 - **`docker` environment**: Docker installed and running locally; see [Sandbox Environment](../sandbox.md).
 - **claude-code / codex / opencode CLIs**: on first run EvalScope auto-installs Node.js + the matching npm package inside the sandbox. **Only Debian/Ubuntu-based images are supported.**
 - **gemini-cli**: requires Node.js; use the pre-built image `evalscope-gemini-cli:latest`.
@@ -119,6 +122,7 @@ run_task(task_config)
 Cold starts download Node and the npm package and can take several minutes. For production, bake the CLI into the image and set `kwargs={'auto_install': False}`, or mount a persistent npm cache volume for Docker.
 ```
 
+(bridge-images)=
 ## Pre-built Docker images
 
 EvalScope ships a Dockerfile for each agent CLI under `evalscope/agent/external/dockerfiles/`. Pre-built images skip the runtime installation step and significantly reduce cold-start time.
@@ -161,16 +165,18 @@ docker build -f evalscope/agent/external/dockerfiles/Dockerfile.deepseek-harness
 Set `environment='docker'` in `ExternalAgentConfig` and put constructor options under `environment_extra`:
 
 ```python
+import os
+
 from evalscope import TaskConfig, run_task
 from evalscope.agent.external import ExternalAgentConfig
 
 task_config = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key='<your-key>',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',
     datasets=['gsm8k'],
-    limit=5,
+    limit=1,
     agent_config=ExternalAgentConfig(
         framework='claude-code',
         environment='docker',
@@ -202,7 +208,9 @@ For other CLIs, just swap `framework` and `image`:
 ### DeepSeek Harness example
 
 ```python
-agent_config=ExternalAgentConfig(
+from evalscope.agent.external import ExternalAgentConfig
+
+agent_config = ExternalAgentConfig(
     framework='deepseek-harness',
     environment='docker',
     environment_extra={
@@ -212,7 +220,7 @@ agent_config=ExternalAgentConfig(
         },
     },
     kwargs={
-        'model_name': 'qwen-plus',
+        'model_name': 'qwen3.8-flash',
         'auto_install': False,
         'permission_mode': 'danger-full-access',
     },

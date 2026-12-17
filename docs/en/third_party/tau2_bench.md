@@ -2,17 +2,9 @@
 
 ## Introduction
 
-τ²-bench (Tau Squared Bench) is an extended and enhanced version of τ-bench, incorporating a series of code fixes and adding new telecom domain troubleshooting scenarios. It is designed to evaluate large language models' tool usage and policy adherence capabilities in dynamic conversational agents.
+[τ²-bench](https://github.com/sierra-research/tau2-bench/tree/v0.2.0) adds telecom troubleshooting to the airline and retail tasks in [τ-bench](tau_bench.md). The agent must identify the customer's needs over multiple turns and use tools to complete the task under the domain's rules.
 
-- Project URL: https://github.com/sierra-research/tau2-bench
-- Important Note: τ²-bench is the latest version, and it is recommended to prioritize using τ²-bench for evaluation.
-
-Core Features:
-- Dynamic Interaction: Simulates multi-turn conversations between real users and AI agents
-- Tool Integration: Agents need to appropriately use provided API tools
-- Policy Adherence: Agents need to follow business policies and guidelines
-- Domain Extension: Adds telecom troubleshooting scenarios on top of airline and retail foundations
-- Reliability Improvement: Code fixes and stability improvements based on τ-bench
+This guide uses `tau2` v0.2.0. To evaluate knowledge retrieval in banking, follow the [τ³-bench guide](tau3_bench.md) and install `tau2` v1.0.0 in a separate Python environment to avoid replacing v0.2.0.
 
 Supported Evaluation Domains:
 - airline: Airline customer service
@@ -34,7 +26,9 @@ pip install "git+https://github.com/sierra-research/tau2-bench@v0.2.0"
 
 ## Usage
 
-Taking qwen-plus as an example. The official leaderboard typically uses `user model = gpt-4.1-2025-04-14`. To align with the leaderboard, configure user_model as gpt-4.1-2025-04-14 and provide the corresponding API Key and Base URL.
+Set the `DASHSCOPE_API_KEY` environment variable. This example uses `qwen-plus` for both the agent under test (`model`) and the simulated user (`extra_params.user_model`). Each task can span multiple turns, and both roles may incur API charges.
+
+`limit=5` applies to each domain separately. With 3 domains selected, the example evaluates up to 15 tasks. To try a single task, set `subset_list` to `['airline']` and `limit=1`.
 
 ```python
 import os
@@ -44,7 +38,7 @@ task_cfg = TaskConfig(
     # Agent Model under test
     model='qwen-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',  # Evaluate using OpenAI-compatible service
 
     datasets=['tau2_bench'],
@@ -53,8 +47,8 @@ task_cfg = TaskConfig(
             'subset_list': ['airline', 'retail', 'telecom'],  # Supports three domains
             'extra_params': {
                 # User Model for simulating user behavior and driving conversation environment
-                'user_model': 'qwen-plus',  # Can change to 'gpt-4.1-2025-04-14' to align with official leaderboard
-                'api_key': os.getenv('DASHSCOPE_API_KEY'),
+                'user_model': 'qwen-plus',
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                 'generation_config': {
                     'temperature': 0.7,
@@ -64,7 +58,7 @@ task_cfg = TaskConfig(
     },
 
     eval_batch_size=5,  # Evaluation concurrency size
-    limit=5,  # Recommended for quick trial runs, can be removed for formal evaluation
+    limit=5,
     generation_config={
         'temperature': 0.6,
     },
@@ -75,9 +69,9 @@ run_task(task_cfg)
 
 Tips:
 - If using gpt-4.1-2025-04-14 as the user simulation model, please configure:
-  - extra_params.user_model='gpt-4.1-2025-04-14'
-  - extra_params.api_base='https://api.openai.com/v1'
-  - extra_params.api_key=<OPENAI_API_KEY>
+  - `extra_params.user_model='gpt-4.1-2025-04-14'`
+  - `extra_params.api_base='https://api.openai.com/v1'`
+  - `extra_params.api_key=os.environ['OPENAI_API_KEY']`
 
 ## Evaluation Process
 
@@ -85,7 +79,7 @@ Tips:
 2) User Simulation: User model generates natural requests according to scenarios
 3) Agent Response: Tested model generates responses based on tools and policies
 4) Multi-turn Interaction: Continuous conversation until task completion or failure
-5) Result Evaluation: Scoring based on task completion and policy adherence
+5) Result Evaluation: The task environment returns a reward for the outcome
 
 ## Evaluation Dimensions
 
@@ -107,21 +101,17 @@ Tips:
 
 ## Example Results
 
-```text
-+-----------+------------+----------------+---------+-----+-------+---------+
-| Model     | Dataset    | Metric         | Subset  | Num | Score | Cat.0   |
-+===========+============+================+=========+=====+=======+=========+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | airline | 10  | 60%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | retail  | 10  | 70%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | telecom | 10  | 80%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | OVERALL | 30  | 70%   | -       |
-+-----------+------------+----------------+---------+-----+-------+---------+
-```
+Suppose every task runs once and receives a score. The success counts below are illustrative.
+
+| Subset | Scored tasks (Num) | Successful tasks | Pass^1 |
+| --- | ---: | ---: | ---: |
+| airline | 5 | 2 | 40% |
+| retail | 5 | 3 | 60% |
+| telecom | 5 | 4 | 80% |
+| OVERALL | 15 | 9 | 60% |
 
 ## Metric Description
 
-- Pass^1: The proportion of tasks completed on the first attempt (higher is better)
-  - Reflects the correctness of tool usage, policy adherence, and goal achievement within a single conversation
+**Pass^1** estimates the probability of completing a task in one attempt. An attempt can span multiple turns. With one attempt per task, Pass^1 is the fraction of scored tasks that succeeded.
+
+With `repeats=3`, EvalScope calculates the success rate for each task and averages those rates across tasks. For example, if the first attempt fails and the next two succeed, that task contributes 2/3 to Pass^1.

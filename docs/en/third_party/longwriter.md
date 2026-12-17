@@ -1,8 +1,8 @@
 # LongBench-Write
 
 ## Description
-The LongWriter supports 10,000+ Word Generation From Long Context LLMs.
-We can use the benchmark **LongBench-Write** focuses more on measuring the long output quality as well as the output length.
+
+LongBench-Write measures how closely a model follows a requested length and how well it writes. Length scoring runs locally. Quality scoring requires a judge model. Start with one custom input to check the workflow before using the full dataset.
 
 GitHub: [LongWriter](https://github.com/THUDM/LongWriter)
 
@@ -14,177 +14,81 @@ Technical Report: [Minimum Tuning to Unlock Long Output from LLMs with High Qual
 ### Installation
 
 ```bash
-pip install evalscope[framework] -U
-pip install vllm -U
+pip install -U evalscope matplotlib
+pip install -U vllm
+```
+
+Skip vLLM installation and startup if you already have a compatible local model service. The evaluation environment also needs PyTorch.
+
+### Run Model Inference
+
+This example serves LongWriter on one 80 GB A100. Review the model repository before enabling `--trust-remote-code`. Start the service in a separate terminal.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 VLLM_USE_MODELSCOPE=True vllm serve ZhipuAI/LongWriter-glm4-9b \
+  --max-model-len 65536 --gpu-memory-utilization 0.95 --trust-remote-code
+```
+
+### Task configuration
+
+Save the following line as `sample.jsonl`. The `length` field gives the target length. Request the same length in the prompt.
+
+```json
+{"prompt":"Write a 100-word introduction to solar energy.","length":100}
+```
+
+For the full [built-in dataset](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/resources/longbench_write.jsonl), set `input_data_path=None` and choose a new output directory to avoid overwriting the trial. You can also pass the path of a [JSON](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/default_task.json) or [YAML](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/default_task.yaml) configuration to `run_task`.
+
+### Run Evaluation
+
+Run this in the directory containing `sample.jsonl`. The `infer` stage saves responses to `pred.jsonl` and `eval_l` scores length. This example uses a local service that requires no API key.
+
+```python
+from evalscope.third_party.longbench_write import run_task
+
+task_cfg = {
+    'stage': ['infer', 'eval_l'],
+    'model': 'ZhipuAI/LongWriter-glm4-9b',
+    'input_data_path': 'sample.jsonl',
+    'output_dir': './outputs',
+    'infer_config': {
+        'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions',
+        'is_chat': True,
+        'generation_kwargs': {'max_new_tokens': 32768, 'temperature': 0.5, 'repetition_penalty': 1.0},
+        'proc_num': 1,
+    },
+    'eval_config': {},
+}
+run_task(task_cfg)
 ```
 
 ### Configure the quality judge
 
 The official LongBench-Write quality evaluation script uses `gpt-4o-2024-05-13`. OpenAI removed this snapshot from its API on October 23, 2026. [Official scoring script](https://github.com/THUDM/LongWriter/blob/main/evaluation/eval_quality.py) · [OpenAI deprecation notice](https://developers.openai.com/api/docs/deprecations)
 
-Before running `eval_q`, configure a judge you can access in `eval_config`.
-
-- Set `openai_gpt_model` to the judge model ID provided by your service.
-- Set `openai_api_base` to the full Chat Completions endpoint, such as `https://api.openai.com/v1/chat/completions`. For another compatible service, use its full endpoint URL.
-- Set `openai_api_key` to the key for that service. For the Python example below, set the `JUDGE_API_KEY` environment variable before running it. For JSON or YAML, replace `<judge-api-key>` in your local configuration file.
-
-The service and model must accept the `max_tokens`, `temperature`, and `stop` request fields and return JSON with all six rubric scores in `choices[0].message.content`. Try a few samples first to check that requests succeed and scores are parsed. When reporting quality scores from a custom judge, include the model ID and interpret the scores separately from the official results.
-
-For length-only evaluation, remove `eval_q` from `stage` and set `eval_config` to an empty object.
-
-### Task configuration
-
-There are few ways to configure the task: dict, json and yaml.
-
-1. Configuration with dict:
+To score writing quality, continue in the same Python session. The next step reuses the saved responses. Set `JUDGE_MODEL_ID`, `JUDGE_API_KEY` and `JUDGE_API_URL`. Use the full Chat Completions endpoint, such as `https://api.openai.com/v1/chat/completions`. The judge receives the prompts and responses.
 
 ```python
 import os
 
-task_cfg = dict(stage=['infer', 'eval_l', 'eval_q'],
-                model='ZhipuAI/LongWriter-glm4-9b',
-                input_data_path=None,
-                output_dir='./outputs',
-                infer_config={
-                    'openai_api_base': 'http://127.0.0.1:8000/v1/chat/completions', 
-                    'is_chat': True, 
-                    'verbose': False, 
-                    'generation_kwargs': {
-                        'max_new_tokens': 32768, 
-                        'temperature': 0.5, 
-                        'repetition_penalty': 1.0
-                    },
-                    'proc_num': 16,
-                },
-                eval_config={
-                    'openai_api_key': os.environ['JUDGE_API_KEY'],
-                    'openai_api_base': 'https://api.openai.com/v1/chat/completions',
-                    'openai_gpt_model': '<judge-model-id>',
-                    'generation_kwargs': {
-                        'max_new_tokens': 1024, 
-                        'temperature': 0.5, 
-                        'stop': None
-                    }, 
-                    'proc_num': 8
-                }
-            )
-
-```
-
-- Arguments:
-  - `stage`: To run multiple stages, `infer`--run the inference process. `eval_l`--run eval length process. `eval_q`--run eval quality process with the model-as-judge.
-  - `model`: model id on the ModelScope hub, or local model dir. Refer to [LongWriter-glm4-9b](https://modelscope.cn/models/ZhipuAI/LongWriter-glm4-9b/summary) for more details.
-  - `input_data_path`: input data path, default to `None`, it means to use [longbench_write](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/resources/longbench_write.jsonl)
-  - `output_dir`: output root directory.
-  - `generation_kwargs`: The generation configs.
-  - `proc_num`: process number for inference and evaluation.
-
-
-2. Configuration with json (Optional):
-
-```json
-{
-    "stage": [
-        "infer",
-        "eval_l",
-        "eval_q"
-    ],
-    "model": "ZhipuAI/LongWriter-glm4-9b",
-    "input_data_path": null,
-    "output_dir": "./outputs",
-    "infer_config": {
-        "openai_api_base": "http://127.0.0.1:8000/v1/chat/completions",
-        "is_chat": true,
-        "verbose": false,
-        "generation_kwargs": {
-            "max_new_tokens": 32768,
-            "temperature": 0.5,
-            "repetition_penalty": 1.0
-        },
-        "proc_num": 16
+run_task({
+    **task_cfg,
+    'stage': ['eval_q'],
+    'eval_config': {
+        'openai_gpt_model': os.environ['JUDGE_MODEL_ID'],
+        'openai_api_key': os.environ['JUDGE_API_KEY'],
+        'openai_api_base': os.environ['JUDGE_API_URL'],
     },
-    "eval_config": {
-        "openai_api_key": "<judge-api-key>",
-        "openai_api_base": "https://api.openai.com/v1/chat/completions",
-        "openai_gpt_model": "<judge-model-id>",
-        "generation_kwargs": {
-            "max_new_tokens": 1024,
-            "temperature": 0.5,
-            "stop": null
-        },
-        "proc_num": 8
-    }
-}
-```
-Refer to [default_task.json](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/default_task.json) for more details.
-
-
-2. Configuration with yaml (Optional):
-
-```yaml
-stage:
-  - infer
-  - eval_l
-  - eval_q
-model: "ZhipuAI/LongWriter-glm4-9b"
-input_data_path: null
-output_dir: "./outputs"
-infer_config:
-  openai_api_base: "http://127.0.0.1:8000/v1/chat/completions"
-  is_chat: true
-  verbose: false
-  generation_kwargs:
-    max_new_tokens: 32768
-    temperature: 0.5
-    repetition_penalty: 1.0
-  proc_num: 16
-eval_config:
-  openai_api_key: "<judge-api-key>"
-  openai_api_base: "https://api.openai.com/v1/chat/completions"
-  openai_gpt_model: "<judge-model-id>"
-  generation_kwargs:
-    max_new_tokens: 1024
-    temperature: 0.5
-    stop: null
-  proc_num: 8
-
-```
-Refer to [default_task.yaml](https://github.com/modelscope/evalscope/blob/main/evalscope/third_party/longbench_write/default_task.yaml) for more details.
-
-
-### Run Model Inference
-We recommend to use the [vLLM](https://github.com/vllm-project/vllm) to deploy the model.
-
-Environment:
-* A100(80G) x 1
-
-
-To start vLLM server, run the following command:
-```shell
-CUDA_VISIBLE_DEVICES=0 VLLM_USE_MODELSCOPE=True vllm serve --max-model-len=65536 --gpu_memory_utilization=0.95 --trust-remote-code ZhipuAI/LongWriter-glm4-9b
-
-```
-- Arguments:
-  - `max-model-len`: The maximum length of the model input.
-  - `gpu_memory_utilization`: The GPU memory utilization.
-  - `trust-remote-code`: Whether to trust the remote code.
-  - `model`: Could be a model id on the ModelScope/HuggingFace hub, or a local model dir.
-
-* Note: You can use multiple GPUs by setting `CUDA_VISIBLE_DEVICES=0,1,2,3` alternatively.
-
-
-### Run Evaluation
-
-```python
-from evalscope.third_party.longbench_write import run_task
-
-run_task(task_cfg=task_cfg)
+})
 ```
 
+The service and model must accept the `max_tokens`, `temperature`, and `stop` request fields and return JSON with all six rubric scores in `choices[0].message.content`. Try a few samples first to check that requests succeed and scores are parsed. When reporting quality scores from a custom judge, include the model ID and interpret the scores separately from the official results.
 
 ### Results and metrics
-See `eval_length.jsonl` and `eval_quality.jsonl` in the outputs dir.
 
-- Metrics:
-  - `score_l`: The average score of the length evaluation.
-  - `score_q`: The average score of the quality evaluation.
+Open `outputs/ZhipuAI__LongWriter-glm4-9b/` and compare the responses in `pred.jsonl` with these files.
+
+- `score_l` in `eval_length.jsonl` is the mean length score. Matching the target earns 100. Longer and shorter responses lose points.
+- `total` in `eval_quality.jsonl` averages six dimensions on a 100-point scale. Record the judge model and dataset scope with the result.
+
+**Check the logs before citing a quality score.** If you see `Failed to extract scores`, missing ratings default to 3, equivalent to 50 points. Even a run with no parseable ratings can produce `total=50`. Fix the judge configuration and rerun `eval_q`.

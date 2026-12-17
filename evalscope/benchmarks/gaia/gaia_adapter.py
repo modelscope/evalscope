@@ -64,6 +64,7 @@ _GAIA_DATASET_ID = 'gaia-benchmark/GAIA'
 @register_benchmark(
     BenchmarkMeta(
         name='gaia',
+        execution_environments=('docker',),
         pretty_name='GAIA',
         tags=[Tags.AGENT, Tags.REASONING, Tags.MULTI_TURN],
         description="""

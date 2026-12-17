@@ -3,7 +3,7 @@
 这里汇集了 EvalScope 使用过程中常见的各类问题及其解决方案。
 
 ```{important}
-我们建议您在遇到问题时，首先尝试更新到最新的 `main` 分支代码。许多问题可能已在最新版本中得到修复。
+排查前运行 `evalscope --version`，记下命令、数据集和报错位置。复现时使用相同版本，分享日志前请去掉密钥和敏感输入。
 ```
 
 ## 快速导航
@@ -37,7 +37,7 @@
 
 **Q: 评测时出现 `trust_remote_code=True` 的警告，如何处理？**
 
-**A:** 这是一个提示性警告，不影响评测流程。EvalScope 框架已默认设置 `trust_remote_code=True`，您可以放心使用。
+**A:** 这个选项允许加载模型或数据集仓库提供的 Python 代码。请从日志确认正在加载哪个仓库。EvalScope 的本地 ModelScope 加载器为模型和分词器开启了此选项，数据集的处理方式取决于加载器和依赖版本。如果无法确认代码来源和版本，请停止加载，改用审查过的本地副本。
 
 **Q: 在 Notebook 环境中运行评测报错 `RuntimeError: Cannot run the event loop while another loop is running`？**
 
@@ -103,7 +103,7 @@ task_config = TaskConfig(
 
 **Q: `stream` 参数报错 `unrecognized arguments: --stream True`？**
 
-**A:** `--stream` 是一个开关参数，直接使用即可，无需附加 `True`。正确用法：`--stream`。
+**A:** 在 `evalscope eval` 中用 `--generation-config '{"stream": true}'`。旧开关 `--stream` 不接收 `True`。如果在做服务压测，`evalscope perf` 默认已开启流式输出。
 
 ### 结果异常与问题排查
 
@@ -155,7 +155,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: 评测 `alpaca_eval` 时报错 `Connection error`？**
 
-**A:** `alpaca_eval` 需要指定一个裁判模型（Judge Model）进行打分。默认使用 OpenAI API，如果未配置相关 Key 会导致连接失败。请通过 `--judge` 指定一个可用的裁判模型。
+**A:** `alpaca_eval` 需要裁判模型。若报错提示缺少 `judge.models`，请按[裁判参数](parameters.md#judge参数)配置 `--judge`，填入裁判的模型名、服务地址和密钥。若已经开始请求，先从日志确认失败的是被测模型还是裁判，再检查对应服务的地址、网络连接和鉴权。两个模型可以使用不同的服务。
 
 **Q: 评测中断后，如何从断点处继续？**
 
@@ -265,7 +265,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: TTFT（首 Token 时间）指标为何与 Latency（总延迟）相同？**
 
-**A:** 要准确测量 TTFT，必须在压测命令中添加 `--stream` 参数以启用流式输出。否则，TTFT 将等于接收到完整响应时的总延迟。
+**A:** `evalscope perf` 默认开启流式输出。检查命令是否带了 `--no-stream`，再确认服务和代理会逐块返回数据。如果完整回答一次返回，客户端就无法单独测出首个 token 到达的时间。
 
 **Q: 压测时 TTFT 指标过高，远超单次请求的响应时间？**
 
