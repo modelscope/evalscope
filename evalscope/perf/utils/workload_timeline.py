@@ -17,8 +17,7 @@ custom windows with pandas).  The SQLite layer is intentionally untouched.
 
 Per-point fields:
 
-* ``t``                  - seconds since wall-clock start (first request's
-  ``start_time``)
+* ``t``                  - seconds since the earliest successful request started
 * ``cum_completion``     - cumulative completion tokens
 * ``cum_new_prompt``     - cumulative ``prompt_tokens - cached_tokens``
   (the part actually computed; ``cached_tokens`` defaults to 0 when the
@@ -29,7 +28,7 @@ Per-point fields:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional
 
 from pydantic import BaseModel, Field
@@ -48,15 +47,11 @@ if TYPE_CHECKING:
 
 @dataclass
 class _Point:
-    t: float
+    completed_time: float
     cum_completion: int
     cum_new_prompt: int
     cum_cached_prompt: int
 
-
-# Zero-anchor used for the "Overall" window: makes overall_rates share the
-# same code path as the windowed rates without a special-case branch.
-_ORIGIN = _Point(t=0.0, cum_completion=0, cum_new_prompt=0, cum_cached_prompt=0)
 
 # ---------------------------------------------------------------------------
 # Aggregator
@@ -88,12 +83,9 @@ class WorkloadTimeline:
         if data.completed_time <= 0 or data.completed_time < data.start_time:
             return
 
-        # Lock wall_start on the first feed so already-appended points keep
-        # their ``t`` value stable.  Lowering wall_start later would silently
-        # invalidate every prior point's offset (they don't get rewritten).
-        # Sub-second start_time jitter between workers is negligible at the
-        # window sizes we report on (30s tail, 20% steady-state).
-        if self._wall_start is None:
+        # An earlier-started request can finish later. Keep completion timestamps
+        # on the original clock so lowering wall_start cannot skew existing points.
+        if self._wall_start is None or data.start_time < self._wall_start:
             self._wall_start = data.start_time
 
         prompt = data.prompt_tokens or 0
@@ -110,7 +102,7 @@ class WorkloadTimeline:
 
         self._points.append(
             _Point(
-                t=data.completed_time - self._wall_start,
+                completed_time=data.completed_time,
                 cum_completion=self._cum_completion,
                 cum_new_prompt=self._cum_new_prompt,
                 cum_cached_prompt=self._cum_cached_prompt,
@@ -128,9 +120,9 @@ class WorkloadTimeline:
     @property
     def wall_time(self) -> float:
         """End-to-end wall-clock duration (first start -> last completion)."""
-        if not self._points:
+        if self._wall_start is None:
             return 0.0
-        return max(self._points[-1].t, 0.0)
+        return self._points[-1].completed_time - self._wall_start
 
     def _rates_from(self, anchor: _Point) -> List[float]:
         """Return [total_prompt, new_prompt, cached_prompt, completion] tok/s
@@ -141,7 +133,7 @@ class WorkloadTimeline:
         if not self._points:
             return [0.0, 0.0, 0.0, 0.0]
         last = self._points[-1]
-        dt = last.t - anchor.t
+        dt = last.completed_time - anchor.completed_time
         if dt <= 0:
             return [0.0, 0.0, 0.0, 0.0]
         d_new_prompt = last.cum_new_prompt - anchor.cum_new_prompt
@@ -155,7 +147,7 @@ class WorkloadTimeline:
         ]
 
     def overall_rates(self) -> List[float]:
-        return self._rates_from(_ORIGIN)
+        return self._rates_from(_Point(self._wall_start or 0.0, 0, 0, 0))
 
     def last_window_rates(self, window_s: float) -> List[float]:
         """Sliding tail window of length ``window_s`` seconds.
@@ -170,7 +162,7 @@ class WorkloadTimeline:
             return self.overall_rates()
         # Anchor at the latest point with t <= (wall - window_s) so the window
         # length closely matches window_s while staying on a real sample.
-        return self._rates_from(self._find_anchor(wall - window_s))
+        return self._rates_from(self._find_anchor(self._points[-1].completed_time - window_s))
 
     def steady_state_rates(self, warmup_frac: float = 0.2) -> List[float]:
         """Drop the first ``warmup_frac`` of wall_time and rate over what remains.
@@ -180,26 +172,23 @@ class WorkloadTimeline:
         Falls back to ``overall_rates`` when the timeline is too short to
         meaningfully discard a warmup region.
         """
-        if len(self._points) < 2:
+        if self._wall_start is None or len(self._points) < 2:
             return self.overall_rates()
         wall = self.wall_time
         if wall <= 0 or warmup_frac <= 0:
             return self.overall_rates()
-        anchor = self._find_anchor(wall * warmup_frac)
+        anchor = self._find_anchor(self._wall_start + wall * warmup_frac)
         # If the anchor *is* the last point, the steady-state window has no
         # data; fall back to overall rather than returning zeros.
         if anchor is self._points[-1]:
             return self.overall_rates()
         return self._rates_from(anchor)
 
-    def _find_anchor(self, t_target: float) -> _Point:
+    def _find_anchor(self, cutoff_time: float) -> _Point:
         """Use the latest point at or before the cutoff, or zero counts at the cutoff."""
-        # Linear forward scan: points are append-only sorted by t (wall_start is
-        # locked on first feed), so we can break at the first point past t_target.
-        # Timelines are at most a few thousand entries so bisect isn't worth importing.
-        chosen = replace(_ORIGIN, t=t_target)
+        chosen = _Point(cutoff_time, 0, 0, 0)
         for p in self._points:
-            if p.t <= t_target:
+            if p.completed_time <= cutoff_time:
                 chosen = p
             else:
                 break
@@ -233,11 +222,12 @@ class WorkloadTimeline:
 
     def to_raw_points_dict(self) -> dict:
         """Export raw cumulative-token points for downstream pandas / plots."""
+        wall_start = self._wall_start or 0.0
         return {
             'wall_start': self._wall_start,
             'points': [
                 {
-                    't': round(p.t, 6),
+                    't': round(p.completed_time - wall_start, 6),
                     'cum_completion': p.cum_completion,
                     'cum_new_prompt': p.cum_new_prompt,
                     'cum_cached_prompt': p.cum_cached_prompt,
