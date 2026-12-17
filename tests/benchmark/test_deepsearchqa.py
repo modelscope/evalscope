@@ -31,10 +31,25 @@ class TestDeepSearchQAUtils(unittest.TestCase):
         cases = [
             ('86', '86', True),
             ('In 2024 the count was **86**.', '86', True),
+            ('In 2024 the count was **86**.', '2024', False),
+            ('In 2024 or 2025', '2025', False),
             ('The population was 209,550,294.', '209550294', True),
             ('209550294', '209,550,294', True),
             ('86.0', '86', True),
             ('8.6e1', '86', True),
+            ('8.6e1 was an earlier estimate. The final answer is 93.', '86', False),
+            ('93 was an earlier estimate. The final answer is 8.6e1.', '86', True),
+            ('Answer: 86\nFinal answer: **93**', '86', False),
+            ('The final answer is 93, not 86.', '86', False),
+            ('The final answer is 86, not 93.', '86', True),
+            ('Final answer: 93. My previous answer is 86.', '86', False),
+            ('The final answer is not 86.', '86', False),
+            ('The final answer is 86. My earlier estimate was 93.', '86', True),
+            ('Final answer: 86 or 93', '86', False),
+            ('86 was my estimate. Final answer: unknown.', '86', False),
+            ('86 or 93', '86', False),
+            ('93 or 8.6e1', '86', False),
+            ('86 (8.6e1)', '86', True),
             ('−0.25', '-.25', True),
             ('1e99999999999999999999', '1e99999999999999999999', True),
             ('860', '86', False),
@@ -64,16 +79,17 @@ class TestDeepSearchQAUtils(unittest.TestCase):
         ))
         judge = ScriptedJudge([])
         adapter.llm_judge = judge
-        state = make_state('860', '86')
-        state.metadata = {'answer_type': 'Single Answer'}
+        for prediction in ('860', '8.6e1 was an earlier estimate. The final answer is 93.', '93 or 86'):
+            with self.subTest(prediction=prediction):
+                state = make_state(prediction, '86')
+                state.metadata = {'answer_type': 'Single Answer'}
+                with patch.object(judge, 'generate', side_effect=ConnectionError('judge unavailable')):
+                    score = adapter.calculate_metrics(state).score
 
-        with patch.object(judge, 'generate', side_effect=ConnectionError('judge unavailable')):
-            score = adapter.calculate_metrics(state).score
-
-        self.assertEqual(score.status, ScoreStatus.DEGRADED)
-        self.assertEqual(score.judge_summary.failures, {'transport_error': 1})
-        self.assertEqual(score.value, {'precision': 0.0, 'recall': 0.0, 'f1': 0.0})
-        self.assertEqual(score.metadata['expected'], 1)
+                self.assertEqual(score.status, ScoreStatus.DEGRADED)
+                self.assertEqual(score.judge_summary.failures, {'transport_error': 1})
+                self.assertEqual(score.value, {'precision': 0.0, 'recall': 0.0, 'f1': 0.0})
+                self.assertEqual(score.metadata['expected'], 1)
 
     def test_rule_fallback_does_not_match_empty_reference_part(self):
         value, metadata = rule_fallback_score('', '', 'Single Answer')

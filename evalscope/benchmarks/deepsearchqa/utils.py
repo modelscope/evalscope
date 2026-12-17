@@ -96,11 +96,29 @@ def _number_value(text: str) -> Decimal | str:
         return canonical  # Compare literals when the exponent exceeds Decimal's supported range.
 
 
+def _numeric_answer(prediction: str) -> Decimal | str | None:
+    """Only a single unambiguous value can answer a numeric Single Answer question."""
+    # An explicit answer supersedes earlier estimates. Keep its sentence, including any alternatives.
+    markers = list(re.finditer(r'\b(final\s+)?answer\b\**\s*(?:is\b|[:=])', prediction, re.IGNORECASE))
+    if markers:
+        marker = next((m for m in reversed(markers) if m.group(1)), markers[-1])
+        prediction = prediction[marker.end() :].strip()
+        prediction = re.split(r'\n|(?<=[.!?])\s+|,\s+not\b', prediction, maxsplit=1, flags=re.IGNORECASE)[0]
+        if re.match(r'\**not\b', prediction, re.IGNORECASE):
+            return None
+
+    numbers = list(_NUMBER.finditer(prediction))
+    # A leading time qualifier such as "In 2024 the count was 86" supplies context.
+    if len(numbers) > 1 and re.match(r'^\s*(?:in|during|as of)\s+\d{4},?\s+(?!(?:or|and)\b)[a-z]', prediction, re.I):
+        numbers = numbers[1:]
+    values = {_number_value(match.group()) for match in numbers}
+    return values.pop() if len(values) == 1 else None
+
+
 def rule_fallback_score(prediction: str, reference: str, answer_type: str) -> Tuple[Dict[str, float], Dict[str, Any]]:
     reference_parts = _reference_parts(reference, answer_type)
     if answer_type == 'Single Answer' and _NUMBER.fullmatch(reference.strip()):
-        target = _number_value(reference.strip())
-        correct = int(any(_number_value(match.group()) == target for match in _NUMBER.finditer(prediction)))
+        correct = int(_numeric_answer(prediction) == _number_value(reference.strip()))
     else:
         normalized_prediction = _normalize_text(prediction)
         correct = sum(1 for part in reference_parts if part and _normalize_text(part) in normalized_prediction)
