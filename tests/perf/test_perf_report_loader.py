@@ -48,6 +48,34 @@ class TestPerfReportLoader(unittest.TestCase):
         runs = RunLoader.load_all(self.tmp, with_requests=False)
         return {r.dir_name: r for r in runs}
 
+    def test_incomplete_runs_warn_only_on_load_and_stay_out_of_charts(self) -> None:
+        from unittest import mock
+
+        from evalscope.perf.utils.report import perf_data
+
+        complete = 'parallel_4_number_5/run_1'
+        _make_run(self.tmp, complete, request_rate=-1.0)
+        incomplete = ('parallel_4_number_5/run_2', 'rate_3_number_5')
+        for name in incomplete:
+            path = Path(self.tmp) / name
+            path.mkdir()
+            (path / 'benchmark_data.db').touch()
+        (Path(self.tmp) / 'parallel_4_number_5/run_3').mkdir()
+
+        with mock.patch.object(perf_data.logger, 'warning') as warn:
+            discovered = set(perf_data.RunLoader.iter_run_dirs(self.tmp))
+            warn.assert_not_called()
+            loaded = self._by_dir()
+
+        self.assertEqual(set(loaded), discovered)
+        self.assertIn(complete, loaded)
+        self.assertNotIn('parallel_4_number_5', loaded)
+        self.assertNotIn('parallel_4_number_5/run_3', loaded)
+        self.assertEqual(warn.call_count, len(incomplete))
+        for name in incomplete:
+            self.assertNotIn(name, loaded)
+            warn.assert_any_call(f'Skipping incomplete benchmark run {name}: benchmark_summary.json is missing.')
+
     def test_open_loop_no_fixed_rate_is_discovered(self):
         """rate_-1.0_number_30 must be loaded (previously silently dropped)."""
         runs = self._by_dir()

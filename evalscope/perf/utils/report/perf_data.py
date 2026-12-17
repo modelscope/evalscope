@@ -46,16 +46,25 @@ class RunLoader:
     """
 
     @staticmethod
-    def iter_run_dirs(output_dir: str) -> Iterator[str]:
+    def iter_run_dirs(output_dir: str, *, warn_incomplete: bool = False) -> Iterator[str]:
         """Yield relative paths to recorded runs, excluding empty sweep point directories."""
         root = Path(output_dir)
         if not root.is_dir():
             return
+
+        def has_summary(path: Path) -> bool:
+            if (path / 'benchmark_summary.json').is_file():
+                return True
+            if warn_incomplete and (path / 'benchmark_data.db').is_file():
+                name = path.relative_to(root).as_posix()
+                logger.warning(f'Skipping incomplete benchmark run {name}: benchmark_summary.json is missing.')
+            return False
+
         for point in sorted(root.iterdir()):
             match = RUN_DIR_PATTERN.fullmatch(point.name)
             if not match or point.is_symlink() or not point.is_dir():
                 continue
-            if (point / 'benchmark_summary.json').is_file():
+            if has_summary(point):
                 yield point.name
             if match['run']:
                 continue
@@ -63,7 +72,7 @@ class RunLoader:
                 relative = f'{point.name}/{child.name}'
                 if not RUN_DIR_PATTERN.fullmatch(relative) or child.is_symlink():
                     continue
-                if (child / 'benchmark_summary.json').is_file():
+                if has_summary(child):
                     yield relative
 
     @staticmethod
@@ -76,7 +85,7 @@ class RunLoader:
         to avoid pulling every historical request row into memory.
         """
         runs: List[RunData] = []
-        for entry in RunLoader.iter_run_dirs(output_dir):
+        for entry in RunLoader.iter_run_dirs(output_dir, warn_incomplete=True):
             run_dir = os.path.join(output_dir, entry)
             run = RunLoader.load_run(run_dir, entry, with_requests=with_requests)
             if run is not None:
