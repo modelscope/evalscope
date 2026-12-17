@@ -33,6 +33,7 @@ from evalscope.benchmarks.project_eval.schema import (
     snapshot_fingerprint,
 )
 from evalscope.constants import ScoreStatus
+from evalscope.report.data_frames import get_model_prediction
 
 META = BenchmarkMeta(name='project_eval', dataset_id='project_eval')
 ROW: dict[str, Any] = {
@@ -601,3 +602,61 @@ def test_e2e_a_reply_that_fails_the_contract_errors_the_sample(tmp_path: Path) -
     reports = list((tmp_path / 'outputs' / 'reports').glob('*/*.json'))
     report = json.loads(reports[0].read_text(encoding='utf-8'))
     assert report['execution_summary']['errored'] == 1
+
+
+def test_e2e_detail_view_shows_only_the_active_revision_after_resume(tmp_path: Path) -> None:
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text(json.dumps(e2e_task('t1', expect=1)), encoding='utf-8')
+    calls: list[int] = []
+
+    def respond(request: dict[str, Any]) -> dict[str, Any]:
+        expect = request['checks'][0]['expect']
+        calls.append(expect)
+        return {
+            'reply': '已处理',
+            'run_id': request['run_id'],
+            'checks': [{'check_id': 'order-created', 'status': 'passed' if expect == 1 else 'failed'}],
+        }
+
+    with harness(respond) as port:
+        run_eval(tmp_path, eval_set, port)
+        assert scores(tmp_path)['task_pass'] == (1.0, 1)
+
+        eval_set.write_text(json.dumps(e2e_task('t1', expect=2)), encoding='utf-8')
+        run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'))
+        assert scores(tmp_path)['task_pass'] == (0.0, 1)
+
+        # Another resume reuses the active revision and must not re-add or revert it.
+        run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'))
+        assert calls == [1, 2]
+
+    model_name = next((tmp_path / 'outputs' / 'reviews').iterdir()).name
+    frame = get_model_prediction(str(tmp_path / 'outputs'), model_name, 'project_eval', 'default')
+    assert frame['Index'].tolist() == ['0']
+    assert frame['NScore'].tolist() == [0.0]
+
+
+def test_e2e_saved_transcript_keeps_system_and_turn_order(tmp_path: Path) -> None:
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    task = {
+        **e2e_task('t1'),
+        'system': '只处理退款',
+        'messages': [{'role': 'user', 'content': '第一轮'}, {'role': 'user', 'content': '确认'}],
+    }
+    eval_set.write_text(json.dumps(task), encoding='utf-8')
+    with harness(lambda request: {
+        'reply': f'回复{request["message"]}',
+        'run_id': request['run_id'],
+        'checks': [{'check_id': 'order-created', 'status': 'passed'}],
+    }) as port:
+        run_eval(tmp_path, eval_set, port)
+
+    review_file = next((tmp_path / 'outputs' / 'reviews').rglob('*.jsonl'))
+    review = json.loads(review_file.read_text(encoding='utf-8').splitlines()[-1])
+    assert [(message['role'], message['content']) for message in review['messages']] == [
+        ('system', '只处理退款'),
+        ('user', '第一轮'),
+        ('assistant', '回复第一轮'),
+        ('user', '确认'),
+        ('assistant', '回复确认'),
+    ]

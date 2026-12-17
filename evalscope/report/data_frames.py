@@ -476,7 +476,7 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
     # Build index -> perf_metrics fallback map from the prediction cache
     perf_map = _load_perf_map(prediction_cache_path)
 
-    ds = []
+    rows_by_index = {}
     for cache in review_caches:
         review_result = ReviewResult.from_cache_item(cache)
         sample_score = review_result.sample_score
@@ -499,9 +499,12 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
         prediction = sample_score.score.prediction
         messages_data = _apply_legacy_perf_compat(messages_data, fallback_perf, prediction)
 
-        ds.append(_build_prediction_row(review_result, fallback_perf, messages_data))
+        # The review cache is append-only: a resumed run appends a new revision for an
+        # invalidated sample. The aggregate scores that latest revision, so the detail
+        # view must resolve the same row instead of returning every historical one.
+        rows_by_index[review_result.index] = _build_prediction_row(review_result, fallback_perf, messages_data)
 
-    return pd.DataFrame(ds)
+    return pd.DataFrame(list(rows_by_index.values()))
 
 
 def normalize_score(score):

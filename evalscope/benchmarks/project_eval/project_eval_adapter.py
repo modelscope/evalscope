@@ -136,11 +136,11 @@ class ProjectEvalAdapter(AgentAdapter):
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         task = EvalTask.model_validate(record)
         self._tasks_by_id[task.id] = task
-        messages = [dict_to_chat_message(message.model_dump()) for message in task.messages] or [
-            ChatMessageUser(content=task.question)
-        ]
-        if task.system and not task.messages:
-            messages.insert(0, ChatMessageSystem(content=task.system))
+        messages = [ChatMessageSystem(content=task.system)] if task.system else []
+        messages.extend(
+            [dict_to_chat_message(message.model_dump()) for message in task.messages]
+            or [ChatMessageUser(content=task.question)]
+        )
         return Sample(id=0, input=messages, target=task.reference_answer, metadata=record)
 
     def _task_for(self, metadata: dict[str, Any]) -> EvalTask:
@@ -176,7 +176,13 @@ class ProjectEvalAdapter(AgentAdapter):
             model=getattr(model, 'name', None) or 'project-eval', content=replies[-1].content
         )
         base = sample.input if isinstance(sample.input, list) else [ChatMessageUser(content=sample.input)]
-        return InferenceResult(output=output, messages=[*base, *replies])
+        transcript: list[Any] = []
+        replies_iter = iter(replies)
+        for message in base:
+            transcript.append(message)
+            if isinstance(message, ChatMessageUser):
+                transcript.append(next(replies_iter))
+        return InferenceResult(output=output, messages=transcript)
 
     @staticmethod
     def _match_checks(task: EvalTask, reported: list[CheckResult] | None) -> list[CheckResult]:
