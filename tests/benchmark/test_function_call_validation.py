@@ -14,6 +14,7 @@ from evalscope.api.model import ChatCompletionChoice, ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.models.utils.openai import chat_tool_calls_from_openai
+from evalscope.report import Report
 
 BENCHMARKS = ['general_fc', 'k2_verifier', 'minimax_verifier']
 CASES = [
@@ -141,8 +142,6 @@ def test_mixed_run_scores_and_reports_only_valid_calls(adapter: FunctionCallAdap
     aggregates = adapter.aggregate_scores(scores)
     report = adapter.generate_report({'default': aggregates}, model_name='mock', output_dir='')
     serialized = report.model_dump_json()
-    from evalscope.report.report import Report
-
     restored = Report.model_validate_json(serialized)
     metric = next(metric for metric in restored.metrics if metric.identity.name == 'schema_accuracy')
     assert metric.score == pytest.approx(round(2 / 6, 4))
@@ -150,8 +149,32 @@ def test_mixed_run_scores_and_reports_only_valid_calls(adapter: FunctionCallAdap
     assert report.score == 1.0
 
 
+def test_general_fc_pools_decisions_and_schema_attempts_across_subsets() -> None:
+    adapter = get_benchmark('general_fc', TaskConfig(model='mock', datasets=['general_fc']))
+    hit = adapter.calculate_metrics(make_state(adapter, ['{}']))
+    extra = adapter.calculate_metrics(make_state(adapter, ['{"query": 123}'], expected_call=False))
+    miss = adapter.calculate_metrics(make_state(adapter, None, stop_reason='stop'))
+    adapter.category_map.update({'first': ['mixed'], 'rest': ['mixed'], 'silent': ['other']})
+    scores = {
+        'first': adapter.aggregate_scores([hit]),
+        'rest': adapter.aggregate_scores([extra, miss]),
+        'silent': adapter.aggregate_scores([miss]),
+    }
+    report = adapter.generate_report(scores, model_name='mock', output_dir='')
+    restored = Report.model_validate_json(report.model_dump_json())
+    metrics = {m.identity.name: m for m in restored.metrics}
+    assert restored.score == 0.4  # One true positive, one false positive and two misses.
+    assert metrics['count_finish_reason_tool_call'].score == 2
+    assert metrics['count_successful_tool_call'].score == 1
+    assert metrics['schema_accuracy'].score == 0.5
+    mixed = next(c for c in metrics['tool_call_f1'].categories if c.name == ('mixed',))
+    assert mixed.score == 0.5
+    assert metrics['tool_call_f1'].macro_score == 0.25
+    assert restored.num == 4
+
+
 def test_evaluation_version_changes_with_scoring(adapter: FunctionCallAdapter) -> None:
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter.benchmark_meta.evaluation_version == ('v1.2' if adapter.name == 'general_fc' else 'v1.1')
 
 
 @pytest.mark.parametrize(('arguments', 'expected'), [

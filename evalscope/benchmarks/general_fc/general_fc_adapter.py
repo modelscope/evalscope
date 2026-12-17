@@ -10,12 +10,15 @@ from evalscope.api.metric import AggScore, SampleScore, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.api.tool import ToolInfo
 from evalscope.constants import Tags
+from evalscope.metrics import macro_mean
+from evalscope.report import Report, Subset
+from evalscope.report.report import normalize_score
 
 
 @register_benchmark(
     BenchmarkMeta(
         name='general_fc',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='General-FunctionCalling',
         description="""
 ## Overview
@@ -144,57 +147,47 @@ class GeneralFCAdapter(FunctionCallAdapter):
         - schema_accuracy: valid tool calls / attempted tool calls (0.0 if no attempts).
         - tool_call_f1: F1 over whether a tool should be called vs. model predicted tool call.
         """
-        finish_reason_tool_call_count = 0
-        successful_tool_call_count = 0
-        attempted_tool_calls = 0
-        valid_tool_calls = 0
+        attempts = valid = expected = hits = 0
+        for sample in sample_scores:
+            values = sample.score.value or {}
+            called = int(values.get('finish_reason_tool_call', 0))
+            should_call = int(values.get('should_call_tool', 0))
+            attempts += called
+            valid += int(values.get('successful_tool_call', 0))
+            expected += should_call
+            hits += called * should_call
 
-        tp = fp = fn = tn = 0
-        total_count = len(sample_scores)
+        # Keep integer terms: subset scores are rounded before the report combines them.
+        def ratio(name: str, numerator: int, denominator: int) -> AggScore:
+            return AggScore(
+                metric_name=name,
+                score=numerator / denominator if denominator else 0.0,
+                num=len(sample_scores),
+                metadata={'numerator': numerator, 'denominator': denominator},
+            )
 
-        for ss in sample_scores:
-            # Values set in match_score
-            v = ss.score.value or {}
-            pred_is_tool = int(v.get('finish_reason_tool_call', 0))  # model predicted to call tool
-            pred_is_success = int(v.get('successful_tool_call', 0))  # model called tool and schema validated
-            label_should_tool = int(v.get('should_call_tool', 0))  # ground-truth label
+        return [
+            # Predicted positives + actual positives = 2 TP + FP + FN.
+            ratio('tool_call_f1', 2 * hits, attempts + expected),
+            AggScore(metric_name='count_finish_reason_tool_call', score=attempts, num=len(sample_scores)),
+            AggScore(metric_name='count_successful_tool_call', score=valid, num=len(sample_scores)),
+            ratio('schema_accuracy', valid, attempts),
+        ]
 
-            # Counts
-            finish_reason_tool_call_count += pred_is_tool
-            successful_tool_call_count += pred_is_success
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        report = super()._on_generate_report(scores, model_name)
 
-            if pred_is_tool == 1:
-                attempted_tool_calls += 1
-                if pred_is_success == 1:
-                    valid_tool_calls += 1
+        def pooled(name: str, subsets: list[Subset]) -> float:
+            if name in ('count_finish_reason_tool_call', 'count_successful_tool_call'):
+                return sum(s.score for s in subsets)
+            numerator = sum(s.metadata['numerator'] for s in subsets)
+            denominator = sum(s.metadata['denominator'] for s in subsets)
+            return normalize_score(numerator / denominator) if denominator else 0.0
 
-            # Confusion matrix for F1
-            if pred_is_tool == 1 and label_should_tool == 1:
-                tp += 1
-            elif pred_is_tool == 1 and label_should_tool == 0:
-                fp += 1
-            elif pred_is_tool == 0 and label_should_tool == 1:
-                fn += 1
-            else:
-                tn += 1
-
-        # Schema accuracy among attempts
-        schema_accuracy = (valid_tool_calls / attempted_tool_calls) if attempted_tool_calls > 0 else 0.0
-
-        # Precision/Recall/F1 for tool-calling decision
-        precision = (tp / (tp + fp)) if (tp + fp) > 0 else 0.0
-        recall = (tp / (tp + fn)) if (tp + fn) > 0 else 0.0
-        tool_call_f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
-
-        metrics = {
-            'tool_call_f1': tool_call_f1,
-            'count_finish_reason_tool_call': finish_reason_tool_call_count,
-            'count_successful_tool_call': successful_tool_call_count,
-            'schema_accuracy': schema_accuracy,
-        }
-
-        agg_scores: List[AggScore] = []
-        for name, value in metrics.items():
-            agg_scores.append(AggScore(metric_name=name, score=value, num=total_count, metadata={}))
-
-        return agg_scores
+        for metric in report.metrics:
+            name = metric.identity.name
+            for category in metric.categories:
+                category.score = pooled(name, category.subsets)
+            metric.score = pooled(name, [s for category in metric.categories for s in category.subsets])
+            metric.macro_score = normalize_score(macro_mean([c for c in metric.categories if c.num > 0]))
+        return report
