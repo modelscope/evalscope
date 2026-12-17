@@ -4,6 +4,23 @@ export interface MergedPrediction {
   models: Record<string, PredictionRow>
 }
 
+function inputContent(content: ChatMessage['content'], meta: PredictionRow['Metadata']) {
+  const dir = meta?.artifact_dir
+  const task = meta?.task_id ?? meta?.id
+  if (!Array.isArray(content) || typeof dir !== 'string' || typeof task !== 'string' || !task.trim()) return content
+
+  // Only rebase screenshots inside this episode's artifact directory. A dataset
+  // image with the same filename in a different directory is a distinct input.
+  const root = dir.replaceAll('\\', '/').replace(/\/+$/, '')
+  if (!root) return content
+  return content.map(block => {
+    if (block.type !== 'image' || !block.image) return block
+    const path = block.image.replaceAll('\\', '/')
+    if (!path.startsWith(root + '/') || path.includes('/../')) return block
+    return { ...block, image: [task, meta.seed, meta.task_sha256, path.slice(root.length + 1)] }
+  })
+}
+
 function inputIdentity(row: PredictionRow): unknown[] | null {
   // A reconstructed rollout may start with a simulated greeting. Prefer the
   // original task or full multi-turn question when the report preserves it.
@@ -13,6 +30,12 @@ function inputIdentity(row: PredictionRow): unknown[] | null {
       Array.isArray(turn) && turn.some(m => m?.role === 'user'),
     )) {
       return ['question', meta.id, meta.question]
+    }
+    if (typeof meta.question === 'string' && meta.question.trim()
+      && meta.initial_config && Array.isArray(meta.process)) {
+      return [
+        'simulation', meta.id, meta.question, meta.initial_config, meta.language, meta.involved_classes, meta.functions,
+      ]
     }
     if (meta.user_scenario && meta.task_result) {
       return ['scenario', meta._domain, meta.id, meta.user_scenario]
@@ -45,7 +68,7 @@ function inputIdentity(row: PredictionRow): unknown[] | null {
   }
   if (!prompt.some(m => typeof m.content === 'string' ? m.content.trim() : m.content.length)) return null
   // Message IDs, model names and timing metadata vary even for identical requests.
-  return prompt.map(m => [m.role, m.content, m.tool_calls, m.tool_call_id, m.function, m.error])
+  return prompt.map(m => [m.role, inputContent(m.content, meta), m.tool_calls, m.tool_call_id, m.function, m.error])
 }
 
 function groupBySample({ predictions }: PredictionsResponse) {

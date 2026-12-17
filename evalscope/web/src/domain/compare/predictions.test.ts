@@ -141,6 +141,35 @@ describe('alignPredictions', () => {
     expect(align([a], [result('other.wav', 'a.wav')])).toEqual([])
   })
 
+  it('matches task screenshots across artifact directories without merging different episodes or input images', () => {
+    const observation = (dir: string, seed: number, image = dir + '/step-000.png') => row('0', 'Click', {
+      Metadata: { task_id: 'click', seed, artifact_dir: dir },
+      Messages: [{ role: 'user', content: [{ type: 'text', text: 'Click' }, { type: 'image', image }] }],
+    })
+    const a = observation('/first', 0)
+    const b = observation('/second', 0)
+    expect(align([a], [b])).toHaveLength(1)
+    expect(align([a], [observation('/second', 1)])).toEqual([])
+    expect(align([a], [observation('/second', 0, '/second/other.png')])).toEqual([])
+    const left = observation('/first', 0, '/first-inputs/1.png')
+    const right = observation('/second', 0, '/second-inputs/1.png')
+    expect(align([left], [right])).toEqual([])
+    const desktop = (dir: string, id: string) => ({ ...observation(dir, 0), Metadata: { id, artifact_dir: dir } })
+    expect(align([desktop('/first', 'a')], [desktop('/second', 'a')])).toHaveLength(1)
+    expect(align([desktop('/first', 'a')], [desktop('/second', 'b')])).toEqual([])
+  })
+
+  it('uses the original simulator instructions instead of the generated opening line', () => {
+    const trial = (question: string, opening: string, wifi = false) => row('0', opening, {
+      Metadata: { id: 'task', question, initial_config: { wifi }, process: [opening] },
+      Messages: [{ role: 'user', content: opening }],
+    })
+    const a = trial('Send a message', 'Hi')
+    expect(align([a], [trial('Send a message', 'Hello')])).toHaveLength(1)
+    expect(align([a], [trial('Make a call', 'Hi')])).toEqual([])
+    expect(align([a], [trial('Send a message', 'Hi', true)])).toEqual([])
+  })
+
   it('compares legacy input with the user turn before an unmarked synthetic answer', () => {
     const older = row('4', 'Question')
     const newer = row('3', 'Question\nB', {
