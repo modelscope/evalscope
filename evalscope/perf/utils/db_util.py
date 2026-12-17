@@ -211,11 +211,12 @@ def get_percentile_results(
     # Create column index mapping
     col_indices = {col: idx for idx, col in enumerate(columns)}
 
-    # Stream-only subset for metrics that lack valid values on non-stream requests.
+    # Stream-specific timings require an observed first output.
     # Pure non-stream runs have no stream rows, so fall back to all rows to keep
     # their percentile output unchanged (backward compatible).
     stream_rows = [r for r in rows if r[col_indices[DatabaseColumns.IS_STREAM]]]
-    streaming_rows = stream_rows if stream_rows else rows
+    first_chunk_index = col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]
+    streaming_rows = [row for row in stream_rows if row[first_chunk_index] is not None] if stream_rows else rows
 
     is_embedding_rerank = Metrics.is_input_only(api_type)
 

@@ -15,7 +15,7 @@ import pytest
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.main import run_perf_benchmark
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
-from evalscope.perf.sla.sla_run import check_sla, parse_sla_params
+from evalscope.perf.sla.sla_run import check_sla, get_metric_values, parse_sla_params
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
 from evalscope.perf.utils.report.perf_data import RunLoader
 from evalscope.perf.utils.report.summary import build_summary_table
@@ -187,6 +187,10 @@ def test_full_benchmark_uses_only_observed_first_tokens(provider: str, tmp_path:
     else:
         assert metrics.avg_ttft is None
         assert rows['50%'].ttft is None
+        # Token usage alone does not establish a decode interval.
+        assert metrics.avg_tpot is None
+        assert 'p99_tpot' not in get_metric_values(result)
+        assert not check_sla(result, parse_sla_params([{'p99_tpot': '<=1ms'}]))
 
     for name in ('avg_ttft', 'p50_ttft'):
         criteria = parse_sla_params([{'success_rate': '>=60%', name: '<=0ms'}])
