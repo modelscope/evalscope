@@ -7,13 +7,21 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from evalscope.api.dataset.hub import download_dataset_file
 from evalscope.utils.download_utils import file_sha256
+
+ASSET_REPO = 'xlangai/ubuntu_osworld_file_cache'
+ASSET_REVISION = '6838bba23f03e9d6a7f707abe1c37c8ac6f54459'
+_ORIGINAL = f'https://huggingface.co/datasets/{ASSET_REPO}/resolve/main/'
+_MIRROR = f'https://www.modelscope.cn/datasets/{ASSET_REPO}/resolve/{ASSET_REVISION}/'
+_HISTORY = 'chrome/44ee5668-ecd5-4366-a6ce-c1c9b8d4e938/history_empty.sqlite'
 
 DEFAULT_TEMPLATE = 'z5mh0bepqq5fzpby2kmo:aea78b1d-7c00-45f8-b9fd-e3e700e88a42'
 OSWORLD_COMMIT = 'fc31a9049664292fcb35d6e501ee1dc839f2cf6d'
@@ -80,7 +88,19 @@ def read_task(root: Path, record: dict[str, Any]) -> dict[str, Any]:
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != record['task_sha256']:
         raise ValueError('OSWorld task changed after loading')
-    return json.loads(raw)
+    # The official controller and getters consume URLs, including in nested postconditions.
+    return json.loads(raw.replace(_ORIGINAL.encode(), _MIRROR.encode()))
+
+
+def prepare_history(task: dict[str, Any], directory: Path, cache_dir: str) -> None:
+    """Seed the pinned controller's hardcoded Chrome history download before reset."""
+    if not any(step['type'] == 'update_browse_history' for step in task.get('config', [])):
+        return
+    db = download_dataset_file(ASSET_REPO, _HISTORY, revision=ASSET_REVISION, cache_dir=cache_dir)
+    target = directory / 'cache' / task['id']
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # The controller edits the SQLite database in place.
+    shutil.copyfile(db, target / 'history_new.sqlite')
 
 
 def proxy_config() -> str:
@@ -101,7 +121,7 @@ def proxy_config() -> str:
             )
         ):
             return str(path.resolve())
-    raise ValueError('OSWorld nogdrive requires PROXY_CONFIG_FILE pointing to a valid proxy pool JSON file.')
+    raise ValueError('This OSWorld task requires PROXY_CONFIG_FILE pointing to a valid proxy pool JSON file.')
 
 
 class Desktop:
@@ -125,7 +145,16 @@ class Desktop:
 
 @contextmanager
 def desktop_session(
-    root: Path, directory: Path, template: str, api_key: str, proxy: bool, timeout: int
+    root: Path,
+    directory: Path,
+    template: str,
+    api_key: str,
+    proxy: bool,
+    timeout: int,
+    *,
+    worker: Path | None = None,
+    python: str | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> Iterator[Desktop]:
     """Keep the upstream Python stack, relay ports, cache and credentials private to one episode."""
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', template):
@@ -143,10 +172,15 @@ def desktop_session(
         SANDBOX_TIMEOUT_S=str(timeout),
         PROXY_CONFIG_FILE=proxy_config() if proxy else '',
     )
+    if extra_env:
+        environment.update(extra_env)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (directory / 'worker.log').open('w') as log:
         process = subprocess.Popen(
-            [os.getenv('OSWORLD_PYTHON') or root / '.venv/bin/python', Path(__file__).with_name('worker.py')],
+            [
+                python or os.getenv('OSWORLD_PYTHON') or root / '.venv/bin/python',
+                worker or Path(__file__).with_name('worker.py'),
+            ],
             cwd=root,
             env=environment,
             stdin=subprocess.PIPE,

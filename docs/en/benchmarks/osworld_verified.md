@@ -15,7 +15,7 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 ## Key Features
 
 - Run 312 tasks by default, or 361 with a proxy and the `nogdrive` subset. Both sets exclude Google Drive.
-- Each task starts on a fresh E2B desktop. The default limit is 50 turns per task.
+- Task files and reference outputs come from ModelScope. Each task starts on a fresh E2B desktop. The default limit is 50 turns per task.
 
 ## Evaluation Notes
 
@@ -30,7 +30,7 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `osworld_verified` |
-| **Dataset ID** | [OSWorld](https://github.com/xlang-ai/OSWorld) |
+| **Dataset ID** | [xlangai/ubuntu_osworld_file_cache](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache/summary) |
 | **Paper** | N/A |
 | **Tags** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | **Metrics** | `reward` |
@@ -43,7 +43,7 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 | Metric | Value |
 |--------|-------|
 | Total Samples | 312 |
-| Prompt Length (Mean) | 167.14 chars |
+| Prompt Length (Mean) | 167.27 chars |
 | Prompt Length (Min/Max) | 36 / 769 chars |
 
 ## Sample Example
@@ -54,7 +54,7 @@ OSWorld-Verified tests whether a model can use Ubuntu to edit documents, change 
 {
   "input": [
     {
-      "id": "1b12879d",
+      "id": "0ff34380",
       "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
     }
   ],

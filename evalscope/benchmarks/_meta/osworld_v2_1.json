@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "pretty_name": "OSWorld 2.1",
+    "dataset_id": "evalscope/osworld_v2_tasks",
+    "paper_url": null,
+    "tags": [
+      "Agent",
+      "FunctionCalling",
+      "MultiModal",
+      "MultiTurn"
+    ],
+    "metrics": [
+      "reward"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "desktop"
+    ],
+    "description": "\n## Overview\n\nOSWorld 2.1 tests whether a vision model can complete multi-step tasks on an Ubuntu desktop.\n\n## Task Description\n\n- **Task Type**: Desktop control\n- **Input**: A task description and screenshots\n- **Output**: One tool call per turn to control the desktop or ask the simulated user\n- **Domain**: File management, spreadsheets, image editing and web research\n\n## Key Features\n\n- Start with five desktop tasks on the shared OSWorld-Verified E2B template. No local Docker or image build is needed.\n- The official 82-task `offline` and 108-task `all` lists are available for separately provisioned environments.\n- Each attempt starts on a fresh desktop. Set `task_ids` to select tasks and `agent_config.max_steps` to change the 50-turn limit per phase.\n\n## Evaluation Notes\n\n- Official task evaluators check the final desktop state and award 0–1 points. The report averages valid rewards.\n- Report the subset, step budget and number of valid tasks. The shared template alone cannot run all 108 tasks.\n- Some tasks require additional apps, disk space, a simulator, judges or self-hosted websites, even in the offline list.\n- Request access to both ModelScope datasets and sign in. Use an E2B key and a vision model with function calling. [Setup guide](../third_party/osworld_v2_1.md).\n",
+    "prompt_template": "{question}",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "task_ids": {
+        "type": "list",
+        "value": null,
+        "description": "Three-digit task IDs in the selected subset."
+      }
+    },
+    "sandbox_config": {},
+    "category": "agent",
+    "primary_metric": {
+      "name": "reward",
+      "aggregation": null,
+      "dimensions": {}
+    },
+    "agent_config": {
+      "strategy": "function_calling",
+      "max_steps": 50
+    }
+  },
+  "statistics": {
+    "total_samples": 5,
+    "subset_stats": [
+      {
+        "name": "desktop",
+        "sample_count": 5,
+        "prompt_length_mean": 549,
+        "prompt_length_min": 234,
+        "prompt_length_max": 776,
+        "prompt_length_std": 223.65,
+        "target_length_mean": 1
+      }
+    ],
+    "prompt_length": {
+      "mean": 549,
+      "min": 234,
+      "max": 776,
+      "std": 223.65
+    },
+    "target_length_mean": 1,
+    "computed_at": "2026-12-17T11:49:38.958091"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# OSWorld 2.1\n\n\n## Overview\n\nOSWorld 2.1 tests whether a vision model can complete multi-step tasks on an Ubuntu desktop.\n\n## Task Description\n\n- **Task Type**: Desktop control\n- **Input**: A task description and screenshots\n- **Output**: One tool call per turn to control the desktop or ask the simulated user\n- **Domain**: File management, spreadsheets, image editing and web research\n\n## Key Features\n\n- Start with five desktop tasks on the shared OSWorld-Verified E2B template. No local Docker or image build is needed.\n- The official 82-task `offline` and 108-task `all` lists are available for separately provisioned environments.\n- Each attempt starts on a fresh desktop. Set `task_ids` to select tasks and `agent_config.max_steps` to change the 50-turn limit per phase.\n\n## Evaluation Notes\n\n- Official task evaluators check the final desktop state and award 0–1 points. The report averages valid rewards.\n- Report the subset, step budget and number of valid tasks. The shared template alone cannot run all 108 tasks.\n- Some tasks require additional apps, disk space, a simulator, judges or self-hosted websites, even in the offline list.\n- Request access to both ModelScope datasets and sign in. Use an E2B key and a vision model with function calling. [Setup guide](../third_party/osworld_v2_1.md).\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `osworld_v2_1` |\n| **Dataset ID** | [evalscope/osworld_v2_tasks](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks/summary) |\n| **Paper** | N/A |\n| **Tags** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |\n| **Metrics** | `reward` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 5 |\n| Prompt Length (Mean) | 549 chars |\n| Prompt Length (Min/Max) | 234 / 776 chars |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{question}\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `task_ids` | `list` | `None` | Three-digit task IDs in the selected subset. |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets osworld_v2_1 \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":50}' \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['osworld_v2_1'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=50,\n    ),\n    dataset_args={\n        'osworld_v2_1': {\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# OSWorld 2.1\n\n\n## 概述\n\nOSWorld 2.1 测试视觉模型在 Ubuntu 桌面上完成多步骤任务的能力。\n\n## 任务描述\n\n- **任务类型**：桌面控制\n- **输入**：任务描述和屏幕截图\n- **输出**：每轮一个工具调用，用于控制桌面或向模拟用户提问\n- **领域**：文件管理、电子表格、图像编辑和网络研究\n\n## 主要特点\n\n- 从共享的 OSWorld-Verified E2B 模板上的五个桌面任务开始。无需本地 Docker 或镜像构建。\n- 官方 82 任务的 `offline` 和 108 任务的 `all` 列表可用于单独配置的环境。\n- 每次尝试都从一个全新的桌面开始。设置 `task_ids` 以选择任务，并设置 `agent_config.max_steps` 以更改每个阶段的 50 轮限制。\n\n## 评估说明\n\n- 官方任务评估器检查最终桌面状态并授予 0–1 分。报告计算有效奖励的平均值。\n- 报告子集、步数预算和有效任务数量。仅使用共享模板无法运行全部 108 个任务。\n- 即使在离线列表中，某些任务也需要额外的应用程序、磁盘空间、模拟器、评判器或自托管网站。\n- 请求访问两个 ModelScope 数据集并登录。使用 E2B 密钥和支持函数调用的视觉模型。[设置指南](../third_party/osworld_v2_1.md)。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `osworld_v2_1` |\n| **数据集ID** | [evalscope/osworld_v2_tasks](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks/summary) |\n| **论文** | N/A |\n| **标签** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |\n| **指标** | `reward` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 5 |\n| 提示词长度（平均值） | 549 字符 |\n| 提示词长度（最小/最大值） | 234 / 776 字符 |\n\n## 样例示例\n\n*无可用样例示例。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{question}\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `task_ids` | `list` | `None` | 所选子集中的三位数任务 ID。 |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets osworld_v2_1 \\\n    --agent-config '{\"mode\":\"native\",\"strategy\":\"function_calling\",\"max_steps\":50}' \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import TaskConfig, run_task\nfrom evalscope.api.agent import NativeAgentConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['osworld_v2_1'],\n    agent_config=NativeAgentConfig(\n        strategy='function_calling',\n        max_steps=50,\n    ),\n    dataset_args={\n        'osworld_v2_1': {\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "92d9597ad3014a962f89be860deccd12",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-17T11:49:38.958435",
+  "translation_updated_at": "2026-12-17T11:49:40"
+}

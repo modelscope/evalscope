@@ -2,6 +2,8 @@
 
 EvalScope runs model requests and the official evaluator on the host. Each task uses a fresh remote Ubuntu desktop. The shared E2B build includes GNOME, Chrome, VS Code, LibreOffice, VLC and GIMP. Users need no local Docker, Node.js or image build.
 
+EvalScope downloads setup files and reference outputs from the [public ModelScope dataset](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache) without signing in. The pinned OSWorld checkout provides the task definitions and evaluators. Some tasks also visit specific websites.
+
 ## Prepare the runner once
 
 Install EvalScope, Git and uv on macOS or Linux. The following commands prepare an isolated Python 3.12 environment and the OSWorld E2B provider. Allow for a large initial dependency download. The host needs network access to the model API, E2B and task assets.

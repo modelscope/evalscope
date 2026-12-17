@@ -2,6 +2,8 @@
 
 EvalScope 在本地调用视觉模型和官方判分器。每题使用独立的远程 Ubuntu 桌面。E2B 公共模板已包含 GNOME、Chrome、VS Code、LibreOffice、VLC 和 GIMP。用户无需本地 Docker、Node.js 或构建镜像。
 
+EvalScope 从 [ModelScope 公共仓库](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache)下载初始化文件和判分参考文件，无需登录。任务定义和判分器来自下面固定版本的 OSWorld。个别任务仍需要访问指定的网站。
+
 ## 一次性准备
 
 在 macOS 或 Linux 上安装 EvalScope、Git 和 uv。用下列命令准备隔离的 Python 3.12 环境和带 E2B Provider 的 OSWorld。首次安装会下载较多依赖。运行时本机需能访问模型 API、E2B 和任务素材站点。
