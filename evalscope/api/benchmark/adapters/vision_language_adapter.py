@@ -409,6 +409,46 @@ class VisionLanguageAdapter(DefaultDataAdapter):
         return updated_messages
 
 
+class InlineMediaChoiceAdapter(VisionLanguageAdapter):
+    """Render media placeholders in both the question and the shuffled options."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        # The cache identity stores a boolean, but the loader treats integer 0 as a shuffle seed.
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError('shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.')
+
+    def _render_inline_choices(
+        self,
+        question: str,
+        choices: List[str],
+        template: str,
+        message_metadata: Optional[Dict[str, Any]],
+        **media: Dict[int, Dict[str, Any]],
+    ) -> List[Content]:
+        from evalscope.utils.multi_choices import prompt
+
+        # The loader seeds its permutation from the original rendered message. Keep the
+        # normalized media until post-processing so we need not decode or compress it twice.
+        if message_metadata is not None and self.shuffle_choices:
+            message_metadata['choice_prompt'] = {'question': question, 'template': template, 'media': media}
+        text = prompt(question=question, choices=choices, template=template)
+        return self._parse_text_with_media(text, **media)
+
+    def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
+        """Rebuild the user message once the loader has remapped the answer letter."""
+        messages = super().process_sample_messages_input(sample, subset)
+        user = messages[-1]
+        metadata = dict(user.metadata or {})
+        source = metadata.pop('choice_prompt', None)
+        if source is not None:
+            content = self._render_inline_choices(
+                source['question'], sample.choices, source['template'], None, **source['media']
+            )
+            messages[-1] = user.model_copy(update={'content': content, 'metadata': metadata or None})
+        return messages
+
+
 class ImageChoiceAdapter(VisionLanguageAdapter):
     """Single-question prompts with a leading text part followed by optional images.
 
