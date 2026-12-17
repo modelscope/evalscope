@@ -375,13 +375,20 @@ def jsonl_to_csv(jsonl_file: str, csv_file: str) -> None:
 
 
 def _read_dict_rows(reader: csv.DictReader, path: str) -> List[Dict[str, str]]:
-    """Rows of a ``csv.DictReader``, rejecting rows that hold more values than the header.
+    """Rows of a ``csv.DictReader``, rejecting duplicate headers and misaligned rows.
 
-    ``DictReader`` keeps the surplus values of such a row under a ``None`` key, so every column after
-    an unquoted delimiter inside a value would silently shift by one. This holds even when the surplus
-    values are empty (``a, b,`` under a two-column header), so any surplus on a non-empty row is
-    rejected. Rows holding nothing but delimiters are skipped.
+    ``DictReader`` overwrites earlier columns when header names repeat, keeps surplus values of a
+    long row under a ``None`` key, and pads missing values of a short row with ``None``. Any of
+    those would silently corrupt loaded data, so they are rejected with a ``ValueError``. Rows
+    holding nothing but delimiters are skipped.
     """
+    fieldnames = reader.fieldnames
+    if fieldnames is not None:
+        seen = set()
+        duplicates = list(dict.fromkeys(name for name in fieldnames if name in seen or seen.add(name)))
+        if duplicates:
+            raise ValueError(f'"{path}" header has duplicate column name(s): {duplicates!r}.')
+
     rows: List[Dict[str, str]] = []
     for row in reader:
         extra = row.pop(None, None)
@@ -391,6 +398,12 @@ def _read_dict_rows(reader: csv.DictReader, path: str) -> List[Dict[str, str]]:
             raise ValueError(
                 f'"{path}" line {reader.line_num}: {len(extra)} more value(s) than the header has columns '
                 f'({extra!r}). Quote values that contain the delimiter.'
+            )
+        missing = [key for key, value in row.items() if value is None]
+        if missing:
+            raise ValueError(
+                f'"{path}" line {reader.line_num}: {len(missing)} fewer value(s) than the header has columns '
+                f'(missing {missing!r}).'
             )
         rows.append(row)
     return rows

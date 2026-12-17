@@ -303,3 +303,36 @@ class TestDelimitedToList:
         file_path.write_text('input,target\nQuestion,A\n,\n,,,\n', encoding='utf-8')
 
         assert csv_to_list(str(file_path)) == [{'input': 'Question', 'target': 'A'}]
+
+    def test_csv_row_with_fewer_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        """Short rows would otherwise be padded with None despite the string value type."""
+        file_path = tmp_path / 'short.csv'
+        file_path.write_text(
+            'id,question,answer\n'
+            '1,What is 1 + 1?,A\n'
+            '2,Missing answer\n',
+            encoding='utf-8',
+        )
+
+        with pytest.raises(ValueError, match=r'line 3: 1 fewer value\(s\).*answer'):
+            csv_to_list(str(file_path))
+
+    def test_tsv_row_with_fewer_values_than_columns_is_rejected(self, tmp_path: Path) -> None:
+        file_path = self._write(tmp_path / 'short.tsv', 'input\ttarget', 'Question')
+
+        with pytest.raises(ValueError, match='line 2'):
+            tsv_to_list(file_path)
+
+    def test_csv_duplicate_headers_are_rejected(self, tmp_path: Path) -> None:
+        """Duplicate header names would silently overwrite earlier columns."""
+        file_path = tmp_path / 'dup_header.csv'
+        file_path.write_text('id,question,id\n1,What is 1 + 1?,2\n', encoding='utf-8')
+
+        with pytest.raises(ValueError, match=r'duplicate column.*id'):
+            csv_to_list(str(file_path))
+
+    def test_tsv_duplicate_headers_are_rejected(self, tmp_path: Path) -> None:
+        file_path = self._write(tmp_path / 'dup_header.tsv', 'input\ttarget\tinput', 'Q1\tA\tQ2')
+
+        with pytest.raises(ValueError, match=r'duplicate column.*input'):
+            tsv_to_list(file_path)
