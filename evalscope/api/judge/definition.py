@@ -1,6 +1,6 @@
 """Adapter-facing declarations for one Native LLM judge review."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Sequence, Type
 
 from pydantic import BaseModel
@@ -37,6 +37,7 @@ class JudgeDefinition:
     skip_reason: Optional[str] = None
     finalize: Optional[ScoreFinalizer] = None
     should_run: Optional[CaseCondition] = None
+    _one_hot: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Keep rule short-circuits observable and distinct from judge workflows."""
@@ -89,7 +90,7 @@ class JudgeDefinition:
                 )
 
             fallback = fallback_builder
-        return cls(
+        definition = cls(
             cases=[case],
             request=request_builder,
             reduce=reducer,
@@ -97,6 +98,14 @@ class JudgeDefinition:
             main_score_name=main_score_name,
             finalize=finalize,
         )
+        # Exclusivity is a property of the entire declared mapping. A sample alone may
+        # happen to contain disjoint votes for otherwise independent metrics.
+        metrics = next(iter(scores.values()), {})
+        definition._one_hot = len(metrics) > 1 and all(
+            row.keys() == metrics.keys() and set(row.values()) <= {0.0, 1.0} and sum(row.values()) == 1
+            for row in scores.values()
+        )
+        return definition
 
     @classmethod
     def numeric(

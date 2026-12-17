@@ -55,7 +55,7 @@ class JudgeExecutor:
         review.failure_counts = dict(
             Counter(attempt.status.value for attempt in review.attempts if not attempt.status.is_usable)
         )
-        self._aggregate(review)
+        self._aggregate(review, one_hot=definition._one_hot)
         return review
 
     def _run_observation(
@@ -186,7 +186,7 @@ class JudgeExecutor:
         logger.warning(f'Judge {_judge_id(judge)} failed the output contract for case {case.case_id}; excluding it.')
         return None
 
-    def _aggregate(self, review: JudgeReview) -> None:
+    def _aggregate(self, review: JudgeReview, *, one_hot: bool) -> None:
         """Reduce repeats inside a judge, then combine equally weighted judge outcomes."""
         per_judge: Dict[str, List[Dict[str, float]]] = defaultdict(list)
         pairwise_metrics: Dict[str, set[str]] = defaultdict(set)
@@ -213,7 +213,7 @@ class JudgeExecutor:
         judge_values: Dict[str, Dict[str, float]] = {}
         repeat_ties: Dict[str, List[str]] = {}
         for judge_id, values in per_judge.items():
-            judge_values[judge_id], ties = aggregate_repeat_values(values, self.config.aggregation)
+            judge_values[judge_id], ties = aggregate_repeat_values(values, self.config.aggregation, one_hot=one_hot)
             ties = [metric_name for metric_name in ties if metric_name not in pairwise_metrics[judge_id]]
             if ties:
                 repeat_ties[judge_id] = ties
@@ -235,7 +235,7 @@ class JudgeExecutor:
             for judge_id, values in judge_values.items()
         }
         combined, tie_broken, unresolved_ties = aggregate_judge_values(
-            judge_values, self.config.aggregation, _judge_id(self.judges[0])
+            judge_values, self.config.aggregation, _judge_id(self.judges[0]), one_hot=one_hot
         )
         if combined is None:
             review.status = ScoreStatus.EXCLUDED

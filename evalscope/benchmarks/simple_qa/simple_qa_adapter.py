@@ -139,7 +139,7 @@ SimpleQA is a benchmark by OpenAI designed to evaluate language models' ability 
         dataset_id='evalscope/SimpleQA',
         hf_dataset_id='basicv8vc/SimpleQA',
         metric_list=['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1'],
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         primary_metric='is_correct',
         few_shot_num=0,
         train_split=None,

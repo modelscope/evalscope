@@ -15,8 +15,24 @@ from pydantic import BaseModel
 from .types import JudgeObservation, PairwiseOutcome, PairwisePlacementOutcome
 
 
-def aggregate_repeat_values(values: Sequence[Dict[str, float]], method: str) -> tuple[Dict[str, float], List[str]]:
+def _vote_one_hot(
+    values: Sequence[Dict[str, float]], tiebreak: Optional[Dict[str, float]]
+) -> tuple[Dict[str, float], List[str]]:
+    """Vote for one complete grade. A plurality can win even when every column has a majority of zeros."""
+    counts = {name: sum(value[name] for value in values) for name in values[0]}
+    top = max(counts.values())
+    winners = [name for name, count in counts.items() if count == top]
+    if len(winners) > 1:
+        return dict(tiebreak or {}), winners
+    return {name: float(name == winners[0]) for name in counts}, []
+
+
+def aggregate_repeat_values(
+    values: Sequence[Dict[str, float]], method: str, *, one_hot: bool = False
+) -> tuple[Dict[str, float], List[str]]:
     """Reduce one judge's repeats and return metrics that needed a first-observation tie-break."""
+    if method == 'majority_vote' and one_hot:
+        return _vote_one_hot(values, values[0])
     buckets = _metric_buckets(values)
     if method == 'median':
         return {name: float(statistics.median(items)) for name, items in buckets.items()}, []
@@ -36,9 +52,14 @@ def aggregate_repeat_values(values: Sequence[Dict[str, float]], method: str) -> 
 
 
 def aggregate_judge_values(
-    judge_values: Dict[str, Dict[str, float]], method: str, primary: str
+    judge_values: Dict[str, Dict[str, float]], method: str, primary: str, *, one_hot: bool = False
 ) -> tuple[Optional[Dict[str, float]], bool, List[str]]:
     """Combine equally weighted judges, using the primary judge only for a tied majority vote."""
+    if method == 'majority_vote' and one_hot:
+        grade, ties = _vote_one_hot(list(judge_values.values()), judge_values.get(primary))
+        if not grade:
+            return None, False, ties
+        return grade, bool(ties), []
     buckets = _metric_buckets(judge_values.values())
     result: Dict[str, float] = {}
     tie_broken = False

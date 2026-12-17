@@ -50,7 +50,7 @@ def test_official_corpus_f1(verdicts: list[str], expected_f1: float) -> None:
     adapter = _adapter()
     assert adapter.metric_list == ['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1']
     assert adapter.primary_metric.name == 'is_correct'
-    assert adapter._benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.2'
 
     aggregates = adapter.aggregate_scores([_score(i, verdict) for i, verdict in enumerate(verdicts)])
     by_name = {aggregate.metric_name: aggregate for aggregate in aggregates}
