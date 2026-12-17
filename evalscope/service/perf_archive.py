@@ -15,14 +15,13 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import shutil
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Dict, List, Optional
 
 from evalscope.constants import PLOTLY_CDN_URL
-from evalscope.perf.utils.perf_constants import Metrics
+from evalscope.perf.utils.perf_constants import RUN_DIR_PATTERN, Metrics
 from evalscope.perf.utils.report.summary import (
     build_basic_info,
     build_best_config,
@@ -38,9 +37,6 @@ from .utils import recorded_start_time
 
 logger = get_logger()
 
-# Recognized perf run-directory markers (mirror perf_data.py).
-_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
-_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
 # Bound recursive scan depth so large output trees stay cheap to walk.
 MAX_SCAN_DEPTH = 3
 
@@ -91,7 +87,7 @@ def is_run_dir(entry_path: str) -> bool:
         return True
     try:
         for child in os.listdir(entry_path):
-            if not (_PARALLEL_RE.match(child) or _RATE_RE.match(child)):
+            if not RUN_DIR_PATTERN.fullmatch(child):
                 continue
             if os.path.isfile(os.path.join(entry_path, child, 'benchmark_summary.json')):
                 return True
@@ -193,7 +189,7 @@ def _load_runs(run_dir: str, *, with_requests: bool = False):
 
 def _find_run(runs, run_name: str):
     """Return the RunData whose dir_name matches *run_name* (regex-validated), or None."""
-    if not (_PARALLEL_RE.match(run_name) or _RATE_RE.match(run_name)):
+    if not RUN_DIR_PATTERN.fullmatch(run_name):
         return None
     for r in runs:
         if r.dir_name == run_name:
@@ -431,7 +427,7 @@ def query_request_page(
     run_dir = resolve_run_dir(root, rel_path)
     if run_dir is None:
         raise PerfArchiveError('Invalid path', 400)
-    if not (_PARALLEL_RE.match(run_name) or _RATE_RE.match(run_name)):
+    if not RUN_DIR_PATTERN.fullmatch(run_name):
         raise PerfArchiveError(f'Run not found: {run_name}', 404)
     sub_dir = os.path.join(run_dir, run_name)
     if not os.path.isdir(sub_dir):

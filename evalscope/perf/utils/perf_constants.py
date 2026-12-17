@@ -12,6 +12,14 @@ string literals:
 
 from __future__ import annotations
 
+import re
+
+# Shared by the report loader and archive endpoints that accept run directory names.
+RUN_DIR_PATTERN = re.compile(
+    r'(?:parallel_(?P<parallel>\d+)|rate_(?P<rate>-?\d+(?:\.\d+)?(?:e[+-]?\d+)?))'
+    r'_number_(?P<number>\d+)(?:_run_(?P<run>[1-9]\d*))?'
+)
+
 # ---------------------------------------------------------------------------
 # Summary-level metric names  (keys in benchmark_summary.json)
 # ---------------------------------------------------------------------------

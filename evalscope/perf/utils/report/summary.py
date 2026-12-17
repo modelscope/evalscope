@@ -177,6 +177,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
     """Return unformatted summary values keyed by stable API field names."""
     summary = run.summary
     values = {
+        'run_index': getattr(run, 'run_index', None),
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
         'time_taken': summary.measured_average('time_taken'),
@@ -259,6 +260,8 @@ def build_summary_table(
     """Build a structured, unformatted cross-run summary table."""
     specs = _summary_specs(is_embedding_flag)
     values_by_run = [_summary_values(run, is_embedding_flag) for run in runs]
+    if any(values['run_index'] is not None for values in values_by_run):
+        specs.insert(0, ('run_index', 'Run', None))
     specs = [
         spec
         for spec in specs
@@ -312,6 +315,8 @@ def format_summary_rows(columns: list, rows: list) -> List[List[str]]:
             value = row['values'][key]
             if key in ('concurrency', 'request_rate') and value == -1:
                 formatted_row.append('INF')
+            elif key == 'run_index':
+                formatted_row.append(str(int(value)) if value is not None else '-')
             elif key == 'concurrency':
                 formatted_row.append(str(int(value)))
             elif key == 'request_rate':
@@ -324,7 +329,7 @@ def format_summary_rows(columns: list, rows: list) -> List[List[str]]:
 
 def build_best_config(runs: list) -> OrderedDict:
     """Return best-RPS and lowest-latency configurations."""
-    if not runs:
+    if not runs or any(run.run_index is not None for run in runs):
         return OrderedDict()
 
     best: OrderedDict = OrderedDict()
@@ -349,7 +354,7 @@ def build_best_config(runs: list) -> OrderedDict:
 
 def build_recommendations(runs: list) -> List[str]:
     """Generate human-readable performance recommendations."""
-    if not runs:
+    if not runs or any(run.run_index is not None for run in runs):
         return []
 
     recs: List[str] = []

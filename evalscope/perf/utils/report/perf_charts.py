@@ -258,6 +258,33 @@ def _x_axis(runs: 'List[RunData]'):
 # ---------------------------------------------------------------------------
 
 
+def _sweep_traces(runs: List[RunData], traces: list[dict]) -> list[dict]:
+    """Connect points from the same repetition only, preserving every observation."""
+    groups: dict[Optional[int], list[int]] = defaultdict(list)
+    for i, run in enumerate(runs):
+        groups[run.run_index].append(i)
+    if not any(groups):
+        return traces
+
+    series = []
+    for run_index, indices in groups.items():
+        for trace in traces:
+            line = trace['line'].copy()
+            if run_index is not None:
+                line['color'] = _COMPARE_PALETTE[(run_index - 1) % len(_COMPARE_PALETTE)]
+            series.append(
+                {
+                    **trace,
+                    'x': [trace['x'][i] for i in indices],
+                    'y': [trace['y'][i] for i in indices],
+                    'name': f'{trace["name"]} / Run {run_index}' if run_index else trace['name'],
+                    'line': line,
+                    'fill': 'none',
+                }
+            )
+    return series
+
+
 def build_latency_chart(runs: List[RunData], theme: str = 'dark') -> str:
     """Line chart: Avg + P99 end-to-end latency vs concurrency / rate."""
     xs, x_title = _x_axis(runs)
@@ -279,7 +306,9 @@ def build_latency_chart(runs: List[RunData], theme: str = 'dark') -> str:
             marker=dict(size=8),
         ),
     ]
-    return ChartBuilder.line(traces, x_title=x_title, y_title='Latency (s)', div_id='chart-latency', theme=theme)
+    return ChartBuilder.line(
+        _sweep_traces(runs, traces), x_title=x_title, y_title='Latency (s)', div_id='chart-latency', theme=theme
+    )
 
 
 def build_ttft_chart(runs: List[RunData], theme: str = 'dark') -> str:
@@ -303,7 +332,9 @@ def build_ttft_chart(runs: List[RunData], theme: str = 'dark') -> str:
             marker=dict(size=8),
         ),
     ]
-    return ChartBuilder.line(traces, x_title=x_title, y_title='TTFT (ms)', div_id='chart-ttft', theme=theme)
+    return ChartBuilder.line(
+        _sweep_traces(runs, traces), x_title=x_title, y_title='TTFT (ms)', div_id='chart-ttft', theme=theme
+    )
 
 
 def build_tpot_chart(runs: List[RunData], theme: str = 'dark') -> str:
@@ -327,7 +358,9 @@ def build_tpot_chart(runs: List[RunData], theme: str = 'dark') -> str:
             marker=dict(size=8),
         ),
     ]
-    return ChartBuilder.line(traces, x_title=x_title, y_title='TPOT (ms)', div_id='chart-tpot', theme=theme)
+    return ChartBuilder.line(
+        _sweep_traces(runs, traces), x_title=x_title, y_title='TPOT (ms)', div_id='chart-tpot', theme=theme
+    )
 
 
 def build_rps_chart(runs: List[RunData], theme: str = 'dark') -> str:
@@ -345,7 +378,9 @@ def build_rps_chart(runs: List[RunData], theme: str = 'dark') -> str:
             fillcolor='rgba(99,179,237,0.08)',
         ),
     ]
-    return ChartBuilder.line(traces, x_title=x_title, y_title='Requests/sec', div_id='chart-rps', theme=theme)
+    return ChartBuilder.line(
+        _sweep_traces(runs, traces), x_title=x_title, y_title='Requests/sec', div_id='chart-rps', theme=theme
+    )
 
 
 def build_throughput_chart(runs: List[RunData], is_embedding: bool, theme: str = 'dark') -> str:
@@ -388,7 +423,7 @@ def build_throughput_chart(runs: List[RunData], is_embedding: bool, theme: str =
         ]
 
     return ChartBuilder.line(
-        traces,
+        _sweep_traces(runs, traces),
         x_title=x_title,
         y_title='Tokens/sec',
         div_id='chart-throughput',
@@ -412,7 +447,7 @@ def build_success_chart(runs: List[RunData], theme: str = 'dark') -> str:
         ),
     ]
     return ChartBuilder.line(
-        traces,
+        _sweep_traces(runs, traces),
         x_title=x_title,
         y_title='Success Rate (%)',
         div_id='chart-success',

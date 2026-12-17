@@ -97,46 +97,41 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
     }
 
 
-def run_multi_benchmark(args: Arguments, output_path: str = None):
-    """Run multiple benchmarks with different parallel/rate and number combinations."""
+def run_multi_benchmark(args: Arguments, output_path: Optional[str] = None) -> dict:
+    """Complete all independent runs at each sweep point before advancing."""
+    output_path = output_path or args.outputs_dir
     results = {}
-    number_list = copy.deepcopy(args.number)
-
-    if args.open_loop:
-        sweep_attr = 'rate'
-        sweep_list = copy.deepcopy(args.rate)
-        run_name_fmt = 'rate_{sweep}_number_{number}'
-        desc = 'Running[perf-open-loop]'
-    else:
-        sweep_attr = 'parallel'
-        sweep_list = copy.deepcopy(args.parallel)
-        run_name_fmt = 'parallel_{sweep}_number_{number}'
-        desc = 'Running[perf]'
-
-    total = len(number_list)
+    sweep_attr = 'rate' if args.open_loop else 'parallel'
+    sweep_list = getattr(args, sweep_attr)
+    total = len(args.number) * args.num_runs
+    runs = (
+        (number, value, run) for number, value in zip(args.number, sweep_list) for run in range(1, args.num_runs + 1)
+    )
     pbar = tqdm(
-        enumerate(zip(number_list, sweep_list)),
+        enumerate(runs, start=1),
         total=total,
-        desc=desc,
+        desc='Running[perf-open-loop]' if args.open_loop else 'Running[perf]',
         logger=logger,
         log_interval=HEARTBEAT_INTERVAL_SEC,
     )
-    for i, (number, sweep_val) in pbar:
-        args.number = number
-        setattr(args, sweep_attr, sweep_val)
+    for i, (number, value, run) in pbar:
+        run_args = args.model_copy(deep=True, update={'number': number, sweep_attr: value})
+        suffix = f'_run_{run}' if args.num_runs > 1 else ''
+        run_name = f'{sweep_attr}_{value}_number_{number}{suffix}'
+        run_path = os.path.join(output_path, run_name)
+        os.makedirs(run_path, exist_ok=True)
+        logger.info(f'Starting benchmark {i}/{total}: {run_name}')
+        benchmark_result = run_one_benchmark(run_args, output_path=run_path)
+        if args.num_runs == 1:
+            results.update(benchmark_result)
+        else:
+            # Dataset plugins may change the measured count. Keep the configured directory key.
+            (results[run_name],) = benchmark_result.values()
 
-        cur_run_name = run_name_fmt.format(sweep=sweep_val, number=number)
-        cur_output_path = os.path.join(output_path, cur_run_name)
-        os.makedirs(cur_output_path, exist_ok=True)
-
-        benchmark_result = run_one_benchmark(args, output_path=cur_output_path)
-        results.update(benchmark_result)
-
-        # Auto-advance dataset_offset so the next run starts at a different position
-        # in the token vocabulary, preventing KV-cache hits from identical prompts.
+        # Advance between repeats as well as sweep points to avoid reusing cached prompts.
         args.dataset_offset += number
 
-        if i < total - 1:
+        if i < total:
             logger.info(f'Sleeping for {args.sleep_interval} seconds before the next run...')
             time.sleep(args.sleep_interval)
 
@@ -156,6 +151,7 @@ def run_perf_benchmark(args):
         SLA mode returns pressure-keyed benchmark results with tuning details
         available as Python attributes. Other modes return benchmark results in
         the format {parallel_x_number_x: {metrics: ..., percentiles: ...}}.
+        With num_runs > 1 each key ends in _run_1, _run_2, etc.
     """
     # Check if args is a dictionary or Namespace
     if isinstance(args, dict):
@@ -192,7 +188,7 @@ def run_perf_benchmark(args):
 
     total_count = sum(args.number) if isinstance(args.number, list) else args.number
     tracker_ctx = make_tracker(
-        args.enable_progress_tracker, work_dir=output_path, pipeline='perf', total_count=total_count
+        args.enable_progress_tracker, work_dir=output_path, pipeline='perf', total_count=total_count * args.num_runs
     )
 
     # Start benchmark

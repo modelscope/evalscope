@@ -169,6 +169,22 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(cli_run['api_host'], 'dashscope.aliyuncs.com')
         self.assertEqual(cli_run['concurrency'], [1])
 
+    def test_repeated_runs_are_discoverable_and_individually_queryable(self) -> None:
+        rel = 'repeated'
+        root = os.path.join(self.tmp, rel)
+        base = {'root_path': self.tmp, 'path': rel}
+        for index in (1, 2, 3):
+            name = f'rate_2.5_number_3_run_{index}'
+            _make_run(root, with_html=False, sub_name=name)
+            _make_db(os.path.join(root, name), n_success=index, n_failed=3 - index)
+        detail = self.client.get('/api/v1/perf/detail', query_string=base).get_json()
+        self.assertEqual([row['values']['run_index'] for row in detail['summary_rows']], [1, 2, 3])
+        self.assertEqual(detail['best_config'], {})
+        self.assertEqual(detail['recommendations'], [])
+        query = {**base, 'run': 'rate_2.5_number_3_run_2', 'status': 'failed'}
+        page = self.client.get('/api/v1/perf/requests', query_string=query).get_json()
+        self.assertEqual(page['total'], 1)
+
     def test_open_loop_run_without_fixed_rate_is_served(self):
         # `--open-loop` trace replay runs with --rate -1, so its sub-run is named rate_-1_number_<N>.
         rel = os.path.join('20260104_120000', 'trace-model')

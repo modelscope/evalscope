@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sqlite3
 from typing import List, Optional, Tuple
 
+from evalscope.perf.utils.perf_constants import RUN_DIR_PATTERN
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
 from evalscope.utils.logger import get_logger
 
@@ -34,15 +34,11 @@ logger = get_logger()
 # Loader
 # ---------------------------------------------------------------------------
 
-# Patterns for recognized run directory names
-_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
-_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
-
 
 class RunLoader:
     """Discovers and loads all benchmark runs from an output directory.
 
-    Recognized sub-directory patterns:
+    Both directory patterns allow a one-based ``_run_<index>`` suffix:
 
     * ``parallel_<N>_number_<M>`` – closed-loop / fixed-concurrency mode
     * ``rate_<R>_number_<M>``     – open-loop / fixed-rate mode
@@ -65,13 +61,11 @@ class RunLoader:
             run_dir = os.path.join(output_dir, entry)
             if not os.path.isdir(run_dir):
                 continue
-            if not (_PARALLEL_RE.match(entry) or _RATE_RE.match(entry)):
-                continue
-            run = RunLoader._load_single(run_dir, entry, with_requests=with_requests)
+            run = RunLoader.load_run(run_dir, entry, with_requests=with_requests)
             if run is not None:
                 runs.append(run)
 
-        return sorted(runs, key=lambda r: (r.sort_key, r.number))
+        return sorted(runs, key=lambda r: (r.sort_key, r.number, r.run_index or 0))
 
     @staticmethod
     def load_run(run_dir: str, dir_name: str, *, with_requests: bool = True) -> Optional[RunData]:
@@ -80,14 +74,10 @@ class RunLoader:
         Useful when only one run's per-request data is needed (e.g. a single
         per-request chart) so the sibling runs' DBs stay untouched.
         """
-        if not (_PARALLEL_RE.match(dir_name) or _RATE_RE.match(dir_name)):
+        match = RUN_DIR_PATTERN.fullmatch(dir_name)
+        if match is None:
             return None
-        return RunLoader._load_single(run_dir, dir_name, with_requests=with_requests)
 
-    # ── Private helpers ────────────────────────────────────────────────────
-
-    @staticmethod
-    def _load_single(run_dir: str, dir_name: str, *, with_requests: bool = True) -> Optional[RunData]:
         summary_dict = RunLoader._load_json(os.path.join(run_dir, 'benchmark_summary.json')) or {}
         percentile_rows = RunLoader._load_json(os.path.join(run_dir, 'benchmark_percentile.json')) or []
         args = RunLoader._load_json(os.path.join(run_dir, 'benchmark_args.json')) or {}
@@ -100,28 +90,12 @@ class RunLoader:
             else PercentileResult.from_transposed(percentile_rows)
         )
 
-        m_parallel = _PARALLEL_RE.match(dir_name)
-        m_rate = _RATE_RE.match(dir_name)
-        if m_parallel:
-            parallel = int(m_parallel.group(1))
-            number = int(m_parallel.group(2))
-            rate = None
-        elif m_rate:
-            # open-loop mode: parallel has no meaningful value; use 0 as a
-            # placeholder.  The real ordering key is the rate field.
-            parallel = 0
-            number = int(m_rate.group(2))
-            rate = float(m_rate.group(1))
-        else:
-            parallel = summary.concurrency
-            number = summary.total_requests
-            rate = None
-
         return RunData(
             dir_name=dir_name,
-            parallel=parallel,
-            number=number,
-            rate=rate,
+            parallel=int(match['parallel'] or 0),
+            number=int(match['number']),
+            rate=float(match['rate']) if match['rate'] else None,
+            run_index=int(match['run']) if match['run'] else None,
             summary=summary,
             percentiles=percentiles,
             args=args,

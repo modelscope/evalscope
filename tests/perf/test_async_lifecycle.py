@@ -404,3 +404,36 @@ def test_local_benchmarks_run_sequentially_and_concurrently(tmp_path) -> None:
             await server.close()
 
     assert asyncio.run(run()) == 8
+
+
+def test_repeated_sweep_keeps_every_warmup_and_database(tmp_path: Path) -> None:
+    from evalscope.perf.utils.report.perf_data import RunLoader
+
+    async def run() -> int:
+        server = LocalOpenAIServer()
+        port = await server.start()
+        try:
+            args = Arguments(
+                model='test', prompt='hello', url=f'http://127.0.0.1:{port}/v1/chat/completions',
+                parallel=[1, 2], number=[2, 4], num_runs=3, warmup_num=2, sleep_interval=0,
+                stream=False, no_test_connection=True, outputs_dir=str(tmp_path), no_timestamp=True,
+            )
+            results = await asyncio.to_thread(perf_main.run_perf_benchmark, args)
+            assert list(results) == [
+                f'parallel_{p}_number_{2 * p}_run_{i}' for p in (1, 2) for i in (1, 2, 3)
+            ]
+            return server.request_count
+        finally:
+            await server.close()
+
+    assert asyncio.run(run()) == 3 * (2 + 2 + 4 + 2)
+    root = tmp_path / 'test'
+    runs = RunLoader.load_all(str(root))
+    assert len(runs) == 6
+    report = (root / 'perf_report.html').read_text(encoding='utf-8')
+    for entry in runs:
+        assert len(entry.requests) == entry.summary.succeed_requests == entry.number
+        assert (root / entry.dir_name / 'benchmark_percentile.json').is_file()
+        assert entry.name in report
+    summary = (root / 'performance_summary.txt').read_text(encoding='utf-8')
+    assert all(f'Run {i}/3' in summary for i in (1, 2, 3))

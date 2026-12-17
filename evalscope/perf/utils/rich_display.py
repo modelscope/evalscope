@@ -714,10 +714,12 @@ def print_summary(all_results, args: Arguments):
     analyzer = EmbeddingResultAnalyzer() if is_emb else LLMResultAnalyzer()
     renderer = EmbeddingSummaryRenderer() if is_emb else LLMSummaryRenderer()
 
-    result = analyzer.analyze(all_results)
-    if result.n_entries == 0:
-        logger.warning('No available test result data to display')
-        return
+    groups: dict[Optional[int], Any] = {None: all_results}
+    if args.num_runs > 1:
+        groups = {}
+        for key, entry in all_results.items():
+            run = int(key.rsplit('_run_', 1)[1])
+            groups.setdefault(run, {})[key] = entry
 
     console = Console(width=120)
     summary_file = os.path.join(args.outputs_dir, 'performance_summary.txt')
@@ -725,6 +727,13 @@ def print_summary(all_results, args: Arguments):
     with open(summary_file, 'w', encoding='utf-8') as f:
         file_console = Console(file=f, width=120, force_terminal=False)
         dc = DualConsole(console, file_console)
-        renderer.render(result, args, dc)
+        for run, entries in groups.items():
+            result = analyzer.analyze(entries)
+            if result.n_entries == 0:
+                logger.warning('No available test result data to display')
+                continue
+            if run is not None:
+                dc.print(f'Run {run}/{args.num_runs}', style='bold')
+            renderer.render(result, args, dc)
 
     logger.info(f'Performance summary saved to: {summary_file}')

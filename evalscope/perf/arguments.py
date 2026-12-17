@@ -179,6 +179,9 @@ class Arguments(BaseArgument):
     - ``--parallel``: ignored for concurrency control; optionally used for MetricsAccumulator labelling.
     """
 
+    num_runs: int = 1
+    """Independent benchmark runs per sweep point, each with its own warmup and results."""
+
     sleep_interval: int = 5
     """Sleep interval between performance runs, in seconds."""
 
@@ -772,6 +775,12 @@ class Arguments(BaseArgument):
 
     def _validate_sweep_params(self) -> None:
         """Validate number/parallel/rate consistency after normalization."""
+        if self.num_runs < 1:
+            raise ValueError('--num-runs must be >= 1')
+        if self.num_runs > 1 and self.sla_auto_tune:
+            raise ValueError('Use --sla-num-runs with --sla-auto-tune instead of --num-runs')
+        if self.num_runs > 1 and self.scenario is not None:
+            raise ValueError('--num-runs is not supported with --scenario')
         if self.scenario is not None:
             validate_agentx_arguments(self)
             return
@@ -889,6 +898,9 @@ def _add_performance_arguments(parser: argparse.ArgumentParser) -> None:
         help='External performance scenario: "agentx" or an AgentX JSON object.',
     )
     parser.add_argument('-n', '--number', type=int, default=None, nargs='+', help='How many requests to be made')
+    parser.add_argument(
+        '--num-runs', type=int, default=1,
+        help='Run each parallel or rate setting independently N times, keeping every result (default: 1).')
     parser.add_argument('--parallel', type=int, default=1, nargs='+', help='Set number of concurrency requests, default 1')  # noqa: E501
     parser.add_argument(
         '--device-count',

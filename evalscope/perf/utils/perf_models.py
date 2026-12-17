@@ -511,6 +511,7 @@ class RunData(BaseModel):
     """
 
     dir_name: str
+    run_index: Optional[int] = None
     parallel: int
     number: int
     summary: BenchmarkSummary
@@ -553,11 +554,14 @@ class RunData(BaseModel):
         * open-loop with a fixed rate               → "Rate R rps / Number M"
         * open-loop with no fixed rate (rate=-1)    → "Open-loop / Number M"
         """
-        if not self.is_open_loop:
-            return f'Parallel {self.parallel} / Number {self.number}'
-        if self.rate is not None and self.rate < 0:
-            return f'Open-loop / Number {self.number}'
-        return f'Rate {self.rate} rps / Number {self.number}'
+        if self.rate is None:
+            label = f'Parallel {self.parallel}'
+        elif self.rate < 0:
+            label = 'Open-loop'
+        else:
+            label = f'Rate {self.rate} rps'
+        suffix = f' / Run {self.run_index}' if self.run_index is not None else ''
+        return f'{label} / Number {self.number}{suffix}'
 
     @property
     def success_rate(self) -> float:

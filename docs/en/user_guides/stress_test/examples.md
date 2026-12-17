@@ -270,6 +270,25 @@ evalscope perf \
 
 ## Load Patterns
 
+(repeat-sweep)=
+### Repeat each sweep point
+
+To inspect variation at the same load, add these options to your benchmark command.
+
+```bash
+--parallel 1 2 4 \
+--number 100 100 100 \
+--num-runs 3 \
+--warmup-num 4 \
+--sleep-interval 5
+```
+
+This runs each concurrency three times before moving to the next, for nine runs in total. Each run warms up with four requests and measures 100 requests. `--sleep-interval` sets the pause between consecutive runs. In open-loop mode, `--num-runs` applies to each `--rate` and `--number` pair.
+
+Directory names and Python result keys end in `_run_1`, `_run_2`, or `_run_3`, for example `parallel_2_number_100_run_2`. Each run has its own request database, summary and percentiles. The report plots separate curves for each repetition and keeps every observation without averaging or filtering runs. The random dataset offset advances after each run.
+
+The default `--num-runs 1` preserves existing names and keys. For SLA auto-tuning, use `--sla-num-runs`. AgentX does not support repeated runs.
+
 ### Warmup
 
 Send a batch of warmup requests before the formal benchmark to eliminate cold-start effects (e.g. KV-cache filling, JIT compilation, connection pool initialization) and produce more accurate performance metrics.
