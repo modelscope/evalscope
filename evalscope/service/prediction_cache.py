@@ -6,7 +6,8 @@ import os
 
 def prediction_etag(cache_key: str, review_path: str, prediction_path: str) -> str:
     """Hash the response identity and source-file timestamps and sizes."""
-    digest = hashlib.sha256()
+    # Version the projection so cached responses refresh when serialization changes.
+    digest = hashlib.sha256(b'predictions:v2\x00')
     digest.update(cache_key.encode('utf-8'))
     for name, path in (('@review', review_path), ('@prediction', prediction_path)):
         try:

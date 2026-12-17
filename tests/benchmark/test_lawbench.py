@@ -20,20 +20,59 @@ def _adapter(path: Path, subsets: list[str], **kwargs: Any) -> DataAdapter:
     ))
 
 
-@pytest.fixture
-def local_dataset(tmp_path: Path) -> Path:
+def _make_local_dataset(tmp_path: Path, subset: str) -> Path:
     # Keep local dataset caches separate across fixtures and test runs.
     path = tmp_path / f'lawbench-{tmp_path.parent.name}-{tmp_path.name}'
     path.mkdir()
-    (path / 'README.md').write_text('''---
+    (path / 'README.md').write_text(f'''---
 configs:
-- config_name: '1-2'
+- config_name: '{subset}'
   data_files:
   - split: zero_shot
-    path: 1-2.json
+    path: {subset}.json
 ---
-''')
+''', encoding='utf-8')
     return path
+
+
+@pytest.fixture
+def local_dataset(tmp_path: Path) -> Path:
+    return _make_local_dataset(tmp_path, '1-2')
+
+
+def test_prediction_review_distinguishes_excluded_lawbench_score_from_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pandas as pd
+
+    from evalscope import run_task
+    from evalscope.models.mockllm import MockLLM
+    from evalscope.report.data_frames import get_model_prediction
+
+    data = _make_local_dataset(tmp_path, '2-2')
+    labels = ['合同效力', '赔偿', '合同解除']
+    records = [{'instruction': '选择', 'question': f'题目{i}', 'answer': f'争议焦点类别：{label}。'}
+               for i, label in enumerate(labels)]
+    (data / '2-2.json').write_text(json.dumps(records, ensure_ascii=False), encoding='utf-8')
+    monkeypatch.setattr(MockLLM, 'default_output', '合同效力')
+
+    work = tmp_path / 'run'
+    config = TaskConfig(
+        model='offline-lawbench', eval_type='mock_llm', datasets=['lawbench'], work_dir=str(work), no_timestamp=True,
+        dataset_args={'lawbench': {'local_path': str(data), 'subset_list': ['2-2']}},
+    )
+    report = run_task(config)['lawbench']
+    assert report.score == 0.5
+    assert {metric.identity.name: metric.num for metric in report.metrics} == {
+        'lawbench_score': 2, 'abstention_rate': 3,
+    }
+
+    rows = get_model_prediction(str(work), config.model, 'lawbench', '2-2').set_index('Index')
+    assert rows.loc['0', 'NScore'] == 1.0
+    assert rows.loc['2', 'NScore'] == 0.0
+    assert rows.loc['1', 'Score']['value'] == {'abstention_rate': 0.0}
+    assert pd.isna(rows.loc['1', 'NScore'])
+    assert rows.loc['1', 'Score']['main_score_name'] == 'lawbench_score'
 
 
 def test_native_loader_preserves_prompt_and_standard_repeats(local_dataset: Path) -> None:

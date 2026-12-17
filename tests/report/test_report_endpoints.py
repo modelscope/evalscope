@@ -3,6 +3,8 @@
 
 Skipped automatically when Flask (service extra) is not installed.
 """
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -149,6 +151,41 @@ class TestReportEndpoints(unittest.TestCase):
             self.assertEqual(second.data, b'')
             self.assertEqual(second.headers['ETag'], first.headers['ETag'])
             self.assertEqual(second.headers['Cache-Control'], 'no-cache')
+
+    def test_predictions_preserve_primary_score_availability_in_cached_reviews(self) -> None:
+        from evalscope.report.data_frames import get_prediction_source_paths
+
+        run_id, model_id, dataset, subset = '20260101_120000', 'model-a', 'gsm8k', 'main'
+        work_dir = Path(self.tmp, run_id)
+        review_file, _ = get_prediction_source_paths(str(work_dir), model_id, dataset, subset)
+        review_path = Path(review_file)
+        review_path.parent.mkdir(parents=True)
+        scores = [
+            {'value': {'secondary': 0.0}, 'main_score_name': 'acc'},
+            {'value': {'acc': 0.25, 'secondary': 1.0}},
+            {'value': {'acc': 0.5}, 'main_score_name': 'acc', 'status': 'excluded'},
+        ]
+        review_path.write_text(''.join(
+            json.dumps({'index': index, 'sample_score': {'score': score}}) + '\n'
+            for index, score in enumerate(scores)
+        ), encoding='utf-8')
+
+        response = self._get_predictions()
+        self.assertEqual(response.status_code, 200)
+        rows = response.get_json()['predictions']
+        self.assertEqual([row['NScore'] for row in rows], [None, 0.25, None])
+        self.assertEqual(rows[0]['Score']['main_score_name'], 'acc')
+        self.assertEqual(rows[0]['Score']['value'], {'secondary': 0.0})
+
+        # An existing browser cache must revalidate after the projection changes, even with identical reviews.
+        key = '\x00'.join((str(Path(self.tmp).resolve()), run_id, model_id, dataset, subset, 'None'))
+        meta = review_path.stat()
+        legacy_etag = hashlib.sha256(
+            f'{key}\x00@review:{meta.st_mtime_ns}:{meta.st_ctime_ns}:{meta.st_size}\x00@prediction:0:0:0'.encode('utf-8')
+        ).hexdigest()
+        refreshed = self._get_predictions(headers={'If-None-Match': f'"{legacy_etag}"'})
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(refreshed.get_json(), response.get_json())
 
     def test_predictions_changed_sources_invalidate_etag(self) -> None:
         self._write_prediction_sources()

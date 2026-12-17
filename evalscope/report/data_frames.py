@@ -423,7 +423,10 @@ def _build_prediction_row(
 
     prediction = score.prediction
     extracted_prediction = score.extracted_prediction
-    main_value = score.main_value
+    main_value = None
+    if score.status.is_usable:
+        # A declared metric can be absent on this sample while secondary metrics still apply.
+        main_value = score.value.get(score.main_score_name) if score.main_score_name else score.main_value
 
     target = review_result.target
     gold = target[0] if target and len(target) == 1 else target or '*No Gold Provided*'
@@ -437,8 +440,7 @@ def _build_prediction_row(
         'Pred': (extracted_prediction if extracted_prediction != prediction else '*Same as Generated*')
         or '',  # Ensure no None value
         'Score': score.model_dump(exclude_none=True),
-        # ``None`` when the sample carries no usable value: a judge that could not be
-        # scored is not a sample that scored 0.
+        # ``None`` means the sample has no usable primary score.
         'NScore': normalize_score(main_value) if main_value is not None else None,
         'Status': score.status.value,
         'PerfMetrics': fallback_perf,
