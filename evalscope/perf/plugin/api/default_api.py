@@ -145,6 +145,28 @@ class DefaultApiPlugin(ApiPluginBase):
     def __init__(self, param: Arguments):
         super().__init__(param)
 
+    def _capture_usage(self, output: BenchmarkData, usage: Dict) -> None:
+        """Copy the token counts reported in a response ``usage`` block onto ``output``.
+
+        Only values the server actually reported are stored: a missing, ``null`` or
+        wrongly typed entry stays ``None`` so that averages are taken over the requests
+        that reported the field rather than being biased toward zero. An explicit ``0``
+        is a measured value and is kept.
+        """
+        output.prompt_tokens = self._as_int(usage, 'prompt_tokens', where='usage')
+        output.completion_tokens = self._as_int(usage, 'completion_tokens', where='usage')
+
+        details = usage.get('prompt_tokens_details')
+        if details and isinstance(details, dict):
+            cached = self._as_int(details, 'cached_tokens', where='prompt_tokens_details')
+            if cached is not None:
+                output.real_cached_tokens = cached
+
+        # Reasoning tokens are already included in completion_tokens.
+        r_details = usage.get('completion_tokens_details')
+        if r_details and isinstance(r_details, dict):
+            output.reasoning_tokens = self._as_int(r_details, 'reasoning_tokens', where='completion_tokens_details')
+
     async def process_request(
         self, client_session: aiohttp.ClientSession, url: str, headers: Dict, body: Dict
     ) -> BenchmarkData:
@@ -234,14 +256,7 @@ class DefaultApiPlugin(ApiPluginBase):
                                     appended = True
                                 if usage := data.get('usage'):
                                     has_response_event = True
-                                    output.prompt_tokens = usage.get('prompt_tokens')
-                                    output.completion_tokens = usage.get('completion_tokens')
-                                    # Extract real cached tokens from prompt_tokens_details
-                                    _details = usage.get('prompt_tokens_details')
-                                    if _details and isinstance(_details, dict):
-                                        _cached = _details.get('cached_tokens')
-                                        if _cached is not None:
-                                            output.real_cached_tokens = _cached
+                                    self._capture_usage(output, usage)
                                     if not appended:
                                         output.response_messages.append(data)
 
@@ -288,14 +303,7 @@ class DefaultApiPlugin(ApiPluginBase):
 
                             # Extract usage if provided
                             if usage := payload.get('usage'):
-                                output.prompt_tokens = usage.get('prompt_tokens')
-                                output.completion_tokens = usage.get('completion_tokens')
-                                # Extract real cached tokens from prompt_tokens_details
-                                _details = usage.get('prompt_tokens_details')
-                                if _details and isinstance(_details, dict):
-                                    _cached = _details.get('cached_tokens')
-                                    if _cached is not None:
-                                        output.real_cached_tokens = _cached
+                                self._capture_usage(output, usage)
 
                             output.response_messages.append(payload)
                         else:

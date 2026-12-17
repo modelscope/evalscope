@@ -6,6 +6,9 @@ import aiohttp
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.utils.benchmark_util import BenchmarkData
 from evalscope.perf.utils.body_meta import BODY_META_HEADERS, BODY_META_PREFIX, BODY_META_REQUEST_ID
+from evalscope.utils.logger import get_logger
+
+logger = get_logger()
 
 # Hop-by-hop headers that must not be forwarded from trace data.
 _HOP_BY_HOP_HEADERS = frozenset(
@@ -104,6 +107,26 @@ class ApiPluginBase:
             BenchmarkData: The benchmark data including response and timing info.
         """
         raise NotImplementedError
+
+    @staticmethod
+    def _as_int(usage: Dict, key: str, *, where: str = 'usage') -> Optional[int]:
+        """Read a token count from ``usage``, treating an unexpected type as unreported.
+
+        Servers are free to emit integers as strings, ``null`` or even floats, and a
+        non-integer value reaching the metrics accumulator raises ``TypeError`` on the
+        ``+=`` that sums it. ``bool`` is rejected explicitly: it is an ``int`` subclass,
+        but ``True`` is not a token count.
+
+        Returns:
+            The value when it is a genuine ``int``, otherwise ``None``. An explicit ``0``
+            is a measured value and is returned as ``0``.
+        """
+        value = usage.get(key)
+        if isinstance(value, bool) or not isinstance(value, int):
+            if value is not None:
+                logger.warning(f'Ignoring non-integer {key} in {where}: {value!r}')
+            return None
+        return value
 
     @staticmethod
     def replace_values(input_json: Any, model: str, prompt: str):

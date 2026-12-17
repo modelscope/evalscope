@@ -174,6 +174,9 @@ Percentile results:
 | Output Throughput (tok/s) | Average number of output tokens processed per second | Total output tokens / Test Duration |
 | Total Throughput (tok/s) | Average number of tokens (input + output) processed per second | (Total input tokens + Total output tokens) / Test Duration |
 | Decode (tok/s) | Summary and comparison tables use the average TPOT. An average of 20 ms gives 50 tok/s. | 1000 / average TPOT in ms |
+| Total Reasoning Tokens | Sum of reasoning tokens over the requests that reported them; shown only when at least one request reported `usage.completion_tokens_details.reasoning_tokens` | Sum of reasoning tokens |
+| Avg Reasoning Tokens | Average number of reasoning tokens per request that reported the field; requests that did not report it are excluded rather than counted as zero | Total reasoning tokens / Requests that reported reasoning tokens |
+| Reasoning Coverage (%) | Share of successful requests whose response reported reasoning tokens; use it to judge how representative the two metrics above are | Requests that reported reasoning tokens / Successful requests × 100% |
 
 #### Multi-Turn Metrics
 
