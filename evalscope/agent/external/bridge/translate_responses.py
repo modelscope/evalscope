@@ -14,10 +14,8 @@ items are not translated (codex doesn't emit them; raise WARN if seen
 in the wild).
 
 This module is a sibling of :mod:`translate_anthropic` /
-:mod:`translate_openai`. Several helpers from the OpenAI chat module
-are reused verbatim (tool argument parsing, reasoning splitting,
-tool_choice mapping) since both protocols share OpenAI semantics for
-those concepts.
+:mod:`translate_openai`. Both protocols share helpers for tool argument
+parsing, reasoning splitting and string tool choices.
 """
 
 import json
@@ -396,8 +394,11 @@ def responses_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolI
 
 
 def responses_tool_choice(raw: Any) -> Optional[ToolChoice]:
-    """Map Responses ``tool_choice`` — semantically identical to OpenAI chat
-    completions on this path; reuse the chat helper verbatim."""
+    """Responses names a forced function directly on the tool choice object."""
+    if isinstance(raw, dict) and raw.get('type') == 'function':
+        name = raw.get('name')
+        if isinstance(name, str) and name.strip():
+            return ToolFunction(name=name, arguments={})
     return openai_tool_choice(raw)
 
 
