@@ -3,14 +3,14 @@ from typing import Dict, List
 
 from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
 from evalscope.api.dataset import DatasetDict, Sample, build_dataset_from_records
+from evalscope.api.evaluator import InferenceReturn
 from evalscope.api.messages.chat_message import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
-from evalscope.api.model import Model
+from evalscope.api.model import GenerateConfig, Model, get_model
 from evalscope.api.registry import register_benchmark
-from evalscope.constants import Tags
+from evalscope.constants import EvalType, Tags
 from evalscope.utils import get_logger
-from evalscope.utils.function_utils import run_once
 from evalscope.utils.import_utils import check_import
 
 logger = get_logger()
@@ -95,49 +95,23 @@ class TauBenchAdapter(AgentAdapter):
         self.api_base = self.extra_params.get('api_base', 'https://dashscope.aliyuncs.com/compatible-mode/v1')
         self.generation_config = self.extra_params.get('generation_config', {'temperature': 0.0, 'max_tokens': 4096})
 
-    @run_once
-    def _patch_env_completion(self) -> str:
-        from tau_bench.envs.user import LLMUserSimulationEnv
+    def load(self) -> tuple[DatasetDict, None]:
+        """Enumerate tasks without starting a user conversation."""
+        from .generation import create_env
 
-        def new_generate_next_message(self, messages):
-            from evalscope.api.messages import dict_to_chat_message
-            from evalscope.api.model import GenerateConfig, get_model
-            from evalscope.constants import EvalType
-
-            user_server = get_model(
-                model=adapter_instance.user_model,
-                eval_type=EvalType.OPENAI_API,
-                base_url=adapter_instance.api_base,
-                api_key=adapter_instance.api_key,
-                config=GenerateConfig(**adapter_instance.generation_config),
-            )
-
-            res = user_server.generate(input=[dict_to_chat_message(msg) for msg in messages])
-
-            message = {'role': 'assistant', 'content': res.completion}
-            self.messages.append(message)
-            self.total_cost = 0
-            return res.completion
-
-        # get the current instance of TauBenchAdapter
-        adapter_instance = self
-        LLMUserSimulationEnv.generate_next_message = new_generate_next_message
-
-    def load(self):
-        from tau_bench.envs import get_env
-
-        self._patch_env_completion()
+        # Surface setup errors before any episode can be scored.
+        self._user_model = get_model(
+            model=self.user_model,
+            eval_type=EvalType.OPENAI_API,
+            base_url=self.api_base,
+            api_key=self.api_key,
+            config=GenerateConfig(**self.generation_config),
+        )
 
         data_dict = defaultdict(dict)
         for env_name in self.subset_list:
             logger.info(f'Loading TauBench environment: {env_name}')
-            env = get_env(
-                env_name=env_name,
-                user_strategy='llm',
-                user_model='dummy',  # Use dummy model to prevent errors
-                user_provider='openai',  # Use dummy provider to prevent errors
-                task_split=self.eval_split,
-            )
+            env = create_env(env_name, self.eval_split)
             tasks = []
             for i in range(len(env.tasks)):
                 tasks.append(
@@ -172,10 +146,10 @@ class TauBenchAdapter(AgentAdapter):
             metadata=record,  # Store the full record for evaluation
         )
 
-    def _on_inference(self, model: Model, sample: Sample):
+    def _on_inference(self, model: Model, sample: Sample) -> InferenceReturn:
         from .generation import predict
 
-        return predict(model, sample)
+        return predict(model, sample, self._user_model)
 
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:
 
