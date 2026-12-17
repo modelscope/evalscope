@@ -4,7 +4,19 @@ export interface MergedPrediction {
   models: Record<string, PredictionRow>
 }
 
-function sampleKey(row: PredictionRow): string | null {
+function sampleKey(row: PredictionRow, dataset: string): string | null {
+  // These adapters reconstruct conversations without marking generated turns.
+  // Use the original task, not random tool IDs or simulated user responses.
+  const meta = row.Metadata
+  if (dataset === 'bfcl_v4' && typeof meta?.id === 'string' && meta.id.trim()
+    && Array.isArray(meta.question) && meta.question.length) {
+    return JSON.stringify([dataset, meta.id, meta.question, row.Gold])
+  }
+  if (dataset === 'tau_bench' && typeof meta?.env_name === 'string' && meta.env_name.trim()
+    && Number.isInteger(meta.task_index) && meta.task_index >= 0) {
+    return JSON.stringify([dataset, meta.env_name, meta.task_index, row.Gold])
+  }
+
   // Native Input renders the entire conversation, including the model's answer.
   const messages: ChatMessage[] = row.Messages?.length ? row.Messages : [{ role: 'user', content: row.Input }]
   // External traces link generated turns by ID and may leave message.source unset.
@@ -25,10 +37,10 @@ function sampleKey(row: PredictionRow): string | null {
   return JSON.stringify([turns, row.Gold])
 }
 
-function groupBySample({ predictions }: PredictionsResponse) {
+function groupBySample({ predictions }: PredictionsResponse, dataset: string) {
   const groups = new Map<string, PredictionRow[]>()
   for (const row of predictions) {
-    const key = sampleKey(row)
+    const key = sampleKey(row, dataset)
     if (key === null) continue
     const group = groups.get(key)
     if (group) group.push(row)
@@ -51,8 +63,8 @@ function alignTrials(groups: PredictionRow[][]): boolean {
 }
 
 /** Align the selected reports in the first report's order, before applying score filters. */
-export function alignPredictions(names: string[], results: PredictionsResponse[]): MergedPrediction[] {
-  const reports = results.map(groupBySample)
+export function alignPredictions(names: string[], results: PredictionsResponse[], dataset: string): MergedPrediction[] {
+  const reports = results.map(result => groupBySample(result, dataset))
   const matches = new Map<PredictionRow, MergedPrediction>()
   for (const [key, first] of reports[0]) {
     const groups = reports.map(report => report.get(key) ?? [])

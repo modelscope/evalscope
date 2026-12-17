@@ -252,7 +252,7 @@ export default function ComparePage() {
           (name) => getPredictions(rootPath, name, selectedDs, selectedSubset, signal),
         ),
       )
-      const rows = alignPredictions(predictionReportNames, results)
+      const rows = alignPredictions(predictionReportNames, results, selectedDs)
       return { rows, hasUnmatched: results.some(result => result.predictions.length > rows.length) }
     },
     [rootPath, predictionReportNames, selectedDs, selectedSubset],

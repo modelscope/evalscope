@@ -7,7 +7,11 @@ function row(Index: string, Input: string, overrides: Partial<PredictionRow> = {
 }
 
 function align(...reports: PredictionRow[][]) {
-  return alignPredictions(reports.map((_, i) => String(i)), reports.map(predictions => ({ predictions })))
+  return alignPredictions(reports.map((_, i) => String(i)), reports.map(predictions => ({ predictions })), 'example')
+}
+
+function pair(dataset: string, a: PredictionRow, b: PredictionRow) {
+  return alignPredictions(['a', 'b'], [{ predictions: [a] }, { predictions: [b] }], dataset)
 }
 
 describe('alignPredictions', () => {
@@ -63,6 +67,38 @@ describe('alignPredictions', () => {
     const right = trial('1', 'Question')
     expect(align([left], [right])).toEqual([{ models: { 0: left, 1: right } }])
     expect(align([left], [trial('0', 'Different question')])).toEqual([])
+  })
+
+  it('matches BFCL turns across random tool call IDs but keeps the full multi-turn question', () => {
+    const trial = (id: string, next: string) => {
+      const first = { role: 'user', content: 'Find flights' } as const
+      const last = { role: 'user', content: next } as const
+      return row('0', 'Find flights', {
+        Metadata: { id: 'multi_turn_base_0', question: [[first], [last]] },
+        Messages: [
+          first,
+          { role: 'assistant', content: '', tool_calls: [{ id, function: 'search', arguments: {} }] },
+          last,
+        ],
+      })
+    }
+    const a = trial('call_ab12', 'Book one')
+    const b = trial('call_cd34', 'Book one')
+    expect(pair('bfcl_v4', a, b)).toHaveLength(1)
+    expect(pair('bfcl_v4', a, trial('call_ab12', 'Cancel'))).toEqual([])
+    expect(pair('bfcl_v4', a, { ...b, Gold: 'B' })).toEqual([])
+    expect(pair('example', a, b)).toEqual([])
+  })
+
+  it('distinguishes tau-bench tasks with the same greeting even when report indices are reassigned', () => {
+    const trial = (index: string, task: number, reply: string) => row(index, 'Hello', {
+      Metadata: { env_name: 'retail', task_index: task, task_result: { reply } },
+      Messages: [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: reply }],
+      Generated: JSON.stringify({ reply }),
+    })
+    const a = trial('0', 0, 'First reply')
+    expect(pair('tau_bench', a, trial('1', 0, 'Other reply'))).toHaveLength(1)
+    expect(pair('tau_bench', a, trial('0', 1, 'First reply'))).toEqual([])
   })
 
   it('compares legacy input with the user turn before an unmarked synthetic answer', () => {
