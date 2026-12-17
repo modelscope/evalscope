@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
 from evalscope.api.dataset import DatasetDict, Sample, build_dataset_from_records
@@ -94,19 +94,26 @@ class TauBenchAdapter(AgentAdapter):
         self.api_key = self.extra_params.get('api_key', 'EMPTY')
         self.api_base = self.extra_params.get('api_base', 'https://dashscope.aliyuncs.com/compatible-mode/v1')
         self.generation_config = self.extra_params.get('generation_config', {'temperature': 0.0, 'max_tokens': 4096})
+        self._user_model: Optional[Model] = None
+
+    def _get_user_model(self) -> Model:
+        # Collection members run inference without calling their own load().
+        if self._user_model is None:
+            self._user_model = get_model(
+                model=self.user_model,
+                eval_type=EvalType.OPENAI_API,
+                base_url=self.api_base,
+                api_key=self.api_key,
+                config=GenerateConfig(**self.generation_config),
+            )
+        return self._user_model
 
     def load(self) -> tuple[DatasetDict, None]:
         """Enumerate tasks without starting a user conversation."""
         from .generation import create_env
 
         # Surface setup errors before any episode can be scored.
-        self._user_model = get_model(
-            model=self.user_model,
-            eval_type=EvalType.OPENAI_API,
-            base_url=self.api_base,
-            api_key=self.api_key,
-            config=GenerateConfig(**self.generation_config),
-        )
+        self._get_user_model()
 
         data_dict = defaultdict(dict)
         for env_name in self.subset_list:
@@ -149,7 +156,7 @@ class TauBenchAdapter(AgentAdapter):
     def _on_inference(self, model: Model, sample: Sample) -> InferenceReturn:
         from .generation import predict
 
-        return predict(model, sample, self._user_model)
+        return predict(model, sample, self._get_user_model())
 
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:
 

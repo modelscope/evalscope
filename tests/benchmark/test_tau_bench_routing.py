@@ -1,6 +1,7 @@
 """Offline routing checks using Sierra's airline and retail environments and scripted models."""
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from typing import Any
 
@@ -50,6 +51,30 @@ def test_no_human_input_during_load_or_inference(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(Model, 'generate', _reply)
     state = _run('agent-a', 'user-a', domain=domain)
     assert 'error' not in state.metadata['task_result']
+    assert [msg.content for msg in state.messages[1:]] == ['user-a', 'agent-a', '###STOP###']
+
+
+def test_collection_member_inference(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from evalscope.collections import DatasetEntry
+
+    monkeypatch.setattr(Model, 'generate', _reply)
+    path = tmp_path / 'collection.jsonl'
+    config = TaskConfig(
+        datasets=['data_collection'],
+        dataset_args={
+            'data_collection': {'local_path': str(path)},
+            'tau_bench': {'extra_params': {'user_model': 'user-a', 'api_base': 'https://example.invalid/v1'}},
+        },
+    )
+    member = get_benchmark('tau_bench', config)
+    prompt = member.record_to_sample({'env_name': 'airline', 'task_index': 0})
+    entry = DatasetEntry(dataset_name='tau_bench', subset_name='airline', prompt=prompt.model_dump(exclude_none=True))
+    path.write_text(entry.model_dump_json() + '\n', encoding='utf-8')
+
+    adapter = get_benchmark('data_collection', config)
+    sample = adapter.load_dataset()['default'][0]
+    model = get_model(model='agent-a', eval_type='mock_llm')
+    state = adapter.run_inference(model, sample, output_dir='')
     assert [msg.content for msg in state.messages[1:]] == ['user-a', 'agent-a', '###STOP###']
 
 
