@@ -29,10 +29,11 @@ from .summary import (
     build_summary_items,
     build_summary_table,
     format_summary_rows,
+    percentile_table_columns,
 )
 
 logger = get_logger()
-PERF_HTML_MARKER = '<!-- evalscope-perf-render:v4 -->'
+PERF_HTML_MARKER = '<!-- evalscope-perf-render:v5 -->'
 
 
 def is_current_perf_report(report_file: str) -> bool:
@@ -68,7 +69,7 @@ def _build_run_section(run, is_embedding_flag: bool) -> Dict[str, Any]:
         # benchmark_summary.json displayed as a stat grid
         'summary_items': build_summary_items(run.summary, is_embedding_flag),
         # percentile table
-        'percentile_columns': list(pct[0].keys()) if pct else [],
+        'percentile_columns': percentile_table_columns(run, pct),
         'percentile_rows': [
             [
                 '—' if value is None or isinstance(value, float) and not math.isfinite(value) else value

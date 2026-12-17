@@ -34,6 +34,16 @@ from .utils.rich_display import print_summary
 logger = get_logger()
 
 
+def _write_perf_html_report(output_path: str, results: dict, args: Arguments) -> None:
+    """Write ``perf_report.html``. A report failure must not fail the benchmark."""
+    try:
+        report_path = gen_perf_html_report(output_path, results, args)
+        if report_path:
+            logger.info(f'HTML report generated: {report_path}')
+    except Exception as e:
+        logger.warning(f'Failed to generate HTML report: {e}')
+
+
 def run_one_benchmark(args: Arguments, output_path: str = None):
     """Run a single benchmark with given parallel/rate and number settings."""
     if isinstance(args.parallel, list):
@@ -156,6 +166,7 @@ def run_perf_benchmark(args):
         SLA mode returns pressure-keyed benchmark results with tuning details
         available as Python attributes. Other modes return benchmark results in
         the format {parallel_x_number_x: {metrics: ..., percentiles: ...}}.
+        Both modes write ``perf_report.html`` when benchmark artifacts are present.
     """
     # Check if args is a dictionary or Namespace
     if isinstance(args, dict):
@@ -179,6 +190,7 @@ def run_perf_benchmark(args):
 
     if args.sla_auto_tune:
         results = run_sla_auto_tune(args, run_one_benchmark)
+        _write_perf_html_report(output_path, results, args)
         return results
 
     # Initialize visualizer
@@ -200,13 +212,7 @@ def run_perf_benchmark(args):
         results = run_multi_benchmark(args, output_path=output_path)
 
     # Generate HTML report
-
-    try:
-        report_path = gen_perf_html_report(output_path, results, args)
-        if report_path:
-            logger.info(f'HTML report generated: {report_path}')
-    except Exception as e:
-        logger.warning(f'Failed to generate HTML report: {e}')
+    _write_perf_html_report(output_path, results, args)
 
     return results
 

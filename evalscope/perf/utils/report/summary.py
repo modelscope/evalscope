@@ -12,11 +12,16 @@ underscored helpers.
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 from evalscope.metrics.semantics import format_perf_value, resolve_perf_semantics
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.utils.uri_utils import sanitize_endpoint
+
+if TYPE_CHECKING:
+    from evalscope.perf.utils.perf_models import RunData
+
+AVERAGED_PERCENTILE_LABEL = 'Percentile (values averaged across runs)'
 
 _CONFIG_COLUMNS = [
     ('concurrency', 'Conc.', None),
@@ -197,7 +202,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
                 'avg_ttft': summary.measured_average('avg_ttft'),
                 'p99_ttft': run.get_p99('ttft'),
                 'avg_tpot': summary.avg_tpot,
-                'p99_tpot': run.get_p99('tpot'),
+                'p99_tpot': _measured_p99_tpot(run),
                 'avg_itl': _measured_itl(summary),
                 'avg_steady_itl': summary.avg_steady_itl,
                 'p99_steady_itl': run.get_p99('steady_itl'),
@@ -251,6 +256,32 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
     }
 
 
+def _measured_p99_tpot(run: RunData) -> Optional[float]:
+    """P99 TPOT, or None when the run (or an aggregated SLA point) has no measured TPOT."""
+    if not any(row.tpot is not None for row in run.percentiles.rows):
+        return None
+    return run.get_p99('tpot')
+
+
+def p99_display_label(label: str, runs: Sequence[RunData]) -> str:
+    """Qualify P99 values that summarize repeated SLA runs."""
+    if not any(run.repeats > 1 for run in runs):
+        return label
+    if all(run.repeats > 1 for run in runs):
+        return f'Avg of per-run {label}'
+    return f'{label} (avg of per-run P99s for repeated SLA points)'
+
+
+def percentile_table_columns(run: RunData, rows: List[Dict[str, Any]]) -> List[str]:
+    """Label the percentile column according to how its values were computed."""
+    if not rows:
+        return []
+    return [
+        AVERAGED_PERCENTILE_LABEL if run.repeats > 1 and key == PercentileMetrics.PERCENTILES else key
+        for key in rows[0]
+    ]
+
+
 def build_summary_table(
     runs: list,
     is_embedding_flag: bool,
@@ -273,7 +304,7 @@ def build_summary_table(
     columns: List[Dict[str, Any]] = [
         {
             'key': key,
-            'label': label,
+            'label': p99_display_label(label, runs) if key.startswith('p99_') else label,
             'semantics': semantics.get(field_key) if field_key is not None else None,
         }
         for key, label, field_key in specs

@@ -19,6 +19,8 @@ import re
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from .summary import AVERAGED_PERCENTILE_LABEL, p99_display_label
+
 if TYPE_CHECKING:
     from evalscope.perf.utils.perf_models import RunData
 
@@ -274,7 +276,7 @@ def build_latency_chart(runs: List[RunData], theme: str = 'dark') -> str:
             x=xs,
             y=[r.get_p99('latency') for r in runs],
             mode='lines+markers',
-            name='P99 Latency',
+            name=p99_display_label('P99 Latency', runs),
             line=dict(color=PURPLE, width=2, dash='dash'),
             marker=dict(size=8),
         ),
@@ -298,7 +300,7 @@ def build_ttft_chart(runs: List[RunData], theme: str = 'dark') -> str:
             x=xs,
             y=[r.get_p99('ttft') for r in runs],
             mode='lines+markers',
-            name='P99 TTFT',
+            name=p99_display_label('P99 TTFT', runs),
             line=dict(color=YELLOW, width=2, dash='dash'),
             marker=dict(size=8),
         ),
@@ -322,7 +324,7 @@ def build_tpot_chart(runs: List[RunData], theme: str = 'dark') -> str:
             x=xs,
             y=[r.get_p99('tpot') for r in runs],
             mode='lines+markers',
-            name='P99 TPOT',
+            name=p99_display_label('P99 TPOT', runs),
             line=dict(color=RED, width=2, dash='dash'),
             marker=dict(size=8),
         ),
@@ -725,6 +727,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
         return '', ''
 
     xs = [row.percentile for row in run.percentiles.rows]
+    x_title = AVERAGED_PERCENTILE_LABEL if run.repeats > 1 else 'Percentile'
     safe = re.sub(r'[^a-zA-Z0-9_]', '_', run.dir_name)
 
     # Chart 1: Latency (s)
@@ -740,7 +743,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
     ]
     latency_chart = ChartBuilder.line(
         latency_traces,
-        x_title='Percentile',
+        x_title=x_title,
         y_title='Latency (s)',
         div_id=f'chart-percentile-latency-{safe}',
         theme=theme,
@@ -777,7 +780,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
         ]
         token_lat_chart = ChartBuilder.line(
             token_lat_traces,
-            x_title='Percentile',
+            x_title=x_title,
             y_title='Time (ms)',
             div_id=f'chart-percentile-token-lat-{safe}',
             theme=theme,
