@@ -57,6 +57,32 @@ def test_execution_summary_counts_unusable_review_and_ignored_error_once() -> No
     assert summary.incomplete
 
 
+def test_execution_summary_does_not_count_pending_review_as_an_error() -> None:
+    tracker = ExecutionTracker()
+    pending = SampleScore(
+        sample_id=1,
+        score=Score(status=ScoreStatus.EXCLUDED, metadata={'needs_review': True}),
+    )
+
+    summary = tracker.summarize({'test': [object()] * 2}, {'test': [_sample_score(0), pending]})
+
+    assert summary.errored == 0
+    assert summary.succeeded == 1
+    # The sample still carries no score, so the run stays incomplete.
+    assert summary.incomplete
+
+
+def test_execution_summary_keeps_genuine_failures_when_review_is_pending() -> None:
+    tracker = ExecutionTracker()
+    pending = SampleScore(sample_id=1, score=Score(status=ScoreStatus.EXCLUDED, metadata={'needs_review': True}))
+    failed = SampleScore(sample_id=2, score=Score(status=ScoreStatus.EXCLUDED))
+
+    summary = tracker.summarize({'test': [object()] * 3}, {'test': [_sample_score(0), pending, failed]})
+
+    assert summary.errored == 1
+    assert summary.succeeded == 1
+
+
 def test_pool_records_all_ignored_failures() -> None:
     evaluator = object.__new__(DefaultEvaluator)
     evaluator.benchmark_name = 'test'

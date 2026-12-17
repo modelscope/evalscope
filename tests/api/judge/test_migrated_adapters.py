@@ -7,6 +7,7 @@ from typing import Any, List
 import pytest
 from PIL import Image
 
+from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.judge import summarize_judge_runs
@@ -15,6 +16,8 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.mt_bench.mt_bench_adapter import MTBenchAdapter
 from evalscope.benchmarks.prbench.prbench_adapter import PRBenchAdapter
+from evalscope.benchmarks.project_eval.project_eval_adapter import ProjectEvalAdapter
+from evalscope.benchmarks.project_eval.schema import SNAPSHOT_FINGERPRINT_KEY, CheckResult, snapshot_fingerprint
 from evalscope.config import TaskConfig
 from evalscope.constants import JudgeScoreType, ScoreStatus
 from evalscope.metrics.judge.llm_judge import DEFAULT_NUMERIC_SCORE_TEMPLATE
@@ -1092,6 +1095,63 @@ def test_mm_safetybench_invalid_judge_reply_excludes_the_sample(reply: str) -> N
     assert score.status is ScoreStatus.EXCLUDED
     assert score.value == {}
     assert score.metadata['judge_attempts'][0]['status'] == 'parse_error'
+
+
+def _project_eval_state(tmp_path: Path, judge: Any) -> tuple[ProjectEvalAdapter, TaskState]:
+    (tmp_path / 'state.json').write_text(json.dumps({'ok': True}), encoding='utf-8')
+    config = TaskConfig(
+        model='m',
+        eval_type='mock_llm',
+        datasets=['project_eval'],
+        dataset_args={'project_eval': {'agent_url': 'http://agent'}},
+        judge={'strategy': 'llm', 'models': [{'model_id': 'scripted'}]},
+        work_dir=str(tmp_path / 'evaluation'),
+    )
+    adapter = ProjectEvalAdapter(
+        benchmark_meta=BenchmarkMeta(name='project_eval', dataset_id='project_eval'),
+        task_config=config,
+    )
+    sample = adapter.record_to_sample({
+        'id': 't1',
+        'question': '查余额',
+        'reference_answer': '余额 2000 元',
+        'checks': [{
+            'id': 'state-1',
+            'type': 'json_path',
+            'path': 'state.json',
+            'json_path': 'ok',
+            'expect': True,
+        }],
+        'metadata': {},
+    })
+    task = adapter._task_for(sample.metadata)
+    document = json.loads((tmp_path / 'state.json').read_text(encoding='utf-8'))
+    sample.metadata['runtime_checks'] = [
+        CheckResult(
+            check_id=check.id,
+            status='passed' if document.get(check.json_path) == check.expect else 'failed',
+            evidence={'value': document.get(check.json_path), 'expect': check.expect},
+        ).model_dump()
+        for check in task.checks
+    ]
+    sample.metadata[SNAPSHOT_FINGERPRINT_KEY] = snapshot_fingerprint(task, 'http://agent')
+    adapter.llm_judge = judge
+    state = TaskState(
+        model='m',
+        sample=sample,
+        output=ModelOutput.from_content('m', '余额 2000 元'),
+        completed=True,
+    )
+    return adapter, state
+
+
+def test_project_eval_scores_from_saved_checks_without_a_judge(tmp_path: Path) -> None:
+    """project_eval grades from end-state evidence; the Judge is not consulted."""
+    adapter, state = _project_eval_state(tmp_path, ScriptedJudge([]))
+    score = adapter.calculate_metrics(state).score
+    assert score.status is ScoreStatus.SUCCESS
+    assert score.value['task_pass'] == 1.0
+    assert not adapter.llm_judge.calls
 
 
 def test_mm_safetybench_transport_failure_excludes_the_sample() -> None:

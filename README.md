@@ -38,6 +38,7 @@ Compare models on public benchmarks or your own data, inspect which answers chan
 - **📚 Benchmarks** cover knowledge, reasoning, coding and multimodal understanding with MMLU, GPQA, AIME, HumanEval, MMMU and more.
 - **🧩 Model access** supports local checkpoints and OpenAI-compatible services, as well as embedding, reranker and CLIP models for retrieval and image-text matching.
 - **🤖 Agent evaluation** lets you give a model tools or evaluate agents such as Claude Code and Codex. Run code in Docker or [E2B sandboxes](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b) and replay tool calls and results.
+- **🏢 Business agent evaluation** runs an externally generated eval set against a business Agent's HTTP chat API and scores from the end-state checks its harness returns. See the [usage guide](https://evalscope.readthedocs.io/en/latest/user_guides/project_eval.html).
 - **📝 Custom evaluations** let you supply your own data, prompts, answer extraction rules and metrics. Use a judge model to assess open-ended answers.
 - **⚡ Load testing** measures latency and throughput for multi-turn conversations or replayed traffic and finds concurrency levels that meet your service targets.
 - **📊 Result analysis** lets you compare scores and inspect failed samples alongside the original responses, reference answers and scoring records.

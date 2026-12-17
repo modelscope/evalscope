@@ -31,6 +31,7 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 | `officeqa` | [OfficeQA](../../benchmarks/officeqa.md) | `Agent`, `Knowledge`, `QA` |
 | `osworld_verified` | [OSWorld-Verified](../../benchmarks/osworld_verified.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
+| `project_eval` | [Project Eval](../../benchmarks/project_eval.md) | `Agent` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
 | `skillsbench` | [SkillsBench](../../benchmarks/skillsbench.md) | `Agent`, `MultiTurn` |
 | `swe_atlas_qna` | [SWE-Atlas-QnA](../../benchmarks/swe_atlas_qna.md) | `Agent`, `Coding`, `MultiTurn` |
@@ -80,6 +81,7 @@ Below is the list of supported AGENT benchmarks. Click on a benchmark name for d
 ../../benchmarks/officeqa.md
 ../../benchmarks/osworld_verified.md
 ../../benchmarks/programbench.md
+../../benchmarks/project_eval.md
 ../../benchmarks/researchrubrics.md
 ../../benchmarks/skillsbench.md
 ../../benchmarks/swe_atlas_qna.md
