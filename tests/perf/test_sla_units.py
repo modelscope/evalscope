@@ -49,6 +49,14 @@ class TestSLAMetricUnits(unittest.TestCase):
         self.assertAlmostEqual(parse_sla_params('[{"avg_latency": "<=500ms"}]')[0]['avg_latency'].target, 0.5)
         self.assertEqual(str(parse_sla_params('[{"avg_ttft": "<=2s"}]')[0]['avg_ttft']), '<= 2000 ms')
 
+    def test_strict_latency_limit_rejects_equal_milliseconds(self) -> None:
+        results = _results(ttft_ms=40.0, tpot_ms=20.0, latency_s=0.35)
+        self.assertFalse(check_sla(results, parse_sla_params([{'p99_latency': '<350ms'}])))
+
+    def test_inclusive_ttft_limit_accepts_equal_seconds(self) -> None:
+        results = _results(ttft_ms=1005.0, tpot_ms=20.0)
+        self.assertTrue(check_sla(results, parse_sla_params([{'avg_ttft': '<=1.005s'}])))
+
     def test_bare_number_is_read_in_the_reported_unit(self):
         results = _results(ttft_ms=40.0, tpot_ms=20.0)
 
