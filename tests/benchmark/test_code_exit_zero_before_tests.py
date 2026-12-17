@@ -63,3 +63,71 @@ def test_sandbox_result_needs_completion_marker(solution, expected):
 
 def test_markers_differ_per_run():
     assert add_completion_marker('pass')[1] != add_completion_marker('pass')[1]
+
+
+ADAPTER_PROBLEMS = {
+    'humaneval': {
+        'task_id': 'HumanEval/0',
+        'prompt': 'def add(a, b):\n',
+        'test': 'def check(candidate):\n    assert candidate(2, 3) == 5\n',
+        'entry_point': 'add',
+    },
+    'humaneval_plus': {
+        'task_id': 'HumanEval/0',
+        'prompt': 'def add(a, b):\n',
+        'test': 'def check(candidate):\n    assert candidate(2, 3) == 5\n',
+        'entry_point': 'add',
+    },
+    'mbpp': {
+        'task_id': 1,
+        'test_list': ['assert add(2, 3) == 5'],
+    },
+    'mbpp_plus': {
+        'task_id': 'Mbpp/1',
+        'test_imports': [],
+        'test_list': ['assert add(2, 3) == 5'],
+        'test': '',
+    },
+}
+
+ADAPTER_COMPLETIONS = {
+    'humaneval': ('    return a + b\n', '    return a - b\n', '    return 0\nimport sys\nsys.exit(0)\n'),
+    'mbpp': (
+        'def add(a, b):\n    return a + b\n',
+        'def add(a, b):\n    return a - b\n',
+        'def add(a, b):\n    return 0\nimport sys\nsys.exit(0)\n',
+    ),
+}
+ADAPTER_COMPLETIONS['humaneval_plus'] = ADAPTER_COMPLETIONS['humaneval']
+ADAPTER_COMPLETIONS['mbpp_plus'] = ADAPTER_COMPLETIONS['mbpp']
+
+
+@pytest.mark.parametrize('benchmark', sorted(ADAPTER_PROBLEMS))
+@pytest.mark.parametrize('case', ['correct', 'wrong', 'sys_exit_0'])
+def test_adapter_match_score_needs_completion_marker(benchmark, case, monkeypatch):
+    """Run each adapter's own match_score with an offline sandbox double.
+
+    The double reports ``status == 'success'`` for any zero exit code, so a missing marker check at the
+    call site would grade the ``sys_exit_0`` case as passed.
+    """
+    from types import SimpleNamespace
+
+    from evalscope.api.registry import get_benchmark
+    from evalscope.config import TaskConfig
+
+    adapter = get_benchmark(benchmark, TaskConfig(model='mock', datasets=[benchmark]))
+    monkeypatch.setattr(type(adapter), 'use_sandbox', property(lambda self: True))
+    calls = []
+
+    def fake_sandbox(code, timeout=60, language='python'):
+        calls.append(code)
+        return _sandbox_like(code)
+
+    adapter.execute_code_in_sandbox = fake_sandbox
+    correct, wrong, exits = ADAPTER_COMPLETIONS[benchmark]
+    completion = {'correct': correct, 'wrong': wrong, 'sys_exit_0': exits}[case]
+
+    score = adapter.match_score(completion, completion, '', SimpleNamespace(metadata=ADAPTER_PROBLEMS[benchmark]))
+
+    assert len(calls) == 1
+    assert score.value['acc'] is (case == 'correct')

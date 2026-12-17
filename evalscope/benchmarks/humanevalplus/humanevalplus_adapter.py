@@ -53,6 +53,7 @@ HumanEval Plus is a rigorous extension of OpenAI's HumanEval benchmark, designed
 @register_benchmark(
     BenchmarkMeta(
         name='humaneval_plus',
+        evaluation_version='v1.1',
         execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='HumanEvalPlus',
         tags=[Tags.CODING],

@@ -55,6 +55,7 @@ PROMPT = """You are an expert Python programmer, and here is your task: {questio
 @register_benchmark(
     BenchmarkMeta(
         name='mbpp',
+        evaluation_version='v1.1',
         execution_environments=('docker', 'e2b', 'volcengine'),
         pretty_name='MBPP',
         tags=[Tags.CODING],

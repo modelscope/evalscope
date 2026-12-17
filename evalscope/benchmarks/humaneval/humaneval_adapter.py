@@ -21,6 +21,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='humaneval',
+        evaluation_version='v1.1',
         execution_environments=('docker', 'e2b', 'volcengine', 'host'),
         pretty_name='HumanEval',
         tags=[Tags.CODING],
