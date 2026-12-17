@@ -14,6 +14,7 @@ from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, build_benchma
 from evalscope.models.mockllm import MockLLM
 from evalscope.run import run_task
 from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def _identity(config: dict) -> dict:
     return yaml_to_dict(str(_snapshot(config)))['evaluation_identity']['benchmarks']['data_collection']
 
 
-@pytest.mark.parametrize('change', ['version', 'scoring_config'])
+@pytest.mark.parametrize('change', ['version', 'answer_parser_version', 'scoring_config'])
 def test_child_semantics_change_rejects_old_reviews_before_writes(
     collection_config: dict, monkeypatch: pytest.MonkeyPatch, change: str,
 ) -> None:
@@ -57,6 +58,8 @@ def test_child_semantics_change_rejects_old_reviews_before_writes(
     changed = copy.deepcopy(collection_config)
     if change == 'version':
         monkeypatch.setattr(BENCHMARK_REGISTRY.get('general_mcq'), 'evaluation_version', 'v9.9')
+    elif change == 'answer_parser_version':
+        monkeypatch.setattr(BENCHMARK_REGISTRY.get('general_mcq').data_adapter, 'answer_parser_version', 'v9.9')
     else:
         changed['dataset_args']['general_mcq'] = {'extra_params': {'multiple_correct': True}}
 
@@ -173,5 +176,7 @@ def test_ordinary_adapter_identity_does_not_load_data(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(adapter, 'load_dataset', unexpected_load)
     spec = ResolvedBenchmarkSpec.from_adapter(adapter, config)
-    assert spec == ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    expected = ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    expected.answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
+    assert spec == expected
     assert not spec.dependencies
