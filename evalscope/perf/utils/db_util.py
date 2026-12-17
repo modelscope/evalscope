@@ -211,11 +211,12 @@ def get_percentile_results(
     # Create column index mapping
     col_indices = {col: idx for idx, col in enumerate(columns)}
 
-    # Stream-only subset for metrics that lack valid values on non-stream requests.
+    # Stream-specific timings require an observed first output.
     # Pure non-stream runs have no stream rows, so fall back to all rows to keep
     # their percentile output unchanged (backward compatible).
     stream_rows = [r for r in rows if r[col_indices[DatabaseColumns.IS_STREAM]]]
-    streaming_rows = stream_rows if stream_rows else rows
+    first_chunk_index = col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]
+    streaming_rows = [row for row in stream_rows if row[first_chunk_index] is not None] if stream_rows else rows
 
     is_embedding_rerank = Metrics.is_input_only(api_type)
 
@@ -256,7 +257,9 @@ def get_percentile_results(
         metrics = {
             # Stream-only; pure non-stream runs fall back to all rows (streaming_rows)
             PercentileMetrics.TTFT: [
-                row[col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]] * 1000 for row in streaming_rows
+                ttft * 1000
+                for row in streaming_rows
+                if (ttft := row[col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]]) is not None
             ],
             PercentileMetrics.ITL: [v * 1000 for v in inter_token_latencies_all],
             # Streamed replies without a decode phase (one token) have no TPOT; they
@@ -296,6 +299,8 @@ def get_percentile_results(
                 for row in rows
             ],
         }
+        if not metrics[PercentileMetrics.TTFT]:
+            del metrics[PercentileMetrics.TTFT]
         if steady_inter_token_latencies_all:
             metrics[PercentileMetrics.STEADY_ITL] = [v * 1000 for v in steady_inter_token_latencies_all]
         if pd_handoff_latencies:
@@ -452,6 +457,9 @@ def average_results(results_list: List[Dict]):
         for k in perc_col_dicts[0].keys():
             if k == PercentileMetrics.PERCENTILES:
                 avg_perc[k] = perc_col_dicts[0][k]
+                continue
+            # A repeat without an observed first token cannot supply an SLA percentile.
+            if k == PercentileMetrics.TTFT and any(not columns.get(k) for columns in perc_col_dicts):
                 continue
             lists = [d.get(k, []) for d in perc_col_dicts]
             avg_list = []

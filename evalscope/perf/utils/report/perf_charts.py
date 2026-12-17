@@ -296,7 +296,7 @@ def build_ttft_chart(runs: List[RunData], theme: str = 'dark') -> str:
         ),
         dict(
             x=xs,
-            y=[r.get_p99('ttft') for r in runs],
+            y=[r.get_p99('ttft') if r.summary.measured_average('avg_ttft') is not None else None for r in runs],
             mode='lines+markers',
             name='P99 TTFT',
             line=dict(color=YELLOW, width=2, dash='dash'),
@@ -609,7 +609,7 @@ def build_request_detail_tabs(run: 'RunData', is_embedding: bool, theme: str = '
         ttft_tpot_itl_traces = [
             dict(
                 x=xs,
-                y=[r.first_chunk_latency if r.first_chunk_latency is not None else 0 for r in sorted_reqs],
+                y=[r.first_chunk_latency for r in sorted_reqs],
                 mode='lines+markers',
                 name='TTFT',
                 line=dict(color=GREEN, width=1.5),
@@ -752,7 +752,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
         token_lat_traces = [
             dict(
                 x=xs,
-                y=[(row.ttft or 0) for row in run.percentiles.rows],
+                y=[row.ttft for row in run.percentiles.rows],
                 mode='lines+markers',
                 name='TTFT',
                 line=dict(color=GREEN, width=2),

@@ -219,7 +219,7 @@ class RunLoader:
 
     @staticmethod
     def count_request_samples(run_dir: str) -> Optional[dict]:
-        """Count total, successful, and successful streaming requests."""
+        """Count request outcomes and samples with an observed TTFT."""
         db_path = os.path.join(run_dir, 'benchmark_data.db')
         if not os.path.exists(db_path):
             return None
@@ -229,7 +229,10 @@ class RunLoader:
                 cursor.execute(
                     'SELECT COUNT(*), '
                     'SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END), '
-                    'SUM(CASE WHEN success = 1 AND is_stream = 1 THEN 1 ELSE 0 END) '
+                    'SUM(CASE WHEN success = 1 AND is_stream = 1 THEN 1 ELSE 0 END), '
+                    'SUM(CASE WHEN success = 1 AND first_chunk_latency IS NOT NULL THEN 1 ELSE 0 END), '
+                    'SUM(CASE WHEN success = 1 AND is_stream = 1 AND first_chunk_latency IS NOT NULL '
+                    'THEN 1 ELSE 0 END) '
                     'FROM result'
                 )
                 row = cursor.fetchone()
@@ -239,6 +242,7 @@ class RunLoader:
                     'total': int(row[0] or 0),
                     'successful': int(row[1] or 0),
                     'stream_successful': int(row[2] or 0),
+                    'ttft': int((row[4] if row[2] else row[3]) or 0),
                 }
         except Exception as exc:
             logger.warning(f'Failed to count request samples in {db_path}: {exc}')
