@@ -41,6 +41,30 @@ describe('alignPredictions', () => {
     expect(align([left], [right])).toEqual([{ models: { 0: left, 1: right } }])
   })
 
+  it('uses trace events to separate unmarked agent responses from assistant demonstrations', () => {
+    const trial = (index: string, question: string) => row(index, question + '\nRun ' + index, {
+      Generated: 'file:///trials/' + index,
+      Messages: [
+        { role: 'user', content: 'Example' },
+        { role: 'assistant', content: 'Example answer' },
+        { role: 'user', id: 'task', content: question },
+        { role: 'assistant', id: 'reply-' + index, content: 'Run ' + index },
+        { role: 'tool', content: 'Result ' + index },
+      ],
+      AgentTrace: {
+        max_steps: 5,
+        events: [
+          { type: 'env_exec', message_id: 'task', step: 0, timestamp: 0, payload: {} },
+          { type: 'model_generate', message_id: 'reply-' + index, step: 1, timestamp: 1, payload: {} },
+        ],
+      },
+    })
+    const left = trial('0', 'Question')
+    const right = trial('1', 'Question')
+    expect(align([left], [right])).toEqual([{ models: { 0: left, 1: right } }])
+    expect(align([left], [trial('0', 'Different question')])).toEqual([])
+  })
+
   it('compares legacy input with the user turn before an unmarked synthetic answer', () => {
     const older = row('4', 'Question')
     const newer = row('3', 'Question\nB', {

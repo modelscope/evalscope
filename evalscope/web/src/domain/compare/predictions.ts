@@ -7,9 +7,13 @@ export interface MergedPrediction {
 function sampleKey(row: PredictionRow): string | null {
   // Native Input renders the entire conversation, including the model's answer.
   const messages: ChatMessage[] = row.Messages?.length ? row.Messages : [{ role: 'user', content: row.Input }]
+  // External traces link generated turns by ID and may leave message.source unset.
+  // Earlier assistant turns can still be part of a few-shot prompt.
+  const firstReplyId = row.AgentTrace?.events.find(e => e.type === 'model_generate' && e.message_id)?.message_id
   const prompt: ChatMessage[] = []
   for (const [i, message] of messages.entries()) {
     if (message.source === 'generate') break
+    if (firstReplyId && message.role === 'assistant' && message.id === firstReplyId) break
     // Older caches may have a synthetic final assistant message with no source.
     const isLast = i === messages.length - 1
     if (isLast && message.role === 'assistant' && !message.source && message.content === row.Generated) break
