@@ -9,6 +9,7 @@ from evalscope.api.messages.chat_message import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import DockerImageSpec
 from evalscope.constants import Tags
@@ -20,7 +21,8 @@ import sys as _sys
 import unittest as _unittest
 
 _result = _unittest.TextTestRunner().run(_unittest.defaultTestLoader.loadTestsFromTestCase(TestCases))
-_sys.exit(0 if _result.wasSuccessful() else 1)
+if not _result.wasSuccessful():
+    _sys.exit(1)
 """
 
 DESCRIPTION = """
@@ -221,8 +223,9 @@ class BigCodeBenchAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
         check_program = solution + '\n' + problem['test'] + _RUN_TEST_CASES
 
         # Execute in sandbox
+        check_program, marker = add_completion_marker(check_program)
         res = self.execute_code_in_sandbox(code=check_program, timeout=self.review_timeout, language='python')
-        passed = res.get('status') == 'success'
+        passed = reached_completion_marker(res, marker)
 
         # Set score values
         score.value = {'acc': passed}

@@ -8,6 +8,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
@@ -179,8 +180,9 @@ class MBPPAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
         for test in task_state.metadata['test_list']:
             completion += '\n' + test + '\n'
 
+        completion, marker = add_completion_marker(completion)
         res = self.execute_code_in_sandbox(code=completion, timeout=self.review_timeout, language='python')
-        passed = res.get('status') == 'success'
+        passed = reached_completion_marker(res, marker)
         # Set score values
         score.value = {'acc': passed}
         score.metadata = {'task_id': problem['task_id'], 'timeout': self.review_timeout, 'execution_result': res}
