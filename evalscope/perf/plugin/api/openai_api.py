@@ -402,9 +402,9 @@ class OpenaiPlugin(DefaultApiPlugin):
         """Count the number of input tokens in the request.
 
         This method handles different types of requests and calculates tokens for:
-        - Text content in messages or prompts
+        - Text content in chat messages
         - Images in multimodal messages (converted to patch tokens)
-        - Token-ID lists sent directly via --tokenize-prompt
+        - Single or batched text prompts and token-ID sequences
 
         Args:
             request_str (str): The request json str containing either 'messages' for chat
@@ -440,11 +440,14 @@ class OpenaiPlugin(DefaultApiPlugin):
                             # Continue processing other content without failing
         elif 'prompt' in request:
             prompt = request['prompt']
-            # Fast path: token-ID list sent via --tokenize-prompt
             if isinstance(prompt, list):
-                input_tokens += len(prompt)
-            else:
-                input_tokens += len(self.tokenizer.encode(prompt, add_special_tokens=False))
+                # A flat token-ID list is one prompt. Batched prompts must be counted separately.
+                if prompt and isinstance(prompt[0], str):
+                    return sum(len(self.tokenizer.encode(text, add_special_tokens=False)) for text in prompt)
+                if prompt and isinstance(prompt[0], list):
+                    return sum(len(ids) for ids in prompt)
+                return len(prompt)
+            return len(self.tokenizer.encode(prompt, add_special_tokens=False))
         return input_tokens
 
     def _count_output_tokens(self, response: str) -> int:

@@ -179,6 +179,42 @@ def plugin_with_tokenizer():
     return plug
 
 
+@pytest.mark.parametrize('body', ['{"prompt": ["abc", "de"]}', '{"prompt": [[10, 11, 12], [13, 14]]}'])
+def test_parse_responses_batched_prompts_without_usage(plugin_with_tokenizer: OpenaiPlugin, body: str) -> None:
+    """Both prompts contribute to the input count even when the response omits usage."""
+    choices = [{'index': 0, 'text': 'x'}, {'index': 1, 'text': 'y'}]
+    responses = [{'object': 'text_completion', 'choices': choices}]
+    assert plugin_with_tokenizer.parse_responses(responses, request=body) == (5, 2)
+
+
+@pytest.mark.parametrize(
+    ('body', 'expected'),
+    [
+        ('{"prompt": "one two"}', 2),
+        ('{"prompt": [10, 11, 12]}', 3),
+        ('{"prompt": []}', 0),
+        ('{"prompt": ["one two", "three"]}', 3),
+        ('{"prompt": [[10, 11, 12], [13, 14]]}', 5),
+    ],
+)
+def test_parse_responses_prompt_with_partial_usage(plugin: OpenaiPlugin, body: str, expected: int) -> None:
+    """Count each text prompt separately and preserve the reported completion count."""
+
+    class WordTokenizer:
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[str]:
+            return text.split()
+
+    plugin.tokenizer = WordTokenizer()
+    responses = [{'usage': {'completion_tokens': 7}}]
+    assert plugin.parse_responses(responses, request=body) == (expected, 7)
+
+
+def test_parse_responses_batched_prompts_prefer_server_usage(plugin_with_tokenizer: OpenaiPlugin) -> None:
+    responses = [{'usage': {'prompt_tokens': 17, 'completion_tokens': 2}}]
+    body = '{"prompt": ["abc", "de"]}'
+    assert plugin_with_tokenizer.parse_responses(responses, request=body) == (17, 2)
+
+
 def test_parse_responses_non_stream_tool_call_null_content(plugin_with_tokenizer):
     """Non-stream tool-call: ``message.content`` is ``None`` (tool_calls set).
 
