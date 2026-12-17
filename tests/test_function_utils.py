@@ -7,7 +7,7 @@ import pytest
 
 from evalscope.utils import asyncio_runtime
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, AsyncioLoopThread, cancel_and_wait
-from evalscope.utils.function_utils import async_retry_call, retry_call
+from evalscope.utils.function_utils import async_retry_call, retry_call, run_in_threads_with_progress
 
 
 class _CountingError(Exception):
@@ -587,3 +587,49 @@ def test_asyncio_loop_runner_keeps_worker_handle_registered_after_shutdown_all()
         executor.submit(AsyncioLoopRunner.shutdown_for_thread).result()
 
     assert handle not in AsyncioLoopRunner._all_handles
+
+
+def test_run_in_threads_with_progress_skip_failed_preserves_none_results() -> None:
+    errors: list[tuple[int, Exception]] = []
+
+    def _worker(item: int):
+        if item == 0:
+            return None
+        if item == 1:
+            return 2
+        raise ValueError(f'failed {item}')
+
+    results = run_in_threads_with_progress(
+        items=[0, 1, 2],
+        worker=_worker,
+        desc='test',
+        max_workers=2,
+        on_error=lambda item, err: errors.append((item, err)),
+        skip_failed=True,
+    )
+
+    assert results == [None, 2]
+    assert [item for item, _ in errors] == [2]
+
+
+def test_run_in_threads_with_progress_skip_failed_false_keeps_failed_slot_as_none() -> None:
+    errors: list[int] = []
+
+    def _worker(item: int):
+        if item == 0:
+            return None
+        if item == 1:
+            return 2
+        raise ValueError(f'failed {item}')
+
+    results = run_in_threads_with_progress(
+        items=[0, 1, 2],
+        worker=_worker,
+        desc='test',
+        max_workers=2,
+        on_error=lambda item, _err: errors.append(item),
+        skip_failed=False,
+    )
+
+    assert results == [None, 2, None]
+    assert errors == [2]

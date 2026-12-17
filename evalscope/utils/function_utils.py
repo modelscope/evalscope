@@ -281,6 +281,7 @@ def run_in_threads_with_progress(
     """
     indexed_work_items = list(enumerate(items))
     ordered_results: List[Optional[R]] = [None] * len(items)  # pre-allocated; preserves input order
+    failed_indices: set[int] = set()
 
     # Resolve progress-bar total: default to initial + actual workload size
     progress_bar_total = total if total is not None else initial + len(indexed_work_items)
@@ -347,13 +348,14 @@ def run_in_threads_with_progress(
                     except Exception as error:
                         if on_error is not None:
                             on_error(items[item_index], error)  # may re-raise
+                            failed_indices.add(item_index)
                             _try_submit_next()  # error was tolerated, keep going
                         else:
                             raise
                     finally:
                         pbar.update(1)
 
-    # Return results in input order; optionally compact out failed (None) slots
+    # Return results in input order; optionally omit failed slots
     if skip_failed:
-        return [res for res in ordered_results if res is not None]
+        return [res for idx, res in enumerate(ordered_results) if idx not in failed_indices]
     return ordered_results
