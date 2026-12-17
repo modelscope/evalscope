@@ -1,19 +1,3 @@
-import type { PredictionRow } from '@/api/types'
-
-/**
- * One sample as answered by every report under comparison.
- *
- * `Input` and `Gold` come from whichever report was seen first: they describe the
- * sample, not the answer, so they are identical across reports by construction.
- */
-export interface MergedPrediction {
-  Index: string
-  Input: string
-  Gold: string | string[]
-  /** Keyed by report reference; a sample is only shown when every report answered it. */
-  models: Record<string, PredictionRow>
-}
-
 /** Per-model view filter, relative to the score threshold. */
 export type PerModelFilter = 'any' | 'above' | 'below'
 

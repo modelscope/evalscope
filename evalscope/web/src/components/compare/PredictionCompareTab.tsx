@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
+import type { MergedPrediction } from '@/domain/compare/predictions'
 import { parseReportRef } from '@/domain/report/reportRef'
 import { formatMetric } from '@/domain/metric'
 import { RATIO_PERCENT_SEMANTICS } from '@/domain/report/primaryMetrics'
 import type { ReportMetric } from '@/domain/report/primaryMetrics'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
+import Callout from '@/components/ui/Callout'
 import Card from '@/components/ui/Card'
 import Eyebrow from '@/components/ui/Eyebrow'
 import ErrorAlert from '@/components/ui/ErrorAlert'
@@ -18,7 +20,6 @@ import ChatView from '@/components/chat/ChatView'
 import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import {
   MODEL_PALETTE,
-  type MergedPrediction,
   type PerModelFilter,
   type Translate,
 } from '@/components/compare/compareSlots'
@@ -41,6 +42,7 @@ export default function PredictionCompareTab({
   setThreshold,
   aboveRates,
   mergedPredictions,
+  hasUnmatched,
   filtered,
   currentRow,
   page,
@@ -68,6 +70,7 @@ export default function PredictionCompareTab({
   setThreshold: (n: number) => void
   aboveRates: Record<string, number>
   mergedPredictions: MergedPrediction[]
+  hasUnmatched: boolean
   filtered: MergedPrediction[]
   currentRow: MergedPrediction | null
   page: number
@@ -233,6 +236,10 @@ export default function PredictionCompareTab({
         </div>
       </div>
 
+      {!predictionsLoading && !predictionsError && hasUnmatched && (
+        <Callout variant="warning">{t('compare.unmatchedPredictions')}</Callout>
+      )}
+
       {/* ── Stats Bar + Pagination ── */}
       {!predictionsLoading && mergedPredictions.length > 0 && (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-[var(--radius)] bg-[var(--bg-card)] border border-[var(--border)] gap-2 flex-wrap">
@@ -242,15 +249,14 @@ export default function PredictionCompareTab({
             {t('compare.of')}{' '}
             <strong className="text-[var(--text)]">{mergedPredictions.length}</strong>{' '}
             {t('compare.predictions')}
-            {currentRow && (
-              <span className="ml-2 text-xs opacity-50">#{currentRow.Index}</span>
-            )}
           </span>
-          <SampleNavigator page={page} total={totalPages} onPageChange={setPage}>
-            <span className="min-w-[5rem] text-center text-sm tabular-nums text-[var(--text-muted)]">
-              {t('compare.sample')} {page} / {totalPages}
-            </span>
-          </SampleNavigator>
+          {currentRow && (
+            <SampleNavigator page={page} total={totalPages} onPageChange={setPage}>
+              <span className="min-w-[5rem] text-center text-sm tabular-nums text-[var(--text-muted)]">
+                {t('compare.sample')} {page} / {totalPages}
+              </span>
+            </SampleNavigator>
+          )}
         </div>
       )}
 
@@ -301,6 +307,7 @@ export default function PredictionCompareTab({
                     >
                       {displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
                     </span>
+                    <span className="type-caption-mono shrink-0 text-[var(--text-muted)]">#{modelRow.Index}</span>
                   </div>
                   {/*
                     Native normalized score with a neutral gradient, independent
@@ -334,7 +341,7 @@ export default function PredictionCompareTab({
       )}
 
       {/* ── Empty state ── */}
-      {!predictionsLoading && !predictionsError && mergedPredictions.length === 0 && (
+      {!predictionsLoading && !predictionsError && !hasUnmatched && mergedPredictions.length === 0 && (
         <Card>
           <EmptyStateSystem reason="no-data" context={{ view: 'compare' }} />
         </Card>
