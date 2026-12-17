@@ -2,39 +2,13 @@
 
 用支持视觉和原生函数调用的模型操作远程 Ubuntu 桌面。默认的 `desktop` 子集是 EvalScope 选出的 5 道题，覆盖文件整理、电子表格、GIMP 和图片定位。每题使用独立沙箱，复用 [OSWorld-Verified](osworld_verified.md) 的公共模板，无需在本地安装 Docker、Node.js 或构建镜像。
 
-## 一次性准备
+## 首次运行
 
-先申请 ModelScope 上的[任务代码](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks)和[素材](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated)访问权限。使用 macOS 或 Linux，安装 EvalScope、Git 和 uv。Task051 还需要本机能运行 ImageMagick 的 `identify` 和 `convert` 命令。
+在 macOS 或 Linux 上安装 EvalScope 和 Git，申请 ModelScope 的[任务代码](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks)和[素材](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated)访问权限。设置获批账号的 `MODELSCOPE_API_TOKEN` 即可。已用该账号登录 ModelScope 的用户可以直接运行。
 
-[官方 2.1 版本](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1)使用 Python 任务。在环境变量 `MODELSCOPE_API_TOKEN` 中设置已获授权账号的访问令牌。准备命令在独立副本中注册 E2B 并缓存素材索引。运行时会自动下载所选任务的脚本和素材，校验后复用。首次安装依赖较多。判分代码在本机执行，工作进程会获得 E2B 密钥，请使用可信的代码和环境。
+首次评测时，EvalScope 自动下载固定版本的 [OSWorld 2.1](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1) 和 E2B 驱动，在 `~/.cache/osworld-v2-1` 准备独立的 Python 3.12 环境。未安装 uv 时会通过 pip 将它装到缓存目录。首次下载较大，后续直接复用。任务脚本和素材按需下载并校验。桌面在 E2B 上运行，官方判分代码在本机执行，可以访问 E2B 密钥，请使用可信环境。
 
-```bash
-modelscope login --token "$MODELSCOPE_API_TOKEN"
-
-export OSWORLD_V2_ROOT="$HOME/.cache/osworld-v2-1"
-provider="$HOME/.cache/osworld-v2-e2b"
-git clone --branch osworld-v2.1 --depth 1 https://github.com/xlang-ai/OSWorld-V2.git "$OSWORLD_V2_ROOT"
-git clone https://github.com/mattteufel-e2b/osworld-v2-e2b.git "$provider"
-git -C "$provider" checkout --detach d86f8fee669efab362554e6e1bd0e1262e76baaf
-python -m evalscope.benchmarks.osworld_v2_1.prepare "$OSWORLD_V2_ROOT" "$provider"
-
-(
-  cd "$OSWORLD_V2_ROOT" || exit 1
-  uv sync --python 3.12 --frozen --no-install-project
-  uv pip install --python .venv/bin/python -r "$provider/runner/requirements-e2b.txt"
-)
-```
-
-已有默认路径下的 Verified Python 3.12 环境时，可在首次准备时用以下命令替代上面的两行 `uv` 安装命令。在 2.1 仓库根目录执行。这样只补装两个依赖，保留原环境不变。两个环境都需要保留。
-
-```bash
-verified="$HOME/.cache/osworld-e2b/runner/OSWorld/.venv/lib/python3.12/site-packages"
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python websockets==17.4 openai==3.72.0
-echo "$verified" > .venv/lib/python3.12/site-packages/verified.pth
-```
-
-如已下载对应版本，可用 `OSWORLD_V2_TASKS` 和 `OSWORLD_FILE_BASE_URL` 分别指向包含 `task_012.py` 和 `task_012/` 的本地目录。切换已有安装时，重新执行 `prepare` 更新索引。`OSWORLD_V2_PYTHON` 可指定其他兼容的 Python 解释器。
+默认五题中，只有第 051 题需要本机的 ImageMagick。若缺少 `identify` 和 `convert`，EvalScope 会用已有的 Conda 在缓存目录单独安装。没有 Conda 时请先安装 ImageMagick，或选其他题目。
 
 ## 先跑一道题
 
@@ -67,4 +41,6 @@ run_task(TaskConfig(
 
 ## 扩展范围
 
-`subset_list` 可单选 `['offline']`（82 题）或 `['all']`（108 题），再用 `task_ids` 筛选。请先准备所需软件、磁盘空间、网站、代理或额外模型服务。离线清单也可能有这些依赖。可通过 `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` 指定兼容的 1920 × 1080 桌面。公共模板只验证了默认 5 题，不可将该子集均分当作官方全量成绩。
+`subset_list` 可单选 `['offline']`（82 题）或 `['all']`（108 题），再用 `task_ids` 筛选。请先准备所需软件、磁盘空间、网站、代理或额外模型服务。离线清单也可能有这些依赖。扩展任务用到的 FFmpeg 会按需安装。可通过 `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` 指定兼容的 1920 × 1080 桌面。公共模板只验证了默认 5 题，不可将该子集均分当作官方全量成绩。
+
+可用 `OSWORLD_V2_ROOT` 指定运行目录，`OSWORLD_V2_PYTHON` 指定已装好依赖的解释器。已有对应版本的任务和素材时，可将 `OSWORLD_V2_TASKS` 和 `OSWORLD_FILE_BASE_URL` 分别指向包含 `task_012.py` 和 `task_012/` 的本地目录。

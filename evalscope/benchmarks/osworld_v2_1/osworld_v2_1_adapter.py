@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from evalscope.api.benchmark import BenchmarkMeta
-from evalscope.api.dataset import Sample, build_dataset_from_records
+from evalscope.api.dataset import Sample
 from evalscope.api.dataset.dataset import Dataset
 from evalscope.api.dataset.hub import download_dataset_snapshot
 from evalscope.api.dataset.loader import DataLoader
@@ -23,7 +23,16 @@ from evalscope.constants import Tags
 from evalscope.report import Report
 from evalscope.utils.download_utils import file_sha256
 
-from .prepare import ASSET_DIGEST, ASSET_REPO, ASSET_REVISION, OSWORLD_COMMIT, PROVIDER_COMMIT, TASK_REPO, TASK_REVISION
+from .prepare import (
+    ASSET_DIGEST,
+    ASSET_REPO,
+    ASSET_REVISION,
+    OSWORLD_COMMIT,
+    TASK_REPO,
+    TASK_REVISION,
+    checkout,
+    worker_path,
+)
 
 _MANIFEST = 'c54d428329be5ca72742a6becd49ee83cf739df5dea429bba182e1f3f21badfb'
 _DESKTOP = ('012', '040', '051', '054', '099')
@@ -54,15 +63,6 @@ OSWorld 2.1 tests whether a vision model can complete multi-step tasks on an Ubu
 """
 
 
-def checkout() -> Path:
-    """Find the independently prepared V2 runner."""
-    root = Path(os.getenv('OSWORLD_V2_ROOT', '~/.cache/osworld-v2-1')).expanduser().resolve()
-    version = root / '.evalscope/version'
-    if not version.is_file() or version.read_text() != f'{OSWORLD_COMMIT} {PROVIDER_COMMIT}':
-        raise ValueError('Prepare OSWorld 2.1 and set OSWORLD_V2_ROOT. See docs/en/third_party/osworld_v2_1.md.')
-    return root
-
-
 def task_record(tasks: Path, task_id: str, digest: str) -> dict[str, str]:
     """Verify the gated file before reading its instruction without importing task code."""
     path = tasks / f'task_{task_id}.py'
@@ -86,7 +86,7 @@ def verify_assets(root: Path, assets: Path, task_id: str) -> None:
     """Verify task assets against the pinned ModelScope index before opening a sandbox."""
     index = root / '.evalscope/assets.json'
     if file_sha256(index) != ASSET_DIGEST:
-        raise ValueError('Unexpected OSWorld asset index. Run prepare again.')
+        raise ValueError('Unexpected OSWorld asset index. Check OSWORLD_V2_ROOT.')
     for name, expected in json.loads(index.read_bytes()).items():
         if not name.startswith((f'task_{task_id}/', f'task_{task_id}_')):
             continue
@@ -168,17 +168,7 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
         )
         task_dir = Path(tasks).expanduser().resolve()
         records = [task_record(task_dir, i, hashes[f'task_{i}.py']['sha256']) for i in selected]
-        return build_dataset_from_records(
-            records=records,
-            sample_fields=self.record_to_sample,
-            name=self.eval_split,
-            location=str(path),
-            limit=self.limit,
-            repeats=self.repeats,
-            shuffle=self.shuffle,
-            seed=self.seed,
-            filter_func=self.sample_filter,
-        )
+        return self._build_dataset(records, path)
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         """Expose only the user instruction and the standard desktop tool."""
@@ -199,7 +189,9 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
     ) -> tuple[AbstractContextManager[Desktop], dict[str, Any]]:
         root = checkout()
         task_id = metadata['id']
-        record = task_record(Path(metadata['task_path']).parent, task_id, metadata['task_sha256'])
+        record = {name: metadata[name] for name in ('id', 'task_path', 'task_sha256')}
+        if file_sha256(Path(record['task_path'])) != record['task_sha256']:
+            raise ValueError('OSWorld task changed after loading')
         source = os.getenv('OSWORLD_FILE_BASE_URL') or download_dataset_snapshot(
             ASSET_REPO,
             revision=ASSET_REVISION,
@@ -207,7 +199,7 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             allow_file_pattern=[f'task_{task_id}/*', f'task_{task_id}_*/*'],
         )
         assets = Path(source).expanduser().resolve()
-        verify_assets(root, assets, record['id'])
+        verify_assets(root, assets, task_id)
         metadata.update(
             template=template,
             osworld_commit=OSWORLD_COMMIT,
@@ -224,6 +216,7 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             'OSWORLD_CAMPAIGN_ID': f'evalscope-{uuid.uuid4().hex}',
             'OSWORLD_FILE_BASE_URL': str(assets),
             'TMPDIR': str(directory),
+            'PATH': worker_path(root, task_id),
             'OSWORLD_STRICT_SETUP_TRANSPORT': '1',
         }
         for name in (

@@ -157,11 +157,14 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
             if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i in available for i in ids):
                 raise ValueError(f'task_ids must be a non-empty list of task IDs in {subset}.')
             records = [r for r in records if r['id'] in ids]
+        return self._build_dataset(records, root / 'evaluation_examples')
+
+    def _build_dataset(self, records: list[dict[str, Any]], location: Path) -> Dataset:
         return build_dataset_from_records(
             records=records,
             sample_fields=self.record_to_sample,
             name=self.eval_split,
-            location=str(root / 'evaluation_examples'),
+            location=str(location),
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
@@ -229,7 +232,7 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
                         sample,
                         session,
                         initial,
-                        initial.get('instruction') or task['instruction'],
+                        initial.get('instruction') or task.get('instruction'),
                         self._resolve_max_steps(agent),
                     )
                     if result is None:

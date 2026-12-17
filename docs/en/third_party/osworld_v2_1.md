@@ -2,39 +2,13 @@
 
 Use a vision model with native function calling to control a remote Ubuntu desktop. EvalScope's default `desktop` selection covers five tasks in file management, spreadsheets, GIMP and image localization. Each task gets a fresh sandbox from the shared [OSWorld-Verified](osworld_verified.md) template. No local Docker, Node.js or image build is needed.
 
-## One-time setup
+## First run
 
-Request access to the [task code](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks) and [assets](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated) on ModelScope. Install EvalScope, Git and uv on macOS or Linux. Task051 also needs the ImageMagick commands `identify` and `convert` on the host.
+On macOS or Linux, install EvalScope and Git. Request access to the [task code](https://modelscope.cn/datasets/evalscope/osworld_v2_tasks) and [assets](https://modelscope.cn/datasets/evalscope/osworld_v2_assets_gated) on ModelScope. Set `MODELSCOPE_API_TOKEN` for the approved account or use an existing ModelScope login.
 
-The [2.1 release](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1) uses Python tasks. Set `MODELSCOPE_API_TOKEN` to the token for the approved account. The commands below register E2B in a separate runtime and cache the asset index. EvalScope downloads the selected scripts and assets at run time and verifies cached files before use. The initial dependency download can take a while. Use trusted code and environments because the worker runs evaluator code locally with your E2B key.
+The first run downloads pinned versions of [OSWorld 2.1](https://github.com/xlang-ai/OSWorld-V2/tree/osworld-v2.1) and the E2B provider. EvalScope sets up Python 3.12 in `~/.cache/osworld-v2-1` and installs uv there via pip if needed. Allow time and disk space for a large initial download. Later runs reuse the environment and download and verify selected tasks and assets on demand. Use a trusted host. The desktop runs on E2B, while the official evaluator runs locally with access to the E2B key.
 
-```bash
-modelscope login --token "$MODELSCOPE_API_TOKEN"
-
-export OSWORLD_V2_ROOT="$HOME/.cache/osworld-v2-1"
-provider="$HOME/.cache/osworld-v2-e2b"
-git clone --branch osworld-v2.1 --depth 1 https://github.com/xlang-ai/OSWorld-V2.git "$OSWORLD_V2_ROOT"
-git clone https://github.com/mattteufel-e2b/osworld-v2-e2b.git "$provider"
-git -C "$provider" checkout --detach d86f8fee669efab362554e6e1bd0e1262e76baaf
-python -m evalscope.benchmarks.osworld_v2_1.prepare "$OSWORLD_V2_ROOT" "$provider"
-
-(
-  cd "$OSWORLD_V2_ROOT" || exit 1
-  uv sync --python 3.12 --frozen --no-install-project
-  uv pip install --python .venv/bin/python -r "$provider/runner/requirements-e2b.txt"
-)
-```
-
-If the default Verified Python 3.12 environment already exists, use the following commands in the 2.1 checkout instead of the two `uv` installation commands above. This reuses the Verified packages without modifying them. Keep both environments in place.
-
-```bash
-verified="$HOME/.cache/osworld-e2b/runner/OSWorld/.venv/lib/python3.12/site-packages"
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python websockets==17.4 openai==3.72.0
-echo "$verified" > .venv/lib/python3.12/site-packages/verified.pth
-```
-
-If you already have the pinned downloads, set `OSWORLD_V2_TASKS` to the folder containing `task_012.py` and `OSWORLD_FILE_BASE_URL` to the folder containing `task_012/`. For an existing installation, rerun `prepare` to update the index. Set `OSWORLD_V2_PYTHON` to override the worker interpreter.
+Of the five default tasks, only task 051 needs ImageMagick on the host. If `identify` or `convert` is missing, EvalScope uses an existing Conda installation to install ImageMagick in the cache. Without Conda, install ImageMagick first or choose another task.
 
 ## Run one task
 
@@ -67,4 +41,6 @@ To resume, point `use_cache` at the previous output directory and keep the selec
 
 ## Other subsets
 
-Select one official list with `subset_list` set to `['offline']` (82 tasks) or `['all']` (108 tasks), then filter with `task_ids`. Provision any required apps, disk space, sites, proxies or additional model services first. Even the offline list can require extra setup. Use `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` for a compatible 1920 × 1080 desktop. Only the five default tasks have been tested on the public template. Report their scores separately from full benchmark results.
+Select one official list with `subset_list` set to `['offline']` (82 tasks) or `['all']` (108 tasks), then filter with `task_ids`. Provision any required apps, disk space, sites, proxies or additional model services first. Even the offline list can require extra setup. EvalScope installs FFmpeg on demand for media tasks. Use `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` for a compatible 1920 × 1080 desktop. Only the five default tasks have been tested on the public template. Report their scores separately from full benchmark results.
+
+Set `OSWORLD_V2_ROOT` to change the runtime directory or `OSWORLD_V2_PYTHON` to use an interpreter with dependencies already installed. If you have the pinned files, set `OSWORLD_V2_TASKS` and `OSWORLD_FILE_BASE_URL` to the local folders containing `task_012.py` and `task_012/`, respectively.
