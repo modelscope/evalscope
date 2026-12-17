@@ -2,6 +2,7 @@
 """Opt-in loading of plugins declared in the ``evalscope.plugins`` entry point group."""
 
 import argparse
+import importlib
 import os
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from evalscope.plugins import (
     add_plugin_argument,
     available_plugins,
     load_plugins,
+    plugin_identities_used_by,
 )
 
 from .conftest import full_plugin_source
@@ -297,3 +299,127 @@ def test_eval_type_accepts_model_api_registered_by_enabled_plugin(fake_plugins) 
 def test_invalid_plugin_names_are_rejected(names, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         load_plugins(names)
+
+
+# --- Names registered before ``load_plugins`` ran
+
+MODEL_API_MODULE = """
+from evalscope.api.registry import register_model_api
+
+
+@register_model_api('{name}')
+class FakeModelAPI:
+    pass
+"""
+
+
+def _model_api_source(name: str) -> str:
+    return MODEL_API_MODULE.replace('{name}', name)
+
+
+def _write_package(root: Path, package: str, modules: dict, *, namespace: bool = False) -> None:
+    """Write a package with the given submodules; a namespace package has no ``__init__``."""
+    (root / package).mkdir()
+    if not namespace:
+        (root / package / '__init__.py').write_text('', encoding='utf-8')
+    for name, source in modules.items():
+        (root / package / f'{name}.py').write_text(source, encoding='utf-8')
+    importlib.invalidate_caches()
+
+
+def test_module_imported_before_loading_keeps_its_registrations(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    module = fake_plugins.install('company-audit', full_plugin_source(prefix))
+    # Python runs the module only once, so ``load_plugins`` sees no new registration.
+    importlib.import_module(module)
+
+    [info] = load_plugins(['company-audit'])
+
+    assert info.registrations == {
+        'benchmark': [f'{prefix}_benchmark'],
+        'model_api': [f'{prefix}_model_api'],
+        'metric': [f'{prefix}_metric'],
+    }
+
+
+def test_submodule_imported_before_loading_keeps_its_registrations(fake_plugins) -> None:
+    package = fake_plugins.module_name('package')
+    early, late = f'{package}_early', f'{package}_late'
+    _write_package(
+        fake_plugins.root,
+        package,
+        {'early': _model_api_source(early), 'late': _model_api_source(late), 'plugin': 'from . import early, late\n'},
+    )
+    fake_plugins.declare('packaged', f'{package}.plugin', distribution='packaged-plugin', version='1.0.0')
+    importlib.import_module(f'{package}.early')
+
+    [info] = load_plugins(['packaged'])
+
+    assert info.registrations == {'model_api': [early, late]}
+
+
+def test_plugin_imported_by_another_plugin_keeps_its_registrations(fake_plugins) -> None:
+    inner_api, outer_api = fake_plugins.module_name('inner_api'), fake_plugins.module_name('outer_api')
+    inner_module = fake_plugins.install('inner', _model_api_source(inner_api), distribution='inner-plugin')
+    fake_plugins.install('outer', f'import {inner_module}\n' + _model_api_source(outer_api), distribution='outer-plugin')
+
+    outer, inner = load_plugins(['outer', 'inner'])
+
+    # The outer import registered both names, and the inner plugin still owns its own: a run that
+    # selects it is keyed on the versions of both plugins.
+    assert outer.registrations == {'model_api': sorted([inner_api, outer_api])}
+    assert inner.registrations == {'model_api': [inner_api]}
+    assert [plugin['name'] for plugin in plugin_identities_used_by({'model_api': {inner_api}})] == ['inner', 'outer']
+    assert [plugin['name'] for plugin in plugin_identities_used_by({'model_api': {outer_api}})] == ['outer']
+
+
+def test_names_registered_outside_the_plugin_package_are_not_claimed(fake_plugins) -> None:
+    prefix = fake_plugins.prefix
+    # A registration made by the caller's own module, which is not a plugin.
+    script = fake_plugins.module_name('script')
+    (fake_plugins.root / f'{script}.py').write_text(_model_api_source(f'{script}_api'), encoding='utf-8')
+    # Two plugins that share a namespace package and nothing else.
+    namespace = fake_plugins.module_name('namespace')
+    one, two = f'{namespace}_one', f'{namespace}_two'
+    _write_package(
+        fake_plugins.root, namespace, {'one': _model_api_source(one), 'two': _model_api_source(two)}, namespace=True
+    )
+    fake_plugins.declare('one', f'{namespace}.one', distribution='one-plugin', version='1.0.0')
+    fake_plugins.declare('two', f'{namespace}.two', distribution='two-plugin', version='1.0.0')
+    fake_plugins.install('company-audit', full_plugin_source(prefix))
+    importlib.import_module(script)
+    importlib.import_module(f'{namespace}.two')
+
+    audit, first = load_plugins(['company-audit', 'one'])
+
+    assert audit.registrations == {
+        'benchmark': [f'{prefix}_benchmark'],
+        'model_api': [f'{prefix}_model_api'],
+        'metric': [f'{prefix}_metric'],
+    }
+    assert first.registrations == {'model_api': [one]}
+    [second] = load_plugins(['two'])
+    assert second.registrations == {'model_api': [two]}
+    assert plugin_identities_used_by({'model_api': {f'{script}_api'}}) == []
+
+
+def test_failed_load_keeps_names_registered_before_it(fake_plugins) -> None:
+    package = fake_plugins.module_name('package')
+    early, partial = f'{package}_early', f'{package}_partial'
+    _write_package(
+        fake_plugins.root,
+        package,
+        {
+            'early': _model_api_source(early),
+            'plugin': 'from . import early\n' + _model_api_source(partial) + "raise RuntimeError('boom')\n",
+        },
+    )
+    fake_plugins.declare('packaged', f'{package}.plugin', distribution='packaged-plugin', version='1.0.0')
+    importlib.import_module(f'{package}.early')
+
+    with pytest.raises(PluginLoadError, match='boom'):
+        load_plugins(['packaged'])
+
+    # Only what the failed import registered is undone: the caller's earlier import stays usable.
+    assert early in MODEL_APIS
+    assert partial not in MODEL_APIS

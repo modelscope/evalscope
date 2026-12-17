@@ -256,6 +256,7 @@ from evalscope import TaskConfig, run_task
 from evalscope.plugins import load_plugins
 
 work_dir, use_cache = sys.argv[1], sys.argv[2] or None
+BEFORE_LOADING
 load_plugins(['versioned'])
 try:
     result = run_task(TaskConfig(
@@ -284,11 +285,15 @@ def _install_versioned(root: Path, version: str, answer: str) -> None:
     )
 
 
-def _run_versioned(root: Path, work_dir: Path, use_cache: bool = False) -> dict:
-    """Run one evaluation in a fresh interpreter, as a teammate would after upgrading."""
+def _run_versioned(root: Path, work_dir: Path, before_loading: str, use_cache: bool = False) -> dict:
+    """Run one evaluation in a fresh interpreter, as a teammate would after upgrading.
+
+    ``before_loading`` is a statement the script runs right before ``load_plugins``.
+    """
     env = {**os.environ, 'PYTHONPATH': os.pathsep.join([str(root), os.environ.get('PYTHONPATH', '')])}
+    script = textwrap.dedent(RUN_SCRIPT).replace('BEFORE_LOADING', before_loading)
     result = subprocess.run(
-        [sys.executable, '-c', textwrap.dedent(RUN_SCRIPT), str(work_dir), str(work_dir) if use_cache else ''],
+        [sys.executable, '-c', script, str(work_dir), str(work_dir) if use_cache else ''],
         cwd=root,
         env=env,
         capture_output=True,
@@ -298,13 +303,24 @@ def _run_versioned(root: Path, work_dir: Path, use_cache: bool = False) -> dict:
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def _recorded_plugin_version(work_dir: Path) -> str:
+def _recorded_plugin(work_dir: Path) -> dict:
     snapshot = yaml_to_dict(str(work_dir / 'configs' / 'task_config.yaml'))
     [record] = snapshot['plugin_packages']
-    return record['version']
+    return record
 
 
-def test_plugin_upgrade_requires_fresh_predictions(tmp_path: Path) -> None:
+def _recorded_plugin_version(work_dir: Path) -> str:
+    return _recorded_plugin(work_dir)['version']
+
+
+# A script may import the plugin's module itself before enabling the plugin. Python then does not
+# run the module again, and the plugin must still own what it registered.
+@pytest.mark.parametrize(
+    'before_loading',
+    ['', 'import versioned_plugin_module'],
+    ids=['plugin_loaded_first', 'module_imported_first'],
+)
+def test_plugin_upgrade_requires_fresh_predictions(tmp_path: Path, before_loading: str) -> None:
     root = tmp_path / 'site'
     (root / 'versioned_data').mkdir(parents=True)
     (root / 'versioned_data' / 'test.jsonl').write_text(
@@ -313,18 +329,22 @@ def test_plugin_upgrade_requires_fresh_predictions(tmp_path: Path) -> None:
     cached_run, fresh_run = tmp_path / 'v1-run', tmp_path / 'v2-run'
 
     _install_versioned(root, '1.0.0', answer='4')
-    assert _run_versioned(root, cached_run) == {'score': 1.0}
+    assert _run_versioned(root, cached_run, before_loading) == {'score': 1.0}
     assert _recorded_plugin_version(cached_run) == '1.0.0'
+    assert _recorded_plugin(cached_run)['registrations'] == {
+        'benchmark': ['versioned_bench'],
+        'model_api': ['versioned_api'],
+    }
 
     _install_versioned(root, '2.0.0', answer='5')
-    resumed = _run_versioned(root, cached_run, use_cache=True)
+    resumed = _run_versioned(root, cached_run, before_loading, use_cache=True)
 
     # Resuming 1.0 predictions under 2.0 is refused, and the run keeps recording 1.0.
     assert 'error' in resumed, f'1.0.0 predictions were reused under 2.0.0: {resumed}'
     assert 'Cannot reuse cache for versioned_bench' in resumed['error']
     assert _recorded_plugin_version(cached_run) == '1.0.0'
 
-    assert _run_versioned(root, fresh_run) == {'score': 0.0}
+    assert _run_versioned(root, fresh_run, before_loading) == {'score': 0.0}
     assert _recorded_plugin_version(fresh_run) == '2.0.0'
 
 
@@ -346,16 +366,13 @@ def example_plugin(fake_plugins, monkeypatch: pytest.MonkeyPatch) -> str:
 
 @pytest.fixture
 def arith_endpoint(example_plugin: str) -> Iterator[str]:
-    import importlib.util
     from http.server import ThreadingHTTPServer
 
-    # Load the server file on its own: importing it through the package would run the plugin's
-    # registrations before ``load_plugins`` does, hiding them from the run record.
-    spec = importlib.util.spec_from_file_location('_example_arith_server', EXAMPLE_ROOT / 'evalscope_example_plugin' / 'server.py')
-    server_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(server_module)
+    # Starting the toy endpoint in-process imports the plugin's package, which registers its
+    # components before ``load_plugins`` runs. The run record and cache identity still name them.
+    from evalscope_example_plugin.server import ArithHandler
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), server_module.ArithHandler)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), ArithHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -390,6 +407,11 @@ def test_example_plugin_runs_an_evaluation(example_plugin: str, arith_endpoint: 
     snapshot = yaml_to_dict(str(tmp_path / 'configs' / 'task_config.yaml'))
     assert snapshot['plugin_packages'][0]['distribution'] == 'evalscope-example-plugin'
     assert snapshot['plugin_packages'][0]['version'] == '0.1.0'
+    assert snapshot['plugin_packages'][0]['registrations'] == {
+        'benchmark': ['example_arith'],
+        'metric': ['example_numeric_match'],
+        'model_api': ['example_arith_api'],
+    }
 
 
 def test_later_runs_in_the_process_record_the_loaded_plugin(

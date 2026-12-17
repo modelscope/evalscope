@@ -13,6 +13,8 @@ by name when the process starts: ``evalscope eval --plugin company-audit``, or
 ``load_plugins(['company-audit'])`` before ``run_task`` in Python.
 
 Registrations cannot be undone, so every run in the process can use the loaded plugins.
+A plugin owns the names its import registers and the names registered from its own package,
+whenever that happened: code that was imported before ``load_plugins`` is still attributed.
 Run records list every plugin loaded in the process (see :func:`loaded_plugin_records`).
 A run's cache identity includes only the plugins that provide a component the run selects
 (see :func:`plugin_identities_used_by`), so runs that do not use a plugin keep their cache.
@@ -55,7 +57,10 @@ class PluginInfo(BaseModel):
     """Version of that distribution."""
 
     registrations: Dict[str, List[str]] = Field(default_factory=dict)
-    """Names registered by the plugin, keyed by registry kind (e.g. ``model_api``, ``benchmark``)."""
+    """Names registered by the plugin, keyed by registry kind (e.g. ``model_api``, ``benchmark``).
+
+    A name can be listed by two plugins when one of them imports the other's module.
+    """
 
     def describe(self) -> str:
         """Return a one-line identity for logs and error messages."""
@@ -292,6 +297,37 @@ def _registered_names(
     return registrations
 
 
+def _plugin_package(module_name: str) -> str:
+    """Return the package whose modules belong to the plugin whose entry point is ``module_name``.
+
+    That is the entry point module when it is a package, and otherwise the regular package that
+    contains it. A namespace package can be shared by unrelated distributions, so it is never
+    taken as the plugin's own.
+    """
+    if hasattr(sys.modules.get(module_name), '__path__'):
+        return module_name
+    parent = module_name.rpartition('.')[0]
+    if parent and getattr(sys.modules.get(parent), '__file__', None):
+        return parent
+    return module_name
+
+
+def _names_defined_in(tracked: List[Tuple[str, MutableMapping[str, Any]]], package: str) -> Dict[str, List[str]]:
+    """Return the registered names whose owner module is ``package`` or one of its submodules.
+
+    Unlike the registry diff taken around the import, this also finds what was registered before
+    ``load_plugins`` ran: the plugin's module was imported by the caller or by another plugin, so
+    Python did not run it again and the diff is empty.
+    """
+    names: Dict[str, List[str]] = {}
+    for kind, mapping in tracked:
+        for key in dict.keys(mapping):
+            module = _owner_module(tracked, kind, key, dict.get(mapping, key))
+            if module == package or module.startswith(f'{package}.'):
+                names.setdefault(kind, []).append(key)
+    return names
+
+
 def _discard_modules(root: str, before: set) -> None:
     """Drop modules of a failed plugin so that a later attempt re-runs its registrations."""
     for module_name in [m for m in sys.modules if m not in before]:
@@ -332,7 +368,15 @@ def _load_one(name: str, entry_points: Dict[str, List[importlib.metadata.EntryPo
                 f'Failed to load {info.describe()}: it registers names that are already registered: '
                 f'{", ".join(overridden)}. Rename them in the plugin.'
             )
-        info.registrations = _registered_names(tracked, before, set(sys.modules) - modules_before)
+        # A missed name lets cached predictions outlive a plugin upgrade, while an extra one only
+        # costs a cache rejection: take both sources, and let two plugins list the same name.
+        registered = _registered_names(tracked, before, set(sys.modules) - modules_before)
+        defined = _names_defined_in(tracked, _plugin_package(entry_point.module))
+        info.registrations = {
+            kind: sorted({*registered.get(kind, ()), *defined.get(kind, ())})
+            for kind, _ in tracked
+            if kind in registered or kind in defined
+        }
 
     summary = '; '.join(f'{kind}: {", ".join(keys)}' for kind, keys in info.registrations.items()) or 'nothing'
     logger.info(f'Loaded {info.describe()}, registered {summary}')

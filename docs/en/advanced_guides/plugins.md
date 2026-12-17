@@ -68,6 +68,16 @@ Each run records the plugins loaded in the process, with their package name, ver
 registered names, under `plugin_packages` in `configs/task_config.yaml`. The log also contains a
 `Using plugin ...` line.
 
+A plugin owns the names registered while it loads, and the names registered from the package of its
+entry point module whenever that happened. A script that imports the plugin's modules before
+`load_plugins`, or a plugin whose module another plugin imports, is therefore still recorded and
+keyed. Two limits remain:
+
+- The plugin has to be enabled. A module that is only imported, without `--plugin` or
+  `load_plugins`, is not recorded and does not affect the cache.
+- A name registered from outside that package, such as another top-level package of the same
+  distribution, is attributed only if it is registered while the plugin loads.
+
 The cache identity of each benchmark includes the versions of the plugins that provide a component
 it selects:
 
