@@ -79,6 +79,11 @@ class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'Drivelology shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
+
         self.categories = ['inversion', 'wordplay', 'switchbait', 'paradox', 'misdirection']
         self.choices = {'A': 'inversion', 'B': 'wordplay', 'C': 'switchbait', 'D': 'paradox', 'E': 'misdirection'}
         self.categories_to_letters = {v: k for k, v in self.choices.items()}
@@ -91,13 +96,13 @@ class DrivelologyMultilabelClassificationAdapter(DefaultDataAdapter):
         sample = Sample(
             input=question, choices=self.categories, target=letters, metadata={'text': text, 'label': label}
         )
-        if self.shuffle_choices is False or self.shuffle_choices is None:
+        if not self.shuffle_choices:
             self._render_sample(sample)
         return sample
 
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
         dataset = super().load_subset(subset, data_loader)
-        if self.shuffle_choices is not False and self.shuffle_choices is not None:
+        if self.shuffle_choices:
             # The loader remaps individual letters. Join them only after the permutation.
             for sample in dataset:
                 self._render_sample(sample)

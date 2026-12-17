@@ -40,21 +40,30 @@ def test_unanswered_reply_scores_zero() -> None:
     assert score.value['f1'] == 0.0
 
 
+@pytest.mark.parametrize('value', [0, 1, 7, 'true', None, 1.0])
+def test_shuffle_choices_requires_a_boolean(value: object) -> None:
+    config = TaskConfig(datasets=['drivel_multilabel'], dataset_args={'drivel_multilabel': {'shuffle_choices': value}})
+    with pytest.raises(ValueError, match='shuffle_choices.*boolean.*top-level seed'):
+        get_benchmark('drivel_multilabel', config)
+
+
 @pytest.mark.parametrize('labels', [['inversion'], ['inversion', 'paradox']])
-@pytest.mark.parametrize('shuffle', [False, True, 0])
-def test_shuffle_keeps_visible_answers_and_category_scores_aligned(tmp_path: Path, labels: list[str], shuffle: bool | int) -> None:
+@pytest.mark.parametrize(('shuffle', 'seed'), [(False, 42), (True, 42), (True, 0)])
+def test_shuffle_keeps_visible_answers_and_category_scores_aligned(
+    tmp_path: Path, labels: list[str], shuffle: bool, seed: int
+) -> None:
     path = tmp_path / 'test.jsonl'
     path.write_text(json.dumps({'text': 'Example', 'label': labels}))
     config = TaskConfig(
         datasets=['drivel_multilabel'],
         dataset_args={'drivel_multilabel': {'local_path': str(path), 'shuffle_choices': shuffle}},
-        seed=42,
+        seed=seed,
     )
     adapter = get_benchmark('drivel_multilabel', config)
     sample = adapter.load_subset('multi-label-classification', LocalDataLoader)[0]
     lines = sample.input[-1].text.splitlines()[-5:]
     assert lines == [f'{letter}) {choice}' for letter, choice in zip('ABCDE', sample.choices)]
-    if shuffle is False:
+    if not shuffle:
         assert sample.target == ('A' if len(labels) == 1 else 'AD')
         assert lines[0] == 'A) A. inversion'
     else:
