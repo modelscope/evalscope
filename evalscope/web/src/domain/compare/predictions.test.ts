@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import type { PredictionRow } from '@/api/types'
+import { alignPredictions } from './predictions'
+
+function row(Index: string, Input: string, overrides: Partial<PredictionRow> = {}): PredictionRow {
+  return { Index, Input, Gold: 'A', Generated: 'A', Pred: 'A', NScore: 1, Score: {}, Metadata: {}, ...overrides }
+}
+
+function align(...reports: PredictionRow[][]) {
+  return alignPredictions(reports.map((_, i) => String(i)), reports.map(predictions => ({ predictions })))
+}
+
+describe('alignPredictions', () => {
+  it('keeps the first report order for samples shared by three differently ordered runs', () => {
+    const a = row('0', 'A')
+    const b = row('1', 'B')
+    const c = row('2', 'C')
+    const reports = align(
+      [b, a, c],
+      [{ ...c, Index: '0' }, { ...a, Index: '1' }, { ...b, Index: '2' }],
+      [{ ...a, Index: '1' }, { ...b, Index: '0' }],
+    )
+    expect(reports.map(r => Object.values(r.models).map(p => p.Input))).toEqual([['B', 'B', 'B'], ['A', 'A', 'A']])
+  })
+
+  it('matches the original prompt across generated answers and subsequent agent turns', () => {
+    const left = row('0', 'Question\nA', {
+      Messages: [
+        { role: 'user', id: 'left', content: 'Question' },
+        { role: 'assistant', source: 'generate', content: 'A' },
+      ],
+    })
+    const right = row('2', 'Question\nB\nFeedback', {
+      Messages: [
+        { role: 'user', id: 'right', content: 'Question' },
+        { role: 'assistant', source: 'generate', content: 'B' },
+        { role: 'user', content: 'Feedback' },
+      ],
+      Generated: 'B', Pred: 'B', NScore: 0,
+    })
+    expect(align([left], [right])).toEqual([{ models: { 0: left, 1: right } }])
+  })
+
+  it('compares legacy input with the user turn before an unmarked synthetic answer', () => {
+    const older = row('4', 'Question')
+    const newer = row('3', 'Question\nB', {
+      Messages: [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'B' }],
+      Generated: 'B', Pred: 'B', NScore: null,
+    })
+    expect(align([older], [newer])).toEqual([{ models: { 0: older, 1: newer } }])
+  })
+
+  it('requires the same prompt and reference in every report, including image content', () => {
+    const image = (path: string) => row('0', 'Describe', {
+      Messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe' }, { type: 'image', image: path }] }],
+    })
+    expect(align([image('a.png')], [image('a.png')], [image('b.png')])).toEqual([])
+    expect(align([row('0', 'Q')], [row('0', 'Q', { Gold: 'B' })])).toEqual([])
+    expect(align([row('0', '')], [row('0', '')])).toEqual([])
+  })
+
+  it('keeps assistant demonstrations in the prompt and rejects blank inputs', () => {
+    const prompt = (answer: string) => row('0', 'Example', {
+      Messages: [{ role: 'user', content: 'Example' }, { role: 'assistant', content: answer }],
+      Generated: '',
+    })
+    expect(align([prompt('Yes')], [prompt('No')])).toEqual([])
+    expect(align([row('0', '  ')], [row('0', '  ')])).toEqual([])
+  })
+
+  it('preserves repeated trials with matching indices without guessing across different indices', () => {
+    const a = row('1', 'Repeat')
+    const b = row('2', 'Repeat')
+    const other = row('0', 'Other')
+    expect(align([b, other, a], [a, b, other])).toEqual([
+      { models: { 0: b, 1: b } },
+      { models: { 0: other, 1: other } },
+      { models: { 0: a, 1: a } },
+    ])
+    expect(align([a, b], [row('3', 'Repeat'), row('4', 'Repeat')])).toEqual([])
+    expect(align([a, b], [b, row('3', 'Repeat')])).toEqual([])
+    expect(align([a, b], [a])).toEqual([])
+    expect(align([a, a], [a, a])).toEqual([])
+  })
+})

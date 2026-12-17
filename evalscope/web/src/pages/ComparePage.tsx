@@ -15,6 +15,7 @@ import {
   togglePredictionSelection,
 } from '@/domain/compare/selection'
 import { metricComparisonKey } from '@/domain/compare/scoreMatrix'
+import { alignPredictions, type MergedPrediction } from '@/domain/compare/predictions'
 import { datasetLabel, primaryMetricOf } from '@/domain/report/primaryMetrics'
 import { formatMetricIdentityLabel } from '@/domain/metric'
 import type { MetricSemantics } from '@/domain/metric'
@@ -29,7 +30,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
-import type { MergedPrediction, PerModelFilter } from '@/components/compare/compareSlots'
+import type { PerModelFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
 // Types                                                               //
@@ -251,21 +252,8 @@ export default function ComparePage() {
           (name) => getPredictions(rootPath, name, selectedDs, selectedSubset, signal),
         ),
       )
-      // Align the reports sample by sample; only samples every report answered
-      // can be shown side by side.
-      const indexMap = new Map<string, MergedPrediction>()
-      results.forEach((res, i) => {
-        const modelName = predictionReportNames[i]
-        for (const p of res.predictions) {
-          if (!indexMap.has(p.Index)) {
-            indexMap.set(p.Index, { Index: p.Index, Input: p.Input, Gold: p.Gold, models: {} })
-          }
-          indexMap.get(p.Index)!.models[modelName] = p
-        }
-      })
-      return [...indexMap.values()].filter((row) =>
-        predictionReportNames.every((m) => row.models[m]),
-      )
+      const rows = alignPredictions(predictionReportNames, results)
+      return { rows, hasUnmatched: results.some(result => result.predictions.length > rows.length) }
     },
     [rootPath, predictionReportNames, selectedDs, selectedSubset],
     {
@@ -273,7 +261,7 @@ export default function ComparePage() {
       fallbackMessage: t('common.loadError'),
     },
   )
-  const mergedPredictions = predictionsResource.data ?? EMPTY_MERGED
+  const mergedPredictions = predictionsResource.data?.rows ?? EMPTY_MERGED
   const predictionsLoading = predictionsResource.loading
   const predictionsError = predictionsResource.error
 
@@ -495,6 +483,7 @@ export default function ComparePage() {
                   setThreshold={setThreshold}
                   aboveRates={aboveRates}
                   mergedPredictions={mergedPredictions}
+                  hasUnmatched={predictionsResource.data?.hasUnmatched ?? false}
                   filtered={filtered}
                   currentRow={currentRow}
                   page={page}

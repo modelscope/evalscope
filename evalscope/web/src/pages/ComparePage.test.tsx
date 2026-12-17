@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import type { LoadReportResponse, ReportData } from '@/api/types'
+import * as reportsApi from '@/api/reports'
+import type { LoadReportResponse, PredictionRow, ReportData } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 
 const useScanMock = vi.hoisted(() => vi.fn())
@@ -79,9 +80,9 @@ const reportCache = Object.fromEntries(
   } satisfies LoadReportResponse]),
 )
 
-async function renderPage() {
+async function renderPage(refs = runNames) {
   const params = new URLSearchParams()
-  for (const ref of runNames) params.append('report', ref)
+  for (const ref of refs) params.append('report', ref)
   params.set('root_path', 'outputs')
   const view = render(
     <MemoryRouter initialEntries={[`/compare?${params.toString()}`]}>
@@ -108,8 +109,67 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   localStorage.clear()
+})
+
+describe('Prediction Comparison', () => {
+  const first: PredictionRow = {
+    Index: '0', Input: '2 + 2?', Gold: '4', Generated: '4', Pred: '4', NScore: 1, Score: {}, Metadata: {},
+  }
+  const second = { ...first, Index: '1', Input: '3 + 3?', Gold: '6', NScore: 0 }
+
+  async function compareWith(predictions: PredictionRow[]) {
+    const subset = { name: 'main', num: 2, score: 0.5 }
+    const selected = reports.slice(0, 2).map(report => ({
+      ...report,
+      metrics: [{ ...report.metrics[0], categories: [{ ...subset, name: [], subsets: [subset] }] }],
+    }))
+    useReportCacheMock.mockReturnValue({
+      loadMultiReports: async () => selected,
+      loading: false,
+      reportCache: Object.fromEntries(selected.map(r => [r._reportRef, {
+        report_list: [r], datasets: ['gsm8k'], task_config: {},
+      }])),
+    })
+    vi.spyOn(reportsApi, 'getPredictions').mockImplementation(async (_, name) => ({
+      predictions: name === runNames[0] ? [first, second] : predictions,
+    }))
+    await renderPage(runNames.slice(0, 2))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ }))
+    })
+  }
+
+  it('compares the same questions after shuffling before applying the per-report filters', async () => {
+    await compareWith([{ ...second, Index: '0' }, { ...first, Index: '1' }])
+    expect(screen.getByText('Sample 1 / 2')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Above filter' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Below filter' })[1])
+    expect(screen.getByText('No results match your filters')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Next sample' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'All Above' }))
+    expect(screen.getByText('Sample 1 / 1')).toBeInTheDocument()
+    expect(screen.getByText('#0')).toBeInTheDocument()
+    expect(screen.getByText('#1')).toBeInTheDocument()
+  })
+
+  it('warns about unmatched rows and excludes them from filter rates and navigation', async () => {
+    await compareWith([{ ...first, Generated: '5', Pred: '5', NScore: 0 }, { ...second, Input: 'Different question' }])
+    expect(screen.getByRole('status')).toHaveTextContent(/excluded/i)
+    expect(screen.getByText('Sample 1 / 1')).toBeInTheDocument()
+    const filters = within(screen.getByTestId('prediction-model-filters'))
+    expect(filters.getByText('100%')).toBeInTheDocument()
+    expect(filters.getByText('0%')).toBeInTheDocument()
+  })
+
+  it('explains when none of the samples can be paired', async () => {
+    await compareWith([{ ...first, Gold: '5' }])
+    expect(screen.getByRole('status')).toHaveTextContent(/unmatched/i)
+    expect(screen.queryByText('Nothing here yet')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Next sample' })).not.toBeInTheDocument()
+  })
 })
 
 describe('ComparePage', () => {
