@@ -11,6 +11,8 @@ from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.arena_hard import utils as arena_hard_utils
 from evalscope.benchmarks.general_arena import utils as general_arena_utils
 from evalscope.config import TaskConfig
+from evalscope.constants import ScoreStatus
+from evalscope.report.generator import ReportGenerator
 
 pytest.importorskip('sklearn')
 
@@ -160,3 +162,26 @@ def test_general_arena_bootstrap_survives_all_tie_resamples():
     agg = adapter.aggregate_scores(scores)
 
     assert next(score for score in agg if score.metric_name == 'win_rate').score == 0.75
+
+
+def test_general_arena_excludes_unjudged_pairs_from_report_weights() -> None:
+    config = TaskConfig(
+        model='candidate',
+        datasets=['general_arena'],
+        dataset_args={'general_arena': {'extra_params': {'baseline': 'baseline'}}},
+    )
+    adapter = get_benchmark('general_arena', config)
+    win = _general_arena_sample('candidate', 'A>B', 'B>A')
+    loss = _general_arena_sample('candidate', 'B>A', 'A>B')
+    excluded = SampleScore(score=Score(status=ScoreStatus.EXCLUDED))
+
+    scores = {
+        'a': adapter.aggregate_scores([win, excluded]),
+        'b': adapter.aggregate_scores([loss]),
+    }
+
+    # Each subset contributes one judged pair, including for the confidence bounds.
+    assert {metric.num for metric in scores['a']} == {1}
+    report = ReportGenerator.generate_report(scores, 'candidate', adapter)
+    assert report.primary_metric.num == 2
+    assert report.primary_metric.score == pytest.approx(0.5)
