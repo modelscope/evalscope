@@ -1,44 +1,74 @@
 from typing import Any, Dict, List, Optional
 
+from tau_bench.agents.base import Agent
+from tau_bench.agents.tool_calling_agent import message_to_action
+from tau_bench.envs import get_env
+from tau_bench.envs.base import Env
+from tau_bench.envs.user import LLMUserSimulationEnv
+from tau_bench.types import RESPOND_ACTION_NAME, SolveResult
+
 from evalscope.api.dataset import Sample
-from evalscope.api.evaluator import InferenceResult
+from evalscope.api.evaluator import InferenceResult, InferenceReturn
 from evalscope.api.messages import dict_to_chat_message
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.model.model_output import ChatCompletionChoice
 from evalscope.api.tool import ToolInfo
 from evalscope.models.utils.openai import openai_chat_choices
-from evalscope.utils.function_utils import run_once
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
 
 
-@run_once
-def _patch_agent_solve(model: Model):
-    """Patch ToolCallingAgent.solve method to use custom model configuration"""
-    from tau_bench.agents.tool_calling_agent import ToolCallingAgent, message_to_action
-    from tau_bench.envs.base import Env
-    from tau_bench.types import RESPOND_ACTION_NAME, Action, SolveResult
+class _EvalScopeUser(LLMUserSimulationEnv):
+    def __init__(self, model: Model) -> None:
+        # The base constructor calls reset() without a task. Let Env.reset supply the first instruction.
+        self._model = model
+        self.messages: List[Dict[str, Any]] = []
+        self.total_cost = 0.0
 
-    def patched_solve(
+    def generate_next_message(self, messages: List[Dict[str, Any]]) -> str:
+        """Generate and record a reply in this episode's user history."""
+        reply = self._model.generate(input=[dict_to_chat_message(msg) for msg in messages]).completion
+        self.messages.append({'role': 'assistant', 'content': reply})
+        return reply
+
+
+def create_env(env_name: str, task_split: str, task_index: int = 0) -> Env:
+    """Create an environment without triggering a native LLM call during construction."""
+    # The human strategy is idle until reset. Inference replaces it before the first reset.
+    return get_env(
+        env_name=env_name,
+        user_strategy='human',
+        user_model='dummy',
+        task_split=task_split,
+        task_index=task_index,
+    )
+
+
+class _EvalScopeAgent(Agent):
+    def __init__(self, model: Model) -> None:
+        self._model = model
+
+    def solve(
         self,
         env: Env,
         task_index: Optional[int] = None,
         max_num_steps: int = 30,
     ) -> SolveResult:
+        """Run the tool-calling loop with this episode's agent model."""
         env_reset_res = env.reset(task_index=task_index)
         obs = env_reset_res.observation
         info = env_reset_res.info.model_dump()
         reward = 0.0
         messages: List[Dict[str, Any]] = [
-            {'role': 'system', 'content': self.wiki},
+            {'role': 'system', 'content': env.wiki},
             {'role': 'user', 'content': obs},
         ]
 
         for step_index in range(max_num_steps):
-            res = model.generate(
+            res = self._model.generate(
                 input=[dict_to_chat_message(msg) for msg in messages],
-                tools=[ToolInfo.model_validate(tool['function']) for tool in self.tools_info],
+                tools=[ToolInfo.model_validate(tool['function']) for tool in env.tools_info],
             )
             oai_res = openai_chat_choices(res.choices, include_reasoning=False)
 
@@ -87,48 +117,20 @@ def _patch_agent_solve(model: Model):
             total_cost=0,
         )
 
-    ToolCallingAgent.solve = patched_solve
 
-    return 'ToolCallingAgent.solve patched successfully'
-
-
-def predict(model: Model, sample: Sample):
+def predict(model: Model, sample: Sample, user_model: Model) -> InferenceReturn:
     """
-    Generate predictions for tau_bench tasks using the model.
+    Generate predictions for tau_bench tasks using the agent and simulated user models.
 
     Returns either an :class:`InferenceResult` (success path, includes the
     full conversation messages for visualization) or a plain
     :class:`ModelOutput` (error path).
     """
-    from tau_bench.agents.tool_calling_agent import ToolCallingAgent
-    from tau_bench.envs import get_env
-
-    _patch_agent_solve(model)
     try:
-        # Extract task information from sample metadata
-        task_data = sample.metadata
-        env_name = task_data['env_name']
-        task_index = task_data['task_index']
-
-        # Direct call to tau_bench_server adapter's solve method
-        # This method can be implemented to solve specific tasks in the TauBench environment
-        isolated_env = get_env(
-            env_name=env_name,
-            user_strategy='llm',
-            user_model='dummy',  # Use dummy model to prevent errors
-            user_provider='openai',  # Use dummy provider to prevent errors
-            task_split='test',
-            task_index=task_index,
-        )
-        agent = ToolCallingAgent(
-            tools_info=isolated_env.tools_info,
-            wiki=isolated_env.wiki,
-            model='dummy',  # Use dummy model to prevent errors
-            provider='dummy',  # Use dummy provider to prevent errors
-            temperature=0,  # dummy temperature to prevent errors
-        )
-
-        res = agent.solve(env=isolated_env, task_index=task_index)
+        task_index = sample.metadata['task_index']
+        env = create_env(sample.metadata['env_name'], task_split='test', task_index=task_index)
+        env.user = _EvalScopeUser(user_model)
+        res = _EvalScopeAgent(model).solve(env, task_index)
 
         sample.metadata['task_result'] = res.model_dump(exclude_none=True)
         agent_messages = _to_agent_messages(res.messages)
