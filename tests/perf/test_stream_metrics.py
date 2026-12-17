@@ -178,6 +178,13 @@ class TestAccumulatorBucketing(unittest.TestCase):
         self.assertAlmostEqual(result.avg_time_per_output_token, (2.0 - 1.5) / 49)
         self.assertEqual(result.avg_inter_token_latency, -1)
 
+    def test_generation_summary_reports_input_throughput(self):
+        acc = MetricsAccumulator()
+        acc.update(_make(), _DummyPlugin(10, 50))
+        summary = BenchmarkSummary.model_validate(acc.to_result().create_message(api_type='openai'))
+        self.assertEqual(summary.input_token_throughput, 10.0)
+        self.assertEqual(summary.output_token_throughput, 50.0)
+
 
 class TestPdMetrics(unittest.TestCase):
 
