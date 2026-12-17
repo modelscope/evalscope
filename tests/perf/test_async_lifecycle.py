@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import subprocess
 import sys
 import textwrap
@@ -106,6 +107,26 @@ def test_benchmark_pipeline_propagates_failure_and_cancels_peer(
 
     monkeypatch.setattr(pipeline, 'statistic_benchmark_metric', consumer)
     asyncio.run(run())
+
+
+def test_benchmark_pipeline_freezes_existing_objects_only_while_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    frozen_counts: List[int] = []
+
+    async def consumer(
+        queue: asyncio.Queue, args: Arguments, api_plugin: Any, completed_event: asyncio.Event
+    ) -> Tuple[None, None, None, str]:
+        await completed_event.wait()
+        return None, None, None, ''
+
+    async def producer() -> None:
+        frozen_counts.append(gc.get_freeze_count())
+
+    monkeypatch.setattr(pipeline, 'statistic_benchmark_metric', consumer)
+    before = gc.get_freeze_count()
+    asyncio.run(pipeline.run_benchmark_pipeline(producer(), asyncio.Queue(), _make_args(), None))
+
+    assert frozen_counts[0] > before
+    assert gc.get_freeze_count() <= before
 
 
 @pytest.mark.parametrize('strategy_class', [ClosedLoopStrategy, OpenLoopStrategy])
