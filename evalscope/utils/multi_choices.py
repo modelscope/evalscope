@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.3'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -178,9 +178,10 @@ _PLAIN_LABEL_ZH_RE = re.compile(r'([A-Za-z0-9][A-Za-z0-9 ,，/、]*)')
 
 _LABEL_TOKEN_RE = re.compile(r'[A-Za-z\d]+')
 
-# Words a model may place between two labels when listing several of them ('A and B').
+# Words and punctuation a model may place between labels when listing several of them ('A, B', 'A and B').
 _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
+_LABEL_SEPARATORS = frozenset(',，/、')
 
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
@@ -212,6 +213,8 @@ def extract_answer_line(text: str) -> Optional[str]:
 
 def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Optional[set[str]]:
     stripped = completion.strip()
+    if stripped.isascii():
+        stripped = stripped.upper()
     if stripped in allowed_options:
         return {stripped}
     return None
@@ -221,7 +224,21 @@ def _is_label_word(word: str, allowed_options: set[str]) -> bool:
     return word in allowed_options or set(word).issubset(allowed_options)
 
 
-def _label_prefix(capture: str, allowed_options: set[str]) -> str:
+def _is_lowercase_label_word(word: str, allowed_options: set[str], multiple_correct: bool) -> bool:
+    if not (word.isascii() and word.islower()):
+        return False
+    upper = word.upper()
+    if upper in allowed_options:
+        return True
+    return multiple_correct and len(set(upper)) == len(upper) and set(upper).issubset(allowed_options)
+
+
+def _label_prefix(
+    capture: str,
+    allowed_options: set[str],
+    bracketed: bool = False,
+    multiple_correct: bool = False,
+) -> str:
     """Leading part of a capture that holds nothing but labels of the current sample.
 
     Models routinely justify the choice in the same breath ('ANSWER: B, not C'), and a
@@ -229,19 +246,43 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
+    Lower-case labels count when closed by a wrapper, punctuation, another label or the
+    capture end, so English prose such as 'a dog' or 'B, a prime number' is not read as 'A'.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
+    valid = [False] * len(tokens)
+    for i in range(len(tokens) - 1, -1, -1):
+        word = tokens[i].group(0)
+        if _is_label_word(word, allowed_options):
+            valid[i] = True
+            continue
+        if not _is_lowercase_label_word(word, allowed_options, multiple_correct):
+            continue
+        prev_has_sep = i == 0 or any(
+            sep in capture[tokens[i - 1].end() : tokens[i].start()] for sep in _LABEL_SEPARATORS
+        )
+        next_has_sep = i + 1 == len(tokens) or any(
+            sep in capture[tokens[i].end() : tokens[i + 1].start()] for sep in _LABEL_SEPARATORS
+        )
+        if len(word) > 1:
+            valid[i] = prev_has_sep and next_has_sep
+        elif bracketed or next_has_sep:
+            valid[i] = True
+        else:
+            valid[i] = valid[i + 1] or (
+                tokens[i + 1].group(0).lower() in _LABEL_CONNECTORS and i + 2 < len(tokens) and valid[i + 2]
+            )
+
     end = 0
     for i, token in enumerate(tokens):
-        word = token.group(0)
-        if _is_label_word(word, allowed_options):
+        if valid[i]:
             end = token.end()
             continue
         # Skip a connector only when another label follows it, so prose such as
         # 'B, not C' or 'B and that is why' cannot swallow later labels.
         follows_label = end > 0
-        precedes_label = i + 1 < len(tokens) and _is_label_word(tokens[i + 1].group(0), allowed_options)
-        if follows_label and precedes_label and word.lower() in _LABEL_CONNECTORS:
+        precedes_label = i + 1 < len(tokens) and valid[i + 1]
+        if follows_label and precedes_label and token.group(0).lower() in _LABEL_CONNECTORS:
             continue
         break
     return capture[:end]
@@ -252,6 +293,7 @@ def _labels_after_marker(
     plain_label_re: re.Pattern,
     allowed_options: set[str],
     bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
+    multiple_correct: bool = False,
 ) -> str:
     """Labels the text after one answer marker starts with, past any math wrapper; '' without one."""
     tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
@@ -260,9 +302,15 @@ def _labels_after_marker(
         if label is None:
             continue
         # Check the whole first label before _label_prefix can treat its digits as separate choices.
-        if label_re is _SINGLE_BRACKETED_LABEL_RE and label['first_label'] not in allowed_options:
+        first_label = label['first_label'].upper() if label_re is _SINGLE_BRACKETED_LABEL_RE else None
+        if first_label is not None and first_label not in allowed_options:
             continue
-        prefix = _label_prefix(label.group(1), allowed_options)
+        prefix = _label_prefix(
+            label.group(1),
+            allowed_options,
+            bracketed=label_re is _SINGLE_BRACKETED_LABEL_RE,
+            multiple_correct=multiple_correct,
+        )
         if prefix:
             return prefix
     return ''
@@ -274,6 +322,7 @@ def _last_labelled_answer(
     plain_label_re: re.Pattern,
     allowed_options: set[str],
     bracketed_label_re: re.Pattern = _SINGLE_BRACKETED_LABEL_RE,
+    multiple_correct: bool = False,
 ) -> Optional[str]:
     """Label of the last answer marker that is actually followed by one.
 
@@ -281,17 +330,16 @@ def _last_labelled_answer(
     earlier marker may carry an echoed placeholder or a choice the model went on to reject.
     """
     for marker in reversed(list(marker_re.finditer(text))):
-        prefix = _labels_after_marker(text[marker.end() :], plain_label_re, allowed_options, bracketed_label_re)
+        prefix = _labels_after_marker(
+            text[marker.end() :],
+            plain_label_re,
+            allowed_options,
+            bracketed_label_re,
+            multiple_correct=multiple_correct,
+        )
         if prefix:
             return prefix
     return None
-
-
-# A lower-case option letter at the start of an answer line that a wrapper or the line end closes:
-# 'b', 'b.', '(b) because ...', '\\boxed{b}', '$b$'.  Prose such as 'a dog' and lists such as 'a, b' do not match.
-_LOWERCASE_LABEL_RE = re.compile(
-    _LATEX_LABEL_PREFIX_RE.pattern + r'[\(\[（【]?\s*[a-z](?=\s*(?:[\)\]）】}$]|\\\)|[.*\s]*$))'
-)
 
 
 def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
@@ -301,17 +349,15 @@ def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
     last marker carrying a value is read (see `extract_answer_line`), with the wrapper and label
     handling of `parse_answers`; when that line holds no single label the result is None, never an
     answer from an earlier marker the model went on to replace.  A line listing several labels
-    ('C, D', 'A and B') is not a single choice.  A lower-case label counts when a wrapper or the line
-    end closes it ('(b) because ...', '\\boxed{b}', 'b'); prose such as 'a dog' does not.
+    ('C, D', 'A and B') is not a single choice.  A lower-case label counts when punctuation, a wrapper
+    or the line end closes it ('(b) because ...', 'b, not c', '\\boxed{b}', 'b'); prose such as 'a dog'
+    does not.
     Adapters that score with it should set `answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION`.
     """
     line = extract_answer_line(text or '')
     if line is None:
         return None
-    lower = _LOWERCASE_LABEL_RE.match(line)
-    if lower:
-        line = lower[0][:-1] + lower[0][-1].upper() + line[lower.end() :]
-    matched = _labels_after_marker(line, _PLAIN_LABEL_RE, allowed_options).strip().rstrip('.')
+    matched = _labels_after_marker(line, _PLAIN_LABEL_RE, allowed_options).strip().rstrip('.').upper()
     return matched if matched in allowed_options else None
 
 
@@ -343,14 +389,14 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
         _PLAIN_LABEL_RE,
         allowed_options,
         bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
+        multiple_correct=multiple_correct,
     )
 
     if matched is None:
         return _fallback_parse_answer(text, allowed_options) or set()
 
-    # Strip trailing period / full stop
-    matched = matched.strip()
-    matched = matched.rstrip('.')
+    # Strip trailing period / full stop and normalize ASCII option letters to upper case.
+    matched = matched.strip().rstrip('.').upper()
 
     if multiple_correct:
         # Match must contain only the allowed choices
@@ -409,12 +455,13 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         _PLAIN_LABEL_ZH_RE,
         allowed_options,
         bracketed_label_re=_MULTI_BRACKETED_LABEL_RE if multiple_correct else _SINGLE_BRACKETED_LABEL_RE,
+        multiple_correct=multiple_correct,
     )
 
     if matched is None:
         return _fallback_parse_answer(text, allowed_options) or set()
 
-    matched = matched.strip().rstrip('。.')
+    matched = matched.strip().rstrip('。.').upper()
 
     if multiple_correct:
         # Handle comma-separated or continuous letters. Mirror the English path: an ideographic
