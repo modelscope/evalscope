@@ -202,7 +202,7 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
                 'avg_ttft': summary.measured_average('avg_ttft'),
                 'p99_ttft': run.get_p99('ttft'),
                 'avg_tpot': summary.avg_tpot,
-                'p99_tpot': run.get_p99('tpot'),
+                'p99_tpot': _measured_p99_tpot(run),
                 'avg_itl': _measured_itl(summary),
                 'avg_steady_itl': summary.avg_steady_itl,
                 'p99_steady_itl': run.get_p99('steady_itl'),
@@ -254,6 +254,13 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
         'avg_output_tokens': successful,
         'success_rate': total,
     }
+
+
+def _measured_p99_tpot(run: RunData) -> Optional[float]:
+    """P99 TPOT, or None when the run (or an aggregated SLA point) has no measured TPOT."""
+    if not any(row.tpot is not None for row in run.percentiles.rows):
+        return None
+    return run.get_p99('tpot')
 
 
 def p99_display_label(label: str, runs: Sequence[RunData]) -> str:

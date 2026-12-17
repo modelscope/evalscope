@@ -298,10 +298,29 @@ def _aggregate_sla_repeats(repeats: List[RunData]) -> RunData:
         if mean is not None:
             payload[_summary_alias(attr)] = mean
 
+    # Match the SLA tuner: a responding repeat with no decode interval leaves TPOT
+    # unmeasured for the whole point, so it is not averaged from the other repeats.
+    responding = [summary for summary in summaries if summary.succeed_requests > 0]
+    tpot_measured = bool(responding) and all(
+        'avg_tpot' in summary.model_fields_set
+        and _finite_number(summary.avg_tpot) is not None
+        and summary.avg_tpot >= 0
+        for summary in responding
+    )
+    if responding and not tpot_measured:
+        payload.pop(_summary_alias('avg_tpot'), None)
+
     successful_percentiles = [
         run.percentiles for run in repeats if run.summary.succeed_requests > 0 and run.percentiles.rows
     ]
     percentiles = _average_percentiles(successful_percentiles) if successful_percentiles else repeats[0].percentiles
+    if successful_percentiles and not all(
+        any(row.tpot is not None and _finite_number(row.tpot) is not None for row in result.rows)
+        for result in successful_percentiles
+    ):
+        percentiles = percentiles.model_copy(
+            update={'rows': [row.model_copy(update={'tpot': None}) for row in percentiles.rows]}
+        )
     requests: List[RequestRecord] = []
     for run in repeats:
         requests.extend(run.requests)

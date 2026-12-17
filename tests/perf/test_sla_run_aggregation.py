@@ -9,7 +9,7 @@ import json
 import os
 import sqlite3
 
-from evalscope.perf.utils.perf_constants import Metrics
+from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.perf.utils.report.perf_data import RunLoader
 
 
@@ -224,3 +224,43 @@ def test_sla_run_name_helper_accepts_only_probe_paths() -> None:
     assert not _is_perf_run_name('sla_parallel_4_run_0')
     assert not _is_perf_run_name('sla_tuning/../parallel_1_number_2')
     assert not _is_perf_run_name('sla_tuning/sla_parallel_4_run_0/extra')
+
+
+def _set_tpot(run_dir: str, avg_tpot, p99_tpot) -> None:
+    summary_path = os.path.join(run_dir, 'benchmark_summary.json')
+    with open(summary_path, encoding='utf-8') as handle:
+        summary = json.load(handle)
+    if avg_tpot is not None:
+        summary[Metrics.AVERAGE_TIME_PER_OUTPUT_TOKEN] = avg_tpot
+    _write_json(summary_path, summary)
+    row = {PercentileMetrics.PERCENTILES: '99%', PercentileMetrics.LATENCY: 0.2}
+    if p99_tpot is not None:
+        row[PercentileMetrics.TPOT] = p99_tpot
+    _write_json(os.path.join(run_dir, 'benchmark_percentile.json'), [row])
+
+
+def test_repeat_without_decode_interval_leaves_point_tpot_unmeasured(tmp_path) -> None:
+    """One repeat of two-token replies, one of one-token replies: the tuner omits TPOT, so the point must too."""
+    tuning = tmp_path / 'sla_tuning'
+    _write_probe(str(tuning), 'sla_parallel_1_run_0', parallel=1, number=2, succeed=2, rps=1.0, latency=0.2, success_row=True)
+    _write_probe(str(tuning), 'sla_parallel_1_run_1', parallel=1, number=2, succeed=2, rps=1.0, latency=0.2, success_row=True)
+    _set_tpot(str(tuning / 'sla_parallel_1_run_0'), 5.0, 6.0)
+    _set_tpot(str(tuning / 'sla_parallel_1_run_1'), None, None)
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+
+    assert point.summary.avg_tpot is None
+    assert all(row.tpot is None for row in point.percentiles.rows)
+
+
+def test_measured_zero_tpot_is_kept_across_repeats(tmp_path) -> None:
+    tuning = tmp_path / 'sla_tuning'
+    _write_probe(str(tuning), 'sla_parallel_1_run_0', parallel=1, number=2, succeed=2, rps=1.0, latency=0.2, success_row=True)
+    _write_probe(str(tuning), 'sla_parallel_1_run_1', parallel=1, number=2, succeed=2, rps=1.0, latency=0.2, success_row=True)
+    _set_tpot(str(tuning / 'sla_parallel_1_run_0'), 0.0, 0.0)
+    _set_tpot(str(tuning / 'sla_parallel_1_run_1'), 4.0, 5.0)
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+
+    assert point.summary.avg_tpot == 2.0
+    assert point.get_p99('tpot') == 2.5
