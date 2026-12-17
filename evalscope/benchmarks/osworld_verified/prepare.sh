@@ -18,11 +18,13 @@ checkout relay mattteufel-e2b/osworld-v2-e2b d86f8fee669efab362554e6e1bd0e1262e7
 # The provider's direct upload shortcut needs management credentials.
 sed -i 's@return await _direct_setup_upload(request, guest, config)@pass@' relay/provider/bridge.py
 
-checkout osworld "$1" "$2" /desktop_env/ /pyproject.toml /uv.lock /README.md /packages/ /task_loader.py
+checkout osworld "$1" "$2" /desktop_env/ /pyproject.toml /uv.lock /README.md /packages/ /task_loader.py \
+    /evaluation_examples/task_class/generated_task_utils.py
 cd osworld
-# Register the attached guest as a clean environment on the initial reset.
+# Both pinned constructors validate the provider before the first reset.
 sed -i 's/"docker", "aws"/"e2b", "docker", "aws"/' desktop_env/desktop_env.py
-skip=(--no-install-package osworld-ffmpeg --no-install-package imageio-ffmpeg)
+# Use the template's ffmpeg and ffprobe, keeping the locked imageio-ffmpeg package.
+skip=(--no-install-package osworld-ffmpeg)
 if [[ "$1" == xlang-ai/OSWorld ]]; then
     # Use the CPU builds of the locked PyTorch versions on E2B.
     skip=(--no-install-package agp-client)

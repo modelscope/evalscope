@@ -43,4 +43,6 @@ run_task(TaskConfig(
 
 `subset_list` 可单选 `['offline']`（82 题）或 `['all']`（108 题），再用 `task_ids` 筛选。请先准备所需软件、磁盘空间、网站、代理或额外模型服务。离线清单也可能有这些依赖。可通过 `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` 指定兼容的 1920 × 1080 桌面。公共模板只验证了默认 5 题，不可将该子集均分当作官方全量成绩。
 
+026 和 041 需要专用测试实例的 `GITLAB_URL` 和 `GITLAB_PRIVATE_TOKEN`，只有这两题会收到该令牌。需要模型判分时，请为私有判分沙箱单独配置 `OSWORLD_EVAL_MODEL_PROVIDER`、`OSWORLD_EVAL_MODEL_NAME`、`OSWORLD_EVAL_MODEL_API_KEY` 和可选的 `OSWORLD_EVAL_MODEL_BASE_URL`。
+
 已有对应版本的任务和素材时，可将 `OSWORLD_V2_TASKS` 和 `OSWORLD_FILE_BASE_URL` 分别指向包含 `task_012.py` 和 `task_012/` 的本地目录。

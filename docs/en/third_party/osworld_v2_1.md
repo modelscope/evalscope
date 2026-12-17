@@ -43,4 +43,6 @@ To resume, point `use_cache` at the previous output directory and keep the selec
 
 Select one official list with `subset_list` set to `['offline']` (82 tasks) or `['all']` (108 tasks), then filter with `task_ids`. Provision any required apps, disk space, sites, proxies or additional model services first. Even the offline list can require extra setup. Use `sandbox={'default_config': {'template': '<template_id>:<build_id>'}}` for a compatible 1920 × 1080 desktop. Only the five default tasks have been tested on the public template. Report their scores separately from full benchmark results.
 
+Tasks 026 and 041 require `GITLAB_URL` and `GITLAB_PRIVATE_TOKEN` for a dedicated test instance. Only these two tasks receive the token. For model-based grading, set `OSWORLD_EVAL_MODEL_PROVIDER`, `OSWORLD_EVAL_MODEL_NAME`, `OSWORLD_EVAL_MODEL_API_KEY` and optionally `OSWORLD_EVAL_MODEL_BASE_URL`. Use separate credentials for the private evaluator.
+
 If you have the pinned files, set `OSWORLD_V2_TASKS` and `OSWORLD_FILE_BASE_URL` to the local folders containing `task_012.py` and `task_012/`, respectively.

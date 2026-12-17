@@ -8,7 +8,6 @@ import math
 import os
 import subprocess
 import time
-from contextlib import closing
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -106,9 +105,8 @@ def reset(env: Any, task: Any) -> dict[str, Any]:
 
 def serve(out: TextIO) -> None:
     """Load task code only after checking its release hash and outside the model process."""
-    from desktop_env.desktop_env import DesktopEnv
     from task_loader import load_task_from_file
-    from worker import interact
+    from worker import desktop_env, interact
 
     record = json.loads(input())
     path = Path(record['task_path'])
@@ -132,17 +130,7 @@ def serve(out: TextIO) -> None:
         for name in ('identify', 'convert'):
             subprocess.run([name, '-version'], check=True, capture_output=True, timeout=10)
     artifacts = Path(os.environ['E2B_ATTEMPT_DIR'])
-    with closing(
-        DesktopEnv(
-            provider_name='e2b',
-            path_to_vm=os.environ['GUEST_TEMPLATE'],
-            action_space='computer_13',
-            headless=True,
-            require_a11y_tree=False,
-            enable_proxy=bool(task.proxy),
-            cache_dir=str(artifacts / 'cache'),
-        )
-    ) as env:
+    with desktop_env(artifacts, bool(task.proxy)) as env:
         if task.volume_size:
             from desktop_env.providers.volume import verify_linux_guest_volume
 

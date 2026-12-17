@@ -97,6 +97,29 @@ def verify_assets(assets: Path, task_id: str) -> dict[str, str]:
     return files
 
 
+def evaluator_env(task_id: str) -> dict[str, str]:
+    """Forward only explicit OSWorld settings to the private evaluator process."""
+    if task_id in _DESKTOP:
+        return {}
+    names = (
+        'WEBSITE_HOST_SUFFIX',
+        'OSWORLD_WEBSITE_TLS_VERIFY',
+        'OSWORLD_USER_SIM_PROVIDER',
+        'OSWORLD_USER_SIM_MODEL',
+        'OSWORLD_USER_SIM_API_KEY',
+        'OSWORLD_USER_SIM_BASE_URL',
+        'OSWORLD_EVAL_MODEL_PROVIDER',
+        'OSWORLD_EVAL_MODEL_NAME',
+        'OSWORLD_EVAL_MODEL_API_KEY',
+        'OSWORLD_EVAL_MODEL_BASE_URL',
+    )
+    if task_id in ('026', '041'):
+        if not os.getenv('GITLAB_URL') or not os.getenv('GITLAB_PRIVATE_TOKEN'):
+            raise ValueError(f'Task {task_id} requires GITLAB_URL and GITLAB_PRIVATE_TOKEN for the test instance.')
+        names += ('GITLAB_URL', 'GITLAB_PRIVATE_TOKEN')
+    return {name: os.environ[name] for name in names if os.getenv(name)}
+
+
 def task_ids(subset: str) -> list[str]:
     """Read the released split order. The desktop selection is EvalScope-specific."""
     if subset == 'desktop':
@@ -112,8 +135,6 @@ def task_ids(subset: str) -> list[str]:
         raise ValueError('Choose one OSWorld 2.1 subset: desktop, offline or all.')
     name, digest = splits[subset]
     index = release_file(f'evaluation_examples/{name}', digest)
-    if file_sha256(index) != digest:
-        raise ValueError(f'Unexpected OSWorld 2.1 split: {name}')
     return json.loads(index.read_bytes())['tasks']
 
 
@@ -148,8 +169,6 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
         """Use only the GitHub release hashes, not the stale task repository manifest."""
         path = release_file('benchmark_releases/osworld-v2.1.task_hashes.json', _MANIFEST)
-        if file_sha256(path) != _MANIFEST:
-            raise ValueError('Unexpected OSWorld 2.1 task hash manifest')
         hashes = json.loads(path.read_bytes())['files']
         if self.subset_list != [subset]:
             raise ValueError('OSWorld 2.1 subsets overlap. Choose only one.')
@@ -187,6 +206,7 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
         self, metadata: dict[str, Any], directory: Path, template: str, key: str, timeout: int
     ) -> tuple[AbstractContextManager[Desktop], dict[str, Any]]:
         task_id = metadata['id']
+        env = evaluator_env(task_id)
         record = {name: metadata[name] for name in ('id', 'task_path', 'task_sha256')}
         path = Path(record['task_path'])
         if file_sha256(path) != record['task_sha256']:
@@ -210,18 +230,6 @@ class OSWorldV21Adapter(OSWorldVerifiedAdapter):
             asset_repo=ASSET_REPO,
             asset_revision=ASSET_REVISION,
         )
-        env = {}
-        for name in (
-            'WEBSITE_HOST_SUFFIX',
-            'GITLAB_URL',
-            'OSWORLD_WEBSITE_TLS_VERIFY',
-            'OSWORLD_USER_SIM_PROVIDER',
-            'OSWORLD_USER_SIM_MODEL',
-            'OSWORLD_USER_SIM_API_KEY',
-            'OSWORLD_USER_SIM_BASE_URL',
-        ):
-            if os.getenv(name):
-                env[name] = os.environ[name]
         return desktop_session(
             self._evaluator,
             directory,

@@ -93,6 +93,28 @@ def test_pinned_task_and_selection(tmp_path: Path, desktop: Mock) -> None:
     desktop.request.assert_not_called()
 
 
+@pytest.mark.parametrize('task_id', ['026', '041'])
+def test_gitlab_settings_are_scoped_to_gitlab_tasks(monkeypatch: pytest.MonkeyPatch, task_id: str) -> None:
+    monkeypatch.setenv('GITLAB_URL', 'https://gitlab.test')
+    monkeypatch.delenv('GITLAB_PRIVATE_TOKEN', raising=False)
+    with pytest.raises(ValueError, match='GITLAB_PRIVATE_TOKEN'):
+        adapter.evaluator_env(task_id)
+    monkeypatch.setenv('GITLAB_PRIVATE_TOKEN', 'test-token')
+    env = adapter.evaluator_env(task_id)
+    assert env['GITLAB_URL'] == 'https://gitlab.test'
+    assert env['GITLAB_PRIVATE_TOKEN'] == 'test-token'
+    assert 'GITLAB_PRIVATE_TOKEN' not in adapter.evaluator_env('078')
+
+
+def test_evaluator_uses_only_explicit_model_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('DASHSCOPE_API_KEY', 'agent-secret')
+    monkeypatch.setenv('OSWORLD_EVAL_MODEL_API_KEY', 'judge-secret')
+    env = adapter.evaluator_env('078')
+    assert env['OSWORLD_EVAL_MODEL_API_KEY'] == 'judge-secret'
+    assert 'DASHSCOPE_API_KEY' not in env
+    assert not adapter.evaluator_env('012')
+
+
 def test_assets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     index = tmp_path / '.evalscope/assets.json'
     index.parent.mkdir()

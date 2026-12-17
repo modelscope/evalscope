@@ -68,23 +68,27 @@ def save_result(result: Any, directory: Path) -> dict[str, Any]:
     return response
 
 
-def serve(out: TextIO) -> None:
-    """Exchange one request and one response per turn, keeping screenshots on disk."""
+def desktop_env(artifacts: Path, proxy: bool) -> Any:
+    """Attach the fresh desktop owned by the host for either OSWorld release."""
     from desktop_env.desktop_env import DesktopEnv
 
+    env = DesktopEnv(
+        provider_name='e2b',
+        path_to_vm=os.environ['GUEST_TEMPLATE'],
+        action_space='computer_13',
+        headless=True,
+        require_a11y_tree=False,
+        enable_proxy=proxy,
+        cache_dir=str(artifacts / 'cache'),
+    )
+    return closing(env)
+
+
+def serve(out: TextIO) -> None:
+    """Exchange one request and one response per turn, keeping screenshots on disk."""
     task = json.loads(input())
     artifacts = Path(os.environ['E2B_ATTEMPT_DIR'])
-    with closing(
-        DesktopEnv(
-            provider_name='e2b',
-            path_to_vm=os.environ['GUEST_TEMPLATE'],
-            action_space='computer_13',
-            headless=True,
-            require_a11y_tree=False,
-            enable_proxy=bool(task.get('proxy')),
-            cache_dir=str(artifacts / 'cache'),
-        )
-    ) as env:
+    with desktop_env(artifacts, bool(task.get('proxy'))) as env:
         observation = env.reset(task_config=task)
         if task.get('config') and not env.is_environment_used:
             raise RuntimeError('OSWorld setup retries exhausted')
