@@ -2,12 +2,13 @@ import math
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Optional, Tuple
 
 from evalscope.metrics.semantics import get_semantics_resolver
 
 #: Seconds per unit, for the time units an SLA threshold may carry.
-_TIME_UNIT_SECONDS = {'s': 1.0, 'ms': 0.001}
+_TIME_UNIT_SECONDS = {'s': Decimal('1'), 'ms': Decimal('0.001')}
 
 _THRESHOLD_RE = re.compile(r'^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z/%]*)$')
 
@@ -19,7 +20,7 @@ def format_sla_operand(value: float, field_key: str) -> str:
     return f'{number} {unit}' if unit else number
 
 
-def _scale_to_raw_unit(suffix: str, raw_unit: str, value_str: str) -> float:
+def _scale_to_raw_unit(suffix: str, raw_unit: str, value_str: str) -> Decimal:
     """Return the factor turning *suffix* into the metric's own unit."""
     suffix_seconds = _TIME_UNIT_SECONDS.get(suffix)
     raw_seconds = _TIME_UNIT_SECONDS.get(raw_unit)
@@ -52,7 +53,8 @@ def _resolve_target(text: str, field_key: Optional[str], value_str: str) -> Tupl
     if field_key == 'success_rate' and suffix == '%':
         return number, f'{number:g}%'
     if suffix and suffix != raw_unit:
-        number *= _scale_to_raw_unit(suffix, raw_unit, value_str)
+        # Scale the original decimal text before rounding to float so equivalent limits compare identically.
+        number = float(Decimal(match.group(1)) * _scale_to_raw_unit(suffix, raw_unit, value_str))
         if not math.isfinite(number):
             raise ValueError(f'Invalid target value in SLA param: {value_str}')
     return number, format_sla_operand(number, field_key)
