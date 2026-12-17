@@ -17,6 +17,50 @@ export interface MergedPrediction {
 /** Per-model view filter, relative to the score threshold. */
 export type PerModelFilter = 'any' | 'above' | 'below'
 
+/**
+ * Pair the same sample across reports by input and gold, not by Index:
+ * Index is assigned after dataset shuffling, so it can point at different
+ * samples in different runs.
+ */
+export function alignPredictions(
+  reportNames: string[],
+  predictionsByReport: PredictionRow[][],
+): MergedPrediction[] {
+  const identity = (prediction: PredictionRow) => JSON.stringify([prediction.Input, prediction.Gold])
+  const bucketsByReport = predictionsByReport.map((predictions) => {
+    const buckets = new Map<string, PredictionRow[]>()
+    for (const prediction of predictions) {
+      const key = identity(prediction)
+      const bucket = buckets.get(key)
+      if (bucket) bucket.push(prediction)
+      else buckets.set(key, [prediction])
+    }
+    return buckets
+  })
+  const seen = reportNames.map(() => new Map<string, number>())
+  const merged: MergedPrediction[] = []
+
+  for (const row of predictionsByReport[0] ?? []) {
+    const key = identity(row)
+    const models: Record<string, PredictionRow> = {}
+    let complete = true
+    for (let i = 0; i < reportNames.length; i++) {
+      const occurrence = seen[i].get(key) ?? 0
+      seen[i].set(key, occurrence + 1)
+      const match = bucketsByReport[i]?.get(key)?.[occurrence]
+      if (!match) {
+        complete = false
+        continue
+      }
+      models[reportNames[i]] = match
+    }
+    if (complete) {
+      merged.push({ Index: row.Index, Input: row.Input, Gold: row.Gold, models })
+    }
+  }
+  return merged
+}
+
 /** Locale translate contract, re-exported so compare modules keep one import site. */
 export type { Translate } from '@/contexts/LocaleContext'
 

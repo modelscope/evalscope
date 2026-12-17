@@ -29,6 +29,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
+import { alignPredictions } from '@/components/compare/compareSlots'
 import type { MergedPrediction, PerModelFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
@@ -253,18 +254,9 @@ export default function ComparePage() {
       )
       // Align the reports sample by sample; only samples every report answered
       // can be shown side by side.
-      const indexMap = new Map<string, MergedPrediction>()
-      results.forEach((res, i) => {
-        const modelName = predictionReportNames[i]
-        for (const p of res.predictions) {
-          if (!indexMap.has(p.Index)) {
-            indexMap.set(p.Index, { Index: p.Index, Input: p.Input, Gold: p.Gold, models: {} })
-          }
-          indexMap.get(p.Index)!.models[modelName] = p
-        }
-      })
-      return [...indexMap.values()].filter((row) =>
-        predictionReportNames.every((m) => row.models[m]),
+      return alignPredictions(
+        predictionReportNames,
+        results.map((res) => res.predictions),
       )
     },
     [rootPath, predictionReportNames, selectedDs, selectedSubset],
