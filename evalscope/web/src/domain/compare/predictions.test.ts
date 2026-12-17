@@ -7,11 +7,7 @@ function row(Index: string, Input: string, overrides: Partial<PredictionRow> = {
 }
 
 function align(...reports: PredictionRow[][]) {
-  return alignPredictions(reports.map((_, i) => String(i)), reports.map(predictions => ({ predictions })), 'example')
-}
-
-function pair(dataset: string, a: PredictionRow, b: PredictionRow) {
-  return alignPredictions(['a', 'b'], [{ predictions: [a] }, { predictions: [b] }], dataset)
+  return alignPredictions(reports.map((_, i) => String(i)), reports.map(predictions => ({ predictions })))
 }
 
 describe('alignPredictions', () => {
@@ -74,7 +70,7 @@ describe('alignPredictions', () => {
       const first = { role: 'user', content: 'Find flights' } as const
       const last = { role: 'user', content: next } as const
       return row('0', 'Find flights', {
-        Metadata: { id: 'multi_turn_base_0', question: [[first], [last]] },
+        Metadata: { id: 'multi_turn_base_0', question: [[first], [last]], ground_truth: [] },
         Messages: [
           first,
           { role: 'assistant', content: '', tool_calls: [{ id, function: 'search', arguments: {} }] },
@@ -84,10 +80,14 @@ describe('alignPredictions', () => {
     }
     const a = trial('call_ab12', 'Book one')
     const b = trial('call_cd34', 'Book one')
-    expect(pair('bfcl_v4', a, b)).toHaveLength(1)
-    expect(pair('bfcl_v4', a, trial('call_ab12', 'Cancel'))).toEqual([])
-    expect(pair('bfcl_v4', a, { ...b, Gold: 'B' })).toEqual([])
-    expect(pair('example', a, b)).toEqual([])
+    expect(align([a], [b])).toHaveLength(1)
+    expect(align([a], [trial('call_ab12', 'Cancel')])).toEqual([])
+    expect(align([a], [{ ...b, Gold: 'B' }])).toEqual([])
+  })
+
+  it('does not let arbitrary metadata replace a different input', () => {
+    const Metadata = { id: '0', question: [['Shared table']], prompt: 'Shared title' }
+    expect(align([row('0', 'First question', { Metadata })], [row('0', 'Other question', { Metadata })])).toEqual([])
   })
 
   it('distinguishes tau-bench tasks with the same greeting even when report indices are reassigned', () => {
@@ -97,8 +97,48 @@ describe('alignPredictions', () => {
       Generated: JSON.stringify({ reply }),
     })
     const a = trial('0', 0, 'First reply')
-    expect(pair('tau_bench', a, trial('1', 0, 'Other reply'))).toHaveLength(1)
-    expect(pair('tau_bench', a, trial('0', 1, 'First reply'))).toEqual([])
+    expect(align([a], [trial('1', 0, 'Other reply')])).toHaveLength(1)
+    expect(align([a], [trial('0', 1, 'First reply')])).toEqual([])
+  })
+
+  it('matches the original task and user scenario independently of the simulated conversation', () => {
+    const trial = (id: string, reply: string, domain = 'retail') => row('0', 'Hello', {
+      Metadata: { id, user_scenario: { instructions: { domain } }, task_result: { reply } },
+      Messages: [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: reply }],
+      Generated: JSON.stringify({ reply }),
+    })
+    const a = trial('0', 'First reply')
+    expect(align([a], [trial('0', 'Other reply')])).toHaveLength(1)
+    expect(align([a], [trial('1', 'First reply')])).toEqual([])
+    expect(align([a], [trial('0', 'First reply', 'airline')])).toEqual([])
+  })
+
+  it('recovers the original prompt from output-only media rows without requiring a stored file path', () => {
+    const result = (prompt: string | undefined, image: string) => row('0', image, {
+      Metadata: { prompt }, Generated: 'output.png',
+      Messages: [{ role: 'assistant', content: [{ type: 'image', image }] }],
+    })
+    const a = result('A tree', 'first')
+    const b = { ...result('A tree', 'second'), Index: '1', NScore: 0 }
+    expect(align([a], [b])).toEqual([{ models: { 0: a, 1: b } }])
+    expect(align([a], [row('2', 'A tree')])).toHaveLength(1)
+    expect(align([a], [result('A lake', 'first')])).toEqual([])
+    expect(align([a], [{ ...b, Gold: 'B' }])).toEqual([])
+    const missing = result(undefined, 'first')
+    expect(align([missing], [missing])).toEqual([])
+  })
+
+  it('keeps the reference audio while ignoring the generated audio', () => {
+    const result = (reference: string, path: string) => row('0', path, {
+      Generated: path,
+      Messages: [
+        { role: 'user', content: [{ type: 'audio', audio: reference }] },
+        { role: 'assistant', content: [{ type: 'audio', audio: path }] },
+      ],
+    })
+    const a = result('speaker.wav', 'a.wav')
+    expect(align([a], [result('speaker.wav', 'b.wav')])).toHaveLength(1)
+    expect(align([a], [result('other.wav', 'a.wav')])).toEqual([])
   })
 
   it('compares legacy input with the user turn before an unmarked synthetic answer', () => {

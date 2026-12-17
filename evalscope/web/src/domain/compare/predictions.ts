@@ -4,17 +4,23 @@ export interface MergedPrediction {
   models: Record<string, PredictionRow>
 }
 
-function sampleKey(row: PredictionRow, dataset: string): string | null {
-  // These adapters reconstruct conversations without marking generated turns.
-  // Use the original task, not random tool IDs or simulated user responses.
+function inputIdentity(row: PredictionRow): unknown[] | null {
+  // A reconstructed rollout may start with a simulated greeting. Prefer the
+  // original task or full multi-turn question when the report preserves it.
   const meta = row.Metadata
-  if (dataset === 'bfcl_v4' && typeof meta?.id === 'string' && meta.id.trim()
-    && Array.isArray(meta.question) && meta.question.length) {
-    return JSON.stringify([dataset, meta.id, meta.question, row.Gold])
+  if (typeof meta?.id === 'string' && meta.id.trim()) {
+    if (Array.isArray(meta.question) && meta.question.some((turn: unknown) =>
+      Array.isArray(turn) && turn.some(m => m?.role === 'user'),
+    )) {
+      return ['question', meta.id, meta.question]
+    }
+    if (meta.user_scenario && meta.task_result) {
+      return ['scenario', meta._domain, meta.id, meta.user_scenario]
+    }
   }
-  if (dataset === 'tau_bench' && typeof meta?.env_name === 'string' && meta.env_name.trim()
+  if (meta?.task_result && typeof meta.env_name === 'string' && meta.env_name.trim()
     && Number.isInteger(meta.task_index) && meta.task_index >= 0) {
-    return JSON.stringify([dataset, meta.env_name, meta.task_index, row.Gold])
+    return ['task', meta.env_name, meta.task_index]
   }
 
   // Native Input renders the entire conversation, including the model's answer.
@@ -26,22 +32,28 @@ function sampleKey(row: PredictionRow, dataset: string): string | null {
   for (const [i, message] of messages.entries()) {
     if (message.source === 'generate') break
     if (firstReplyId && message.role === 'assistant' && message.id === firstReplyId) break
-    // Older caches may have a synthetic final assistant message with no source.
-    const isLast = i === messages.length - 1
-    if (isLast && message.role === 'assistant' && !message.source && message.content === row.Generated) break
+    // Unmarked replies may contain the generated media itself while Generated holds a path.
+    if (i === messages.length - 1 && message.role === 'assistant' && !message.source) {
+      if (message.content === row.Generated) break
+      if (Array.isArray(message.content) && message.content.some(c => c.type === 'image' || c.type === 'audio')) break
+    }
     prompt.push(message)
+  }
+  // Output-only reports store the original prompt separately.
+  if (!prompt.length && typeof meta?.prompt === 'string') {
+    prompt.push({ role: 'user', content: meta.prompt })
   }
   if (!prompt.some(m => typeof m.content === 'string' ? m.content.trim() : m.content.length)) return null
   // Message IDs, model names and timing metadata vary even for identical requests.
-  const turns = prompt.map(m => [m.role, m.content, m.tool_calls, m.tool_call_id, m.function, m.error])
-  return JSON.stringify([turns, row.Gold])
+  return prompt.map(m => [m.role, m.content, m.tool_calls, m.tool_call_id, m.function, m.error])
 }
 
-function groupBySample({ predictions }: PredictionsResponse, dataset: string) {
+function groupBySample({ predictions }: PredictionsResponse) {
   const groups = new Map<string, PredictionRow[]>()
   for (const row of predictions) {
-    const key = sampleKey(row, dataset)
-    if (key === null) continue
+    const input = inputIdentity(row)
+    if (input === null) continue
+    const key = JSON.stringify([input, row.Gold])
     const group = groups.get(key)
     if (group) group.push(row)
     else groups.set(key, [row])
@@ -63,8 +75,8 @@ function alignTrials(groups: PredictionRow[][]): boolean {
 }
 
 /** Align the selected reports in the first report's order, before applying score filters. */
-export function alignPredictions(names: string[], results: PredictionsResponse[], dataset: string): MergedPrediction[] {
-  const reports = results.map(result => groupBySample(result, dataset))
+export function alignPredictions(names: string[], results: PredictionsResponse[]): MergedPrediction[] {
+  const reports = results.map(groupBySample)
   const matches = new Map<PredictionRow, MergedPrediction>()
   for (const [key, first] of reports[0]) {
     const groups = reports.map(report => report.get(key) ?? [])
