@@ -13,11 +13,13 @@ import asyncio
 import json
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 
 import pytest
 from openai import OpenAI
 
 from evalscope.agent.external.bridge import ModelProxyServer
+from evalscope.agent.external.bridge.translate_responses import responses_tool_choice
 from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ContentReasoning, ContentText
 from evalscope.api.model import GenerateConfig, Model, ModelAPI, ModelOutput
 from evalscope.api.model.model_output import ChatCompletionChoice
@@ -164,6 +166,45 @@ def test_responses_json_reasoning_renders_summary_item():
     assert reasoning_item['summary'][0]['text'] == 'thinking step by step'
     msg_item = body['output'][1]
     assert msg_item['content'][0]['text'] == '42'
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_responses_named_tool_choice_reaches_model(stream: bool) -> None:
+    async def _go():
+        proxy = await ModelProxyServer.get_or_start()
+        model = _build_model(_text_output('ok'))
+        body = {
+            'model': 'mock-responses',
+            'input': 'Weather today?',
+            'tools': [{'type': 'function', 'name': name} for name in ('get_time', 'get_weather')],
+            'tool_choice': {'type': 'function', 'name': 'get_weather'},
+            'stream': stream,
+        }
+        async with proxy.trial_session(model=model, framework='mock') as session:
+            url = f'{proxy.base_url}/openai/v1/responses'
+            with patch.object(model.api, 'generate_async', wraps=model.api.generate_async) as generate:
+                await asyncio.to_thread(_post_stream if stream else _post_json, url, body, session.token)
+                generate.assert_awaited_once()
+                return generate.await_args.kwargs
+
+    forwarded = AsyncioLoopRunner.run(_go())
+    assert forwarded['tool_choice'] == ToolFunction(name='get_weather', arguments={})
+    assert [tool.name for tool in forwarded['tools']] == ['get_weather']
+
+
+@pytest.mark.parametrize(('raw', 'expected'), [
+    ('auto', 'auto'),
+    ('required', 'any'),
+    ('none', 'none'),
+    (None, None),
+    ({'type': 'function', 'function': {'name': 'lookup'}}, ToolFunction(name='lookup', arguments={})),
+    ({'type': 'function', 'name': ''}, None),
+    ({'type': 'function', 'name': '   '}, None),
+    ({'type': 'function', 'name': 123}, None),
+    ({'type': 'custom', 'name': 'lookup'}, None),
+])
+def test_responses_other_tool_choices(raw, expected) -> None:
+    assert responses_tool_choice(raw) == expected
 
 
 def test_responses_json_function_call_uses_string_arguments():
