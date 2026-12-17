@@ -96,3 +96,29 @@ class TestCumulativeBLEU:
         sentence = 'the cat is on the mat outside today'
 
         assert score_function(sentence, sentence) == dict.fromkeys(['bleu-1', 'bleu-2', 'bleu-3', 'bleu-4'], 1.0)
+
+    def test_clips_ngrams_across_alternative_references(self, score_function: Callable) -> None:
+        scores = score_function('red fox jumps high', ['red fox sits still', 'blue dog jumps high'])
+
+        assert scores['bleu-1'] == 1.0
+        assert scores['bleu-2'] == pytest.approx((2 / 3)**0.5)
+
+
+def test_general_rouge_selects_a_complete_score_per_variant() -> None:
+    prediction = 'a b c d'
+    references = ['a d c b', 'a b']
+    scores = calculate_metric_score('Rouge', prediction, references)
+
+    assert scores == calculate_metric_score('Rouge', prediction, references[::-1])
+    for variant, reference in [('Rouge-1', 'a d c b'), ('Rouge-2', 'a b'), ('Rouge-L', 'a b')]:
+        single = calculate_metric_score('Rouge', prediction, reference)
+        for stat in ('R', 'P', 'F'):
+            assert scores[f'{variant}-{stat}'] == single[f'{variant}-{stat}']
+
+
+@pytest.mark.parametrize('references', [['a', 'a b c d'], ['a b c d', 'a']])
+def test_general_rouge_prefers_recall_on_equal_f_scores(references: list[str]) -> None:
+    scores = calculate_metric_score('Rouge', 'a b', references)
+
+    assert scores['Rouge-L-R'] == 1.0
+    assert scores['Rouge-L-P'] == 0.5
