@@ -174,16 +174,23 @@ class TestPerfArchive(unittest.TestCase):
         root = os.path.join(self.tmp, rel)
         base = {'root_path': self.tmp, 'path': rel}
         for index in (1, 2, 3):
-            name = f'rate_2.5_number_3_run_{index}'
+            name = f'rate_2.5_number_3/run_{index}'
             _make_run(root, with_html=False, sub_name=name)
             _make_db(os.path.join(root, name), n_success=index, n_failed=3 - index)
         detail = self.client.get('/api/v1/perf/detail', query_string=base).get_json()
         self.assertEqual([row['values']['run_index'] for row in detail['summary_rows']], [1, 2, 3])
         self.assertEqual(detail['best_config'], {})
         self.assertEqual(detail['recommendations'], [])
-        query = {**base, 'run': 'rate_2.5_number_3_run_2', 'status': 'failed'}
+        listing = self.client.get('/api/v1/perf/list', query_string={'root_path': self.tmp}).get_json()
+        self.assertIn(rel, [row['path'] for row in listing['runs']])
+        query = {**base, 'run': 'rate_2.5_number_3/run_2', 'status': 'failed'}
         page = self.client.get('/api/v1/perf/requests', query_string=query).get_json()
         self.assertEqual(page['total'], 1)
+        chart = self.client.get('/api/v1/perf/chart', query_string={**query, 'chart_type': 'req_latency'})
+        self.assertEqual(chart.status_code, 200)
+        for bad in ('../run_2', 'run_1/../run_2', 'run_2/extra', 'run_0'):
+            invalid = {**query, 'run': f'rate_2.5_number_3/{bad}'}
+            self.assertEqual(self.client.get('/api/v1/perf/requests', query_string=invalid).status_code, 404)
 
     def test_open_loop_run_without_fixed_rate_is_served(self):
         # `--open-loop` trace replay runs with --rate -1, so its sub-run is named rate_-1_number_<N>.

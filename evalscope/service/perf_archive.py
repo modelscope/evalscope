@@ -77,23 +77,15 @@ class PerfArchiveError(Exception):
 
 
 def is_run_dir(entry_path: str) -> bool:
-    """Return True when *entry_path* is a perf-run directory.
+    """Recognize a report or a recorded run in either the single or repeated layout."""
+    from evalscope.perf.utils.report.perf_data import RunLoader
 
-    A perf-run directory either contains ``perf_report.html`` directly or has at
-    least one ``parallel_*_number_*`` / ``rate_*_number_*`` sub-directory that
-    holds a ``benchmark_summary.json`` file.
-    """
     if os.path.isfile(os.path.join(entry_path, 'perf_report.html')):
         return True
     try:
-        for child in os.listdir(entry_path):
-            if not RUN_DIR_PATTERN.fullmatch(child):
-                continue
-            if os.path.isfile(os.path.join(entry_path, child, 'benchmark_summary.json')):
-                return True
+        return any(RunLoader.iter_run_dirs(entry_path))
     except OSError:
         return False
-    return False
 
 
 def scan_perf_runs(root: str) -> List[str]:
@@ -429,8 +421,8 @@ def query_request_page(
         raise PerfArchiveError('Invalid path', 400)
     if not RUN_DIR_PATTERN.fullmatch(run_name):
         raise PerfArchiveError(f'Run not found: {run_name}', 404)
-    sub_dir = os.path.join(run_dir, run_name)
-    if not os.path.isdir(sub_dir):
+    sub_dir = resolve_run_dir(run_dir, run_name)
+    if sub_dir is None:
         raise PerfArchiveError(f'Run not found: {run_name}', 404)
 
     status = status if status in ('success', 'failed') else None

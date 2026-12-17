@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import Iterator, List, Optional, Tuple
 
 from evalscope.perf.utils.perf_constants import RUN_DIR_PATTERN
 from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
@@ -38,11 +39,32 @@ logger = get_logger()
 class RunLoader:
     """Discovers and loads all benchmark runs from an output directory.
 
-    Both directory patterns allow a one-based ``_run_<index>`` suffix:
+    Repetitions use run_<index> subdirectories. Legacy flat suffixes are also accepted.
 
     * ``parallel_<N>_number_<M>`` – closed-loop / fixed-concurrency mode
     * ``rate_<R>_number_<M>``     – open-loop / fixed-rate mode
     """
+
+    @staticmethod
+    def iter_run_dirs(output_dir: str) -> Iterator[str]:
+        """Yield relative paths to recorded runs, excluding empty sweep point directories."""
+        root = Path(output_dir)
+        if not root.is_dir():
+            return
+        for point in sorted(root.iterdir()):
+            match = RUN_DIR_PATTERN.fullmatch(point.name)
+            if not match or point.is_symlink() or not point.is_dir():
+                continue
+            if (point / 'benchmark_summary.json').is_file():
+                yield point.name
+            if match['run']:
+                continue
+            for child in point.glob('run_*'):
+                relative = f'{point.name}/{child.name}'
+                if not RUN_DIR_PATTERN.fullmatch(relative) or child.is_symlink():
+                    continue
+                if (child / 'benchmark_summary.json').is_file():
+                    yield relative
 
     @staticmethod
     def load_all(output_dir: str, *, with_requests: bool = True) -> List[RunData]:
@@ -53,14 +75,9 @@ class RunLoader:
         so list/detail endpoints that only need aggregates should pass ``False``
         to avoid pulling every historical request row into memory.
         """
-        if not os.path.isdir(output_dir):
-            return []
-
         runs: List[RunData] = []
-        for entry in sorted(os.listdir(output_dir)):
+        for entry in RunLoader.iter_run_dirs(output_dir):
             run_dir = os.path.join(output_dir, entry)
-            if not os.path.isdir(run_dir):
-                continue
             run = RunLoader.load_run(run_dir, entry, with_requests=with_requests)
             if run is not None:
                 runs.append(run)

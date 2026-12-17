@@ -116,16 +116,18 @@ def run_multi_benchmark(args: Arguments, output_path: Optional[str] = None) -> d
     )
     for i, (number, value, run) in pbar:
         run_args = args.model_copy(deep=True, update={'number': number, sweep_attr: value})
-        suffix = f'_run_{run}' if args.num_runs > 1 else ''
-        run_name = f'{sweep_attr}_{value}_number_{number}{suffix}'
-        run_path = os.path.join(output_path, run_name)
+        point = f'{sweep_attr}_{value}_number_{number}'
+        run_name = f'{point}_run_{run}' if args.num_runs > 1 else point
+        run_path = os.path.join(output_path, point)
+        if args.num_runs > 1:
+            run_path = os.path.join(run_path, f'run_{run}')
         os.makedirs(run_path, exist_ok=True)
         logger.info(f'Starting benchmark {i}/{total}: {run_name}')
         benchmark_result = run_one_benchmark(run_args, output_path=run_path)
         if args.num_runs == 1:
             results.update(benchmark_result)
         else:
-            # Dataset plugins may change the measured count. Keep the configured directory key.
+            # Dataset plugins may change the measured count. Keep the flat result key.
             (results[run_name],) = benchmark_result.values()
 
         # Advance between repeats as well as sweep points to avoid reusing cached prompts.

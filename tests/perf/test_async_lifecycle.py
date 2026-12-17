@@ -429,7 +429,9 @@ def test_repeated_sweep_keeps_every_warmup_and_database(tmp_path: Path) -> None:
     assert asyncio.run(run()) == 3 * (2 + 2 + 4 + 2)
     root = tmp_path / 'test'
     runs = RunLoader.load_all(str(root))
-    assert len(runs) == 6
+    assert [entry.dir_name for entry in runs] == [
+        f'parallel_{p}_number_{2 * p}/run_{i}' for p in (1, 2) for i in (1, 2, 3)
+    ]
     report = (root / 'perf_report.html').read_text(encoding='utf-8')
     for entry in runs:
         assert len(entry.requests) == entry.summary.succeed_requests == entry.number

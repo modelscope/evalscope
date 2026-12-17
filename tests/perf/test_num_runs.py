@@ -46,7 +46,8 @@ def test_sweep_order_and_isolation(tmp_path: Path, count: int, open_loop: bool) 
 
     def runner(config: Arguments, output_path: str) -> dict:
         value = getattr(config, dimension)
-        calls.append((value, config.number, config.dataset_offset, Path(output_path).name))
+        relative = Path(output_path).relative_to(args.outputs_dir).as_posix()
+        calls.append((value, config.number, config.dataset_offset, relative))
         assert Path(output_path).is_dir()
         assert config.headers == {}
         config.headers['local'] = 'changed'
@@ -66,23 +67,24 @@ def test_sweep_order_and_isolation(tmp_path: Path, count: int, open_loop: bool) 
     for n in levels:
         value = float(n) if open_loop else n
         for index in range(1, count + 1):
-            suffix = f'_run_{index}' if count > 1 else ''
+            suffix = f'/run_{index}' if count > 1 else ''
             expected.append((value, 2 * n, offset, f'{dimension}_{value}_number_{2 * n}{suffix}'))
             offset += 2 * n
     assert calls == expected
-    assert list(results) == [row[-1] for row in expected]
+    assert list(results) == [row[-1].replace('/', '_') for row in expected]
     assert [entry['metrics'] for entry in results.values()] == list(range(1, len(expected) + 1))
     assert tracker.call_args.kwargs['total_count'] == sum(levels) * 2 * count
     assert sleep.call_count == len(expected) - 1
     sleep.assert_called_with(7)
 
 
-def test_numeric_order_and_separate_curves(tmp_path: Path) -> None:
+@pytest.mark.parametrize('separator', ['/', '_'])
+def test_numeric_order_and_separate_curves(tmp_path: Path, separator: str) -> None:
     for p in (1, 2):
-        for index in (1, 2, 10):
-            (tmp_path / f'parallel_{p}_number_10_run_{index}').mkdir()
-    for bad in ('0', '-1', '2x'):
-        (tmp_path / f'parallel_1_number_10_run_{bad}').mkdir()
+        for index in ('1', '2', '10', '0', '-1', '2x'):
+            run = tmp_path / f'parallel_{p}_number_10{separator}run_{index}'
+            run.mkdir(parents=True)
+            (run / 'benchmark_summary.json').write_text('{}')
     runs = RunLoader.load_all(str(tmp_path))
     assert [run.run_index for run in runs] == [1, 2, 10, 1, 2, 10]
     for i, run in enumerate(runs):
