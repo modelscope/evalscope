@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sqlite3
+from contextlib import closing
 from typing import TYPE_CHECKING, Tuple
 
 from tqdm import tqdm as tqdm_std
@@ -59,7 +60,8 @@ async def statistic_benchmark_metric(
     commit_every = args.db_commit_interval
     processed_since_commit = 0
 
-    with sqlite3.connect(result_db_path, check_same_thread=False) as con:
+    # Finish the transaction before releasing the database file, including on errors.
+    with closing(sqlite3.connect(result_db_path, check_same_thread=False)) as con, con:
         cursor = con.cursor()
         create_result_table(cursor)
         if args.exclude_warmup_overlap:
