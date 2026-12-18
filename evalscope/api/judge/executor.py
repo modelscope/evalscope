@@ -211,12 +211,15 @@ class JudgeExecutor:
             )
             return
         judge_values: Dict[str, Dict[str, float]] = {}
-        repeat_ties: Dict[str, List[str]] = {}
+        repeat_ties: Dict[str, Dict[str, List[str]]] = defaultdict(dict)
         for judge_id, values in per_judge.items():
             judge_values[judge_id], ties = aggregate_repeat_values(values, self.config.aggregation, one_hot=one_hot)
             ties = [metric_name for metric_name in ties if metric_name not in pairwise_metrics[judge_id]]
             if ties:
-                repeat_ties[judge_id] = ties
+                rule = 'repeat_tie_broken_by_first_observation'
+                if one_hot and judge_values[judge_id] != values[0]:
+                    rule = 'repeat_tie_broken_by_first_leader'
+                repeat_ties[rule][judge_id] = ties
         eligible_metrics = {
             metric_name
             for values in judge_values.values()
@@ -272,8 +275,7 @@ class JudgeExecutor:
             review.metadata['metrics_without_quorum'] = excluded_metrics
         if unresolved_ties:
             review.metadata['metrics_without_primary_tiebreak'] = unresolved_ties
-        if repeat_ties:
-            review.metadata['repeat_tie_broken_by_first_observation'] = repeat_ties
+        review.metadata.update(repeat_ties)
         expected = len(self.judges) * self.config.repeats
         if tie_broken:
             review.metadata['tie_broken_by_primary'] = True

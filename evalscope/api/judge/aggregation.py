@@ -16,23 +16,26 @@ from .types import JudgeObservation, PairwiseOutcome, PairwisePlacementOutcome
 
 
 def _vote_one_hot(
-    values: Sequence[Dict[str, float]], tiebreak: Optional[Dict[str, float]]
+    values: Sequence[Dict[str, float]], *, tiebreakers: Iterable[Dict[str, float]]
 ) -> tuple[Dict[str, float], List[str]]:
-    """Vote for one complete grade. A plurality can win even when every column has a majority of zeros."""
+    """Vote for a complete grade, considering tie-break votes in order among the leaders only."""
     counts = {name: sum(value[name] for value in values) for name in values[0]}
     top = max(counts.values())
     winners = [name for name, count in counts.items() if count == top]
     if len(winners) > 1:
-        return dict(tiebreak or {}), winners
+        for vote in tiebreakers:
+            if any(vote[name] for name in winners):
+                return dict(vote), winners
+        return {}, winners
     return {name: float(name == winners[0]) for name in counts}, []
 
 
 def aggregate_repeat_values(
     values: Sequence[Dict[str, float]], method: str, *, one_hot: bool = False
 ) -> tuple[Dict[str, float], List[str]]:
-    """Reduce one judge's repeats and return metrics that needed a first-observation tie-break."""
+    """Reduce one judge's repeats and return metrics that needed a tie-break."""
     if method == 'majority_vote' and one_hot:
-        return _vote_one_hot(values, values[0])
+        return _vote_one_hot(values, tiebreakers=values)
     buckets = _metric_buckets(values)
     if method == 'median':
         return {name: float(statistics.median(items)) for name, items in buckets.items()}, []
@@ -56,7 +59,8 @@ def aggregate_judge_values(
 ) -> tuple[Optional[Dict[str, float]], bool, List[str]]:
     """Combine equally weighted judges, using the primary judge only for a tied majority vote."""
     if method == 'majority_vote' and one_hot:
-        grade, ties = _vote_one_hot(list(judge_values.values()), judge_values.get(primary))
+        tiebreakers = [judge_values[primary]] if primary in judge_values else []
+        grade, ties = _vote_one_hot(list(judge_values.values()), tiebreakers=tiebreakers)
         if not grade:
             return None, False, ties
         return grade, bool(ties), []
