@@ -785,6 +785,12 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: A, d is a distractor'), multiple_correct=True) == {'A'}
     assert parse_answers(_make_state('ANSWER: A, b and c are wrong'), multiple_correct=True) == {'A'}
     assert parse_answers(_make_state('ANSWER: A, b and c are distractors'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: B, c and D are wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c and D are wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c D are wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c D are wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a, b, c, not d'), multiple_correct=True) == {'A', 'B', 'C'}
+    assert parse_answers(_make_state('ANSWER: b, c and D because a is wrong'), multiple_correct=True) == {'B', 'C', 'D'}
     assert parse_answers_zh(_make_state('答案：B，c 是错的')) == {'B'}
     assert parse_answers_zh(_make_state('答案：B，c 不对'), multiple_correct=True) == {'B'}
     assert parse_answers_zh(_make_state('答案：B，c 为干扰项'), multiple_correct=True) == {'B'}

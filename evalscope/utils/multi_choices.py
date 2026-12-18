@@ -563,11 +563,16 @@ def _label_prefix(
     capture_has_neg = False
     for i in range(len(tokens) - 1, -1, -1):
         if i + 1 < len(tokens):
-            if any(c in capture[tokens[i].end() : tokens[i + 1].start()] for c in '\r\n'):
+            gap = capture[tokens[i].end() : tokens[i + 1].start()]
+            next_lower = tokens[i + 1].group(0).lower()
+            if any(c in gap for c in '\r\n') or next_lower in _LIST_CAUSAL_STARTERS:
+                capture_has_neg = False
+                after_has_neg = False
+            elif any(sep in gap for sep in _LABEL_SEPARATORS) and next_lower in _NEGATION_WORDS:
                 capture_has_neg = False
                 after_has_neg = False
             else:
-                capture_has_neg = capture_has_neg or tokens[i + 1].group(0).lower() in _NEGATION_WORDS
+                capture_has_neg = capture_has_neg or next_lower in _NEGATION_WORDS
         word = tokens[i].group(0)
         if _is_label_word(word, allowed_options):
             valid[i] = True
@@ -593,7 +598,7 @@ def _label_prefix(
             elif i == 0 and i + 1 < len(tokens):
                 next_word = tokens[1].group(0).lower()
                 if next_word in _LIST_PREDICATE_STARTERS and after_has_neg is None:
-                    after_has_neg = _has_english_negation(after_capture)
+                    after_has_neg = _after_has_negation(after_capture)
                 valid[i] = next_word in _LIST_CAUSAL_STARTERS or (
                     next_word in _LIST_PREDICATE_STARTERS and not (capture_has_neg or bool(after_has_neg))
                 )
@@ -602,10 +607,17 @@ def _label_prefix(
         elif i + 1 < len(tokens):
             next_raw = tokens[i + 1].group(0)
             next_word = next_raw.lower()
-            next_is_valid_label = valid[i + 1] and not (word in {'a', 'i'} and not next_raw[0].islower())
+            if i > 0 and after_has_neg is None:
+                after_has_neg = _after_has_negation(after_capture)
+            clause_has_neg = capture_has_neg or bool(after_has_neg)
+            next_is_valid_label = (
+                valid[i + 1]
+                and not (word in {'a', 'i'} and not next_raw[0].islower())
+                and (i == 0 or not clause_has_neg)
+            )
             if next_word in _LABEL_CONNECTORS:
                 after_conn = tokens[i + 2].group(0).lower() if i + 2 < len(tokens) else ''
-                connector_joins_label = i + 2 < len(tokens) and valid[i + 2]
+                connector_joins_label = i + 2 < len(tokens) and valid[i + 2] and (i == 0 or not clause_has_neg)
                 if i == 0:
                     dangling_ok = (
                         word not in {'a', 'i'}
@@ -627,10 +639,8 @@ def _label_prefix(
                         word not in {'a', 'i'} or next_word in _JUSTIFICATION_STARTERS or cjk_numeric_value
                     )
                 else:
-                    if next_word in _LIST_PREDICATE_STARTERS and after_has_neg is None:
-                        after_has_neg = _has_english_negation(after_capture)
                     precedes_justification = next_word in _LIST_CAUSAL_STARTERS or (
-                        next_word in _LIST_PREDICATE_STARTERS and not (capture_has_neg or bool(after_has_neg))
+                        next_word in _LIST_PREDICATE_STARTERS and not clause_has_neg
                     )
                 valid[i] = next_is_valid_label or precedes_justification
 
