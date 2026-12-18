@@ -29,6 +29,7 @@ from .summary import (
     build_summary_items,
     build_summary_table,
     format_summary_rows,
+    has_mixed_prompt_lengths,
 )
 
 logger = get_logger()
@@ -131,16 +132,19 @@ def gen_perf_html_report(
     first_args = runs[0].args
 
     # ── Tab groups ──────────────────────────────────────────────────────────
-    latency_tabs = [{'label': 'Latency', 'chart': charts.build_latency_chart(runs)}]
-    if not input_only:
-        latency_tabs.append({'label': 'TTFT', 'chart': charts.build_ttft_chart(runs)})
-        latency_tabs.append({'label': 'TPOT', 'chart': charts.build_tpot_chart(runs)})
+    latency_tabs = []
+    throughput_tabs = []
+    if not has_mixed_prompt_lengths(runs):
+        latency_tabs = [{'label': 'Latency', 'chart': charts.build_latency_chart(runs)}]
+        if not input_only:
+            latency_tabs.append({'label': 'TTFT', 'chart': charts.build_ttft_chart(runs)})
+            latency_tabs.append({'label': 'TPOT', 'chart': charts.build_tpot_chart(runs)})
 
-    throughput_tabs = [
-        {'label': 'Request Throughput', 'chart': charts.build_rps_chart(runs)},
-        {'label': 'Token Throughput', 'chart': charts.build_throughput_chart(runs, input_only)},
-        {'label': 'Success Rate', 'chart': charts.build_success_chart(runs)},
-    ]
+        throughput_tabs = [
+            {'label': 'Request Throughput', 'chart': charts.build_rps_chart(runs)},
+            {'label': 'Token Throughput', 'chart': charts.build_throughput_chart(runs, input_only)},
+            {'label': 'Success Rate', 'chart': charts.build_success_chart(runs)},
+        ]
 
     # ── Summary table ───────────────────────────────────────────────────────
     summary_columns, summary_rows = build_summary_table(runs, input_only)

@@ -3,7 +3,7 @@ import json
 import math
 import os
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 from urllib.parse import urlsplit
 
 from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
@@ -49,6 +49,9 @@ def _as_list_if_scalar(value: Any) -> Any:
     if isinstance(value, (list, tuple, set)):
         return list(value)
     return [value]
+
+
+PromptLength = Annotated[int, Field(strict=True, ge=0)]
 
 
 def _at_least_one(value: int) -> int:
@@ -287,10 +290,10 @@ class Arguments(BaseArgument):
     """Whether to disable timestamp in output directory."""
 
     # Prompt settings
-    max_prompt_length: int = 131072
+    max_prompt_length: Union[PromptLength, List[PromptLength]] = 131072
     """Maximum length of the prompt (in tokens if --tokenizer-path is set, otherwise in characters)."""
 
-    min_prompt_length: int = 0
+    min_prompt_length: Union[PromptLength, List[PromptLength]] = 0
     """Minimum length of the prompt."""
 
     prefix_length: int = 0
@@ -507,6 +510,15 @@ class Arguments(BaseArgument):
     def _validate_parallel(cls, v: Any) -> Any:
         return _as_list_if_scalar(v)
 
+    @field_validator('max_prompt_length', 'min_prompt_length', mode='before')
+    @classmethod
+    def _validate_prompt_lengths(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            v = [int(part) for part in v.split(',')]
+        if isinstance(v, (list, tuple)) and len(v) == 1:
+            return v[0]
+        return v
+
     @field_validator('db_commit_interval', mode='after')
     @classmethod
     def _validate_db_commit_interval(cls, v: int) -> int:
@@ -640,6 +652,8 @@ class Arguments(BaseArgument):
         """Reject SLA settings that cannot describe a meaningful search."""
         if not self.sla_auto_tune:
             return
+        if isinstance(self.max_prompt_length, list) or isinstance(self.min_prompt_length, list):
+            raise ValueError('Prompt-length sweeps are not supported with --sla-auto-tune')
         if self.sla_variable not in ('parallel', 'rate'):
             raise ValueError('--sla-variable must be parallel or rate')
         if not self.sla_params:
@@ -770,11 +784,46 @@ class Arguments(BaseArgument):
             self.url = parsed._replace(path=stripped_url[: -len('chat/completions')] + 'completions').geturl()
             logger.warning(f'{reason}: URL auto-adjusted to completions endpoint')
 
+    def prompt_length_pairs(self) -> List[tuple[int, int]]:
+        """Return ``(min_prompt_length, max_prompt_length)`` pairs for sweep execution."""
+        mins = _as_list_if_scalar(self.min_prompt_length)
+        maxes = _as_list_if_scalar(self.max_prompt_length)
+        count = max(len(mins), len(maxes))
+        if not mins or not maxes or len(mins) not in (1, count) or len(maxes) not in (1, count):
+            raise ValueError('Prompt lengths must be scalars or non-empty lists of matching length')
+        pairs = list(zip(mins * count if len(mins) == 1 else mins, maxes * count if len(maxes) == 1 else maxes))
+        if any(low > high for low, high in pairs):
+            raise ValueError('min_prompt_length cannot exceed max_prompt_length')
+        if len(set(pairs)) != len(pairs):
+            raise ValueError('Duplicate prompt length ranges would overwrite results')
+        return pairs
+
+    def validate_prompt_length_sweep(self) -> None:
+        """Reject multi-length sweeps on inputs that bypass prompt-length control."""
+        if len(self.prompt_length_pairs()) <= 1:
+            return
+        if self.prompt:
+            raise ValueError(
+                'Prompt-length sweeps are not supported with --prompt because a fixed prompt '
+                'bypasses min/max_prompt_length length control.'
+            )
+        if not self.dataset:
+            return
+        from evalscope.perf.plugin import DatasetRegistry
+
+        try:
+            dataset_cls = DatasetRegistry.get_class(self.dataset)
+        except Exception:
+            return
+        dataset_cls.validate_prompt_length_sweep(self)
+
     def _validate_sweep_params(self) -> None:
         """Validate number/parallel/rate consistency after normalization."""
         if self.scenario is not None:
             validate_agentx_arguments(self)
             return
+        self.prompt_length_pairs()
+        self.validate_prompt_length_sweep()
         if self.multi_turn and self.open_loop:
             raise ValueError(
                 '--multi-turn is not supported in open-loop mode: turn N cannot be dispatched before the '
@@ -982,8 +1031,8 @@ def _add_logging_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_prompt_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('--max-prompt-length', type=int, default=131072, help='Maximum input prompt length')
-    parser.add_argument('--min-prompt-length', type=int, default=0, help='Minimum input prompt length')
+    parser.add_argument('--max-prompt-length', type=str, default='131072', help='Maximum input prompt length (comma-separated for sweeps)')
+    parser.add_argument('--min-prompt-length', type=str, default='0', help='Minimum input prompt length (comma-separated for sweeps)')
     parser.add_argument('--prefix-length', type=int, default=0, help='The prefix length')
     parser.add_argument(
         '--prefix-count',

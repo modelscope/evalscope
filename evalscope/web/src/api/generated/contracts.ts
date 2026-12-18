@@ -133,9 +133,9 @@ export interface TaskConfigSummary {
   eval_batch_size?: number | null;
   limit?: number | null;
   limit_mode?: ("count" | "percent" | "all") | null;
-  max_prompt_length?: number | null;
+  max_prompt_length?: number | number[] | null;
   max_tokens?: number | number[] | null;
-  min_prompt_length?: number | null;
+  min_prompt_length?: number | number[] | null;
   min_tokens?: number | null;
   number?: number | number[] | null;
   parallel?: number | number[] | null;
@@ -753,6 +753,7 @@ export interface PerfDetailResponse {
   generated_at: string;
   has_html: boolean;
   is_embedding: boolean;
+  mixed_prompt_lengths?: boolean;
   model: string;
   num_runs: number;
   path: string;

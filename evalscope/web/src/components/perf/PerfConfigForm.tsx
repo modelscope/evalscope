@@ -70,7 +70,11 @@ export default function PerfConfigForm({ formId, onSubmit, toolbar, connection, 
             {...aria}
             {...options}
             step={key === 'rate' ? 'any' : undefined}
-            inputMode={key === 'parallel' || key === 'number' ? 'numeric' : undefined}
+            inputMode={
+              key === 'parallel' || key === 'number' || key === 'maxPromptLen' || key === 'minPromptLen'
+                ? 'numeric'
+                : undefined
+            }
             value={draft[key]}
             onChange={(event) => {
               onChange({ ...draft, [key]: event.target.value })
@@ -98,8 +102,8 @@ export default function PerfConfigForm({ formId, onSubmit, toolbar, connection, 
         <>
           {field('rate', { type: 'number' })}
           {field('minTokens', { type: 'number', min: 0 })}
-          {field('maxPromptLen', { type: 'number', min: 0 })}
-          {field('minPromptLen', { type: 'number', min: 0 })}
+          {field('maxPromptLen', { placeholder: '1024, 4096' })}
+          {field('minPromptLen', { placeholder: '1024, 4096' })}
           {!random && tokenizer}
         </>
       }

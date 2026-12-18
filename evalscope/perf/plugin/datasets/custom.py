@@ -13,6 +13,8 @@ logger = get_logger()
 class CustomDatasetPlugin(DatasetPluginBase):
     """Read dataset and return prompt."""
 
+    supports_prompt_length_control = True
+
     def __init__(self, query_parameters: Arguments):
         super().__init__(query_parameters)
 

@@ -110,6 +110,8 @@ class RandomRerankDatasetPlugin(DatasetPluginBase):
     Requires a tokenizer to be provided via --tokenizer-path.
     """
 
+    supports_prompt_length_control = True
+
     def __init__(self, query_parameters: Arguments):
         super().__init__(query_parameters)
 
