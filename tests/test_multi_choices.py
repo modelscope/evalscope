@@ -537,6 +537,8 @@ def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
         ('ANSWER: A\nCorrection.\nANSWER: (b) because it is larger.', 'B'),
         ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
         ('ANSWER: **c**.', 'C'),
+        ('ANSWER: b because option c is wrong', 'B'),
+        ('ANSWER: a because it fits', 'A'),
         ('ANSWER: B, e.g. energy is conserved', 'B'),
         ('ANSWER: B, e. g. energy is conserved', 'B'),
         ('ANSWER: B, c=3', 'B'),
@@ -625,6 +627,12 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'ANSWER: b. The second option.',
         'ANSWER: b) The second option.',
         'ANSWER: b - energy is conserved',
+        'ANSWER: b; energy is conserved',
+        'ANSWER: b because it fits',
+        'ANSWER: b is the correct choice',
+        'ANSWER: b second option',
+        'ANSWER: b because option a is wrong',
+        'ANSWER: b is correct, d is a distractor',
         'ANSWER: [b, x]',
     ],
 )
@@ -677,6 +685,8 @@ def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
         'ANSWER: B and d',
         'ANSWER: b, d.',
         'ANSWER: b, d. Both apply.',
+        'ANSWER: b, d because both apply',
+        'ANSWER: b and d because both apply',
         'ANSWER: **b, d**',
         'ANSWER: $\\boxed{b, d}$',
     ],
@@ -724,6 +734,10 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: a bad'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: cab'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: a, bad'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a because it fits')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a is the correct choice')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a, d because both apply'), multiple_correct=True) == {'A', 'D'}
+    assert parse_answers(_make_state('ANSWER: c, d because both apply')) == set()
     assert parse_answers(_make_state('ANSWER: [ad]'), multiple_correct=True) == {'A', 'D'}
     assert parse_answers(_make_state('ANSWER: be careful'), multiple_correct=True) == set()
 

@@ -208,6 +208,20 @@ _ASCENDING_PROSE_WORDS = frozenset(
         'now',
     }
 )
+_JUSTIFICATION_STARTERS = frozenset(
+    {
+        'applies',
+        'are',
+        'because',
+        'fits',
+        'hence',
+        'is',
+        'matches',
+        'since',
+        'therefore',
+        'thus',
+    }
+)
 
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
@@ -334,8 +348,14 @@ def _label_prefix(
         elif bracketed or next_has_sep:
             valid[i] = True
         elif i + 1 < len(tokens):
-            valid[i] = valid[i + 1] or (
-                tokens[i + 1].group(0).lower() in _LABEL_CONNECTORS and i + 2 < len(tokens) and valid[i + 2]
+            next_word = tokens[i + 1].group(0).lower()
+            precedes_justification = next_word not in _LABEL_CONNECTORS and (
+                word not in {'a', 'i'} or next_word in _JUSTIFICATION_STARTERS
+            )
+            valid[i] = (
+                valid[i + 1]
+                or precedes_justification
+                or (next_word in _LABEL_CONNECTORS and i + 2 < len(tokens) and valid[i + 2])
             )
 
     end = 0
