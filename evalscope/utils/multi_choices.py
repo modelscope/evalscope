@@ -182,6 +182,7 @@ _LABEL_TOKEN_RE = re.compile(r'[A-Za-z\d]+')
 _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 _LABEL_SEPARATORS = frozenset(',，/、')
+_CJK_RE = re.compile(r'[\u4e00-\u9fff]')
 
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
@@ -233,11 +234,40 @@ def _is_lowercase_label_word(word: str, allowed_options: set[str], multiple_corr
     return multiple_correct and len(set(upper)) == len(upper) and set(upper).issubset(allowed_options)
 
 
+def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
+    """Whether the boundary stopping a plain-label capture closes a trailing lower-case label.
+
+    `_PLAIN_LABEL_RE` stops at the first character outside `[A-Za-z0-9 ,，/、]`, which can be a
+    real label closer (line end, clause punctuation, closing emphasis or math wrapper, CJK prose)
+    or mid-expression punctuation inside a justification (`B, e.g. ...`, `B, c=3`).
+    """
+    if any(sep in capture_tail for sep in _LABEL_SEPARATORS):
+        return True
+    if not after_capture or after_capture[0] in '\r\n\t':
+        return True
+    ch = after_capture[0]
+    if ch in '。；：！？!?}$':
+        return True
+    if is_first_token and ch in ')]）】':
+        return True
+    if after_capture.startswith(r'\)'):
+        return True
+    if ch == '*':
+        rest = after_capture.lstrip('*')
+        return not rest or not rest[0].isalnum()
+    if ch in '.:;':
+        return len(after_capture) == 1 or not after_capture[1].isalnum()
+    if ch in '–—' or (ch == '-' and is_first_token and ' ' in capture_tail and after_capture.startswith('- ')):
+        return True
+    return bool(_CJK_RE.match(ch))
+
+
 def _label_prefix(
     capture: str,
     allowed_options: set[str],
     bracketed: bool = False,
     multiple_correct: bool = False,
+    after_capture: str = '',
 ) -> str:
     """Leading part of a capture that holds nothing but labels of the current sample.
 
@@ -246,8 +276,9 @@ def _label_prefix(
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
-    Lower-case labels count when closed by a wrapper, punctuation, another label or the
-    capture end, so English prose such as 'a dog' or 'B, a prime number' is not read as 'A'.
+    Lower-case labels count when closed by a wrapper, punctuation, another label or a
+    real line/clause end, so English prose or mid-token truncations ('a dog',
+    'B, a prime number', 'B, e.g. ...', 'B, c=3') are not read as extra labels.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
     valid = [False] * len(tokens)
@@ -261,14 +292,19 @@ def _label_prefix(
         prev_has_sep = i == 0 or any(
             sep in capture[tokens[i - 1].end() : tokens[i].start()] for sep in _LABEL_SEPARATORS
         )
-        next_has_sep = i + 1 == len(tokens) or any(
-            sep in capture[tokens[i].end() : tokens[i + 1].start()] for sep in _LABEL_SEPARATORS
-        )
+        if i + 1 == len(tokens):
+            next_has_sep = _closes_lowercase_capture(
+                capture[tokens[i].end() :],
+                after_capture,
+                is_first_token=i == 0,
+            )
+        else:
+            next_has_sep = any(sep in capture[tokens[i].end() : tokens[i + 1].start()] for sep in _LABEL_SEPARATORS)
         if len(word) > 1:
             valid[i] = prev_has_sep and next_has_sep
         elif bracketed or next_has_sep:
             valid[i] = True
-        else:
+        elif i + 1 < len(tokens):
             valid[i] = valid[i + 1] or (
                 tokens[i + 1].group(0).lower() in _LABEL_CONNECTORS and i + 2 < len(tokens) and valid[i + 2]
             )
@@ -305,11 +341,13 @@ def _labels_after_marker(
         first_label = label['first_label'].upper() if label_re is _SINGLE_BRACKETED_LABEL_RE else None
         if first_label is not None and first_label not in allowed_options:
             continue
+        is_bracketed = label_re is not plain_label_re
         prefix = _label_prefix(
             label.group(1),
             allowed_options,
             bracketed=label_re is _SINGLE_BRACKETED_LABEL_RE,
             multiple_correct=multiple_correct,
+            after_capture='' if is_bracketed else tail[label.end() :],
         )
         if prefix:
             return prefix

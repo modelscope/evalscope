@@ -537,7 +537,11 @@ def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
         ('ANSWER: A\nCorrection.\nANSWER: (b) because it is larger.', 'B'),
         ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
         ('ANSWER: **c**.', 'C'),
+        ('ANSWER: B, e.g. energy is conserved', 'B'),
+        ('ANSWER: B, c=3', 'B'),
         ('ANSWER: a dog', None),
+        ('ANSWER: c=3', None),
+        ('ANSWER: e.g. option B', None),
         ('ANSWER: a, b', None),
         ('ANSWER: f', None),
         ('ANSWER: ｂ', None),
@@ -617,6 +621,8 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'ANSWER: $\\boxed{\\text{b}}$',
         'ANSWER: b, not c',
         'ANSWER: b. The second option.',
+        'ANSWER: b) The second option.',
+        'ANSWER: b - energy is conserved',
         'ANSWER: [b, x]',
     ],
 )
@@ -666,6 +672,10 @@ def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
         'ANSWER: [bd]',
         'ANSWER: b, D',
         'ANSWER: B and d',
+        'ANSWER: b, d.',
+        'ANSWER: b, d. Both apply.',
+        'ANSWER: **b, d**',
+        'ANSWER: $\\boxed{b, d}$',
     ],
 )
 def test_parse_answers_lowercase_multiple_correct(answer_line: str) -> None:
@@ -714,6 +724,49 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: B and a distractor'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: b, not c'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: B\nNote on the answer: a simple rule applies.')) == {'B'}
+
+    # Mid-sentence regex truncations ('e.g.', 'i.e.', 'c=3', 'c)') must not turn into closed extra labels.
+    five_choice = Sample(input='question', choices=['a', 'b', 'c', 'd', 'e'], target='B')
+    assert (
+        parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: B, e.g. 2'))
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: A, B, e.g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: a, b, e.g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert parse_answers(_make_state('ANSWER: B, c=3')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c = 3'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c) is a distractor')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: c=3')) == set()
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: e.g. see above')
+            )
+        )
+        == set()
+    )
 
     # Even when A-Z are all valid option labels (77 choices in banking77), lowercase prose words do not swallow labels.
     adapter = get_benchmark('banking77', TaskConfig())
