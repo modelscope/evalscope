@@ -599,6 +599,26 @@ def test_draco_judge_contract(positive: str, negative: str, expected: dict[str, 
 
 
 @pytest.mark.parametrize('benchmark_name', ['simple_qa', 'chinese_simpleqa', 'simple_vqa'])
+@pytest.mark.parametrize(('votes', 'expected'), [('BBAAACC', 'A'), ('CCBBBAA', 'B'), ('AACCCBB', 'C')])
+def test_three_way_judge_votes_for_one_grade(benchmark_name: str, votes: str, expected: str) -> None:
+    config = TaskConfig(
+        model='m', datasets=[benchmark_name],
+        judge={'strategy': 'llm', 'models': [{'model_id': 'j'}], 'repeats': len(votes), 'aggregation': 'majority_vote'},
+    )
+    adapter = get_benchmark(benchmark_name, config)
+    adapter.llm_judge = ScriptedJudge([json.dumps({'verdict': vote}) for vote in votes])
+
+    score = adapter.calculate_metrics(make_state('Shakespeare', 'Shakespeare')).score
+
+    assert score.status is ScoreStatus.SUCCESS
+    assert score.value == {
+        'is_correct': float(expected == 'A'),
+        'is_incorrect': float(expected == 'B'),
+        'is_not_attempted': float(expected == 'C'),
+    }
+
+
+@pytest.mark.parametrize('benchmark_name', ['simple_qa', 'chinese_simpleqa', 'simple_vqa'])
 def test_three_way_judge_parse_failure_excludes_the_sample(benchmark_name: str) -> None:
     config = TaskConfig(model='m', datasets=[benchmark_name], judge={'strategy': 'llm', 'models': [{'model_id': 'j'}]})
     adapter = get_benchmark(benchmark_name, config)

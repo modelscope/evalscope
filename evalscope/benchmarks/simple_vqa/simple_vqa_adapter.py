@@ -1,11 +1,11 @@
 # flake8: noqa: E501
 from typing import Any, Dict, List, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
 from evalscope.api.dataset import Sample
-from evalscope.api.judge import JudgeCase, JudgeContext, JudgeDefinition, JudgeRequest, OutputContract, ReducedVerdict
+from evalscope.api.judge import JudgeContext, JudgeDefinition
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.metric.scorer import AggScore, SampleScore
 from evalscope.api.metric.semantics import MetricSelector
@@ -21,8 +21,6 @@ class Grade(BaseModel):
     reasoning: str = ''
     verdict: Literal['A', 'B', 'C']
 
-
-GRADE_CONTRACT = OutputContract(schema_model=Grade)
 
 GRADER_TEMPLATE = """
 Your job is to look at a question, a gold target, and a predicted answer, and then assign a grade of either ["CORRECT", "INCORRECT", "NOT_ATTEMPTED"].
@@ -142,7 +140,7 @@ SimpleVQA is the first comprehensive multimodal benchmark to evaluate the factua
 """,
         metric_list=['is_correct', 'is_incorrect', 'is_not_attempted', 'accuracy_given_attempted', 'f1'],
         primary_metric=MetricSelector(name='is_correct', aggregation='mean'),
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         eval_split='test',
         prompt_template='Answer the question:\n\n{question}',
     )
@@ -180,32 +178,20 @@ class SimpleVQAAdapter(VisionLanguageAdapter):
         )
 
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
-
-        def request(case, placement, completed_cases, judge_context) -> JudgeRequest:
-            prompt = (
-                GRADER_TEMPLATE.format(
-                    question=judge_context.task_state.input_text,
-                    target=judge_context.reference,
-                    predicted_answer=judge_context.filtered_prediction,
-                )
-                + case.output_contract.instruction()
-            )
-            return JudgeRequest(messages=[ChatMessageUser(content=prompt)])
-
-        def reduce(case_verdicts, judge_context) -> ReducedVerdict:
-            grade = case_verdicts[0].value.verdict
-            return ReducedVerdict(
-                value={
-                    'is_correct': 1.0 if grade == 'A' else 0.0,
-                    'is_incorrect': 1.0 if grade == 'B' else 0.0,
-                    'is_not_attempted': 1.0 if grade == 'C' else 0.0,
-                }
-            )
-
-        return JudgeDefinition.workflow(
-            cases=[JudgeCase(case_id='grade', output_contract=GRADE_CONTRACT)],
-            request=request,
-            reduce=reduce,
+        prompt = GRADER_TEMPLATE.format(
+            question=context.task_state.input_text,
+            target=context.reference,
+            predicted_answer=context.filtered_prediction,
+        )
+        return JudgeDefinition.labels(
+            prompt=prompt,
+            schema_model=Grade,
+            case_id='grade',
+            scores={
+                'A': {'is_correct': 1.0, 'is_incorrect': 0.0, 'is_not_attempted': 0.0},
+                'B': {'is_correct': 0.0, 'is_incorrect': 1.0, 'is_not_attempted': 0.0},
+                'C': {'is_correct': 0.0, 'is_incorrect': 0.0, 'is_not_attempted': 1.0},
+            },
             main_score_name='is_correct',
         )
 

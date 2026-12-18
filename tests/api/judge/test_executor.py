@@ -35,6 +35,15 @@ class Verdict(BaseModel):
     verdict: Literal['yes', 'no']
 
 
+class Grade(BaseModel):
+    verdict: Literal['x', 'y', 'z', 'both']
+
+
+GRADE_SCORES = {
+    'x': {'x': 1.0, 'y': 0.0, 'z': 0.0},
+    'y': {'x': 0.0, 'y': 1.0, 'z': 0.0},
+    'z': {'x': 0.0, 'y': 0.0, 'z': 1.0},
+}
 YES_NO = OutputContract(schema_model=Verdict)
 TEST_CONTEXT = SimpleNamespace(filtered_prediction='', original_prediction='')
 
@@ -324,6 +333,74 @@ def test_cross_judge_aggregation(aggregation, expected):
 
     assert review.value == {'acc': expected}
     assert review.status is (ScoreStatus.DEGRADED if aggregation == 'majority_vote' else ScoreStatus.SUCCESS)
+
+
+@pytest.mark.parametrize(('votes', 'winner', 'status', 'tiebreak'), [
+    ('xxyyyzz', 'y', ScoreStatus.SUCCESS, False),
+    ('zxy', 'z', ScoreStatus.DEGRADED, True),
+    ('zxxyy', None, ScoreStatus.EXCLUDED, False),
+    ('yxxyz', 'y', ScoreStatus.DEGRADED, True),
+    ('?xy', None, ScoreStatus.EXCLUDED, False),
+    ('?xyy', 'y', ScoreStatus.DEGRADED, False),
+    ('?x', None, ScoreStatus.EXCLUDED, False),
+    # Each judge gets one vote, even though pooling all the repeats would elect x.
+    (['xxxxxxx', 'xxyyyzz', 'zzyyyxx'], 'y', ScoreStatus.SUCCESS, False),
+])
+def test_cross_judge_vote_keeps_exclusive_labels_together(votes, winner, status, tiebreak):
+    definition = JudgeDefinition.labels(prompt='Grade', schema_model=Grade, scores=GRADE_SCORES)
+    judges = [
+        ScriptedJudge([f'{{"verdict": "{v}"}}' for v in group], str(i)) for i, group in enumerate(votes)
+    ]
+    config = JudgeExecutorConfig(aggregation='majority_vote', min_valid_judges=2, repeats=len(votes[0]))
+
+    review = JudgeExecutor(judges, config).execute(definition, TEST_CONTEXT)
+
+    assert review.status is status
+    assert review.value == (GRADE_SCORES[winner] if winner else {})
+    assert review.metadata.get('tie_broken_by_primary', False) is tiebreak
+
+
+@pytest.mark.parametrize(('votes', 'winner'), [('zyxyx', 'y'), ('zxxyy', 'x')])
+def test_repeat_grade_tie_uses_first_valid_vote_among_leaders(votes, winner):
+    definition = JudgeDefinition.labels(prompt='Grade', schema_model=Grade, scores=GRADE_SCORES)
+    replies = ['not JSON'] + [f'{{"verdict": "{v}"}}' for v in votes]
+    executor, _ = make_executor(replies, repeats=len(replies), aggregation='majority_vote')
+
+    review = executor.execute(definition, TEST_CONTEXT)
+
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.value == GRADE_SCORES[winner]
+    assert review.metadata['repeat_tie_broken_by_first_leader'] == {'scripted-judge': ['x', 'y']}
+    assert 'repeat_tie_broken_by_first_observation' not in review.metadata
+
+
+def test_repeat_ties_record_the_deciding_vote_for_each_judge():
+    definition = JudgeDefinition.labels(prompt='Grade', schema_model=Grade, scores=GRADE_SCORES)
+    judges = [
+        ScriptedJudge([f'{{"verdict": "{v}"}}' for v in votes], name)
+        for name, votes in [('primary', 'zxxyy'), ('second', 'yxxyz'), ('third', 'xxxxx')]
+    ]
+    config = JudgeExecutorConfig(aggregation='majority_vote', repeats=5)
+
+    review = JudgeExecutor(judges, config).execute(definition, TEST_CONTEXT)
+
+    assert review.value == GRADE_SCORES['x']
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.metadata['repeat_tie_broken_by_first_leader'] == {'primary': ['x', 'y']}
+    assert review.metadata['repeat_tie_broken_by_first_observation'] == {'second': ['x', 'y']}
+    assert 'tie_broken_by_primary' not in review.metadata
+
+
+def test_nonexclusive_label_metrics_still_vote_independently():
+    scores = {**GRADE_SCORES, 'both': {'x': 1.0, 'y': 1.0, 'z': 0.0}}
+    definition = JudgeDefinition.labels(prompt='Grade', schema_model=Grade, scores=scores)
+    replies = [f'{{"verdict": "{v}"}}' for v in 'xyz']
+    executor, _ = make_executor(replies, repeats=3, aggregation='majority_vote')
+
+    review = executor.execute(definition, TEST_CONTEXT)
+
+    assert review.status is ScoreStatus.SUCCESS
+    assert review.value == {'x': 0.0, 'y': 0.0, 'z': 0.0}
 
 
 def test_missing_repeat_degrades_without_scoring_it_as_zero():
