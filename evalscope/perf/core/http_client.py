@@ -148,6 +148,7 @@ class AioHttpClient:
 
     @staticmethod
     async def on_request_start(session, context, params: aiohttp.TraceRequestStartParams):
+        context.request_started_at = time.perf_counter()
         headers = {
             key: '**********' if str(key).lower() in SECRET_HEADER_KEYS else value
             for key, value in params.headers.items()
@@ -158,13 +159,20 @@ class AioHttpClient:
     async def on_request_chunk_sent(session, context, params: aiohttp.TraceRequestChunkSentParams):
         method = params.method
         url = params.url
-        chunk = params.chunk.decode('utf-8')
+        # This is a client trace interval, including connection setup, not wire time.
+        timing = ''
+        if context.request_started_at is not None:
+            elapsed_ms = (time.perf_counter() - context.request_started_at) * 1000
+            timing = f', first_chunk_delay_ms={elapsed_ms:.3f}'
+            context.request_started_at = None
+        # A chunk can end mid-character or contain binary data.
+        chunk = params.chunk.decode('utf-8', errors='backslashreplace')
         max_length = 100
         if len(chunk) > 2 * max_length:
             truncated_chunk = f'{chunk[:max_length]}...{chunk[-max_length:]}'
         else:
             truncated_chunk = chunk
-        logger.debug(f'Request sent: <{method=},  {url=}, {truncated_chunk=}>')
+        logger.debug(f'Request chunk sent: <{method=}, {url=}{timing}, {truncated_chunk=}>')
 
     @staticmethod
     async def on_response_chunk_received(session, context, params: aiohttp.TraceResponseChunkReceivedParams):
