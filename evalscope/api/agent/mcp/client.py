@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import inspect
+import json
 from contextlib import AsyncExitStack
 from types import TracebackType
 from typing import Any, Dict, List, Optional, Tuple, Type
@@ -22,6 +23,24 @@ logger = get_logger()
 
 # Upper bound on ``tools/list`` pages followed, so a server that never stops returning cursors cannot hang discovery.
 MAX_LIST_TOOLS_PAGES = 256
+
+
+def _format_structured_content(result: Any) -> str:
+    """Serialise ``CallToolResult.structuredContent`` as JSON text.
+
+    Returns an empty string when the result carries no structured payload so
+    the caller can fall back to the empty-response marker.
+    """
+    structured = getattr(result, 'structuredContent', None)
+    if structured is None:
+        structured = getattr(result, 'structured_content', None)
+    if structured is None:
+        return ''
+    try:
+        return json.dumps(structured, ensure_ascii=False)
+    except (TypeError, ValueError):
+        logger.debug('MCP tool result: structuredContent is not JSON-serialisable; ignoring it')
+        return ''
 
 
 class MCPServer:
@@ -160,10 +179,13 @@ class MCPServer:
         """Invoke a tool and return a flat text observation.
 
         Concatenates all ``TextContent`` parts from the result; non-text
-        content blocks are summarised by their ``type``.  When the MCP
-        server signals an error (``CallToolResult.isError``), the textual
-        error body is returned with an ``[error]`` prefix so the agent
-        can react to it just like a normal tool failure.
+        content blocks are summarised by their ``type``.  A successful call
+        with an empty ``content`` array falls back to the JSON encoding of
+        ``CallToolResult.structuredContent`` (including ``{}``), so
+        structured-only observations are not lost.  When the MCP server
+        signals an error (``CallToolResult.isError``), the textual error
+        body is returned with an ``[error]`` prefix so the agent can react
+        to it just like a normal tool failure.
         """
         body, is_error = await self._call_tool(name, arguments)
         return f'[error] {body}' if is_error else body
@@ -187,7 +209,12 @@ class MCPServer:
             else:
                 text_parts.append(f'[{block_type or "non-text"} content omitted]')
 
-        body = '\n'.join(p for p in text_parts if p) or '(empty MCP response)'
+        body = '\n'.join(p for p in text_parts if p)
+        if not body and not result.content:
+            # Structured-only results keep their machine-readable payload;
+            # otherwise a hit and a miss both look like an empty response.
+            body = _format_structured_content(result)
+        body = body or '(empty MCP response)'
         return body, bool(result.isError)
 
 
