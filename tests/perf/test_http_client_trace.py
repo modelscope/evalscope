@@ -2,7 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aiohttp import TraceRequestChunkSentParams, TraceRequestStartParams
+from aiohttp import TraceRequestChunkSentParams, TraceRequestStartParams, TraceResponseChunkReceivedParams
 from multidict import CIMultiDict
 from yarl import URL
 
@@ -27,3 +27,11 @@ def test_debug_trace_handles_split_utf8_and_times_only_first_chunk():
     messages = [call.args[0] for call in logger.debug.call_args_list]
     assert 'first_chunk_delay_ms=125.000' in messages[1]
     assert 'first_chunk_delay_ms' not in messages[2]
+
+
+def test_debug_trace_escapes_binary_response_bytes():
+    params = TraceResponseChunkReceivedParams('GET', URL('http://localhost/test'), b'body:\xff')
+    with patch.object(http_client, 'logger') as logger:
+        asyncio.run(AioHttpClient.on_response_chunk_received(None, SimpleNamespace(), params))
+
+    assert r'\xff' in logger.debug.call_args.args[0]

@@ -178,7 +178,7 @@ class AioHttpClient:
     async def on_response_chunk_received(session, context, params: aiohttp.TraceResponseChunkReceivedParams):
         method = params.method
         url = params.url
-        chunk = params.chunk.decode('utf-8')
+        chunk = params.chunk.decode('utf-8', errors='backslashreplace')
         max_length = 200
         if len(chunk) > 2 * max_length:
             truncated_chunk = f'{chunk[:max_length]}...{chunk[-max_length:]}'
