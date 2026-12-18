@@ -1,6 +1,7 @@
 import json
 import pickle
 import sqlite3
+from contextlib import closing
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -289,7 +290,7 @@ def _measured_run(latency: float, *, succeeded: int, total: int, tokens: int = 2
     accumulator = MetricsAccumulator(concurrency=2)
     with TemporaryDirectory() as output_dir:
         db = f'{output_dir}/benchmark.db'
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             create_result_table(con.cursor())
             for i in range(total):
                 data = BenchmarkData(
