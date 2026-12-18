@@ -238,3 +238,93 @@ class TestPerfDashboardSweeps(unittest.TestCase):
         legacy_b.args = {'min_prompt_length': 0, 'max_prompt_length': 131072}
         self.assertFalse(has_mixed_prompt_lengths([legacy_a, legacy_b]))
         self.assertTrue(build_recommendations([legacy_a, legacy_b]))
+
+    def test_prompt_length_sweep_rejects_inputs_bypassing_length_control(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            json_obj_path = Path(tmp) / 'replay_obj.jsonl'
+            json_obj_path.write_text('{"messages":[{"role":"user","content":"ok"}]}\n', encoding='utf-8')
+            json_arr_path = Path(tmp) / 'replay_arr.jsonl'
+            json_arr_path.write_text('[{"role":"user","content":"ok"}]\n', encoding='utf-8')
+            plain_path = Path(tmp) / 'plain.txt'
+            plain_path.write_text('hello world\nsecond prompt\n', encoding='utf-8')
+
+            for bad_path in (json_obj_path, json_arr_path):
+                with self.subTest(bad_path=bad_path.name):
+                    with self.assertRaises(ValueError):
+                        Arguments(
+                            model='qwen',
+                            dataset='line_by_line',
+                            dataset_path=str(bad_path),
+                            min_prompt_length=[64, 256],
+                            max_prompt_length=[64, 256],
+                        )
+
+            # Mutated dataset_path after construction is also rejected before running.
+            post_args = Arguments(
+                model='qwen',
+                dataset='line_by_line',
+                min_prompt_length=[64, 256],
+                max_prompt_length=[64, 256],
+                sleep_interval=0,
+            )
+            post_args.dataset_path = str(json_obj_path)
+            with patch('evalscope.perf.main.run_one_benchmark') as mock_run_one:
+                with self.assertRaises(ValueError):
+                    run_multi_benchmark(post_args, output_path=tmp)
+            mock_run_one.assert_not_called()
+
+            # Single-run JSON replay and plain-text sweeps remain allowed.
+            single_json = Arguments(
+                model='qwen',
+                dataset='line_by_line',
+                dataset_path=str(json_obj_path),
+                min_prompt_length=64,
+                max_prompt_length=64,
+            )
+            self.assertEqual(single_json.prompt_length_pairs(), [(64, 64)])
+            plain_sweep = Arguments(
+                model='qwen',
+                dataset='line_by_line',
+                dataset_path=str(plain_path),
+                min_prompt_length=[64, 256],
+                max_prompt_length=[64, 256],
+            )
+            self.assertEqual(plain_sweep.prompt_length_pairs(), [(64, 64), (256, 256)])
+
+        # Fixed --prompt bypasses dataset length filtering.
+        with self.assertRaises(ValueError):
+            Arguments(
+                model='qwen',
+                prompt='hello',
+                min_prompt_length=[64, 256],
+                max_prompt_length=[64, 256],
+            )
+
+        # target_input_len overrides min/max_prompt_length.
+        with self.assertRaises(ValueError):
+            Arguments(
+                model='qwen',
+                dataset='openqa',
+                dataset_args={'target_input_len': 128},
+                min_prompt_length=[64, 256],
+                max_prompt_length=[64, 256],
+            )
+
+        # Datasets that do not enforce min/max_prompt_length cannot run length sweeps.
+        for dataset in (
+            'workload_trace',
+            'custom_multi_turn',
+            'speed_benchmark',
+            'open_decisions',
+            'trie_agentic_coding',
+            'rerank',
+        ):
+            with self.subTest(dataset=dataset), self.assertRaises(ValueError):
+                Arguments(
+                    model='qwen',
+                    dataset=dataset,
+                    dataset_path='dummy.jsonl',
+                    tokenizer_path='dummy-tok',
+                    min_prompt_length=[64, 256],
+                    max_prompt_length=[64, 256],
+                )

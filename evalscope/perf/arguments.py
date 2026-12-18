@@ -798,12 +798,32 @@ class Arguments(BaseArgument):
             raise ValueError('Duplicate prompt length ranges would overwrite results')
         return pairs
 
+    def validate_prompt_length_sweep(self) -> None:
+        """Reject multi-length sweeps on inputs that bypass prompt-length control."""
+        if len(self.prompt_length_pairs()) <= 1:
+            return
+        if self.prompt:
+            raise ValueError(
+                'Prompt-length sweeps are not supported with --prompt because a fixed prompt '
+                'bypasses min/max_prompt_length length control.'
+            )
+        if not self.dataset:
+            return
+        from evalscope.perf.plugin import DatasetRegistry
+
+        try:
+            dataset_cls = DatasetRegistry.get_class(self.dataset)
+        except Exception:
+            return
+        dataset_cls.validate_prompt_length_sweep(self)
+
     def _validate_sweep_params(self) -> None:
         """Validate number/parallel/rate consistency after normalization."""
         if self.scenario is not None:
             validate_agentx_arguments(self)
             return
         self.prompt_length_pairs()
+        self.validate_prompt_length_sweep()
         if self.multi_turn and self.open_loop:
             raise ValueError(
                 '--multi-turn is not supported in open-loop mode: turn N cannot be dispatched before the '

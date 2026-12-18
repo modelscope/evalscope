@@ -9,6 +9,7 @@ import pytest
 
 pytest.importorskip('flask')
 
+from evalscope.perf.arguments import Arguments
 from evalscope.perf.utils.report.generate_report import gen_perf_html_report
 from evalscope.service.app import create_app
 
@@ -124,3 +125,104 @@ def test_legacy_archive_mixed_prompt_bounds_via_service(tmp_path: Path) -> None:
 
     chart = client.get('/api/v1/perf/chart', query_string={'path': 'legacy/perf', 'chart_type': 'latency'})
     assert chart.status_code == 400
+
+
+def test_line_by_line_json_replay_rejects_multi_length_sweep_and_preserves_single_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received_payloads: list[dict] = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            raw = self.rfile.read(int(self.headers['Content-Length']))
+            received_payloads.append(json.loads(raw.decode('utf-8')))
+            response = json.dumps({
+                'choices': [{'message': {'role': 'assistant', 'content': 'ok'}, 'finish_reason': 'stop'}],
+                'usage': {'prompt_tokens': 3, 'completion_tokens': 1},
+            }).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    replay_file = tmp_path / 'replay.jsonl'
+    replay_file.write_text('{"messages":[{"role":"user","content":"ok"}]}\n', encoding='utf-8')
+
+    monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(tmp_path))
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Endpoint)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        endpoint_url = f'http://127.0.0.1:{server.server_port}/v1/chat/completions'
+        client = create_app(outputs=str(tmp_path)).test_client()
+
+        # Multi-length sweep on JSON replay must fail before sending any HTTP request.
+        rejected = client.post(
+            '/api/v1/perf/invoke',
+            headers={'EvalScope-Task-Id': 'replay-sweep-rejected'},
+            json={
+                'model': 'stub',
+                'api': 'openai',
+                'dataset': 'line_by_line',
+                'dataset_path': str(replay_file),
+                'url': endpoint_url,
+                'number': 1,
+                'parallel': 1,
+                'stream': False,
+                'no_test_connection': True,
+                'min_prompt_length': [64, 256],
+                'max_prompt_length': [64, 256],
+            },
+        )
+        assert rejected.status_code == 400
+        assert received_payloads == []
+        assert not (tmp_path / 'replay-sweep-rejected').exists()
+
+        # Direct Arguments construction also fails before dispatching requests.
+        with pytest.raises(ValueError, match='line_by_line'):
+            Arguments(
+                model='stub',
+                api='openai',
+                dataset='line_by_line',
+                dataset_path=str(replay_file),
+                url=endpoint_url,
+                number=1,
+                parallel=1,
+                min_prompt_length=[64, 256],
+                max_prompt_length=[64, 256],
+            )
+        assert received_payloads == []
+
+        # Single-run JSON replay still succeeds and sends the original payload once.
+        accepted = client.post(
+            '/api/v1/perf/invoke',
+            headers={'EvalScope-Task-Id': 'replay-single'},
+            json={
+                'model': 'stub',
+                'api': 'openai',
+                'dataset': 'line_by_line',
+                'dataset_path': str(replay_file),
+                'url': endpoint_url,
+                'number': 1,
+                'parallel': 1,
+                'stream': False,
+                'no_test_connection': True,
+                'min_prompt_length': 64,
+                'max_prompt_length': 64,
+            },
+        )
+        assert accepted.status_code == 200
+        body = accepted.get_json()
+        assert body['status'] == 'completed'
+        assert set(body['result']) == {'parallel_1_number_1'}
+        assert len(received_payloads) == 1
+        assert received_payloads[0]['messages'] == [{'role': 'user', 'content': 'ok'}]
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=5)

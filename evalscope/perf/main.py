@@ -100,6 +100,7 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
 
 def run_multi_benchmark(args: Arguments, output_path: str = None):
     """Run multiple benchmarks with different parallel/rate and number combinations."""
+    args.validate_prompt_length_sweep()
     results = {}
     sweep_attr = 'rate' if args.open_loop else 'parallel'
     sweep_list = getattr(args, sweep_attr)

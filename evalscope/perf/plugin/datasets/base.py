@@ -59,6 +59,9 @@ class DatasetPluginBase:
     requires_model: bool = True
     """False if the dataset carries model info in each request body, making ``--model`` optional."""
 
+    supports_prompt_length_control: bool = False
+    """True if this dataset enforces ``min_prompt_length`` / ``max_prompt_length``."""
+
     dataset_source: ClassVar[Optional[DatasetSource]] = None
     """Hub-aware source declaration for the plugin's built-in dataset."""
 
@@ -87,6 +90,20 @@ class DatasetPluginBase:
         if isinstance(self.dataset_args, TextLengthArgs) and self.dataset_args.prefix_file is not None:
             self._prefix_ids = self._load_prefix_ids(self.dataset_args.prefix_file)
         self._warned_conversation_dropped: bool = False
+
+    @classmethod
+    def validate_prompt_length_sweep(cls, args: Arguments) -> None:
+        """Reject multi-length sweeps when this dataset bypasses prompt-length control."""
+        if not cls.supports_prompt_length_control:
+            raise ValueError(
+                f'Prompt-length sweeps are not supported with dataset `{args.dataset}` '
+                'because it bypasses min/max_prompt_length length control.'
+            )
+        if args.dataset_args and args.dataset_args.get('target_input_len') is not None:
+            raise ValueError(
+                'Prompt-length sweeps are not supported when `target_input_len` is set '
+                'because `target_input_len` overrides min/max_prompt_length.'
+            )
 
     def __next__(self):
         for item in self.build_messages():

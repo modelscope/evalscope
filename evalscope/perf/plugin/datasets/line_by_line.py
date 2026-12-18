@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Any, Dict, Iterator, List, Union
 
 from evalscope.perf.arguments import Arguments
@@ -41,12 +42,32 @@ class LineByLineDatasetPlugin(DatasetPluginBase):
     format 1; a JSON line raises an error when those arguments are set.
     """
 
+    supports_prompt_length_control = True
     args_schema = TextDatasetArgs
 
     def __init__(self, query_parameters: Arguments):
         super().__init__(query_parameters)
 
-    def _try_parse_json(self, line: str) -> Union[str, List[Dict], Dict[str, Any]]:
+    @classmethod
+    def validate_prompt_length_sweep(cls, args: Arguments) -> None:
+        super().validate_prompt_length_sweep(args)
+        if not args.dataset_path or not os.path.isfile(args.dataset_path):
+            return
+        with open(args.dataset_path, 'r', encoding='utf-8') as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                parsed = cls._try_parse_json(line)
+                if not isinstance(parsed, str):
+                    raise ValueError(
+                        'Prompt-length sweeps are not supported with JSON lines in `line_by_line` '
+                        'because JSON replay bypasses `prepare_messages` / prompt-length control. '
+                        'Use a single prompt length range for JSON replay or a plain-text dataset file.'
+                    )
+
+    @staticmethod
+    def _try_parse_json(line: str) -> Union[str, List[Dict], Dict[str, Any]]:
         """Try to parse the line as JSON.
 
         Returns:
