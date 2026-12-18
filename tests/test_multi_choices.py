@@ -672,15 +672,18 @@ def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
         'ANSWER: b,d',
         'ANSWER: b d',
         'ANSWER: bd',
+        'ANSWER: db',
         'ANSWER: b and d',
         'ANSWER: b or d',
         'ANSWER: b/d',
         'ANSWER: b、d',
         'ANSWER: b，d',
         'ANSWER: (b, d)',
+        'ANSWER: (db)',
         'ANSWER: [b, d]',
         'ANSWER: [b d]',
         'ANSWER: [bd]',
+        'ANSWER: [db]',
         'ANSWER: b, D',
         'ANSWER: B and d',
         'ANSWER: b, d.',
@@ -706,6 +709,8 @@ def test_parse_answers_lowercase_multiple_correct(answer_line: str) -> None:
         ('答案：b，d', {'B', 'D'}),
         ('答案：（b，d）', {'B', 'D'}),
         ('答案：[bd]', {'B', 'D'}),
+        ('答案：[db]', {'B', 'D'}),
+        ('答案：[cba]', {'A', 'B', 'C'}),
         ('答案：[b,d]', {'B', 'D'}),
         ('答案：[b d]', {'B', 'D'}),
         ('答案：a, c 是正确的', {'A', 'C'}),
@@ -731,8 +736,11 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: (bad idea)'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: bad'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: (bad)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: (a dog)'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: a bad'), multiple_correct=True) == set()
     assert parse_answers(_make_state('ANSWER: cab'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: [cba]'), multiple_correct=True) == {'A', 'B', 'C'}
+    assert parse_answers(_make_state('ANSWER: (dcba)'), multiple_correct=True) == {'A', 'B', 'C', 'D'}
     assert parse_answers(_make_state('ANSWER: a, bad'), multiple_correct=True) == {'A'}
     assert parse_answers(_make_state('ANSWER: a because it fits')) == {'A'}
     assert parse_answers(_make_state('ANSWER: a is the correct choice')) == {'A'}

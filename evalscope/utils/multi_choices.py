@@ -184,28 +184,168 @@ _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 _LABEL_SEPARATORS = frozenset(',，/、')
 _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
 _SPACED_ABBREV_TAIL_RE = re.compile(r'^\.(?:[A-Za-z\d]|\s+[a-z]\.)')
-_ASCENDING_PROSE_WORDS = frozenset(
+_LOWERCASE_PROSE_WORDS = frozenset(
     {
         'ace',
+        'add',
+        'age',
+        'ago',
+        'aid',
+        'aim',
+        'air',
         'almost',
+        'am',
+        'an',
         'any',
+        'are',
+        'art',
+        'as',
+        'at',
+        'bad',
+        'bed',
+        'beg',
         'below',
         'best',
+        'big',
+        'bit',
+        'box',
+        'boy',
+        'buy',
+        'by',
+        'cab',
+        'can',
+        'car',
+        'cat',
+        'dab',
+        'dad',
+        'day',
+        'die',
+        'dig',
+        'do',
+        'dog',
+        'dry',
+        'ear',
+        'eat',
         'empty',
+        'end',
+        'far',
+        'fed',
+        'few',
+        'fig',
         'first',
+        'fit',
+        'fix',
+        'fly',
         'for',
+        'fox',
+        'fun',
+        'get',
+        'go',
+        'god',
+        'got',
+        'had',
+        'has',
+        'hat',
+        'he',
+        'her',
+        'hi',
+        'hid',
         'him',
         'his',
+        'hit',
         'hot',
         'how',
+        'ice',
+        'if',
+        'in',
+        'is',
+        'it',
+        'its',
+        'job',
+        'joy',
+        'key',
+        'kid',
         'know',
+        'law',
+        'lay',
+        'led',
+        'leg',
+        'let',
+        'lie',
         'lot',
         'low',
+        'man',
+        'map',
+        'may',
+        'me',
+        'men',
         'most',
+        'my',
+        'new',
         'no',
         'nor',
         'not',
         'now',
+        'of',
+        'oh',
+        'oil',
+        'ok',
+        'old',
+        'on',
+        'one',
+        'or',
+        'our',
+        'out',
+        'own',
+        'ox',
+        'pay',
+        'per',
+        'put',
+        'ran',
+        'raw',
+        'red',
+        'rid',
+        'row',
+        'run',
+        'sad',
+        'sat',
+        'saw',
+        'say',
+        'sea',
+        'set',
+        'she',
+        'sit',
+        'six',
+        'sky',
+        'so',
+        'son',
+        'sum',
+        'sun',
+        'tax',
+        'tea',
+        'ten',
+        'the',
+        'tie',
+        'tip',
+        'to',
+        'top',
+        'try',
+        'two',
+        'up',
+        'us',
+        'use',
+        'via',
+        'war',
+        'was',
+        'way',
+        'we',
+        'who',
+        'why',
+        'win',
+        'won',
+        'yes',
+        'yet',
+        'you',
     }
 )
 _JUSTIFICATION_STARTERS = frozenset(
@@ -264,15 +404,22 @@ def _is_label_word(word: str, allowed_options: set[str]) -> bool:
     return word in allowed_options or set(word).issubset(allowed_options)
 
 
-def _is_lowercase_label_word(word: str, allowed_options: set[str], multiple_correct: bool) -> bool:
+def _is_lowercase_label_word(
+    word: str,
+    allowed_options: set[str],
+    multiple_correct: bool,
+    bracketed: bool = False,
+) -> bool:
     if not (word.isascii() and word.islower()):
         return False
     upper = word.upper()
     if upper in allowed_options:
         return True
-    if not multiple_correct or word in _ASCENDING_PROSE_WORDS:
+    if not multiple_correct or word in _LOWERCASE_PROSE_WORDS:
         return False
-    return all(a < b for a, b in zip(upper, upper[1:])) and set(upper).issubset(allowed_options)
+    if len(set(upper)) != len(upper) or not set(upper).issubset(allowed_options):
+        return False
+    return bracketed or len(upper) == 2 or all(a < b for a, b in zip(upper, upper[1:]))
 
 
 def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
@@ -311,6 +458,7 @@ def _label_prefix(
     bracketed: bool = False,
     multiple_correct: bool = False,
     after_capture: str = '',
+    in_brackets: bool = False,
 ) -> str:
     """Leading part of a capture that holds nothing but labels of the current sample.
 
@@ -330,7 +478,7 @@ def _label_prefix(
         if _is_label_word(word, allowed_options):
             valid[i] = True
             continue
-        if not _is_lowercase_label_word(word, allowed_options, multiple_correct):
+        if not _is_lowercase_label_word(word, allowed_options, multiple_correct, bracketed=in_brackets):
             continue
         prev_has_sep = i == 0 or any(
             sep in capture[tokens[i - 1].end() : tokens[i].start()] for sep in _LABEL_SEPARATORS
@@ -397,6 +545,7 @@ def _labels_after_marker(
             bracketed=label_re is _SINGLE_BRACKETED_LABEL_RE,
             multiple_correct=multiple_correct,
             after_capture='' if is_bracketed else tail[label.end() :],
+            in_brackets=is_bracketed,
         )
         if prefix:
             return prefix
