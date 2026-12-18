@@ -1,13 +1,13 @@
 # 安装
 
-EvalScope 需要 **Python 3.11 或更高版本**。评测模型或查看报告，推荐用 pip 安装发布包。要修改框架代码，请从源码安装。
+EvalScope 需要 **Python 3.11 或更高版本**（高并发 `evalscope perf` 压测建议使用 **Python 3.12+**）。评测模型或查看报告，推荐用 pip 安装发布包。要修改框架代码，请从源码安装。
 
 ## 方式1. 使用 pip 安装（推荐）
 
 如果还没有合适的 Python 环境，可以用 conda 创建一个。
 
 ```shell
-conda create -n evalscope python=3.11
+conda create -n evalscope python=3.12
 conda activate evalscope
 ```
 

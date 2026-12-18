@@ -6,6 +6,10 @@
 
 选择一种方式安装 EvalScope 和压测依赖。
 
+```{note}
+高并发下运行 `evalscope perf` 建议使用 **Python 3.12+**。较早版本（如 Python 3.11）的 `asyncio` 缺少 `eager_start=True`，在高并发客户端调度下可能导致测得的 TTFT 偏高。
+```
+
 ::::{tab-set}
 :::{tab-item} pip安装
 ```shell

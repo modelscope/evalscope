@@ -1,13 +1,13 @@
 # Installation
 
-EvalScope requires **Python 3.11 or later**. Install the PyPI package to evaluate models or view reports. Install from source if you plan to modify EvalScope.
+EvalScope requires **Python 3.11 or later** (**Python 3.12+** is recommended for high-concurrency `evalscope perf` stress testing). Install the PyPI package to evaluate models or view reports. Install from source if you plan to modify EvalScope.
 
 ## Method 1. Installing via pip
 
 If you need a new Python environment, you can create one with conda.
 
 ```shell
-conda create -n evalscope python=3.11
+conda create -n evalscope python=3.12
 conda activate evalscope
 ```
 

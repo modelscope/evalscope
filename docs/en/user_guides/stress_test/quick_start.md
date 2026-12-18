@@ -6,6 +6,10 @@ Use `evalscope perf` to compare latency and throughput at different concurrency 
 
 Install EvalScope with the performance dependencies using either method.
 
+```{note}
+Python **3.12+** is recommended for `evalscope perf` at high concurrency. Earlier versions (e.g., Python 3.11) lack `asyncio` `eager_start=True`, which can inflate measured TTFT under heavy client concurrency.
+```
+
 ::::{tab-set}
 :::{tab-item} pip installation
 ```shell
