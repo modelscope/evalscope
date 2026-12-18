@@ -183,7 +183,8 @@ _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 _LABEL_SEPARATORS = frozenset(',，/、')
 _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
-_SPACED_ABBREV_TAIL_RE = re.compile(r'^\.(?:[A-Za-z\d]|\s+[a-z]\.(?![A-Za-z]))')
+_DOTTED_ABBREV_TAIL_RE = re.compile(r'^\.\s*([a-z])\.')
+_DOTTED_ABBREV_PAIRS = frozenset({('a', 'm'), ('c', 'f'), ('e', 'g'), ('i', 'e'), ('p', 'm'), ('p', 's'), ('q', 'e')})
 _SUBTRACTION_TAIL_RE = re.compile(r'^-\s*(?:\d|[A-Za-z]\s*=)')
 _LATIN_ABBREV_PAIRS = frozenset({'cf', 'eg', 'et', 'ie', 'vs'})
 _LOWERCASE_PROSE_WORDS = frozenset(
@@ -490,7 +491,7 @@ def _after_has_negation(clause: str) -> bool:
     return _has_english_negation(clause) or _has_cjk_negation(clause)
 
 
-def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
+def _closes_lowercase_capture(word: str, capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
     """Whether the boundary stopping a plain-label capture closes a trailing lower-case label.
 
     `_PLAIN_LABEL_RE` stops at the first character outside `[A-Za-z0-9 ,，/、]`, which can be a
@@ -517,7 +518,12 @@ def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first
         rest = after_capture.lstrip('*')
         return not rest or not rest[0].isalnum()
     if ch == '.':
-        return not _SPACED_ABBREV_TAIL_RE.match(after_capture)
+        abbrev = _DOTTED_ABBREV_TAIL_RE.match(after_capture)
+        if abbrev and (word, abbrev.group(1)) in _DOTTED_ABBREV_PAIRS:
+            return False
+        if not is_first_token and len(after_capture) > 1 and after_capture[1].isalnum():
+            return False
+        return True
     if ch == ';':
         return len(after_capture) == 1 or not after_capture[1].isalnum()
     if ch == ':':
@@ -586,6 +592,7 @@ def _label_prefix(
         )
         if i + 1 == len(tokens):
             next_has_sep = _closes_lowercase_capture(
+                word,
                 capture[tokens[i].end() :],
                 after_capture,
                 is_first_token=i == 0,

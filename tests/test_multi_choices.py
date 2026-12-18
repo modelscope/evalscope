@@ -625,6 +625,9 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'ANSWER: $\\boxed{\\text{b}}$',
         'ANSWER: b, not c',
         'ANSWER: b. The second option.',
+        'ANSWER: b.The second option.',
+        'ANSWER: b.5',
+        'ANSWER: b. e. g. 2',
         'ANSWER: b) The second option.',
         'ANSWER: b - energy is conserved',
         'ANSWER: b; energy is conserved',
@@ -802,6 +805,8 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: B, c - 1 = 2'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: B, c - a = 1'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: a, b. e.g. 2'), multiple_correct=True) == {'A', 'B'}
+    assert parse_answers(_make_state('ANSWER: a, b. e. g. 2'), multiple_correct=True) == {'A', 'B'}
+    assert parse_answers(_make_state('ANSWER: B, a.1'), multiple_correct=True) == {'B'}
     nine_choice = Sample(input='question', choices=list('abcdefghi'), target='B')
     assert (
         parse_answers(
