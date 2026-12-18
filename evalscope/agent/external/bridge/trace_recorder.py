@@ -18,8 +18,9 @@ Wall-clock ``RUN_START`` / ``RUN_END`` events bracket the CLI lifecycle
 and are emitted by :mod:`evalscope.agent.external.adapter`.
 """
 
+import json
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from evalscope.api.agent.trace import AgentTrace, EventType
 from evalscope.api.messages import (
@@ -340,8 +341,12 @@ class BridgeTraceRecorder:
             text = _user_text_from_content(sys_prompt)
             if text:
                 self._messages.append(ChatMessageSystem(content=text))
-        elif sys_instr := request_body.get('systemInstruction') or request_body.get('system_instruction'):
-            text = _text_from_gemini_parts(sys_instr.get('parts') if isinstance(sys_instr, dict) else [])
+        elif (
+            sys_instr := request_body['systemInstruction']
+            if 'systemInstruction' in request_body and request_body['systemInstruction'] is not None
+            else request_body.get('system_instruction')
+        ) is not None:
+            text = _gemini_system_text(sys_instr)
             if text:
                 self._messages.append(ChatMessageSystem(content=text))
 
@@ -358,6 +363,8 @@ class BridgeTraceRecorder:
             if entry_type is not None and entry_type != 'message':
                 continue
             role = entry.get('role')
+            if role is None and messages_key == 'contents':
+                role = 'user'
             # Try OpenAI/Anthropic ``content`` first, fall back to Gemini ``parts``.
             text = _user_text_from_content(entry.get('content'))
             if not text:
@@ -481,44 +488,106 @@ class BridgeTraceRecorder:
             out.append((block.get('tool_use_id'), text, bool(block.get('is_error', False))))
         return out
 
-    @staticmethod
-    def _extract_gemini_tool_results(contents: List[Any]) -> List[tuple]:
-        """Extract function-response parts from Gemini ``contents``.
+    def _pending_tool_calls_by_name(self) -> Tuple[Dict[str, List[str]], Set[str]]:
+        """Collect unanswered ToolCall IDs from the latest recorded assistant message."""
+        already_recorded = {
+            m.tool_call_id for m in self._messages if isinstance(m, ChatMessageTool) and m.tool_call_id is not None
+        }
+        last_assistant = next(
+            (m for m in reversed(self._messages) if isinstance(m, ChatMessageAssistant)),
+            None,
+        )
+        pending_by_name: Dict[str, List[str]] = {}
+        unanswered_ids: Set[str] = set()
+        if last_assistant is None:
+            return pending_by_name, unanswered_ids
 
-        Gemini function call results arrive as a ``role: 'user'`` entry
-        with ``parts`` containing ``functionResponse`` objects:
+        for tc in last_assistant.tool_calls or []:
+            if not tc.id or tc.id in already_recorded:
+                continue
+            fn_name, _ = unpack_tool_call(tc)
+            pending_by_name.setdefault(fn_name, []).append(tc.id)
+            unanswered_ids.add(tc.id)
+        return pending_by_name, unanswered_ids
 
-        .. code-block:: json
-
-            {"role": "user", "parts": [
-                {"functionResponse": {"name": "fn", "response": {...}}}
-            ]}
-
-        Walk backwards collecting consecutive ``user`` entries whose parts
-        are exclusively ``functionResponse`` (mirroring the tail-scan logic
-        of ``_extract_openai_tool_results``).
-        """
+    def _extract_gemini_tool_results(self, contents: List[Any]) -> List[tuple]:
+        """Extract function-response parts from Gemini ``contents`` and pair with pending ToolCall IDs."""
         if not contents:
             return []
-        tail: List[Dict[str, Any]] = []
-        for entry in reversed(contents):
-            if not isinstance(entry, dict) or entry.get('role') != 'user':
+
+        tail_start = len(contents)
+        for idx in range(len(contents) - 1, -1, -1):
+            entry = contents[idx]
+            if not isinstance(entry, dict) or entry.get('role', 'user') != 'user':
                 break
             parts = entry.get('parts') or []
-            # Only treat as tool results if all parts are functionResponse
-            if not parts or not all(isinstance(p, dict) and 'functionResponse' in p for p in parts):
+            if not isinstance(parts, list) or not any(_is_gemini_function_response_part(p) for p in parts):
                 break
-            tail.append(entry)
-        tail.reverse()
+            tail_start = idx
+
+        if tail_start == len(contents):
+            return []
+
+        pending_by_name, unanswered_ids = self._pending_tool_calls_by_name()
+        wire_id_to_recorded_id: Dict[str, str] = {}
+        if tail_start > 0:
+            prev_entry = contents[tail_start - 1]
+            if isinstance(prev_entry, dict) and prev_entry.get('role') == 'model':
+                shadow_by_name = {k: list(v) for k, v in pending_by_name.items()}
+                for part in prev_entry.get('parts') or []:
+                    if not isinstance(part, dict):
+                        continue
+                    fc = part.get('functionCall') if 'functionCall' in part else part.get('function_call')
+                    if not isinstance(fc, dict):
+                        continue
+                    fc_name = fc.get('name', '') or ''
+                    candidates = shadow_by_name.get(fc_name)
+                    recorded_id = candidates.pop(0) if candidates else None
+                    fc_id = fc.get('id')
+                    if isinstance(fc_id, str) and fc_id and recorded_id:
+                        wire_id_to_recorded_id[fc_id] = recorded_id
+
         out: List[tuple] = []
-        for entry in tail:
+        for entry in contents[tail_start:]:
             for part in entry.get('parts') or []:
-                fr = part.get('functionResponse', {})
-                name = fr.get('name', '')
-                resp = fr.get('response', {})
-                text = str(resp) if resp else ''
-                # Use name as the call_id since Gemini doesn't have a separate id field
-                out.append((name, text, False))
+                if not _is_gemini_function_response_part(part):
+                    continue
+                fr = part.get('functionResponse') if 'functionResponse' in part else part.get('function_response')
+                if not isinstance(fr, dict):
+                    continue
+                name = fr.get('name', '') or ''
+                raw_id = fr.get('id')
+                pending_for_name = pending_by_name.get(name)
+
+                if isinstance(raw_id, str) and raw_id in unanswered_ids:
+                    tc_id = raw_id
+                    unanswered_ids.discard(tc_id)
+                    if pending_for_name and tc_id in pending_for_name:
+                        pending_for_name.remove(tc_id)
+                elif isinstance(raw_id, str) and raw_id in wire_id_to_recorded_id:
+                    tc_id = wire_id_to_recorded_id.pop(raw_id)
+                    unanswered_ids.discard(tc_id)
+                    if pending_for_name and tc_id in pending_for_name:
+                        pending_for_name.remove(tc_id)
+                elif pending_for_name:
+                    tc_id = pending_for_name.pop(0)
+                    unanswered_ids.discard(tc_id)
+                elif isinstance(raw_id, str) and raw_id:
+                    tc_id = raw_id
+                else:
+                    tc_id = name
+
+                if 'response' not in fr:
+                    text = ''
+                else:
+                    resp = fr.get('response')
+                    if resp is None:
+                        text = ''
+                    elif isinstance(resp, (dict, list)):
+                        text = json.dumps(resp, ensure_ascii=False)
+                    else:
+                        text = str(resp)
+                out.append((tc_id, text, False))
         return out
 
     @staticmethod
@@ -560,6 +629,35 @@ def _user_text_from_content(content: Any) -> str:
     return ''
 
 
+def _is_gemini_function_response_part(part: Any) -> bool:
+    return isinstance(part, dict) and ('functionResponse' in part or 'function_response' in part)
+
+
+def _gemini_system_text(sys_instr: Any) -> str:
+    """Flatten Gemini ``systemInstruction`` across str, Content/Part dict, or list shapes."""
+    if isinstance(sys_instr, str):
+        return sys_instr
+    if isinstance(sys_instr, dict):
+        if 'parts' in sys_instr:
+            return _text_from_gemini_parts(sys_instr.get('parts'))
+        text = sys_instr.get('text')
+        return text if isinstance(text, str) else ''
+    if isinstance(sys_instr, list):
+        texts: List[str] = []
+        for item in sys_instr:
+            if isinstance(item, str) and item:
+                texts.append(item)
+            elif isinstance(item, dict):
+                if 'parts' in item:
+                    part_text = _text_from_gemini_parts(item.get('parts'))
+                    if part_text:
+                        texts.append(part_text)
+                elif isinstance(item.get('text'), str) and item['text']:
+                    texts.append(item['text'])
+        return '\n\n'.join(texts).strip()
+    return ''
+
+
 def _text_from_gemini_parts(parts: Any) -> str:
     """Extract plain text from Gemini ``parts`` array.
 
@@ -571,14 +669,18 @@ def _text_from_gemini_parts(parts: Any) -> str:
         return ''
     texts: List[str] = []
     for part in parts:
+        if isinstance(part, str):
+            if part:
+                texts.append(part)
+            continue
         if not isinstance(part, dict):
             continue
-        # Skip function call / response parts
-        if 'functionCall' in part or 'functionResponse' in part:
+        if any(k in part for k in ('functionCall', 'function_call', 'functionResponse', 'function_response')):
             continue
-        if 'text' in part:
-            texts.append(part['text'])
-    return '\n'.join(t for t in texts if t).strip()
+        text = part.get('text')
+        if isinstance(text, str) and text:
+            texts.append(text)
+    return '\n'.join(texts).strip()
 
 
 def _flat_usage(output: ModelOutput) -> Optional[Dict[str, int]]:

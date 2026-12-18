@@ -40,8 +40,12 @@ def gemini_request_to_messages(body: Dict[str, Any]) -> List[ChatMessage]:
     messages: List[ChatMessage] = []
 
     # System instruction (out-of-band, similar to Anthropic)
-    system_instruction = body.get('systemInstruction') or body.get('system_instruction')
-    if system_instruction:
+    system_instruction = (
+        body['systemInstruction']
+        if 'systemInstruction' in body and body['systemInstruction'] is not None
+        else body.get('system_instruction')
+    )
+    if system_instruction is not None:
         sys_text = _extract_system_text(system_instruction)
         if sys_text:
             messages.append(ChatMessageSystem(content=sys_text))
@@ -83,32 +87,39 @@ def gemini_request_to_messages(body: Dict[str, Any]) -> List[ChatMessage]:
 
 
 def _extract_system_text(system_instruction: Any) -> str:
-    """Extract text from systemInstruction (can be dict with parts or list)."""
+    """Extract text from systemInstruction across str, Content/Part dict, or list shapes."""
     if isinstance(system_instruction, str):
         return system_instruction
     if isinstance(system_instruction, dict):
-        parts = system_instruction.get('parts') or []
-        return _text_from_parts(parts)
+        if 'parts' in system_instruction:
+            return _text_from_parts(system_instruction.get('parts') or [])
+        text = system_instruction.get('text')
+        return text if isinstance(text, str) else ''
     if isinstance(system_instruction, list):
-        texts = []
+        texts: List[str] = []
         for item in system_instruction:
-            if isinstance(item, str):
+            if isinstance(item, str) and item:
                 texts.append(item)
-            elif isinstance(item, dict) and 'text' in item:
-                texts.append(item['text'])
+            elif isinstance(item, dict):
+                if 'parts' in item:
+                    part_text = _text_from_parts(item.get('parts') or [])
+                    if part_text:
+                        texts.append(part_text)
+                elif isinstance(item.get('text'), str) and item['text']:
+                    texts.append(item['text'])
         return '\n\n'.join(texts)
     return ''
 
 
 def _text_from_parts(parts: List[Any]) -> str:
     """Concatenate text parts."""
-    texts = []
+    texts: List[str] = []
     for part in parts:
-        if isinstance(part, dict) and 'text' in part:
+        if isinstance(part, dict) and isinstance(part.get('text'), str):
             texts.append(part['text'])
         elif isinstance(part, str):
             texts.append(part)
-    return ''.join(texts)
+    return '\n'.join(t for t in texts if t)
 
 
 def _extract_user_parts(
@@ -125,21 +136,41 @@ def _extract_user_parts(
                 text_parts.append(part)
             continue
 
-        if 'text' in part:
+        if isinstance(part.get('text'), str):
             text_parts.append(part['text'])
 
-        elif 'functionResponse' in part or 'function_response' in part:
-            func_response = part.get('functionResponse') or part.get('function_response') or {}
-            func_name = func_response.get('name', '')
+        if 'functionResponse' in part or 'function_response' in part:
+            func_response = (
+                part.get('functionResponse') if 'functionResponse' in part else part.get('function_response')
+            ) or {}
+            if not isinstance(func_response, dict):
+                continue
+            func_name = func_response.get('name', '') or ''
             response = func_response.get('response', {})
+            raw_id = func_response.get('id')
 
-            # Match with pending tool call ID
-            if func_name in pending_tool_calls and pending_tool_calls[func_name]:
-                call_id = pending_tool_calls[func_name].pop(0)
+            all_pending_ids = {cid for ids in pending_tool_calls.values() for cid in ids}
+            pending_for_name = pending_tool_calls.get(func_name)
+            if isinstance(raw_id, str) and raw_id in all_pending_ids:
+                call_id = raw_id
+                for ids in pending_tool_calls.values():
+                    if raw_id in ids:
+                        ids.remove(raw_id)
+                        break
+            elif pending_for_name:
+                call_id = pending_for_name.pop(0)
+            elif isinstance(raw_id, str) and raw_id:
+                call_id = raw_id
             else:
                 call_id = f'call_{func_name}_{uuid.uuid4().hex[:8]}'
 
-            response_content = json.dumps(response) if isinstance(response, dict) else str(response)
+            if response is None:
+                response_content = ''
+            elif isinstance(response, (dict, list)):
+                response_content = json.dumps(response, ensure_ascii=False)
+            else:
+                response_content = str(response)
+
             tool_messages.append(
                 ChatMessageTool(
                     content=response_content,
@@ -157,24 +188,26 @@ def _extract_model_parts(parts: List[Any]) -> Tuple[str, List[ToolCall]]:
     text_parts: List[str] = []
     tool_calls: List[ToolCall] = []
 
-    for part_idx, part in enumerate(parts):
+    for part in parts:
         if not isinstance(part, dict):
             if isinstance(part, str):
                 text_parts.append(part)
             continue
 
-        if 'text' in part:
+        if isinstance(part.get('text'), str):
             text_parts.append(part['text'])
 
-        elif 'functionCall' in part or 'function_call' in part:
-            func_call = part.get('functionCall') or part.get('function_call') or {}
-            func_name = func_call.get('name', '')
+        if 'functionCall' in part or 'function_call' in part:
+            func_call = (part.get('functionCall') if 'functionCall' in part else part.get('function_call')) or {}
+            if not isinstance(func_call, dict):
+                continue
+            func_name = func_call.get('name', '') or ''
             args = func_call.get('args') or {}
             if not isinstance(args, dict):
                 args = {'value': args}
 
-            # Deterministic call ID for stability
-            call_id = f'call_{func_name}_{uuid.uuid4().hex[:8]}'
+            raw_id = func_call.get('id')
+            call_id = raw_id if isinstance(raw_id, str) and raw_id else f'call_{func_name}_{uuid.uuid4().hex[:8]}'
             tool_calls.append(
                 ToolCall(
                     id=call_id,
