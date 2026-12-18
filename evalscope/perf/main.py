@@ -2,6 +2,7 @@ import asyncio
 import copy
 import os
 import platform
+import sys
 import threading
 import time
 from argparse import Namespace
@@ -32,6 +33,35 @@ from .utils.report.generate_report import gen_perf_html_report
 from .utils.rich_display import print_summary
 
 logger = get_logger()
+
+_HIGH_CONCURRENCY_WARNING_THRESHOLD = 32
+
+
+def _warn_if_python_below_312_high_concurrency(args: Arguments) -> None:
+    """Warn when high-concurrency perf runs on Python < 3.12 without asyncio eager_start."""
+    if sys.version_info >= (3, 12):
+        return
+
+    high_concurrency = False
+    if args.open_loop:
+        rates = args.rate if isinstance(args.rate, list) else [args.rate]
+        high_concurrency = any(r is not None and r >= _HIGH_CONCURRENCY_WARNING_THRESHOLD for r in rates)
+    elif args.sla_auto_tune:
+        if args.sla_variable == 'parallel':
+            high_concurrency = args.sla_upper_bound >= _HIGH_CONCURRENCY_WARNING_THRESHOLD
+        else:
+            fixed_parallel = args.sla_fixed_parallel if args.sla_fixed_parallel is not None else args.sla_upper_bound
+            high_concurrency = fixed_parallel >= _HIGH_CONCURRENCY_WARNING_THRESHOLD
+    else:
+        parallels = args.parallel if isinstance(args.parallel, list) else [args.parallel]
+        high_concurrency = any(p is not None and p >= _HIGH_CONCURRENCY_WARNING_THRESHOLD for p in parallels)
+
+    if high_concurrency:
+        logger.warning(
+            f'Running evalscope perf at high concurrency on Python {sys.version_info[0]}.{sys.version_info[1]} '
+            'may inflate TTFT because asyncio lacks eager_start=True before Python 3.12. '
+            'Python 3.12+ is recommended for high-concurrency stress testing.'
+        )
 
 
 def run_one_benchmark(args: Arguments, output_path: str = None):
@@ -170,6 +200,7 @@ def run_perf_benchmark(args):
     output_path = get_output_path(args)
     configure_logging(args.debug, os.path.join(output_path, 'benchmark.log'))
     args.warn_if_min_tokens_ignored()
+    _warn_if_python_below_312_high_concurrency(args)
     args.outputs_dir = output_path
 
     if args.scenario is not None:
