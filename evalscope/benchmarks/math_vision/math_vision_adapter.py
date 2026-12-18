@@ -2,7 +2,8 @@
 import re
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
@@ -29,7 +30,7 @@ SUBSET_LIST = ['level 1', 'level 2', 'level 3', 'level 4', 'level 5']
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='math_vision',
         pretty_name='MathVision',
         dataset_id='evalscope/MathVision',
@@ -69,7 +70,8 @@ MATH-Vision (MATH-V) is a meticulously curated dataset of 3,040 high-quality mat
         prompt_template=OPEN_PROMPT,
     )
 )
-class MathVisionAdapter(VisionLanguageAdapter):
+class MathVisionAdapter(ImageChoiceAdapter):
+    choice_prompt_template = MULT_CHOICE_PROMPT
     answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
 
     def __init__(self, **kwargs):
@@ -91,6 +93,8 @@ class MathVisionAdapter(VisionLanguageAdapter):
             'subject': record['subject'],
         }
         if question_type == 'multi_choice':
+            if self._shuffle_choices_enabled:
+                metadata['question'] = record['question']
             label_answer = record['answer']
             return Sample(
                 input=[ChatMessageUser(content=content_list)],
