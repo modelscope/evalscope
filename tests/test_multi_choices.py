@@ -515,6 +515,7 @@ def test_bold_placeholder_does_not_hide_an_earlier_choice() -> None:
     'name', ['a_okvqa', 'ai2d', 'cmmu', 'drivel_multilabel', 'math_verse', 'math_vista', 'math_vision', 'mmmu']
 )
 def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
+    assert MULTI_CHOICE_ANSWER_PARSER_VERSION == 'v1.3'
     adapter = get_benchmark(name, TaskConfig(datasets=[name]))
     assert adapter.answer_parser_version == MULTI_CHOICE_ANSWER_PARSER_VERSION
 
@@ -523,8 +524,10 @@ def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
     'text, expected',
     [
         ('Work.\nANSWER: C. A prime number', 'C'),
+        ('Work.\nANSWER: c. A prime number', 'C'),
         ('ANSWER: (D)', 'D'),
         ('ANSWER: B, not C', 'B'),
+        ('ANSWER: b, not c', 'B'),
         ('ANSWER: C, D', None),
         ('ANSWER: A and B', None),
         ('ANSWER: F', None),
@@ -534,9 +537,18 @@ def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
         ('ANSWER: A\nCorrection.\nANSWER: (b) because it is larger.', 'B'),
         ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
         ('ANSWER: **c**.', 'C'),
+        ('ANSWER: b because option c is wrong', 'B'),
+        ('ANSWER: a because it fits', 'A'),
+        ('ANSWER: B, e.g. energy is conserved', 'B'),
+        ('ANSWER: B, e. g. energy is conserved', 'B'),
+        ('ANSWER: B, c=3', 'B'),
         ('ANSWER: a dog', None),
+        ('ANSWER: c=3', None),
+        ('ANSWER: e.g. option B', None),
+        ('ANSWER: e. g. option B', None),
         ('ANSWER: a, b', None),
         ('ANSWER: f', None),
+        ('ANSWER: ｂ', None),
         ('The answer is C', None),
         ('', None),
     ],
@@ -549,6 +561,10 @@ def test_fallback_accepts_single_letter() -> None:
     """A bare option letter without an ANSWER: marker is an unambiguous choice."""
     assert parse_answers(_make_state('B')) == {'B'}
     assert parse_answers(_make_state(' D ')) == {'D'}
+    assert parse_answers(_make_state('b')) == {'B'}
+    assert parse_answers(_make_state(' d ')) == {'D'}
+    assert parse_answers_zh(_make_state('b')) == {'B'}
+    assert parse_answers(_make_state('z')) == set()
 
 
 def test_fallback_rejects_reasoning_text_without_marker() -> None:
@@ -587,3 +603,319 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'The key distinction is that C applies only in edge cases.'
     )
     assert parse_answers(_make_state(reasoning)) == set()
+
+
+@pytest.mark.parametrize(
+    'answer_line',
+    [
+        'ANSWER: b',
+        'answer: b.',
+        'ANSWER: [b]',
+        'ANSWER: (b)',
+        'ANSWER: （b）',
+        'ANSWER: 【b】',
+        'ANSWER: **b**',
+        '**Answer**: b',
+        'ANSWER: (b) 300',
+        '### Final Answer: **(b) 300**',
+        'ANSWER: $b$',
+        'ANSWER: $\\boxed{b}$',
+        'ANSWER: \\boxed{b}',
+        'ANSWER: \\(\\text{b}\\)',
+        'ANSWER: $\\boxed{\\text{b}}$',
+        'ANSWER: b, not c',
+        'ANSWER: b. The second option.',
+        'ANSWER: b.The second option.',
+        'ANSWER: b.5',
+        'ANSWER: b. e. g. 2',
+        'ANSWER: b) The second option.',
+        'ANSWER: b - energy is conserved',
+        'ANSWER: b; energy is conserved',
+        'ANSWER: b because it fits',
+        'ANSWER: b is the correct choice',
+        'ANSWER: b second option',
+        'ANSWER: b because option a is wrong',
+        'ANSWER: b is correct, d is a distractor',
+        'ANSWER: b (the second option)',
+        'ANSWER: b. e.g. 2',
+        'ANSWER: b</answer>',
+        'ANSWER: b<|im_end|>',
+        'ANSWER: b and no others',
+        'ANSWER: b and not c',
+        'ANSWER: b and that is why',
+        'ANSWER: [b, x]',
+    ],
+)
+def test_parse_answers_lowercase_single_choice(answer_line: str) -> None:
+    """Lower-case single-choice option labels normalize to canonical upper-case letters (#2360)."""
+    assert parse_answers(_make_state(f'reasoning\n{answer_line}')) == {'B'}, answer_line
+    assert parse_answers(_make_state(f'reasoning\n{answer_line}{TRAILING_SENTENCE}')) == {'B'}, answer_line
+
+
+@pytest.mark.parametrize(
+    'answer_line',
+    [
+        '答案：b',
+        '答案：b。',
+        '答案：[b]',
+        '答案：(b)',
+        '答案：（b）',
+        '答案：**b**',
+        '**答案**：b',
+        '答案：（b）36 千克',
+        '答案：$\\boxed{b}$',
+        '答案：b，因为能量守恒',
+        '答案：b（第二个选项）',
+        '答案：b是正确的，D是干扰项',
+    ],
+)
+def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
+    """Chinese multiple-choice extraction normalizes lower-case labels to upper case (#2360)."""
+    assert parse_answers_zh(_make_state(f'推理过程\n{answer_line}')) == {'B'}, answer_line
+    assert parse_answers_zh(_make_state(f'推理过程\n{answer_line}\nNote: A is wrong.')) == {'B'}, answer_line
+
+
+@pytest.mark.parametrize(
+    'answer_line',
+    [
+        'ANSWER: b, d',
+        'ANSWER: d, b',
+        'ANSWER: b,d',
+        'ANSWER: b d',
+        'ANSWER: bd',
+        'ANSWER: db',
+        'ANSWER: b and d',
+        'ANSWER: b or d',
+        'ANSWER: b/d',
+        'ANSWER: b、d',
+        'ANSWER: b，d',
+        'ANSWER: (b, d)',
+        'ANSWER: (db)',
+        'ANSWER: [b, d]',
+        'ANSWER: [b d]',
+        'ANSWER: [bd]',
+        'ANSWER: [db]',
+        'ANSWER: b, D',
+        'ANSWER: B and d',
+        'ANSWER: b, d.',
+        'ANSWER: b, d. Both apply.',
+        'ANSWER: b, d because both apply',
+        'ANSWER: b and d because both apply',
+        'ANSWER: b, d are both correct',
+        'ANSWER: b, d (both correct)',
+        'ANSWER: b, d (both apply), not a or c',
+        'ANSWER: b, d - both apply',
+        'ANSWER: b, d - both give x = 2',
+        'ANSWER: b, d - both apply.\nNote: x = 1.',
+        'ANSWER: b and d - both apply',
+        'ANSWER: b, d: both apply',
+        'ANSWER: b, d</answer>',
+        'ANSWER: bd because both apply',
+        'ANSWER: bd are both correct',
+        'ANSWER: b, d and no others',
+        'ANSWER: **b, d**',
+        'ANSWER: $\\boxed{b, d}$',
+    ],
+)
+def test_parse_answers_lowercase_multiple_correct(answer_line: str) -> None:
+    """Lower-case and mixed-case multi-select labels normalize to canonical upper-case sets (#2360)."""
+    assert parse_answers(_make_state(f'reasoning\n{answer_line}'), multiple_correct=True) == {'B', 'D'}, answer_line
+
+
+@pytest.mark.parametrize(
+    ('answer_line', 'expected'),
+    [
+        ('答案：b, d', {'B', 'D'}),
+        ('答案：b d', {'B', 'D'}),
+        ('答案：b、d', {'B', 'D'}),
+        ('答案：b/d', {'B', 'D'}),
+        ('答案：b，d', {'B', 'D'}),
+        ('答案：（b，d）', {'B', 'D'}),
+        ('答案：[bd]', {'B', 'D'}),
+        ('答案：[db]', {'B', 'D'}),
+        ('答案：[cba]', {'A', 'B', 'C'}),
+        ('答案：[b,d]', {'B', 'D'}),
+        ('答案：[b d]', {'B', 'D'}),
+        ('答案：a, c 是正确的', {'A', 'C'}),
+        ('答案：b、d（均正确）', {'B', 'D'}),
+        ('答案：b、d（均正确）。Note: A is wrong.', {'B', 'D'}),
+        ('答案：b、d：均正确', {'B', 'D'}),
+        ('答案：b、d：均正确。Note: A is wrong.', {'B', 'D'}),
+        ('答案：b and d', {'B', 'D'}),
+        ('答案：ab, cd', {'A', 'B', 'C', 'D'}),
+    ],
+)
+def test_parse_answers_zh_lowercase_multiple_correct(answer_line: str, expected: set[str]) -> None:
+    assert parse_answers_zh(_make_state(f'推理过程\n{answer_line}'), multiple_correct=True) == expected, answer_line
+
+
+def test_parse_answers_lowercase_revision_wins_over_earlier_uppercase_marker() -> None:
+    assert parse_answers(_make_state('ANSWER: A\nCorrection.\nANSWER: b')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：A\n更正：\n答案：c')) == {'C'}
+
+
+def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() -> None:
+    """English articles and prose words must not be misread as lower-case option labels."""
+    assert parse_answers(_make_state('ANSWER: a dog')) == set()
+    assert parse_answers(_make_state('ANSWER: a prime number')) == set()
+    assert parse_answers(_make_state('ANSWER: the second one')) == set()
+    assert parse_answers(_make_state('ANSWER: none of the above')) == set()
+    assert parse_answers(_make_state('ANSWER: z')) == set()
+    assert parse_answers(_make_state('The answer is b')) == set()
+    assert parse_answers(_make_state('ANSWER: (bad idea)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: bad'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: (bad)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: (a dog)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: a bad'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: cab'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: [cba]'), multiple_correct=True) == {'A', 'B', 'C'}
+    assert parse_answers(_make_state('ANSWER: (dcba)'), multiple_correct=True) == {'A', 'B', 'C', 'D'}
+    assert parse_answers(_make_state('ANSWER: a, bad'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a because it fits')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a is the correct choice')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a, d because both apply'), multiple_correct=True) == {'A', 'D'}
+    assert parse_answers(_make_state('ANSWER: c, d because both apply')) == set()
+    assert parse_answers(_make_state('ANSWER: [ad]'), multiple_correct=True) == {'A', 'D'}
+    assert parse_answers(_make_state('ANSWER: be careful'), multiple_correct=True) == set()
+
+    # An indefinite article in a trailing explanation or note must not corrupt an earlier choice.
+    assert parse_answers(_make_state('ANSWER: B, a prime number')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, a prime number'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, a C-like shape')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a B-tree')) == set()
+    assert parse_answers(_make_state('ANSWER: B, c is wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: b, c is wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: A, d is a distractor'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: A, b and c are wrong'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: A, b and c are distractors'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: B, c and D are wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c and D are wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c D are wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c D are wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a, b, c, not d'), multiple_correct=True) == {'A', 'B', 'C'}
+    assert parse_answers(_make_state('ANSWER: b, c and D because a is wrong'), multiple_correct=True) == {'B', 'C', 'D'}
+    assert parse_answers_zh(_make_state('答案：B，c 是错的')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B，c 不对'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B，c 为干扰项'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B、c（错误）'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：a 36 千克')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: B, c (wrong)'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c: wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - 1 = 2'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - a = 1'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a, b. e.g. 2'), multiple_correct=True) == {'A', 'B'}
+    assert parse_answers(_make_state('ANSWER: a, b. e. g. 2'), multiple_correct=True) == {'A', 'B'}
+    assert parse_answers(_make_state('ANSWER: B, a.1'), multiple_correct=True) == {'B'}
+    nine_choice = Sample(input='question', choices=list('abcdefghi'), target='B')
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=nine_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: B, cf. option A'),
+            ),
+            multiple_correct=True,
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=nine_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: B, eg, see diagram'),
+            ),
+            multiple_correct=True,
+        )
+        == {'B'}
+    )
+    assert parse_answers(_make_state('ANSWER: ' + 'b are ' * 2500), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a and no others')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a and not c')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a or an article')) == set()
+    assert parse_answers(_make_state('ANSWER: B and a distractor'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: b, not c'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B\nNote on the answer: a simple rule applies.')) == {'B'}
+
+    # Mid-sentence regex truncations ('e.g.', 'e. g.', 'i.e.', 'c=3', 'c)') must not turn into closed extra labels.
+    five_choice = Sample(input='question', choices=['a', 'b', 'c', 'd', 'e'], target='B')
+    assert (
+        parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: ace')),
+            multiple_correct=True,
+        )
+        == set()
+    )
+    assert (
+        parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: B, e.g. 2'))
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: B, e. g. 2'))
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: A, B, e.g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: A, B, e. g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: a, b, e.g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert parse_answers(_make_state('ANSWER: B, c=3')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c = 3'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c) is a distractor')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: c=3')) == set()
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: e.g. see above')
+            )
+        )
+        == set()
+    )
+
+    # Even when A-Z are all valid option labels (77 choices in banking77), lowercase prose words do not swallow labels.
+    adapter = get_benchmark('banking77', TaskConfig())
+    sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
+    state = TaskState(model='mock', sample=sample)
+    assert parse_answers(state, completion='ANSWER: 10 because that matches') == {'10'}
+    assert parse_answers(state, completion='ANSWER: B, not C') == {'B'}
+    assert parse_answers(state, completion='ANSWER: [b]') == {'B'}
+
+
+@pytest.mark.parametrize('reply', ['ANSWER: ｂ', 'ANSWER: Ｂ', '答案：ｂ', '答案：Ｂ', 'ｂ', 'Ｂ'])
+def test_fullwidth_letters_remain_unparsed(reply: str) -> None:
+    """Full-width Latin letters are outside ASCII label normalization and yield no answer (#2360)."""
+    assert parse_answers(_make_state(reply)) == set()
+    assert parse_answers_zh(_make_state(reply)) == set()
