@@ -183,6 +183,31 @@ _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 _LABEL_SEPARATORS = frozenset(',，/、')
 _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
+_SPACED_ABBREV_TAIL_RE = re.compile(r'^\.(?:[A-Za-z\d]|\s+[a-z]\.)')
+_ASCENDING_PROSE_WORDS = frozenset(
+    {
+        'ace',
+        'almost',
+        'any',
+        'below',
+        'best',
+        'empty',
+        'first',
+        'for',
+        'him',
+        'his',
+        'hot',
+        'how',
+        'know',
+        'lot',
+        'low',
+        'most',
+        'no',
+        'nor',
+        'not',
+        'now',
+    }
+)
 
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
@@ -231,7 +256,9 @@ def _is_lowercase_label_word(word: str, allowed_options: set[str], multiple_corr
     upper = word.upper()
     if upper in allowed_options:
         return True
-    return multiple_correct and len(set(upper)) == len(upper) and set(upper).issubset(allowed_options)
+    if not multiple_correct or word in _ASCENDING_PROSE_WORDS:
+        return False
+    return all(a < b for a, b in zip(upper, upper[1:])) and set(upper).issubset(allowed_options)
 
 
 def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
@@ -239,7 +266,7 @@ def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first
 
     `_PLAIN_LABEL_RE` stops at the first character outside `[A-Za-z0-9 ,，/、]`, which can be a
     real label closer (line end, clause punctuation, closing emphasis or math wrapper, CJK prose)
-    or mid-expression punctuation inside a justification (`B, e.g. ...`, `B, c=3`).
+    or mid-expression punctuation inside a justification (`B, e.g. ...`, `B, e. g. ...`, `B, c=3`).
     """
     if any(sep in capture_tail for sep in _LABEL_SEPARATORS):
         return True
@@ -255,7 +282,9 @@ def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first
     if ch == '*':
         rest = after_capture.lstrip('*')
         return not rest or not rest[0].isalnum()
-    if ch in '.:;':
+    if ch == '.':
+        return not _SPACED_ABBREV_TAIL_RE.match(after_capture)
+    if ch == ';' or (ch == ':' and is_first_token):
         return len(after_capture) == 1 or not after_capture[1].isalnum()
     if ch in '–—' or (ch == '-' and is_first_token and ' ' in capture_tail and after_capture.startswith('- ')):
         return True

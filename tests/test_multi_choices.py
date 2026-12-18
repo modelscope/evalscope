@@ -538,10 +538,12 @@ def test_direct_parser_consumers_declare_scoped_version(name: str) -> None:
         ('ANSWER: A\nCorrection.\nANSWER: the second one', None),
         ('ANSWER: **c**.', 'C'),
         ('ANSWER: B, e.g. energy is conserved', 'B'),
+        ('ANSWER: B, e. g. energy is conserved', 'B'),
         ('ANSWER: B, c=3', 'B'),
         ('ANSWER: a dog', None),
         ('ANSWER: c=3', None),
         ('ANSWER: e.g. option B', None),
+        ('ANSWER: e. g. option B', None),
         ('ANSWER: a, b', None),
         ('ANSWER: f', None),
         ('ANSWER: ｂ', None),
@@ -658,6 +660,7 @@ def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
     'answer_line',
     [
         'ANSWER: b, d',
+        'ANSWER: d, b',
         'ANSWER: b,d',
         'ANSWER: b d',
         'ANSWER: bd',
@@ -716,6 +719,12 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: z')) == set()
     assert parse_answers(_make_state('The answer is b')) == set()
     assert parse_answers(_make_state('ANSWER: (bad idea)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: bad'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: (bad)'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: a bad'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: cab'), multiple_correct=True) == set()
+    assert parse_answers(_make_state('ANSWER: a, bad'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: [ad]'), multiple_correct=True) == {'A', 'D'}
     assert parse_answers(_make_state('ANSWER: be careful'), multiple_correct=True) == set()
 
     # An indefinite article in a trailing explanation or note must not corrupt an earlier choice.
@@ -725,11 +734,24 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     assert parse_answers(_make_state('ANSWER: b, not c'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: B\nNote on the answer: a simple rule applies.')) == {'B'}
 
-    # Mid-sentence regex truncations ('e.g.', 'i.e.', 'c=3', 'c)') must not turn into closed extra labels.
+    # Mid-sentence regex truncations ('e.g.', 'e. g.', 'i.e.', 'c=3', 'c)') must not turn into closed extra labels.
     five_choice = Sample(input='question', choices=['a', 'b', 'c', 'd', 'e'], target='B')
     assert (
         parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: ace')),
+            multiple_correct=True,
+        )
+        == set()
+    )
+    assert (
+        parse_answers(
             TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: B, e.g. 2'))
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(model='mock', sample=five_choice, output=ModelOutput.from_content('mock', 'ANSWER: B, e. g. 2'))
         )
         == {'B'}
     )
@@ -739,6 +761,17 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
                 model='mock',
                 sample=five_choice,
                 output=ModelOutput.from_content('mock', 'ANSWER: A, B, e.g. both fit'),
+            ),
+            multiple_correct=True,
+        )
+        == {'A', 'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=five_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: A, B, e. g. both fit'),
             ),
             multiple_correct=True,
         )
