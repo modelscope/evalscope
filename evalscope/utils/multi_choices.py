@@ -183,19 +183,23 @@ _LABEL_CONNECTORS = {'and', 'or'}
 _LABEL_CONNECTOR_RE = re.compile(r'\s+(?:and|or)\s+', re.IGNORECASE)
 _LABEL_SEPARATORS = frozenset(',，/、')
 _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
-_SPACED_ABBREV_TAIL_RE = re.compile(r'^\.(?:[A-Za-z\d]|\s+[a-z]\.)')
+_SPACED_ABBREV_TAIL_RE = re.compile(r'^\.(?:[A-Za-z\d]|\s+[a-z]\.(?![A-Za-z]))')
+_SUBTRACTION_TAIL_RE = re.compile(r'^-\s*(?:\d|[A-Za-z]\s*=)')
+_LATIN_ABBREV_PAIRS = frozenset({'cf', 'eg', 'et', 'ie', 'vs'})
 _LOWERCASE_PROSE_WORDS = frozenset(
     {
         'ace',
         'add',
         'age',
         'ago',
+        'ah',
         'aid',
         'aim',
         'air',
         'almost',
         'am',
         'an',
+        'and',
         'any',
         'are',
         'art',
@@ -226,8 +230,11 @@ _LOWERCASE_PROSE_WORDS = frozenset(
         'dry',
         'ear',
         'eat',
+        'eh',
         'empty',
         'end',
+        'etc',
+        'ex',
         'far',
         'fed',
         'few',
@@ -243,6 +250,7 @@ _LOWERCASE_PROSE_WORDS = frozenset(
         'go',
         'god',
         'got',
+        'ha',
         'had',
         'has',
         'hat',
@@ -253,9 +261,11 @@ _LOWERCASE_PROSE_WORDS = frozenset(
         'him',
         'his',
         'hit',
+        'ho',
         'hot',
         'how',
         'ice',
+        'id',
         'if',
         'in',
         'is',
@@ -274,6 +284,7 @@ _LOWERCASE_PROSE_WORDS = frozenset(
         'lie',
         'lot',
         'low',
+        'ma',
         'man',
         'map',
         'may',
@@ -298,11 +309,14 @@ _LOWERCASE_PROSE_WORDS = frozenset(
         'out',
         'own',
         'ox',
+        'pa',
         'pay',
         'per',
+        'pi',
         'put',
         'ran',
         'raw',
+        're',
         'red',
         'rid',
         'row',
@@ -362,6 +376,44 @@ _JUSTIFICATION_STARTERS = frozenset(
         'thus',
     }
 )
+_LIST_CAUSAL_STARTERS = frozenset({'because', 'hence', 'since', 'therefore', 'thus'})
+_LIST_PREDICATE_STARTERS = frozenset({'all', 'apply', 'are', 'both', 'fit', 'match', 'were'})
+_DANGLING_CONNECTOR_FOLLOWERS = frozenset({'no', 'none', 'not', 'nothing', 'only', 'that'})
+_NEGATION_WORDS = frozenset(
+    {
+        'cannot',
+        'contradict',
+        'contradicts',
+        'distractor',
+        'distractors',
+        'eliminated',
+        'error',
+        'excluded',
+        'fail',
+        'fails',
+        'false',
+        'impossible',
+        'inaccurate',
+        'incorrect',
+        'invalid',
+        'mismatch',
+        'mistake',
+        'neither',
+        'never',
+        'no',
+        'none',
+        'nor',
+        'not',
+        'opposite',
+        'rejected',
+        'ruled',
+        'untrue',
+        'violate',
+        'violates',
+        'wrong',
+    }
+)
+_CJK_NEGATIONS = ('错', '不', '非', '误', '假', '干扰', '排除')
 
 
 # A closing emphasis run and any punctuation a model put after it: '45**.' or '45*,'.  That punctuation
@@ -422,6 +474,22 @@ def _is_lowercase_label_word(
     return bracketed or len(upper) == 2 or all(a < b for a, b in zip(upper, upper[1:]))
 
 
+def _has_english_negation(clause: str) -> bool:
+    first_sentence = re.split(r'[。；！？.;!?\r\n]', clause, maxsplit=1)[0]
+    return any(m.group(0).lower() in _NEGATION_WORDS for m in _LABEL_TOKEN_RE.finditer(first_sentence))
+
+
+def _has_cjk_negation(clause: str) -> bool:
+    cjk_clause = re.split(r'[，。；！？,.;!?\r\n]', clause, maxsplit=1)[0]
+    if cjk_clause.startswith(('因为', '由于', '都', '均', '全')):
+        return False
+    return any(neg in cjk_clause for neg in _CJK_NEGATIONS)
+
+
+def _after_has_negation(clause: str) -> bool:
+    return _has_english_negation(clause) or _has_cjk_negation(clause)
+
+
 def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first_token: bool) -> bool:
     """Whether the boundary stopping a plain-label capture closes a trailing lower-case label.
 
@@ -434,22 +502,39 @@ def _closes_lowercase_capture(capture_tail: str, after_capture: str, *, is_first
     if not after_capture or after_capture[0] in '\r\n\t':
         return True
     ch = after_capture[0]
-    if ch in '。；：！？!?}$':
+    if ch in '。；！？!?}$':
         return True
     if is_first_token and ch in ')]）】':
         return True
-    if after_capture.startswith(r'\)'):
+    if after_capture.startswith((r'\)', '</', '<|')):
         return True
+    if ch in '([（【' and (' ' in capture_tail or ch in '（【'):
+        inner = re.split(r'[\)\]）】\r\n]', after_capture[1:], maxsplit=1)[0]
+        return is_first_token or not _after_has_negation(inner)
+    if ch == '：':
+        return is_first_token or not _after_has_negation(after_capture[1:])
     if ch == '*':
         rest = after_capture.lstrip('*')
         return not rest or not rest[0].isalnum()
     if ch == '.':
         return not _SPACED_ABBREV_TAIL_RE.match(after_capture)
-    if ch == ';' or (ch == ':' and is_first_token):
+    if ch == ';':
         return len(after_capture) == 1 or not after_capture[1].isalnum()
-    if ch in '–—' or (ch == '-' and is_first_token and ' ' in capture_tail and after_capture.startswith('- ')):
-        return True
-    return bool(_CJK_RE.match(ch))
+    if ch == ':':
+        if len(after_capture) > 1 and after_capture[1].isalnum():
+            return False
+        if not is_first_token and ' ' in capture_tail:
+            return False
+        return is_first_token or not _after_has_negation(after_capture[1:])
+    if ch in '–—':
+        return is_first_token or not _after_has_negation(after_capture[1:])
+    if ch == '-' and ' ' in capture_tail and after_capture.startswith('- '):
+        if is_first_token:
+            return True
+        return not _SUBTRACTION_TAIL_RE.match(after_capture) and not _after_has_negation(after_capture[1:])
+    if _CJK_RE.match(ch):
+        return is_first_token or not _has_cjk_negation(after_capture)
+    return False
 
 
 def _label_prefix(
@@ -467,18 +552,29 @@ def _label_prefix(
     `_fallback_parse_answer`, which only accepts an unambiguous single-letter output
     and otherwise reports no answer.  A connector between two labels ('A and B', 'A or B')
     separates list items and is stepped over; a connector anywhere else ends the answer.
-    Lower-case labels count when closed by a wrapper, punctuation, another label or a
-    real line/clause end, so English prose or mid-token truncations ('a dog',
-    'B, a prime number', 'B, e.g. ...', 'B, c=3') are not read as extra labels.
+    Lower-case labels count before space-separated justifications or when closed by a
+    wrapper, punctuation, another label or a real line/clause end, while English prose,
+    distractor clauses and mid-token truncations ('a dog', 'B, c is wrong', 'B, e.g. ...',
+    'B, c=3', 'bad') are not read as extra labels.
     """
     tokens = list(_LABEL_TOKEN_RE.finditer(capture))
     valid = [False] * len(tokens)
+    after_has_neg: Optional[bool] = None
+    capture_has_neg = False
     for i in range(len(tokens) - 1, -1, -1):
+        if i + 1 < len(tokens):
+            if any(c in capture[tokens[i].end() : tokens[i + 1].start()] for c in '\r\n'):
+                capture_has_neg = False
+                after_has_neg = False
+            else:
+                capture_has_neg = capture_has_neg or tokens[i + 1].group(0).lower() in _NEGATION_WORDS
         word = tokens[i].group(0)
         if _is_label_word(word, allowed_options):
             valid[i] = True
             continue
         if not _is_lowercase_label_word(word, allowed_options, multiple_correct, bracketed=in_brackets):
+            continue
+        if not in_brackets and i > 0 and word in _LATIN_ABBREV_PAIRS:
             continue
         prev_has_sep = i == 0 or any(
             sep in capture[tokens[i - 1].end() : tokens[i].start()] for sep in _LABEL_SEPARATORS
@@ -492,19 +588,51 @@ def _label_prefix(
         else:
             next_has_sep = any(sep in capture[tokens[i].end() : tokens[i + 1].start()] for sep in _LABEL_SEPARATORS)
         if len(word) > 1:
-            valid[i] = prev_has_sep and next_has_sep
+            if prev_has_sep and next_has_sep:
+                valid[i] = True
+            elif i == 0 and i + 1 < len(tokens):
+                next_word = tokens[1].group(0).lower()
+                if next_word in _LIST_PREDICATE_STARTERS and after_has_neg is None:
+                    after_has_neg = _has_english_negation(after_capture)
+                valid[i] = next_word in _LIST_CAUSAL_STARTERS or (
+                    next_word in _LIST_PREDICATE_STARTERS and not (capture_has_neg or bool(after_has_neg))
+                )
         elif bracketed or next_has_sep:
             valid[i] = True
         elif i + 1 < len(tokens):
-            next_word = tokens[i + 1].group(0).lower()
-            precedes_justification = next_word not in _LABEL_CONNECTORS and (
-                word not in {'a', 'i'} or next_word in _JUSTIFICATION_STARTERS
-            )
-            valid[i] = (
-                valid[i + 1]
-                or precedes_justification
-                or (next_word in _LABEL_CONNECTORS and i + 2 < len(tokens) and valid[i + 2])
-            )
+            next_raw = tokens[i + 1].group(0)
+            next_word = next_raw.lower()
+            next_is_valid_label = valid[i + 1] and not (word in {'a', 'i'} and not next_raw[0].islower())
+            if next_word in _LABEL_CONNECTORS:
+                after_conn = tokens[i + 2].group(0).lower() if i + 2 < len(tokens) else ''
+                connector_joins_label = i + 2 < len(tokens) and valid[i + 2]
+                if i == 0:
+                    dangling_ok = (
+                        word not in {'a', 'i'}
+                        or (word == 'a' and (next_word == 'and' or after_conn not in {'', 'an'}))
+                        or (word == 'i' and after_conn in _DANGLING_CONNECTOR_FOLLOWERS)
+                    )
+                else:
+                    dangling_ok = after_conn in _DANGLING_CONNECTOR_FOLLOWERS
+                valid[i] = connector_joins_label or dangling_ok
+            else:
+                if i == 0:
+                    cjk_numeric_value = (
+                        word == 'a'
+                        and next_raw.isdigit()
+                        and not valid[1]
+                        and bool(_CJK_RE.search(after_capture.split('\n', 1)[0]))
+                    )
+                    precedes_justification = (
+                        word not in {'a', 'i'} or next_word in _JUSTIFICATION_STARTERS or cjk_numeric_value
+                    )
+                else:
+                    if next_word in _LIST_PREDICATE_STARTERS and after_has_neg is None:
+                        after_has_neg = _has_english_negation(after_capture)
+                    precedes_justification = next_word in _LIST_CAUSAL_STARTERS or (
+                        next_word in _LIST_PREDICATE_STARTERS and not (capture_has_neg or bool(after_has_neg))
+                    )
+                valid[i] = next_is_valid_label or precedes_justification
 
     end = 0
     for i, token in enumerate(tokens):
@@ -585,9 +713,9 @@ def parse_single_choice(text: str, allowed_options: set[str]) -> Optional[str]:
     last marker carrying a value is read (see `extract_answer_line`), with the wrapper and label
     handling of `parse_answers`; when that line holds no single label the result is None, never an
     answer from an earlier marker the model went on to replace.  A line listing several labels
-    ('C, D', 'A and B') is not a single choice.  A lower-case label counts when punctuation, a wrapper
-    or the line end closes it ('(b) because ...', 'b, not c', '\\boxed{b}', 'b'); prose such as 'a dog'
-    does not.
+    ('C, D', 'A and B') is not a single choice.  A lower-case label counts before a space-separated
+    justification or when punctuation, a wrapper or the line end closes it ('(b) because ...',
+    'b because it fits', 'b, not c', '\\boxed{b}', 'b'); prose such as 'a dog' does not.
     Adapters that score with it should set `answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION`.
     """
     line = extract_answer_line(text or '')
@@ -704,10 +832,14 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         # comma or a slash between labels is a separator, so normalize them to a plain comma
         # before splitting. Without this, a multi-select answer such as '答案：A、C' or '答案：A/C'
         # kept only its first label and was scored as wrong.
+        matched = _LABEL_CONNECTOR_RE.sub(',', matched)
         matched = matched.replace(' 和 ', '').replace(' ', '')
         matched = matched.replace('，', ',').replace('、', ',').replace('/', ',')
-        answers = set(matched.split(',')) if ',' in matched else set(matched)
-        return answers if answers.issubset(allowed_options) else set()
+        split_comma = set(matched.split(','))
+        if split_comma.issubset(allowed_options):
+            return split_comma
+        split_nothing = set(matched.replace(',', ''))
+        return split_nothing if split_nothing.issubset(allowed_options) else set()
     else:
         # Single answer
         return {matched} if matched in allowed_options else set()

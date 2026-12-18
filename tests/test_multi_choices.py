@@ -633,6 +633,13 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'ANSWER: b second option',
         'ANSWER: b because option a is wrong',
         'ANSWER: b is correct, d is a distractor',
+        'ANSWER: b (the second option)',
+        'ANSWER: b. e.g. 2',
+        'ANSWER: b</answer>',
+        'ANSWER: b<|im_end|>',
+        'ANSWER: b and no others',
+        'ANSWER: b and not c',
+        'ANSWER: b and that is why',
         'ANSWER: [b, x]',
     ],
 )
@@ -655,6 +662,7 @@ def test_parse_answers_lowercase_single_choice(answer_line: str) -> None:
         '答案：（b）36 千克',
         '答案：$\\boxed{b}$',
         '答案：b，因为能量守恒',
+        '答案：b（第二个选项）',
         '答案：b是正确的，D是干扰项',
     ],
 )
@@ -690,6 +698,18 @@ def test_parse_answers_zh_lowercase_single_choice(answer_line: str) -> None:
         'ANSWER: b, d. Both apply.',
         'ANSWER: b, d because both apply',
         'ANSWER: b and d because both apply',
+        'ANSWER: b, d are both correct',
+        'ANSWER: b, d (both correct)',
+        'ANSWER: b, d (both apply), not a or c',
+        'ANSWER: b, d - both apply',
+        'ANSWER: b, d - both give x = 2',
+        'ANSWER: b, d - both apply.\nNote: x = 1.',
+        'ANSWER: b and d - both apply',
+        'ANSWER: b, d: both apply',
+        'ANSWER: b, d</answer>',
+        'ANSWER: bd because both apply',
+        'ANSWER: bd are both correct',
+        'ANSWER: b, d and no others',
         'ANSWER: **b, d**',
         'ANSWER: $\\boxed{b, d}$',
     ],
@@ -714,6 +734,12 @@ def test_parse_answers_lowercase_multiple_correct(answer_line: str) -> None:
         ('答案：[b,d]', {'B', 'D'}),
         ('答案：[b d]', {'B', 'D'}),
         ('答案：a, c 是正确的', {'A', 'C'}),
+        ('答案：b、d（均正确）', {'B', 'D'}),
+        ('答案：b、d（均正确）。Note: A is wrong.', {'B', 'D'}),
+        ('答案：b、d：均正确', {'B', 'D'}),
+        ('答案：b、d：均正确。Note: A is wrong.', {'B', 'D'}),
+        ('答案：b and d', {'B', 'D'}),
+        ('答案：ab, cd', {'A', 'B', 'C', 'D'}),
     ],
 )
 def test_parse_answers_zh_lowercase_multiple_correct(answer_line: str, expected: set[str]) -> None:
@@ -752,6 +778,51 @@ def test_lowercase_labels_reject_english_prose_and_preserve_preceding_choices() 
     # An indefinite article in a trailing explanation or note must not corrupt an earlier choice.
     assert parse_answers(_make_state('ANSWER: B, a prime number')) == {'B'}
     assert parse_answers(_make_state('ANSWER: B, a prime number'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, a C-like shape')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a B-tree')) == set()
+    assert parse_answers(_make_state('ANSWER: B, c is wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: b, c is wrong')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: A, d is a distractor'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: A, b and c are wrong'), multiple_correct=True) == {'A'}
+    assert parse_answers(_make_state('ANSWER: A, b and c are distractors'), multiple_correct=True) == {'A'}
+    assert parse_answers_zh(_make_state('答案：B，c 是错的')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B，c 不对'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B，c 为干扰项'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：B、c（错误）'), multiple_correct=True) == {'B'}
+    assert parse_answers_zh(_make_state('答案：a 36 千克')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: B, c (wrong)'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c: wrong'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - 1 = 2'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, c - a = 1'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a, b. e.g. 2'), multiple_correct=True) == {'A', 'B'}
+    nine_choice = Sample(input='question', choices=list('abcdefghi'), target='B')
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=nine_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: B, cf. option A'),
+            ),
+            multiple_correct=True,
+        )
+        == {'B'}
+    )
+    assert (
+        parse_answers(
+            TaskState(
+                model='mock',
+                sample=nine_choice,
+                output=ModelOutput.from_content('mock', 'ANSWER: B, eg, see diagram'),
+            ),
+            multiple_correct=True,
+        )
+        == {'B'}
+    )
+    assert parse_answers(_make_state('ANSWER: ' + 'b are ' * 2500), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: a and no others')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a and not c')) == {'A'}
+    assert parse_answers(_make_state('ANSWER: a or an article')) == set()
     assert parse_answers(_make_state('ANSWER: B and a distractor'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: b, not c'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: B\nNote on the answer: a simple rule applies.')) == {'B'}
