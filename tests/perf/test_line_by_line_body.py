@@ -1,4 +1,4 @@
-"""Tests for line_by_line complete-body (JSON object) handling in OpenaiPlugin.
+"""Tests for line_by_line complete-body (JSON object) handling in OpenAI plugins.
 
 A complete request body (a ``dict``) must honor its own fields; CLI-level
 generation parameters only fill in fields that are missing (``setdefault``
@@ -6,8 +6,30 @@ semantics). This prevents CLI defaults (``max_tokens=2048``, ``temperature=0.0``
 ``stream=True``) from silently overwriting a user-supplied body.
 """
 
+import asyncio
+import json
+from pathlib import Path
+
 from evalscope.perf.arguments import Arguments
+from evalscope.perf.benchmark import get_requests
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
+from evalscope.perf.plugin.api.openai_embedding_api import OpenaiEmbeddingPlugin
+
+
+def test_line_by_line_preserves_embedding_bodies(tmp_path: Path) -> None:
+    batch = {'input': ['red', 'blue'], 'model': 'row-model', 'dimensions': 32}
+    path = tmp_path / 'embeddings.jsonl'
+    path.write_text(json.dumps(batch) + '\n{"input": "green"}\n')
+    args = Arguments(
+        model='cli-model', api='openai_embedding', dataset='line_by_line', dataset_path=str(path),
+        extra_args={'dimensions': 64}, number=2, parallel=1, num_workers=1,
+    )
+    plugin = OpenaiEmbeddingPlugin(args)
+
+    async def collect() -> list[dict]:
+        return [request async for request, _ in get_requests(args, plugin)]
+
+    assert asyncio.run(collect()) == [batch, {'input': 'green', 'model': 'cli-model', 'dimensions': 64}]
 
 
 def _make_plugin(**kwargs) -> OpenaiPlugin:
