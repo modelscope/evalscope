@@ -4,7 +4,7 @@ from contextlib import aclosing
 from typing import TYPE_CHECKING, AsyncGenerator, List, Optional, Tuple
 
 from evalscope.perf.arguments import Arguments
-from evalscope.perf.core.http_client import AioHttpClient
+from evalscope.perf.core.http_client import create_http_client
 from evalscope.perf.core.metrics_consumer import connect_test
 from evalscope.perf.core.pipeline import run_benchmark_pipeline
 from evalscope.perf.core.strategies import ClosedLoopStrategy, OpenLoopStrategy
@@ -226,7 +226,7 @@ async def run_benchmark(
     else:
         queue = asyncio.Queue(maxsize=max(1, args.parallel * args.queue_size_multiplier))
 
-    client = AioHttpClient(args, api_plugin)
+    client = create_http_client(args, api_plugin)
     async with client:
         request_gen = get_requests(args, api_plugin, trace=trace)
         # Let the exhausted generator release the source records before dispatch.
@@ -239,6 +239,11 @@ async def run_benchmark(
         metrics, trace_summary, workload_timeline, result_db_path = await run_benchmark_pipeline(
             strategy.run(), queue, args, api_plugin
         )
+
+    negotiated = getattr(client, 'client', None)
+    negotiated = getattr(negotiated, 'negotiated_version', None)
+    if negotiated is not None:
+        logger.info(f'Actual negotiated HTTP protocol version: {negotiated}')
 
     return summary_result(
         args,

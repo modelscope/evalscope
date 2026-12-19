@@ -17,6 +17,21 @@ if TYPE_CHECKING:
 
 logger = get_logger()
 
+
+def create_http_client(args: Arguments, api_plugin: 'ApiPluginBase'):
+    """Build the benchmark HTTP client according to ``args.http_version``.
+
+    '1.1' (default) keeps :class:`AioHttpClient` untouched. '2.0' returns the
+    httpx-backed :class:`HttpxHttpClient` which speaks HTTP/2 while exposing
+    an aiohttp-compatible interface to the API plugins.
+    """
+    if str(getattr(args, 'http_version', '1.1')) == '2.0':
+        from evalscope.perf.core.http2_client import HttpxHttpClient
+
+        return HttpxHttpClient(args, api_plugin)
+    return AioHttpClient(args, api_plugin)
+
+
 # Fixed preflight policy for the pre-benchmark connection test. This is an internal
 # health check, not a tunable: a misconfigured URL must fail in well under a minute
 # rather than wait for --total-timeout (default 6h). Patch these constants in tests
@@ -210,7 +225,7 @@ async def test_connection(args: Arguments, api_plugin: 'ApiPluginBase') -> bool:
         return False
 
     async def attempt_connection():
-        client = AioHttpClient(args, api_plugin)
+        client = create_http_client(args, api_plugin)
         async with client:
             output = await client.post(request, propagate_unexpected_errors=True)
             return output

@@ -3,7 +3,7 @@ import json
 import math
 import os
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 from urllib.parse import urlsplit
 
 from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
@@ -101,6 +101,14 @@ class Arguments(BaseArgument):
 
     no_test_connection: bool = False
     """Skip the connection test before starting the benchmark."""
+
+    http_version: Literal['1.1', '2.0'] = '1.1'
+    """HTTP protocol version used by the benchmark client.
+
+    '1.1' (default) keeps the aiohttp client. '2.0' switches to an
+    httpx-based client with HTTP/2 support; the server must support h2,
+    otherwise httpx transparently falls back to HTTP/1.1 over TLS ALPN.
+    """
 
     scenario: Optional[AgentXScenario] = None
     """Optional external Perf scenario. Currently supports AgentX."""
@@ -879,6 +887,7 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--read-timeout', type=int, required=False, default=None, help='The network read timeout')
     parser.add_argument('--total-timeout', type=int, default=6 * 60 * 60, help='The total timeout for each request')  # noqa: E501
     parser.add_argument('--no-test-connection', action='store_true', default=False, help='Do not test the connection before starting the benchmark')  # noqa: E501
+    parser.add_argument('--http-version', type=str, default='1.1', choices=['1.1', '2.0'], help='HTTP protocol version: 1.1 (default, aiohttp) or 2.0 (httpx with HTTP/2)')  # noqa: E501
 
 
 def _add_performance_arguments(parser: argparse.ArgumentParser) -> None:

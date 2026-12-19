@@ -2,6 +2,7 @@
 aiohttp
 anthropic>=0.119.0
 fastapi
+httpx[http2]
 jinja2
 # for calc result.
 numpy
