@@ -88,6 +88,13 @@ class TestFunctionCallingStrategy(unittest.TestCase):
         self.assertIsNone(parsed.final_answer)
         self.assertEqual(parsed.tool_calls[0].function.name, 'submit')
 
+    def test_terminal_submit_still_preempts_other_calls_with_a_cap(self):
+        strategy = get_strategy('function_calling')(max_tool_calls_per_turn=1)
+        submit = _tool_call(name='submit', call_id='s', args={'answer': 'done'})
+        parsed = strategy.parse_output(_make_output(tool_calls=[_tool_call(), submit]), self.ctx)
+        self.assertEqual(parsed.final_answer, 'done')
+        self.assertEqual(parsed.tool_calls, [])
+
     def test_max_tool_calls_per_turn(self):
         strategy = get_strategy('function_calling')(max_tool_calls_per_turn=1)
         parsed = strategy.parse_output(
@@ -492,6 +499,25 @@ class TestAgentLoopNudgeContent(unittest.TestCase):
         nudge_events = [e for e in result.trace.events
                         if e.payload and e.payload.get('source') == 'nudge']
         self.assertEqual(nudge_events[0].payload.get('message'), 'parse_error_reminder')
+
+    def test_malformed_submit_respects_the_per_turn_call_limit(self):
+        strategy = get_strategy('function_calling')(max_tool_calls_per_turn=1)
+        broken = _tool_call(name='submit', call_id='cut')
+        broken.parse_error = 'truncated arguments'
+        echo = AsyncMock(return_value='echo')
+        model = MagicMock()
+        model.generate_async = AsyncMock(side_effect=[
+            _make_output(tool_calls=[_tool_call(call_id='a'), _tool_call(call_id='b'), broken]),
+            _make_output(tool_calls=[_tool_call(name='submit', args={'answer': 'done'})]),
+        ])
+        executor = ToolExecutor(handlers={'echo': echo}, environment=None)
+        loop = AgentLoop(model=model, strategy=strategy, tool_executor=executor, max_steps=2)
+        ctx = AgentContext(sample_id='s', messages=[ChatMessageUser(content='q')])
+        result = asyncio.run(loop.run(ctx))
+
+        echo.assert_not_called()
+        self.assertEqual([msg.text for msg in self._nudge_messages(result)], ['Call at most 1 tool call per turn.'])
+        self.assertEqual(strategy.extract_final_answer(result), 'done')
 
     def test_no_submit_tool_reminder_omits_submit(self):
         # BrowserGym-style config: no submit tool. The reminder must not tell
