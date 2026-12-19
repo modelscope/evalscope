@@ -99,7 +99,7 @@ def _retry_after_seconds(e: Exception) -> Optional[float]:
     if not math.isfinite(seconds):
         return None
     return max(0.0, seconds)
-    
+
 
 def _retry_delay(
     attempt: int,
