@@ -282,25 +282,33 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         if not prediction:
             return ''
         # Prefer the final explicit answer over options mentioned in earlier reasoning.
-        line = extract_answer_line(prediction)
-        if line is None:
-            # AIR-Bench asks for a bare letter. Also accept "answer B" and "answer - B".
-            line = re.split(r'(?i)\banswer[\s-]+(?:is\s+)?(?=[a-d]\b)', prediction)[-1].strip()
-
+        explicit = extract_answer_line(prediction)
+        line = explicit if explicit is not None else prediction.strip()
         # Exclude rejected labels both before and after the answer. Keep the
         # surrounding prose so the parser still sees where a list ends.
         line = re.sub(r'(?i)\b[a-d](?=\s+is\s+(?:wrong|incorrect)\b)', '', line.strip('_'))
         # Avoid the article in "a dog", but accept "a - ..." and "a because ...".
         line = re.sub(
-            r"\b(?:[b-d](?![-'])|a(?=\s*(?:$|[^\w\s])|\s+(?:because|since|is|seems|and|or)\b))\b",
-            lambda m: m[0].upper(),
+            r'(?m)\ba\b(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|is|seems|and|or)\b)',
+            'A',
             line,
         )
-        label = re.search(r'\b[A-D]\b', line)
+        if explicit is None:
+            # Only override a previous choice when "answer is ..." introduces
+            # a label, not when it introduces the answer text ("a dog").
+            line = re.split(r'(?i:\banswer[\s-]+(?:is\s+)?)(?=[A-Db-d]\b)', line)[-1]
+        # A lowercase label can start an answer or precede a delimiter, but
+        # "option b is plausible" should not shadow a later explicit choice.
+        label = re.search(
+            r"(?m)\b[A-D]\b|^[b-d]\b(?![-'])|"
+            r"\b[b-d]\b(?![-'])(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|and|or)\b)",
+            line,
+        )
         if not label:
             return ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
-        return parse_single_choice(f'ANSWER: {line[label.start() :]}', set(VALID_LETTERS)) or ''
+        suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
+        return parse_single_choice(f'ANSWER: {suffix}', set(VALID_LETTERS)) or ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
