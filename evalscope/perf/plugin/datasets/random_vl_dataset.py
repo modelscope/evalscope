@@ -51,9 +51,9 @@ class RandomVLDatasetPlugin(RandomDatasetPlugin):
 
     def _generate_random_image_b64(self) -> str:
         """Generate a random image and return as base64 string."""
-        # Create a random colored image
+        # The background and shapes both use RGB tuples, which grayscale modes cannot draw directly.
         color = (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))
-        image = Image.new(self.image_format, (self.image_width, self.image_height), color)
+        image = Image.new('RGB', (self.image_width, self.image_height), color)
 
         # Add some random shapes for variety
         draw = ImageDraw.Draw(image)
@@ -89,5 +89,6 @@ class RandomVLDatasetPlugin(RandomDatasetPlugin):
             else:
                 draw.line(coords, fill=shape_color, width=random.randint(1, 5))
 
-        # Convert to base64
+        if image.mode != self.image_format:
+            image = image.convert(self.image_format)
         return PIL_to_base64(image, format='PNG', add_header=True)
