@@ -67,7 +67,9 @@ class FunctionCallingStrategy(AgentStrategy):
             ctx,
             enabled=self._include_submit_tool,
         )
-        if submit_action is not None:
+        # A terminal submit runs no tools. A malformed submit can still
+        # dispatch the other calls, so it must respect the turn budget.
+        if submit_action is not None and submit_action.final_answer is not None:
             return submit_action
 
         if self._max_tool_calls_per_turn is not None and len(tool_calls) > self._max_tool_calls_per_turn:
@@ -76,6 +78,9 @@ class FunctionCallingStrategy(AgentStrategy):
                 error=f'Call at most {self._max_tool_calls_per_turn} {label} per turn.',
                 raw_text=message.text,
             )
+
+        if submit_action is not None:
+            return submit_action
 
         if tool_calls:
             return ParsedAction(tool_calls=tool_calls, raw_text=message.text)
