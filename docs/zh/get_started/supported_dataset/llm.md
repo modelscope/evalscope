@@ -47,6 +47,7 @@
 | `cluewsc` | [CLUEWSC](../../benchmarks/cluewsc.md) | `Chinese`, `MCQ`, `Reasoning` |
 | `cmath` | [CMATH](../../benchmarks/cmath.md) | `Chinese`, `Math`, `Reasoning` |
 | `cmmlu` | [C-MMLU](../../benchmarks/cmmlu.md) | `Chinese`, `Knowledge`, `MCQ` |
+| `cofaithfulqa` | [CoFaithfulQA](../../benchmarks/cofaithfulqa.md) | `Hallucination`, `QA`, `Retrieval` |
 | `coin_flip` | [CoinFlip](../../benchmarks/coin_flip.md) | `Reasoning`, `Yes/No` |
 | `commonsense_qa` | [CommonsenseQA](../../benchmarks/commonsense_qa.md) | `Commonsense`, `MCQ`, `Reasoning` |
 | `competition_math` | [Competition-MATH](../../benchmarks/competition_math.md) | `Math`, `Reasoning` |
@@ -234,6 +235,7 @@
 ../../benchmarks/cluewsc.md
 ../../benchmarks/cmath.md
 ../../benchmarks/cmmlu.md
+../../benchmarks/cofaithfulqa.md
 ../../benchmarks/coin_flip.md
 ../../benchmarks/commonsense_qa.md
 ../../benchmarks/competition_math.md

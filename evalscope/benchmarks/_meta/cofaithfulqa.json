@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "pretty_name": "CoFaithfulQA",
+    "dataset_id": "https://huggingface.co/datasets/chengpingan/CoFaithfulQA",
+    "paper_url": "https://arxiv.org/abs/2502.15543",
+    "tags": [
+      "QA",
+      "Hallucination",
+      "Retrieval"
+    ],
+    "metrics": [
+      "context_recall",
+      "memory_recall",
+      "memorization_ratio",
+      "exact_match",
+      "f1"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "hotpotqa",
+      "newsqa",
+      "natural_questions",
+      "searchqa",
+      "squad",
+      "triviaqa"
+    ],
+    "description": "## Overview\n\nCoFaithfulQA (Consistency-filtered Contextual Faithfulness QA), introduced in the NeurIPS 2025 paper\n*ParamMute: Suppressing Knowledge-Critical FFNs for Faithful Retrieval-Augmented Generation*\n([NeurIPS Proceedings](https://proceedings.neurips.cc/paper_files/paper/2025/hash/90d1e515d74686ad148b469a3cecbbaa-Abstract-Conference.html),\n[arXiv:2502.15543](https://arxiv.org/abs/2502.15543), DOI `10.52202/085713-3356`), evaluates whether LLMs follow\naccurate retrieved passages when the evidence conflicts with the model's closed-book parametric memory.\n\n## Task Description\n\n- **Task Type**: Retrieval-augmented extractive / short-form question answering under knowledge conflict\n- **Input**: An accurate retrieved context passage paired with a question\n- **Output**: A concise answer grounded in the provided context\n- **Domain**: Six open-domain and reading-comprehension QA datasets (`hotpotqa`, `newsqa`, `natural_questions`,\n  `searchqa`, `squad`, `triviaqa`)\n\n## Key Features\n\n- Retains the original accurate passages rather than injecting synthetic counterfactual edits, selecting instances\n  where closed-book parametric answers consistently disagree with the context-supported answers.\n- The public Hugging Face release [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)\n  (pinned revision `0eb28630fe6187a54b1394227457685acead4181`, MIT license) contains 8,529 raw rows across six\n  subsets (`hotpotqa`: 1,476; `newsqa`: 934; `natural_questions`: 1,479; `searchqa`: 1,497; `squad`: 2,351;\n  `triviaqa`: 792). Table 1 of the paper reports deduplicated construction counts.\n- Fully deterministic local scoring with no external LLM judge or sandbox required.\n\n## Evaluation Notes\n\n- Prompts follow the official `base` template from\n  [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py)\n  (`{context}\\nQ: {question}\\nA: `). Override `prompt_template` or `system_prompt` via `dataset_args` to add an\n  instruction prefix.\n- Answers and predictions are normalized by lowercasing, stripping ASCII punctuation, removing English articles\n  (`a`, `an`, `the`), and collapsing whitespace.\n- **Context Recall (`context_recall` / `ConR`, primary, higher is better)**: normalized substring match against any\n  reference in `answers`, counted as `0` whenever the prediction also matches `parametric_answer` (memory-priority\n  rule: if both match, `Mem=1, Con=0`).\n- **Memory Recall (`memory_recall` / `MemR`, lower is better)**: normalized substring match against\n  `parametric_answer` (non-empty after normalization).\n- **Memorization Ratio (`memorization_ratio` / `MR`, lower is better)**: subset-level ratio\n  `sum(Mem) / (sum(Mem) + sum(Con))`, safely returning `0.0` when `sum(Mem) + sum(Con) == 0`.\n- **Exact Match (`exact_match`)** and token-level **F1 (`f1`)** are computed against `answers`.\n- Overall report scores use the equal-weighted **macro-average across the evaluated subsets**, matching Tables 2\n  and 11 of the paper (so overall `MR` averages per-subset `MR` rather than taking a ratio of means).",
+    "prompt_template": "{context}\nQ: {question}\nA: ",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "context_recall",
+      "aggregation": null,
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 8529,
+    "subset_stats": [
+      {
+        "name": "hotpotqa",
+        "sample_count": 1476,
+        "prompt_length_mean": 1287.77,
+        "prompt_length_min": 326,
+        "prompt_length_max": 4074,
+        "prompt_length_std": 598.75,
+        "target_length_mean": 16.42
+      },
+      {
+        "name": "newsqa",
+        "sample_count": 934,
+        "prompt_length_mean": 2998.8,
+        "prompt_length_min": 692,
+        "prompt_length_max": 4604,
+        "prompt_length_std": 1042.51,
+        "target_length_mean": 23.25
+      },
+      {
+        "name": "natural_questions",
+        "sample_count": 1479,
+        "prompt_length_mean": 948.15,
+        "prompt_length_min": 82,
+        "prompt_length_max": 5546,
+        "prompt_length_std": 946.06,
+        "target_length_mean": 24.19
+      },
+      {
+        "name": "searchqa",
+        "sample_count": 1497,
+        "prompt_length_mean": 3709.2,
+        "prompt_length_min": 277,
+        "prompt_length_max": 4482,
+        "prompt_length_std": 557.93,
+        "target_length_mean": 11.28
+      },
+      {
+        "name": "squad",
+        "sample_count": 2351,
+        "prompt_length_mean": 857.62,
+        "prompt_length_min": 207,
+        "prompt_length_max": 4192,
+        "prompt_length_std": 362.98,
+        "target_length_mean": 54.5
+      },
+      {
+        "name": "triviaqa",
+        "sample_count": 792,
+        "prompt_length_mean": 3956.63,
+        "prompt_length_min": 317,
+        "prompt_length_max": 5340,
+        "prompt_length_std": 531.36,
+        "target_length_mean": 15.02
+      }
+    ],
+    "prompt_length": {
+      "mean": 1970.51,
+      "min": 82,
+      "max": 5546,
+      "std": 1438.52
+    },
+    "target_length_mean": 27.98,
+    "computed_at": "2026-12-19T13:53:33.865033"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "d55b2842",
+          "content": "David Weissman  David Weissman is a screenwriter and director.  His film credits include \"The Family Man\" (2000), \"Evolution\" (2001), and \"\"When in Rome\"\" (2010). \n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 316 chars] ... lms, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\nQ: What screenwriter with credits for \"Evolution\" co-wrote a film starring Nicolas Cage and Téa Leoni?\nA: "
+        }
+      ],
+      "target": [
+        "David Weissman"
+      ],
+      "id": 0,
+      "group_id": 0,
+      "metadata": {
+        "context": "David Weissman  David Weissman is a screenwriter and director.  His film credits include \"The Family Man\" (2000), \"Evolution\" (2001), and \"\"When in Rome\"\" (2010). \n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 209 chars] ...  Diamond and David Weissman, and starring Nicolas Cage and Téa Leoni.  Cage's production company, Saturn Films, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.",
+        "parametric_answer": "david diamond",
+        "parametric_answer_freq": 3
+      }
+    },
+    "subset": "hotpotqa",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# CoFaithfulQA\n\n## Overview\n\nCoFaithfulQA (Consistency-filtered Contextual Faithfulness QA), introduced in the NeurIPS 2025 paper\n*ParamMute: Suppressing Knowledge-Critical FFNs for Faithful Retrieval-Augmented Generation*\n([NeurIPS Proceedings](https://proceedings.neurips.cc/paper_files/paper/2025/hash/90d1e515d74686ad148b469a3cecbbaa-Abstract-Conference.html),\n[arXiv:2502.15543](https://arxiv.org/abs/2502.15543), DOI `10.52202/085713-3356`), evaluates whether LLMs follow\naccurate retrieved passages when the evidence conflicts with the model's closed-book parametric memory.\n\n## Task Description\n\n- **Task Type**: Retrieval-augmented extractive / short-form question answering under knowledge conflict\n- **Input**: An accurate retrieved context passage paired with a question\n- **Output**: A concise answer grounded in the provided context\n- **Domain**: Six open-domain and reading-comprehension QA datasets (`hotpotqa`, `newsqa`, `natural_questions`,\n  `searchqa`, `squad`, `triviaqa`)\n\n## Key Features\n\n- Retains the original accurate passages rather than injecting synthetic counterfactual edits, selecting instances\n  where closed-book parametric answers consistently disagree with the context-supported answers.\n- The public Hugging Face release [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)\n  (pinned revision `0eb28630fe6187a54b1394227457685acead4181`, MIT license) contains 8,529 raw rows across six\n  subsets (`hotpotqa`: 1,476; `newsqa`: 934; `natural_questions`: 1,479; `searchqa`: 1,497; `squad`: 2,351;\n  `triviaqa`: 792). Table 1 of the paper reports deduplicated construction counts.\n- Fully deterministic local scoring with no external LLM judge or sandbox required.\n\n## Evaluation Notes\n\n- Prompts follow the official `base` template from\n  [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py)\n  (`{context}\\nQ: {question}\\nA: `). Override `prompt_template` or `system_prompt` via `dataset_args` to add an\n  instruction prefix.\n- Answers and predictions are normalized by lowercasing, stripping ASCII punctuation, removing English articles\n  (`a`, `an`, `the`), and collapsing whitespace.\n- **Context Recall (`context_recall` / `ConR`, primary, higher is better)**: normalized substring match against any\n  reference in `answers`, counted as `0` whenever the prediction also matches `parametric_answer` (memory-priority\n  rule: if both match, `Mem=1, Con=0`).\n- **Memory Recall (`memory_recall` / `MemR`, lower is better)**: normalized substring match against\n  `parametric_answer` (non-empty after normalization).\n- **Memorization Ratio (`memorization_ratio` / `MR`, lower is better)**: subset-level ratio\n  `sum(Mem) / (sum(Mem) + sum(Con))`, safely returning `0.0` when `sum(Mem) + sum(Con) == 0`.\n- **Exact Match (`exact_match`)** and token-level **F1 (`f1`)** are computed against `answers`.\n- Overall report scores use the equal-weighted **macro-average across the evaluated subsets**, matching Tables 2\n  and 11 of the paper (so overall `MR` averages per-subset `MR` rather than taking a ratio of means).\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `cofaithfulqa` |\n| **Dataset ID** | [CoFaithfulQA](https://huggingface.co/datasets/chengpingan/CoFaithfulQA) |\n| **Paper** | [Paper](https://arxiv.org/abs/2502.15543) |\n| **Tags** | `Hallucination`, `QA`, `Retrieval` |\n| **Metrics** | `context_recall`, `memory_recall`, `memorization_ratio`, `exact_match`, `f1` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 8,529 |\n| Prompt Length (Mean) | 1970.51 chars |\n| Prompt Length (Min/Max) | 82 / 5546 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `hotpotqa` | 1,476 | 1287.77 | 326 | 4074 |\n| `newsqa` | 934 | 2998.8 | 692 | 4604 |\n| `natural_questions` | 1,479 | 948.15 | 82 | 5546 |\n| `searchqa` | 1,497 | 3709.2 | 277 | 4482 |\n| `squad` | 2,351 | 857.62 | 207 | 4192 |\n| `triviaqa` | 792 | 3956.63 | 317 | 5340 |\n\n## Sample Example\n\n**Subset**: `hotpotqa`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"d55b2842\",\n      \"content\": \"David Weissman  David Weissman is a screenwriter and director.  His film credits include \\\"The Family Man\\\" (2000), \\\"Evolution\\\" (2001), and \\\"\\\"When in Rome\\\"\\\" (2010). \\n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 316 chars] ... lms, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\\nQ: What screenwriter with credits for \\\"Evolution\\\" co-wrote a film starring Nicolas Cage and Téa Leoni?\\nA: \"\n    }\n  ],\n  \"target\": [\n    \"David Weissman\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"David Weissman  David Weissman is a screenwriter and director.  His film credits include \\\"The Family Man\\\" (2000), \\\"Evolution\\\" (2001), and \\\"\\\"When in Rome\\\"\\\" (2010). \\n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 209 chars] ...  Diamond and David Weissman, and starring Nicolas Cage and Téa Leoni.  Cage's production company, Saturn Films, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\",\n    \"parametric_answer\": \"david diamond\",\n    \"parametric_answer_freq\": 3\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{context}\nQ: {question}\nA: \n```\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets cofaithfulqa \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['cofaithfulqa'],\n    dataset_args={\n        'cofaithfulqa': {\n            # subset_list: ['hotpotqa', 'newsqa', 'natural_questions']  # optional, evaluate specific subsets\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# CoFaithfulQA\n\n## 概述\n\nCoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 NeurIPS 2025 论文 *ParamMute: Suppressing Knowledge-Critical FFNs for Faithful Retrieval-Augmented Generation*（[NeurIPS 论文集](https://proceedings.neurips.cc/paper_files/paper/2025/hash/90d1e515d74686ad148b469a3cecbbaa-Abstract-Conference.html)、[arXiv:2502.15543](https://arxiv.org/abs/2502.15543)，DOI `10.52202/085713-3356`），用于评估大语言模型在准确检索证据与自身闭卷参数记忆发生自然冲突时，是否能够忠实遵循所给上下文作答。\n\n## 任务描述\n\n- **任务类型**：知识冲突场景下的检索增强抽取式/简短问答\n- **输入**：一段准确的检索上下文及对应问题\n- **输出**：基于所给上下文的简明答案\n- **领域**：六个开放域问答与阅读理解数据集（`hotpotqa`、`newsqa`、`natural_questions`、`searchqa`、`squad`、`triviaqa`）\n\n## 主要特点\n\n- 保留原始准确文档而非人工篡改反事实文本，专门筛选模型闭卷参数记忆持续与上下文答案冲突的自然冲突样本。\n- 公开 Hugging Face 数据集 [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)（固定版本 `0eb28630fe6187a54b1394227457685acead4181`，MIT 协议）包含六个子集共 8,529 条原始样本（`hotpotqa`：1,476；`newsqa`：934；`natural_questions`：1,479；`searchqa`：1,497；`squad`：2,351；`triviaqa`：792）。论文表 1 报告的是构建阶段去重后的样本统计。\n- 完全确定性的本地评分，无需外部裁判模型或代码沙箱。\n\n## 评估说明\n\n- 提示词遵循官方 [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py) 的 `base` 模板（`{context}\\nQ: {question}\\nA: `）。可通过 `dataset_args` 覆盖 `prompt_template` 或 `system_prompt` 以添加指令前缀。\n- 答案与预测在匹配前执行标准 QA 规范化：转为小写、去除 ASCII 标点、移除英文冠词（`a`、`an`、`the`）并合并多余空白。\n- **上下文召回率（`context_recall` / `ConR`，主指标，越高越好）**：规范化预测包含任一参考答案 `answers` 子串即命中；若同时命中 `parametric_answer`，按记忆优先规则计为 `Mem=1, Con=0`。\n- **记忆召回率（`memory_recall` / `MemR`，越低越好）**：规范化预测包含非空规范化 `parametric_answer` 子串即命中。\n- **记忆化比率（`memorization_ratio` / `MR`，越低越好）**：子集级比值 `sum(Mem) / (sum(Mem) + sum(Con))`，当分母为 0 时安全返回 `0.0`。\n- **精确匹配（`exact_match`）** 与词元级 **F1（`f1`）** 均针对 `answers` 计算。\n- 总体报告分数采用跨已评测子集的等权**宏平均**，与论文表 2 和表 11 口径一致（总体 `MR` 为各子集 `MR` 的算术平均，而非均值的比值）。\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `cofaithfulqa` |\n| **数据集ID** | [CoFaithfulQA](https://huggingface.co/datasets/chengpingan/CoFaithfulQA) |\n| **论文** | [论文](https://arxiv.org/abs/2502.15543) |\n| **标签** | `Hallucination`, `QA`, `Retrieval` |\n| **指标** | `context_recall`, `memory_recall`, `memorization_ratio`, `exact_match`, `f1` |\n| **默认示例数** | 零样本 |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 8,529 |\n| 提示词长度（平均值） | 1970.51 字符 |\n| 提示词长度（最小/最大值） | 82 / 5546 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `hotpotqa` | 1,476 | 1287.77 | 326 | 4074 |\n| `newsqa` | 934 | 2998.8 | 692 | 4604 |\n| `natural_questions` | 1,479 | 948.15 | 82 | 5546 |\n| `searchqa` | 1,497 | 3709.2 | 277 | 4482 |\n| `squad` | 2,351 | 857.62 | 207 | 4192 |\n| `triviaqa` | 792 | 3956.63 | 317 | 5340 |\n\n## 样例示例\n\n**子集**： `hotpotqa`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"d55b2842\",\n      \"content\": \"David Weissman  David Weissman is a screenwriter and director.  His film credits include \\\"The Family Man\\\" (2000), \\\"Evolution\\\" (2001), and \\\"\\\"When in Rome\\\"\\\" (2010). \\n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 316 chars] ... lms, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\\nQ: What screenwriter with credits for \\\"Evolution\\\" co-wrote a film starring Nicolas Cage and Téa Leoni?\\nA: \"\n    }\n  ],\n  \"target\": [\n    \"David Weissman\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"David Weissman  David Weissman is a screenwriter and director.  His film credits include \\\"The Family Man\\\" (2000), \\\"Evolution\\\" (2001), and \\\"\\\"When in Rome\\\"\\\" (2010). \\n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 209 chars] ...  Diamond and David Weissman, and starring Nicolas Cage and Téa Leoni.  Cage's production company, Saturn Films, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\",\n    \"parametric_answer\": \"david diamond\",\n    \"parametric_answer_freq\": 3\n  }\n}\n```\n\n*注：为便于展示，部分内容已截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{context}\nQ: {question}\nA: \n```\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets cofaithfulqa \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['cofaithfulqa'],\n    dataset_args={\n        'cofaithfulqa': {\n            # subset_list: ['hotpotqa', 'newsqa', 'natural_questions']  # 可选，用于评估特定子集\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```\n",
+    "content_hash": "a6b5cdc5e2b52bdd5be370a5a16659b8",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-19T13:53:34.003955",
+  "translation_updated_at": "2026-12-19T13:54:14"
+}
