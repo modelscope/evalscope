@@ -22,6 +22,7 @@ from pydantic import FiniteFloat, TypeAdapter, ValidationError
 
 from evalscope.api.model import GenerateConfig, Model, ResponseSchema
 from evalscope.api.model.generate_config import RawResponseSchema
+from evalscope.api.tool import ToolChoice
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
 from evalscope.utils.logger import get_logger
 
@@ -33,6 +34,7 @@ from .sse_responses import stream_responses_payload
 from .trace_recorder import BridgeTraceRecorder
 from .translate_anthropic import (
     anthropic_request_to_messages,
+    anthropic_tool_choice,
     anthropic_tools_to_tool_infos,
     model_output_to_anthropic_response,
 )
@@ -446,11 +448,14 @@ class ModelProxyServer:
         body = await request.json()
         chat_messages = anthropic_request_to_messages(body)
         tool_infos = anthropic_tools_to_tool_infos(body.get('tools') or [])
+        tool_choice = anthropic_tool_choice(body.get('tool_choice'))
         gen_config = _build_generate_config(body)
 
         if body.get('stream'):
-            return await self._respond_streaming(request, session, body, chat_messages, tool_infos, gen_config)
-        return await self._respond_json(session, body, chat_messages, tool_infos, gen_config)
+            return await self._respond_streaming(
+                request, session, body, chat_messages, tool_infos, gen_config, tool_choice=tool_choice
+            )
+        return await self._respond_json(session, body, chat_messages, tool_infos, gen_config, tool_choice=tool_choice)
 
     async def _handle_openai_chat_completions(self, request: web.Request) -> web.StreamResponse:
         logger.debug(
@@ -819,12 +824,14 @@ class ModelProxyServer:
         chat_messages: list,
         tool_infos: list,
         gen_config: 'GenerateConfig',
+        tool_choice: Optional[ToolChoice] = None,
     ) -> web.StreamResponse:
         started = time.monotonic()
         try:
             output = await session.model.generate_async(
                 input=chat_messages,
                 tools=tool_infos or None,
+                tool_choice=tool_choice,
                 config=gen_config,
             )
         except Exception as exc:  # pragma: no cover - upstream-dependent
@@ -853,6 +860,7 @@ class ModelProxyServer:
         chat_messages: list,
         tool_infos: list,
         gen_config: 'GenerateConfig',
+        tool_choice: Optional[ToolChoice] = None,
     ) -> web.StreamResponse:
         """Synthesize Anthropic SSE events from a non-streaming completion.
 
@@ -867,6 +875,7 @@ class ModelProxyServer:
             session.model.generate_async(
                 input=chat_messages,
                 tools=tool_infos or None,
+                tool_choice=tool_choice,
                 config=gen_config,
             )
         )
