@@ -9,6 +9,7 @@ from functools import partial
 
 import pytest
 
+from evalscope.api.evaluator import Target
 from evalscope.benchmarks.general_qa_vqa_metrics import calculate_metric_score
 from evalscope.metrics import bleu_ngram_one_sample
 from evalscope.metrics.nlp.metrics import ANLS
@@ -50,6 +51,14 @@ def test_anls_scores_json_scalar_and_object_reference_text(reference: str) -> No
 def test_anls_compares_numeric_reference_text() -> None:
     """Numeric reference text still receives the normal edit-distance penalty."""
     assert ANLS()('43', '42') == 0.5
+
+
+def test_anls_accepts_native_answer_alternatives() -> None:
+    metric = ANLS()
+    assert metric('Paris', ['London', 'Paris']) == 1.0
+    assert metric('Pari', metric.prepare_reference(Target(['London', 'Paris']))) == pytest.approx(0.8)
+    assert metric('Paris', metric.prepare_reference(Target('["London", "Paris"]'))) == 1.0
+    assert metric('Paris', []) == 0.0
 
 
 def test_anls_preserves_serialized_answer_alternatives() -> None:

@@ -112,31 +112,36 @@ class ANLS(Metric):
     def __init__(self, thresh_hold=0.5):
         self.thresh_hold = thresh_hold
 
-    def apply(self, predictions, references):
+    def prepare_reference(self, target: 'Target') -> str | list[str]:
+        """Keep native alternatives and let single references use the existing JSON decoding path."""
+        if len(target) > 1:
+            return list(target.values)
+        return super().prepare_reference(target)
+
+    def apply(self, predictions: list[str], references: list[str | list[str]]) -> list[float]:
         """
         Calculate ANLS (Average Normalized Levenshtein Similarity) for a list of predictions and references.
         This implementation is adapted from
         https://github.com/QwenLM/Qwen-VL/blob/master/eval_mm/infographicsvqa_eval.py
 
         Args:
-            references (List[str]): List of correct answers. Each answer can be a string of json.
+            references: Correct answers as text, JSON strings, or lists of alternatives.
             predictions (List[str]): List of predicted answers.
         """
         from evalscope.metrics.utils.functions import levenshtein_distance
 
         res = []
-        # Unwrap predictions if it's a nested list
         for prediction, reference in zip(predictions, references):
-            # Parse the reference which is a json string
-            try:
-                answer = json.loads(reference)
-            except json.JSONDecodeError:
-                answer = reference
-            if not isinstance(answer, (str, list)):
-                answer = reference
+            answer = reference
+            if isinstance(reference, str):
+                try:
+                    decoded = json.loads(reference)
+                except json.JSONDecodeError:
+                    decoded = reference
+                if isinstance(decoded, (str, list)):
+                    answer = decoded
             if isinstance(answer, str):
                 answer = [answer]
-            assert isinstance(answer, list), 'The reference answer should be a list of answers.'
 
             # Calculate ANLS for each reference answer
             values = []
