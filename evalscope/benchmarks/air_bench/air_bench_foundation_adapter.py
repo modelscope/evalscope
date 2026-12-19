@@ -287,14 +287,14 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             # AIR-Bench asks for a bare letter. Also accept "answer B" and "answer - B".
             line = re.split(r'(?i)\banswer[\s-]+(?:is\s+)?(?=[a-d]\b)', prediction)[-1].strip()
 
-        # Start at the first standalone label. Avoid the article in "a dog",
-        # but keep an explicit choice such as "a because B is wrong".
+        # Avoid the article in "a dog", but accept "a because B is wrong".
         line = re.sub(
             r"\b(?:[b-d](?![-'])|a(?=$|[^\w\s]|\s+(?:because|since|is|seems|and|or)\b))\b",
             lambda m: m[0].upper(),
             line.strip('_'),
         )
-        label = re.search(r'\b[A-D]\b', line)
+        # Skip explicitly rejected options, as in "Since c is wrong, B."
+        label = re.search(r'\b[A-D]\b(?!(?i:\s+is\s+(?:wrong|incorrect)\b))', line)
         if not label:
             return ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
