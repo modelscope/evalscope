@@ -16,7 +16,7 @@ from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.cofaithfulqa import cofaithfulqa_adapter as cfq
 from evalscope.constants import HubType
 from evalscope.models.mockllm import MockLLM
-from evalscope.report import Report
+from evalscope.report import Report, gen_table
 
 NAME = 'cofaithfulqa'
 
@@ -208,7 +208,12 @@ def test_macro_average_across_subsets_distinct_from_ratio_of_means_and_micro() -
         reviews = [_score(adapter, sample, reply, idx) for idx, reply in enumerate(replies)]
         subset_agg[subset_name] = adapter.aggregate_scores(reviews)
 
-    report = Report.from_dict(adapter._on_generate_report(subset_agg, 'mock-model').to_dict())
+    raw_report = adapter._on_generate_report(subset_agg, 'mock-model')
+    raw_metrics = {m.identity.name: m for m in raw_report.metrics}
+    assert raw_metrics['context_recall'].num_correct is None
+    assert raw_metrics['context_recall'].categories[0].num_correct is None
+
+    report = Report.from_dict(raw_report.to_dict())
     metrics = {m.identity.name: m for m in report.metrics}
 
     expected_macro_mr = round((0.25 + 1.00 + 0.20 + 0.00 + 0.10 + 0.00) / 6, 4)  # 0.2583
@@ -225,8 +230,29 @@ def test_macro_average_across_subsets_distinct_from_ratio_of_means_and_micro() -
     micro_conr = round(21 / 27, 4)  # 0.7778
     assert expected_macro_conr != micro_conr
     assert metrics['context_recall'].score == expected_macro_conr
+    assert metrics['context_recall'].num_correct is None
+    assert {s.name: s.num_correct for s in metrics['context_recall'].categories[0].subsets} == {
+        'hotpotqa': 3,
+        'newsqa': 0,
+        'natural_questions': 4,
+        'searchqa': 4,
+        'squad': 9,
+        'triviaqa': 1,
+    }
     assert report.score == expected_macro_conr
     assert report.num == 27
+
+    table = gen_table(report_list=[report], add_overall_metric=True)
+    overall = next(line for line in table.splitlines() if 'OVERALL' in line)
+    assert [cell.strip() for cell in overall.split('│')][-4:-1] == ['27', '-', '65.8%']
+
+    # Single-subset reports retain exact num_correct since macro == micro.
+    single_report = Report.from_dict(
+        adapter._on_generate_report({'hotpotqa': subset_agg['hotpotqa']}, 'mock-model').to_dict()
+    )
+    single_metrics = {m.identity.name: m for m in single_report.metrics}
+    assert single_metrics['context_recall'].score == pytest.approx(0.75)
+    assert single_metrics['context_recall'].num_correct == 3
 
 
 def test_default_hf_and_custom_modelscope_download_resolution(tmp_path: Path) -> None:
@@ -274,6 +300,57 @@ def test_default_hf_and_custom_modelscope_download_resolution(tmp_path: Path) ->
     )
     with pytest.raises(ValueError, match='Unknown CoFaithfulQA subset'):
         get_benchmark(NAME, bad_cfg).load_dataset()
+
+
+def test_local_single_file_requires_single_matching_subset(tmp_path: Path) -> None:
+    hotpot_file = tmp_path / 'hotpotq_kc.jsonl'
+    hotpot_file.write_text(json.dumps(_record(question='Q_hotpot')) + '\n', encoding='utf-8')
+    squad_file = tmp_path / 'SQuAD_kc.jsonl'
+    squad_file.write_text(json.dumps(_record(question='Q_squad')) + '\n', encoding='utf-8')
+    custom_file = tmp_path / 'custom_conflict.jsonl'
+    custom_file.write_text(json.dumps(_record(question='Q_custom')) + '\n', encoding='utf-8')
+
+    # Reject a single file when evaluating multiple subsets (including default all-6 subsets).
+    multi_cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_args={NAME: {'local_path': str(hotpot_file)}},
+    )
+    with pytest.raises(ValueError, match='cannot populate multiple CoFaithfulQA subsets'):
+        get_benchmark(NAME, multi_cfg).load_dataset()
+
+    # Reject a known subset file loaded under a different subset name.
+    mismatch_cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_args={NAME: {'local_path': str(squad_file), 'subset_list': ['hotpotqa']}},
+    )
+    with pytest.raises(ValueError, match="corresponds to subset 'squad', not requested subset 'hotpotqa'"):
+        get_benchmark(NAME, mismatch_cfg).load_dataset()
+
+    # Single matching subset file or custom filename with one subset loads cleanly.
+    ok_cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_args={NAME: {'local_path': str(hotpot_file), 'subset_list': ['hotpotqa']}},
+    )
+    ok_data = get_benchmark(NAME, ok_cfg).load_dataset()
+    assert list(ok_data.keys()) == ['hotpotqa']
+    assert len(ok_data['hotpotqa']) == 1
+    assert 'Q_hotpot' in ok_data['hotpotqa'][0].input[0].content
+
+    custom_cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_args={NAME: {'local_path': str(custom_file), 'subset_list': ['squad']}},
+    )
+    custom_data = get_benchmark(NAME, custom_cfg).load_dataset()
+    assert list(custom_data.keys()) == ['squad']
+    assert 'Q_custom' in custom_data['squad'][0].input[0].content
 
 
 def test_end_to_end_mock_evaluation_with_local_hf_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

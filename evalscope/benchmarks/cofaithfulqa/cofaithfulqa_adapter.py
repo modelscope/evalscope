@@ -169,7 +169,21 @@ class CoFaithfulQAAdapter(DefaultDataAdapter):
         if subset not in SUBSET_FILES:
             raise ValueError(f'Unknown CoFaithfulQA subset {subset!r}. Expected one of {list(SUBSET_FILES)}.')
         path = self.dataset_id
-        if not Path(path).is_file():
+        candidate = Path(path)
+        if candidate.is_file():
+            if len(self.subset_list) != 1:
+                raise ValueError(
+                    'A single local file path cannot populate multiple CoFaithfulQA subsets '
+                    f'({self.subset_list}); pass a directory containing the per-subset JSONL files '
+                    'or set subset_list to a single subset.'
+                )
+            matched_subset = next((name for name, filename in SUBSET_FILES.items() if filename == candidate.name), None)
+            if matched_subset is not None and matched_subset != subset:
+                raise ValueError(
+                    f'Local file {candidate.name!r} corresponds to subset {matched_subset!r}, '
+                    f'not requested subset {subset!r}.'
+                )
+        else:
             source = self.dataset_hub
             local_path = (
                 self._task_config.dataset_args.get(self.name, {}).get('local_path')
@@ -317,7 +331,11 @@ class CoFaithfulQAAdapter(DefaultDataAdapter):
                     cat_macro = normalize_score(sum(cat_values) / len(cat_values))
                     category.score = cat_macro
                     category.macro_score = cat_macro
+                    if len(cat_values) > 1:
+                        category.num_correct = None
             overall_macro = normalize_score(sum(part.score for part in parts.values()) / len(parts))
             metric.score = overall_macro
             metric.macro_score = overall_macro
+            if len(parts) > 1:
+                metric.num_correct = None
         return report
