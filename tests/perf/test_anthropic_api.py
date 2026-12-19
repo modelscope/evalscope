@@ -54,13 +54,15 @@ def test_request_conversion_url_and_authentication() -> None:
     }
 
 
-def test_random_vl_images_build_anthropic_and_openai_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('image_format', ['RGB', 'RGBA', 'L', 'LA'])
+def test_random_vl_images_build_anthropic_and_openai_requests(monkeypatch: pytest.MonkeyPatch, image_format: str) -> None:
     monkeypatch.setattr(RandomDatasetPlugin, '__init__', lambda self, args: None)
     monkeypatch.setattr(RandomDatasetPlugin, 'build_messages', lambda self: iter([
         [{'role': 'user', 'content': 'Describe the images.'}],
     ]))
     args = Arguments(
-        model='stub', api='anthropic', dataset='random_vl', image_num=2, image_width=8, image_height=6
+        model='stub', api='anthropic', dataset='random_vl', image_num=2, image_width=8, image_height=6,
+        image_format=image_format,
     )
     messages = next(DatasetRegistry.get_class('random_vl')(args).build_messages())
     original = deepcopy(messages)
@@ -78,6 +80,7 @@ def test_random_vl_images_build_anthropic_and_openai_requests(monkeypatch: pytes
         assert image == {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': data}}
         with Image.open(BytesIO(b64decode(data, validate=True))) as png:
             assert png.format == 'PNG'
+            assert png.mode == image_format
             assert png.size == (8, 6)
             png.verify()
 
