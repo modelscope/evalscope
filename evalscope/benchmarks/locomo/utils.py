@@ -76,12 +76,15 @@ def _build_question(qa: Dict[str, Any]) -> str:
 
 def _build_history(conversation: Dict[str, Any], evidence: List[str], eval_mode: str) -> str:
     session_nums = _session_numbers(conversation)
-    evidence_set = set(evidence or [])
+    evidence_set = None
+    if eval_mode == 'oracle_context':
+        # Some locomo10.json annotations group multiple turn IDs in one entry, e.g. "D8:6; D9:17".
+        evidence_set = {dia_id for entry in evidence or [] for dia_id in entry.replace(';', ' ').split()}
     history = ''
     for session_num in session_nums:
         session_key = f'session_{session_num}'
         turns = conversation.get(session_key) or []
-        if eval_mode == 'oracle_context':
+        if evidence_set is not None:
             turns = [turn for turn in turns if turn and turn.get('dia_id') in evidence_set]
             if not turns:
                 continue

@@ -18,6 +18,7 @@ from .utils import CATEGORY_IDS, CATEGORY_NAMES, DATA_FILE, build_qa_prompt, get
 @register_benchmark(
     BenchmarkMeta(
         name='locomo',
+        evaluation_version='v1.1',
         pretty_name='LoCoMo',
         tags=[Tags.QA, Tags.LONG_CONTEXT, Tags.MULTI_TURN],
         description="""
