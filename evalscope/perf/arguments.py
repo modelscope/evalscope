@@ -814,6 +814,8 @@ class Arguments(BaseArgument):
             )
         if any(p <= 0 for p in self.parallel):
             raise ValueError(f'--parallel values must be > 0, but got: {self.parallel}')
+        if not all(r == -1 or (math.isfinite(r) and r > 0) for r in self.rate):
+            raise ValueError(f'In closed-loop mode --rate values must be -1 or finite and > 0, but got: {self.rate}')
 
     @contextmanager
     def output_context(self, path: str):

@@ -1,12 +1,14 @@
 """Unit tests for perf ``Arguments`` validation guards.
 
-Covers three previously missing validations:
+Covers previously missing validations:
 - ``--open-loop --multi-turn``: used to be accepted silently; open-loop then
   forced ``parallel=[-1]`` so the multi-turn strategy spawned zero workers and
   the run produced no requests at all.
 - ``--parallel <= 0`` (closed loop): used to reach the strategy and crash
   opaquely ('Set of Tasks/Futures is empty' / 'Semaphore initial value must be
   >= 0').
+- ``--rate 0`` (closed loop): used to raise ZeroDivisionError when sampling
+  inter-arrival times.
 - ``--log-every-n-query 0``: used to cause a ZeroDivisionError in the metrics
   consumer's modulo; now coerced to 1 like the other count-type knobs.
 """
@@ -57,6 +59,18 @@ class TestParallelPositivity:
         # rule applies only to closed-loop sweeps.
         args = _args(open_loop=True, rate=1.0, number=2)
         assert args.parallel == [-1]
+
+
+class TestClosedLoopRate:
+
+    @pytest.mark.parametrize('rate', [0, -2, float('nan'), float('inf'), float('-inf')])
+    def test_invalid_rate_rejected(self, rate: float) -> None:
+        with pytest.raises(ValueError, match='--rate values must be -1'):
+            _args(rate=rate)
+
+    @pytest.mark.parametrize('rate', [-1, 0.5])
+    def test_valid_rate_for_parallel_sweep(self, rate: float) -> None:
+        assert _args(rate=rate, parallel=[1, 2], number=[10, 10]).rate == [rate]
 
 
 class TestLogEveryNQuery:
