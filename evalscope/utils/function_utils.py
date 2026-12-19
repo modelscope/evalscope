@@ -1,4 +1,5 @@
 import asyncio
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -83,14 +84,22 @@ def _retry_after_seconds(e: Exception) -> Optional[float]:
     headers = getattr(response, 'headers', None)
     if headers is None:
         return None
-    raw = headers.get('retry-after')
+    raw = headers.get('retry-after') if hasattr(headers, 'get') else None
+    if raw is None and hasattr(headers, 'items'):
+        for key, value in headers.items():
+            if isinstance(key, str) and key.lower() == 'retry-after':
+                raw = value
+                break
     if raw is None:
         return None
     try:
-        return max(0.0, float(raw))
+        seconds = float(raw)
     except (TypeError, ValueError):
         return None
-
+    if not math.isfinite(seconds):
+        return None
+    return max(0.0, seconds)
+    
 
 def _retry_delay(
     attempt: int,
