@@ -106,6 +106,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 if 'text/event-stream' in content_type:
                     output.is_stream = True
                     handler = StreamedResponseHandler()
+                    assistant_parts = [] if self.param.multi_turn else None
                     stream_failed = False
                     stream_finished = False
                     async for chunk_bytes in response.content.iter_any():
@@ -136,6 +137,8 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                                 last_output_timestamp = timestamp
                                 if event_type in _DELTA_EVENT_TYPES:
                                     generated_text += delta
+                                if assistant_parts is not None and event_type in _ASSISTANT_DELTA_EVENT_TYPES:
+                                    assistant_parts.append(delta)
                             elif event_type in ('response.completed', 'response.incomplete'):
                                 stream_finished = True
                                 response_payload = payload.get('response', {})
@@ -145,6 +148,10 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                                     self._set_cached_tokens(output, response_payload.get('usage', {}))
                                 if not generated_text:
                                     generated_text = response_text_from_dict(response_payload)
+                                elif assistant_parts is not None:
+                                    # A reasoning delta can precede an answer supplied only in the terminal event.
+                                    reply = ''.join(assistant_parts)
+                                    output.assistant_content = reply or response_text_from_dict(response_payload)
                             elif event_type in ('response.failed', 'error'):
                                 stream_failed = True
                                 output.error = json.dumps(payload.get('response', payload), ensure_ascii=False)
@@ -279,9 +286,11 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         return contents
 
 
-_DELTA_EVENT_TYPES = {
+_ASSISTANT_DELTA_EVENT_TYPES = {
     'response.output_text.delta',
     'response.refusal.delta',
+}
+_DELTA_EVENT_TYPES = _ASSISTANT_DELTA_EVENT_TYPES | {
     'response.reasoning_text.delta',
     'response.reasoning_summary_text.delta',
 }

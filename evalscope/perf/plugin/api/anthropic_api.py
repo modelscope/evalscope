@@ -96,8 +96,7 @@ class AnthropicMessagesPlugin(ApiPluginBase):
             output.is_stream = output.is_stream or is_stream_body(body)
         return output
 
-    @staticmethod
-    async def _process_message(response: aiohttp.ClientResponse, output: BenchmarkData) -> None:
+    async def _process_message(self, response: aiohttp.ClientResponse, output: BenchmarkData) -> None:
         payload = await response.json()
         output.completed_time = time.perf_counter()
         output.query_latency = output.completed_time - output.start_time
@@ -110,12 +109,15 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         if payload.get('type') != 'message' or not isinstance(content, list):
             raise ValueError('Expected a Messages API response with a content list.')
         output.generated_text = ''.join(_block_text(block) for block in content)
+        if self.param.multi_turn:
+            output.assistant_content = ''.join(block.get('text') or '' for block in content)
         output.response_messages.append(payload)
 
     async def _process_stream(self, response: aiohttp.ClientResponse, output: BenchmarkData) -> None:
         output.is_stream = True
         handler = StreamedResponseHandler()
         text_parts = []
+        assistant_parts = [] if self.param.multi_turn else None
         last_event_time = output.start_time
         last_output_timestamp: Optional[float] = None
         stop_reason: Optional[str] = None
@@ -132,8 +134,12 @@ class AnthropicMessagesPlugin(ApiPluginBase):
                 if event_type == 'message_start':
                     message_started = True
                 elif event_type in ('content_block_start', 'content_block_delta'):
-                    text, has_output = self._stream_output(payload)
+                    is_start = event_type == 'content_block_start'
+                    block = payload.get('content_block' if is_start else 'delta')
+                    text, has_output = self._stream_output(block, is_start)
                     text_parts.append(text)
+                    if assistant_parts is not None and block.get('text'):
+                        assistant_parts.append(block['text'])
                     if has_output:
                         if last_output_timestamp is None:
                             output.first_chunk_latency = timestamp - output.start_time
@@ -163,6 +169,8 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         if stop_reason is None:
             raise ValueError('Anthropic stream ended without a stop reason.')
         output.generated_text = ''.join(text_parts)
+        if assistant_parts is not None:
+            output.assistant_content = ''.join(assistant_parts)
         output.completed_time = last_event_time
         output.query_latency = last_event_time - output.start_time
 
@@ -201,9 +209,7 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         return input_tokens + (cache_read or 0) + cache_creation, output_tokens, cache_read
 
     @staticmethod
-    def _stream_output(payload: Dict) -> Tuple[str, bool]:
-        is_start = payload['type'] == 'content_block_start'
-        block = payload.get('content_block' if is_start else 'delta')
+    def _stream_output(block: Dict, is_start: bool) -> Tuple[str, bool]:
         text = _block_text(block)
         if is_start:
             has_output = block.get('type') == 'redacted_thinking' or (
