@@ -338,8 +338,6 @@ def response_logprobs(response: Response) -> Optional[Logprobs]:
 
 
 def response_stop_reason(response: Response, has_tool_calls: bool = False) -> StopReason:
-    if has_tool_calls:
-        return 'tool_calls'
     if response.status == 'incomplete' and response.incomplete_details is not None:
         reason = response.incomplete_details.reason
         if reason == 'max_output_tokens':
@@ -348,7 +346,7 @@ def response_stop_reason(response: Response, has_tool_calls: bool = False) -> St
             return 'content_filter'
     if response.status == 'failed':
         return 'unknown'
-    return 'stop'
+    return 'tool_calls' if has_tool_calls else 'stop'
 
 
 def response_usage_from_dict(payload: Dict[str, Any]) -> Optional[Tuple[int, int]]:
