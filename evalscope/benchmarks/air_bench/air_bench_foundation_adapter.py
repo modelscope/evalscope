@@ -287,14 +287,16 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             # AIR-Bench asks for a bare letter. Also accept "answer B" and "answer - B".
             line = re.split(r'(?i)\banswer[\s-]+(?:is\s+)?(?=[a-d]\b)', prediction)[-1].strip()
 
-        # Avoid the article in "a dog", but accept "a because B is wrong".
+        # Exclude rejected labels both before and after the answer. Keep the
+        # surrounding prose so the parser still sees where a list ends.
+        line = re.sub(r'(?i)\b[a-d](?=\s+is\s+(?:wrong|incorrect)\b)', '', line.strip('_'))
+        # Avoid the article in "a dog", but accept "a - ..." and "a because ...".
         line = re.sub(
-            r"\b(?:[b-d](?![-'])|a(?=$|[^\w\s]|\s+(?:because|since|is|seems|and|or)\b))\b",
+            r"\b(?:[b-d](?![-'])|a(?=\s*(?:$|[^\w\s])|\s+(?:because|since|is|seems|and|or)\b))\b",
             lambda m: m[0].upper(),
-            line.strip('_'),
+            line,
         )
-        # Skip explicitly rejected options, as in "Since c is wrong, B."
-        label = re.search(r'\b[A-D]\b(?!(?i:\s+is\s+(?:wrong|incorrect)\b))', line)
+        label = re.search(r'\b[A-D]\b', line)
         if not label:
             return ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
