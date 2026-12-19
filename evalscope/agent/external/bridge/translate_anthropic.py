@@ -18,7 +18,7 @@ from evalscope.api.messages import (
     ContentText,
 )
 from evalscope.api.model import ModelOutput
-from evalscope.api.tool import ToolCall, ToolCallError, ToolFunction, ToolInfo, ToolParams
+from evalscope.api.tool import ToolCall, ToolCallError, ToolChoice, ToolFunction, ToolInfo, ToolParams
 
 from ._sse_common import uncached_input_tokens
 
@@ -186,6 +186,20 @@ def anthropic_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolI
             )
         )
     return out
+
+
+def anthropic_tool_choice(raw: Any) -> Optional[ToolChoice]:
+    """Map an Anthropic Messages tool choice to the model layer's tool selection."""
+    if not isinstance(raw, dict):
+        return None
+    choice = raw.get('type')
+    if choice in ('auto', 'any', 'none'):
+        return choice
+    if choice == 'tool':
+        name = raw.get('name')
+        if isinstance(name, str) and name.strip():
+            return ToolFunction(name=name, arguments={})
+    return None
 
 
 def _safe_tool_params(schema: Dict[str, Any]) -> ToolParams:
