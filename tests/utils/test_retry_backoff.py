@@ -131,3 +131,28 @@ def test_fixed_mode_ignores_retry_after(async_mode: bool) -> None:
     rec = Recorder(fail_times=2, error=error)
     assert rec.run(async_mode, retries=3, sleep_interval=10) == 'ok'
     assert rec.delays == [10, 10]
+
+
+@pytest.mark.parametrize('header', ['inf', '+inf', '-inf', 'nan', 'Infinity'])
+def test_non_finite_retry_after_falls_back_to_exponential_backoff(async_mode: bool, header: str) -> None:
+    error = RateLimitError('limited', response=_resp(header), body=None)
+    rec = Recorder(fail_times=2, error=error)
+    assert rec.run(async_mode, retries=3, sleep_interval=10, backoff='exponential') == 'ok'
+    assert rec.delays == [10, 20]
+
+
+@pytest.mark.parametrize('header_name', ['Retry-After', 'RETRY-AFTER'])
+def test_retry_after_supports_case_insensitive_plain_dict_headers(async_mode: bool, header_name: str) -> None:
+    class _PlainDictResponse:
+        def __init__(self, headers: dict[str, str]) -> None:
+            self.headers = headers
+
+    class _PlainAPIError(Exception):
+        def __init__(self, headers: dict[str, str]) -> None:
+            super().__init__('limited')
+            self.response = _PlainDictResponse(headers)
+
+    error = _PlainAPIError({header_name: '120'})
+    rec = Recorder(fail_times=2, error=error)
+    assert rec.run(async_mode, retries=3, sleep_interval=10, backoff='exponential') == 'ok'
+    assert rec.delays == [120, 120]
