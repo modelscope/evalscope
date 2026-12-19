@@ -44,6 +44,7 @@ GRADER_TEMPLATE = """<|User Prompt|>\n{question}\n\n<|The Start of Assistant A's
 @register_benchmark(
     BenchmarkMeta(
         name='arena_hard',
+        evaluation_version='v1.1',
         pretty_name='ArenaHard',
         tags=[Tags.INSTRUCTION_FOLLOWING, Tags.ARENA],
         description="""

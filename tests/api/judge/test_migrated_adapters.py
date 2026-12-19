@@ -11,6 +11,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.judge import summarize_judge_runs
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageUser
+from evalscope.api.metric import Score
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.mt_bench.mt_bench_adapter import MTBenchAdapter
@@ -766,6 +767,73 @@ def test_arena_hard_swap_is_driven_by_the_executor():
     assert len(score.metadata['judge_attempts']) == 2
     assert score.metadata['battle_result']['games'] == [{'score': 'A>B'}, {'score': 'B>A'}]
     assert score.judge_summary.status is ScoreStatus.SUCCESS
+
+
+def _score_pairwise_panel(
+    name: str, judges: list[ScriptedJudge], monkeypatch: pytest.MonkeyPatch, *, quorum: int, repeats: int = 1
+) -> Score:
+    for i, judge in enumerate(judges):
+        judge.judge_id = judge.model_id = f'judge-{i}'
+    config = TaskConfig(
+        model='m',
+        datasets=[name],
+        judge={
+            'strategy': 'llm',
+            'models': [{'model_id': judge.model_id} for judge in judges],
+            'aggregation': 'majority_vote',
+            'min_valid_judges': quorum,
+            'repeats': repeats,
+        },
+    )
+    adapter = get_benchmark(name, config)
+    monkeypatch.setattr(adapter, 'init_llm_judges', lambda: judges)
+    state = make_state('candidate', 'baseline')
+    state.metadata = {'answer_1': 'candidate', 'model_1': 'm', 'model_2': 'base'}
+
+    return adapter.calculate_metrics(state).score
+
+
+@pytest.mark.parametrize(('name', 'expected'), [('arena_hard', 0.75), ('general_arena', 0.25)])
+@pytest.mark.parametrize('missing_primary', [False, True])
+def test_arena_majority_combines_strong_and_weak_votes(
+    name: str, expected: float, missing_primary: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # B wins the original game twice and A wins the swapped game twice.
+    # The candidate is B in Arena-Hard and A in General Arena.
+    judges = [
+        ScriptedJudge(['{"verdict":"A>B"}', '{"verdict":"B>A"}']),
+        ScriptedJudge(['{"verdict":"B>>A"}', '{"verdict":"A>>B"}']),
+        ScriptedJudge(['{"verdict":"B>A"}', '{"verdict":"A>B"}']),
+    ]
+    if missing_primary:
+        judges.insert(0, ScriptedJudge(['not JSON']))
+
+    score = _score_pairwise_panel(name, judges, monkeypatch, quorum=3)
+
+    assert score.value == {'score': expected}
+    assert score.status is (ScoreStatus.DEGRADED if missing_primary else ScoreStatus.SUCCESS)
+    assert 'tie_broken_by_primary' not in score.metadata
+    assert score.judge_summary.valid_observations == 3
+    assert score.judge_summary.failures == ({'parse_error': 1} if missing_primary else {})
+    key = 'score' if name == 'arena_hard' else 'judgment'
+    assert [game[key] for game in score.metadata['battle_result']['games']] == ['B>A', 'A>B']
+
+
+@pytest.mark.parametrize(('votes', 'expected'), [('mM', {'win_rate': 0.5}), ('MM', {})])
+def test_alpaca_eval_votes_on_repeat_outcomes_without_primary(
+    votes: str, expected: dict[str, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Split repeats are a draw. Two draws agree, but a draw and a win need the missing primary.
+    judges = [
+        ScriptedJudge(['[ERROR] unavailable']),
+        ScriptedJudge(['{"verdict":"M"}', '{"verdict":"m"}']),
+        ScriptedJudge([json.dumps({'verdict': vote}) for vote in votes]),
+    ]
+
+    score = _score_pairwise_panel('alpaca_eval', judges, monkeypatch, quorum=2, repeats=2)
+
+    assert score.value == expected
+    assert score.status is (ScoreStatus.DEGRADED if expected else ScoreStatus.EXCLUDED)
 
 
 def test_position_swap_off_keeps_one_official_pairwise_game():

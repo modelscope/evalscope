@@ -353,6 +353,25 @@ def test_repeat_majority_tie_uses_first_valid_observation_and_degrades(responses
     assert review.metadata['repeat_tie_broken_by_first_observation'] == {'scripted-judge': ['acc']}
 
 
+def test_unresolved_pairwise_vote_keeps_other_metrics_and_reports_the_tie() -> None:
+    class MixedAdapter(SimpleAdapter):
+        def _reduce(self, case_verdicts: list[CaseVerdict], context: JudgeContext) -> ReducedVerdict:
+            result = 'win' if case_verdicts[0].value.verdict == 'yes' else 'loss'
+            outcome = PairwiseOutcome(metric_name='win_rate', result=result)
+            return ReducedVerdict(value={'win_rate': outcome.score, 'acc': 1.0}, outcome=outcome)
+
+    executor = JudgeExecutor(
+        [ScriptedJudge(['invalid'], 'primary'), ScriptedJudge([YES_REPLY], 'a'), ScriptedJudge([NO_REPLY], 'b')],
+        JudgeExecutorConfig(aggregation='majority_vote', min_valid_judges=2),
+    )
+
+    review = executor.execute(MixedAdapter(), TEST_CONTEXT)
+
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.value == {'acc': 1.0}
+    assert review.metadata['metrics_without_primary_tiebreak'] == ['win_rate']
+
+
 def test_pairwise_cross_judge_tie_uses_primary_semantic_result():
     class PairVerdict(BaseModel):
         verdict: Literal['win', 'loss']
