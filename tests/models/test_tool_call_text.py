@@ -28,6 +28,28 @@ def test_call_only_leaves_empty_content():
     assert calls is not None and len(calls) == 1
 
 
+def test_literal_closing_tag_inside_tool_argument_is_preserved():
+    call = '<tool_call>{"name":"write_file","arguments":{"text":"Use <tool_call> and </tool_call>."}} </tool_call>'
+    content, calls = parse_tool_calls_from_text(f'Writing. {call}{CALL} Done.')
+
+    assert content == 'Writing.  Done.'
+    assert [item.function.name for item in calls] == ['write_file', 'get_weather']
+    assert calls[0].function.arguments == {'text': 'Use <tool_call> and </tool_call>.'}
+
+
+def test_missing_close_before_another_call_keeps_only_the_incomplete_call_as_text():
+    incomplete = '<tool_call>{"name":"unfinished"}'
+    content, calls = parse_tool_calls_from_text(incomplete + CALL)
+
+    assert content == incomplete
+    assert [item.function.name for item in calls] == ['get_weather']
+
+
+def test_extra_text_before_the_closing_tag_invalidates_the_block():
+    output = '<tool_call>{"name":"ping"} extra </tool_call>'
+    assert parse_tool_calls_from_text(output) == (output, None)
+
+
 def test_several_calls_keep_their_order():
     second = '<tool_call>{"name": "get_time", "arguments": {"zone": "UTC"}}</tool_call>'
     _, calls = parse_tool_calls_from_text(f'{CALL}\n{second}')

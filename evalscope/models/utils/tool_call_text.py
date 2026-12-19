@@ -34,7 +34,8 @@ from evalscope.utils.logger import get_logger
 
 logger = get_logger()
 
-TOOL_CALL_BLOCK = re.compile(r'<tool_call>\s*(.*?)\s*</tool_call>', re.DOTALL)
+TOOL_CALL_START = re.compile(r'<tool_call>\s*')
+TOOL_CALL_END = re.compile(r'\s*</tool_call>')
 TOOL_CALLS_PREFIX = re.compile(r'\[TOOL_CALLS\]\s*')
 TOOL_CALL_MARKERS = ('<tool_call>', '[TOOL_CALLS]')
 
@@ -65,12 +66,18 @@ def parse_tool_calls_from_text(
     # Collect (position, payloads, span) per readable segment, then rebuild in
     # source order so mixed formats stay ordered and span removal stays valid.
     segments: List[Tuple[int, List[dict], Tuple[int, int]]] = []
-    for match in TOOL_CALL_BLOCK.finditer(output):
-        payload = _validated_payload(_load_json(match.group(1)))
-        if payload is not None:
-            segments.append((match.start(), [payload], match.span()))
-
     decoder = json.JSONDecoder()
+    for match in TOOL_CALL_START.finditer(output):
+        # Decode first: a tool argument can itself contain a literal </tool_call>.
+        try:
+            value, end = decoder.raw_decode(output, match.end())
+        except json.JSONDecodeError:
+            continue
+        closing = TOOL_CALL_END.match(output, end)
+        payload = _validated_payload(value)
+        if closing is not None and payload is not None:
+            segments.append((match.start(), [payload], (match.start(), closing.end())))
+
     for match in TOOL_CALLS_PREFIX.finditer(output):
         try:
             value, end = decoder.raw_decode(output, match.end())
@@ -126,13 +133,6 @@ def _warn_once() -> None:
 def _overlaps(segments: List[Tuple[int, List[dict], Tuple[int, int]]], start: int, end: int) -> bool:
     """Whether a candidate span overlaps an already accepted segment span."""
     return any(a_start < end and start < a_end for _, _, (a_start, a_end) in segments)
-
-
-def _load_json(raw: str) -> Any:
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return None
 
 
 def _validated_payload(item: Any) -> Optional[dict]:
