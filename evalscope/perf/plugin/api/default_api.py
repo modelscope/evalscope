@@ -177,6 +177,7 @@ class DefaultApiPlugin(ApiPluginBase):
                     if 'text/event-stream' in content_type:
                         output.is_stream = True
                         handler = StreamedResponseHandler()
+                        assistant_parts = [] if self.param.multi_turn else None
                         has_response_event = False
                         async for chunk_bytes in response.content.iter_any():
                             if not chunk_bytes:
@@ -211,9 +212,13 @@ class DefaultApiPlugin(ApiPluginBase):
                                     if data.get('object') == 'text_completion':
                                         content = choices[0].get('text') or ''
                                         has_output = bool(content)
+                                        visible = content
                                     else:
                                         delta = choices[0].get('delta', {})
                                         content, has_output = _parse_chat_delta(delta)
+                                        visible = delta.get('content') if isinstance(delta, dict) else None
+                                    if assistant_parts is not None and isinstance(visible, str):
+                                        assistant_parts.append(visible)
                                     if has_output:
                                         # First token
                                         if last_output_timestamp is None:
@@ -253,6 +258,8 @@ class DefaultApiPlugin(ApiPluginBase):
                             most_recent_timestamp = time.perf_counter()
 
                         output.generated_text = generated_text
+                        if assistant_parts is not None:
+                            output.assistant_content = ''.join(assistant_parts)
                         output.success = output.error is None
                         output.completed_time = most_recent_timestamp
                         output.query_latency = most_recent_timestamp - st
@@ -281,6 +288,8 @@ class DefaultApiPlugin(ApiPluginBase):
                                 msg = first.get('message') or {}
                                 if isinstance(msg, dict) and msg.get('content') is not None:
                                     text = (msg.get('content') or '') + (msg.get('reasoning_content') or '')
+                                    if self.param.multi_turn:
+                                        output.assistant_content = msg['content']
                                 else:
                                     # Legacy Completions format
                                     text = first.get('text') or ''

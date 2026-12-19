@@ -195,13 +195,11 @@ class MultiTurnStrategy(BenchmarkStrategy):
                     )
                     break
 
-                # Append real response to context for next turn.
-                context.append(
-                    {
-                        'role': 'assistant',
-                        'content': benchmark_data.generated_text,
-                    }
-                )
+                # A reasoning-only response has an explicitly empty assistant message.
+                content = benchmark_data.assistant_content
+                if content is None:
+                    content = benchmark_data.generated_text
+                context.append({'role': 'assistant', 'content': content})
 
     async def run(self) -> None:
         self._log_warmup_handoff()
