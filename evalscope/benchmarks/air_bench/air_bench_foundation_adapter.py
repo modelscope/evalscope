@@ -286,6 +286,10 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         match = re.search(r'\b([ABCD])\b', prediction)
         if match:
             return match.group(1).upper()
+        # A lone lowercase letter such as "b", "(c)" or "d." is still a choice.
+        match = re.match(r'\s*[(\[]?([a-d])(?:[.)\]:]|\s*$)', prediction)
+        if match:
+            return match.group(1).upper()
         # No choice letter. Official AIR-Bench maps such replies to an option with an optional GPT
         # alignment step (`align_in_foundation.py`). Accept a reply that names exactly one option's
         # text, and leave any other reply unparsed instead of reading its first character.
@@ -295,14 +299,27 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def _option_named_in_text(prediction: str, choices: Dict[str, Any]) -> str:
         """Return the letter of the only option whose text appears in ``prediction``, else ``''``."""
         reply = prediction.lower()
-        named: Dict[str, str] = {}
+        spans: Dict[str, List[Tuple[int, int]]] = {}
         for letter, choice in choices.items():
             text = str(choice).strip().rstrip('.').strip().lower() if choice is not None else ''
-            if text and re.search(rf'(?<![a-z0-9]){re.escape(text)}(?![a-z0-9])', reply):
-                named[letter] = text
-        # An option named only inside a longer named option ("subway" in "subway station") does not count.
-        letters = [letter for letter, text in named.items() if not any(text != o and text in o for o in named.values())]
-        return letters[0] if len(letters) == 1 else ''
+            if text:
+                pattern = rf'(?<![a-z0-9]){re.escape(text)}(?![a-z0-9])'
+                found = [m.span() for m in re.finditer(pattern, reply)]
+                if found:
+                    spans[letter] = found
+
+        # A mention that lies inside another option's longer mention ("subway" in "subway station")
+        # does not name that option on its own.
+        def inside_other(letter: str, start: int, end: int) -> bool:
+            return any(
+                s <= start and end <= e and (s, e) != (start, end)
+                for other, other_spans in spans.items()
+                if other != letter
+                for s, e in other_spans
+            )
+
+        named = [letter for letter, found in spans.items() if any(not inside_other(letter, *span) for span in found)]
+        return named[0] if len(named) == 1 else ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
