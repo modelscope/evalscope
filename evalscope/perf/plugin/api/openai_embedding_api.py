@@ -41,7 +41,7 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
         else:
             self.tokenizer = None
 
-    def build_request(self, messages: Union[List[Dict], str, List[str]], param: Arguments = None) -> Dict:
+    def build_request(self, messages: Union[List[Dict], str, List[str], Dict], param: Arguments = None) -> Dict:
         """Build the OpenAI embedding format request.
 
         Args:
@@ -49,6 +49,7 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
                 - A string: single text to embed
                 - A list of strings: batch of texts to embed
                 - A list of dicts with 'content' key: extract text from messages
+                - A complete request body with an 'input' field: preserve per-request options
             param (Arguments): The query parameters.
 
         Returns:
@@ -56,6 +57,14 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
         """
         param = param or self.param
         try:
+            if isinstance(messages, dict) and 'input' in messages:
+                payload = dict(messages)
+                if param.model is not None:
+                    payload.setdefault('model', param.model)
+                for key, value in (param.extra_args or {}).items():
+                    payload.setdefault(key, value)
+                return payload
+
             # Extract text input from various formats
             if isinstance(messages, str):
                 input_text = messages
