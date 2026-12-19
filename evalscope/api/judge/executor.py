@@ -230,6 +230,13 @@ class JudgeExecutor:
         excluded_metrics = sorted(
             {metric_name for values in judge_values.values() for metric_name in values} - eligible_metrics
         )
+        pairwise_votes: set[str] = set()
+        if self.config.aggregation == 'majority_vote':
+            # Pairwise votes decide the winner before strength. Voting on the numeric scores
+            # would split strong and weak wins and could also break a genuine tie.
+            for names in pairwise_metrics.values():
+                pairwise_votes.update(names & eligible_metrics)
+            eligible_metrics -= pairwise_votes
         judge_values = {
             judge_id: {metric_name: value for metric_name, value in values.items() if metric_name in eligible_metrics}
             for judge_id, values in judge_values.items()
@@ -237,17 +244,19 @@ class JudgeExecutor:
         combined, tie_broken, unresolved_ties = aggregate_judge_values(
             judge_values, self.config.aggregation, _judge_id(self.judges[0])
         )
-        if combined is None:
-            review.status = ScoreStatus.EXCLUDED
-            review.error = 'no metric could be aggregated after applying the majority_vote tie-break rule'
-            return
-        review.value = combined
         pairwise, pairwise_tie_broken = aggregate_pairwise_outcomes(
             review.valid_observations, _judge_id(self.judges[0]), self.config.min_valid_judges
         )
+        if combined is None and pairwise is None:
+            review.status = ScoreStatus.EXCLUDED
+            review.error = 'no metric could be aggregated after applying the majority_vote tie-break rule'
+            return
+        review.value = combined or {}
         if pairwise is not None:
             review.outcome = pairwise
             review.value[pairwise.metric_name] = pairwise.score
+        elif pairwise_votes:
+            unresolved_ties.extend(sorted(pairwise_votes))
         tie_broken = tie_broken or pairwise_tie_broken
         primary_observation = next(
             (
