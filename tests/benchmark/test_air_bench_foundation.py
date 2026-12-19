@@ -1,8 +1,13 @@
-"""Foundation gold answers can be option text with meaningful punctuation or a letter."""
+"""AIR-Bench Foundation gold mapping and answer extraction."""
 
 import pytest
 
+from evalscope.api.dataset import Sample
+from evalscope.api.evaluator import TaskState
+from evalscope.api.model import ModelOutput
+from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.air_bench.air_bench_foundation_adapter import AIRBenchFoundationAdapter
+from evalscope.config import TaskConfig
 
 
 @pytest.mark.parametrize(
@@ -18,3 +23,50 @@ from evalscope.benchmarks.air_bench.air_bench_foundation_adapter import AIRBench
 )
 def test_foundation_gold_option(gold: str, choices: tuple[str | None, ...], expected: str) -> None:
     assert AIRBenchFoundationAdapter._answer_to_letter(gold, choices) == expected
+
+
+@pytest.mark.parametrize(
+    ('reply', 'expected'),
+    [
+        ('Answer: Based on the voice, A.', 'A'),
+        ('The answer depends on pitch; I pick A.', 'A'),
+        ('My answer: clearly A.', 'A'),
+        ('Answer: Clearly, A', 'A'),
+        ('answer - definitely option B', 'B'),
+        ('Answer: a because B is wrong.', 'A'),
+        ('Answer: The correct option is D because A, B, and C are wrong.', 'D'),
+        ('The answer is a dog. ANSWER: B', 'B'),
+        ('A is wrong. answer:B', 'B'),
+        ('_Answer: B_', 'B'),
+        ('Answer: A\nCorrection.\nANSWER: (b)', 'B'),
+        ('ANSWER: B\nANSWER: Cannot determine.', ''),
+        ('Answer: B2', ''),
+        ('Answer: a dog', ''),
+        ('Answer: A or B', ''),
+        ('A and b', ''),
+        ('Answer: B, c', ''),
+        ('Answer: B, a dog barking.', 'B'),
+        ('b, a', ''),
+        ('B is my answer because D is wrong.', 'B'),
+        ('A red sports car. My answer is B.', 'B'),
+        ('a or b', ''),
+        ('Answer: The correct option is d because C is wrong.', 'D'),
+        ('b, c', ''),
+        ('because of the chair is too hot.', ''),
+        ('B', 'B'),
+        ('**C**', 'C'),
+        ('b, not C', 'B'),
+        ('a because B is wrong.', 'A'),
+    ],
+)
+def test_foundation_choice_scoring(reply: str, expected: str) -> None:
+    adapter = get_benchmark('air_bench_foundation', TaskConfig(model='mock'))
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='Which sound?', target='B'),
+        completed=True,
+        output=ModelOutput.from_content('mock', reply),
+    )
+    score = adapter.calculate_metrics(state).score
+    assert score.extracted_prediction == expected
+    assert score.value['acc'] == float(expected == 'B')
