@@ -63,6 +63,7 @@
  "cmmlu": "evalscope.benchmarks.cmmlu.cmmlu_adapter",
  "cmmmu": "evalscope.benchmarks.cmmmu.cmmmu_adapter",
  "cmmu": "evalscope.benchmarks.cmmu.cmmu_adapter",
+ "cofaithfulqa": "evalscope.benchmarks.cofaithfulqa.cofaithfulqa_adapter",
  "coin_flip": "evalscope.benchmarks.coin_flip.coin_flip_adapter",
  "common_voice_15": "evalscope.benchmarks.common_voice_15.common_voice_15_adapter",
  "commonsense_qa": "evalscope.benchmarks.commonsense_qa.commonsense_qa_adapter",

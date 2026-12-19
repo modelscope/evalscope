@@ -537,6 +537,12 @@ METRIC_DEFINITIONS['think_laundering'] = MetricEntry(
 METRIC_DEFINITIONS['valid_answer'] = MetricEntry(
     baseline='diagnostic.parse_status.ratio', metric_name='Valid Answer Rate'
 )
+# CoFaithfulQA (ParamMute, NeurIPS 2025): contextual faithfulness under natural context-memory conflicts.
+METRIC_DEFINITIONS['context_recall'] = MetricEntry(baseline='quality.recall.ratio', metric_name='Context Recall')
+METRIC_DEFINITIONS['memory_recall'] = MetricEntry(baseline='quality.error_rate.ratio', metric_name='Memory Recall')
+METRIC_DEFINITIONS['memorization_ratio'] = MetricEntry(
+    baseline='quality.error_rate.ratio', metric_name='Memorization Ratio'
+)
 # LawBench combines official task metrics; imprisonment log distance can yield negative scores.
 METRIC_DEFINITIONS['lawbench_score'] = MetricEntry(baseline='quality.score.unbounded', metric_name='LawBench Score')
 # BBEH adds one percentage point before taking the harmonic mean, without subtracting it afterwards.
