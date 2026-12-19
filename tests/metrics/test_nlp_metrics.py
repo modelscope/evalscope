@@ -59,6 +59,7 @@ def test_anls_accepts_native_answer_alternatives() -> None:
     assert metric('Pari', metric.prepare_reference(Target(['London', 'Paris']))) == pytest.approx(0.8)
     assert metric('Paris', metric.prepare_reference(Target('["London", "Paris"]'))) == 1.0
     assert metric('Paris', []) == 0.0
+    assert metric('Paris', metric.prepare_reference(Target([]))) == 0.0
 
 
 def test_anls_preserves_serialized_answer_alternatives() -> None:

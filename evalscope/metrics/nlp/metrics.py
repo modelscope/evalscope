@@ -114,7 +114,7 @@ class ANLS(Metric):
 
     def prepare_reference(self, target: 'Target') -> str | list[str]:
         """Keep native alternatives and let single references use the existing JSON decoding path."""
-        if len(target) > 1:
+        if len(target) != 1:
             return list(target.values)
         return super().prepare_reference(target)
 
