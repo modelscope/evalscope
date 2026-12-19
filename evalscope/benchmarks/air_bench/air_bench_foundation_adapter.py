@@ -17,6 +17,7 @@ from evalscope.api.metric.scorer import Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION, extract_answer_line, parse_single_choice
 
 from .utils import (
     FOUNDATION_SUBSET_TO_CATEGORY,
@@ -42,7 +43,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -107,6 +108,8 @@ D. {choice_d}
 )
 class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     """Adapter for AIR-Bench Foundation single-choice MCQ tasks."""
+
+    answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -278,15 +281,24 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         if not prediction:
             return ''
-        # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
-        if match:
-            return match.group(1).upper()
-        match = re.search(r'\b([ABCD])\b', prediction)
-        if match:
-            return match.group(1).upper()
-        return prediction.strip()[:1].upper()
+        # Prefer the final explicit answer over options mentioned in earlier reasoning.
+        line = extract_answer_line(prediction)
+        if line is None:
+            # AIR-Bench asks for a bare letter. Also accept "answer B" and "answer - B".
+            line = re.split(r'(?i)\banswer[\s-]+(?:is\s+)?(?=[a-d]\b)', prediction)[-1].strip()
+
+        # Avoid the article in "a dog", but accept "a because B is wrong".
+        line = re.sub(
+            r"\b(?:[b-d](?![-'])|a(?=$|[^\w\s]|\s+(?:because|since|is|seems|and|or)\b))\b",
+            lambda m: m[0].upper(),
+            line.strip('_'),
+        )
+        # Skip explicitly rejected options, as in "Since c is wrong, B."
+        label = re.search(r'\b[A-D]\b(?!(?i:\s+is\s+(?:wrong|incorrect)\b))', line)
+        if not label:
+            return ''
+        # Keep the suffix so the single-choice parser can reject lists ("A or b").
+        return parse_single_choice(f'ANSWER: {line[label.start() :]}', set(VALID_LETTERS)) or ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
