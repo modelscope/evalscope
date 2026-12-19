@@ -42,7 +42,7 @@ VALID_LETTERS = ('A', 'B', 'C', 'D')
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -286,12 +286,29 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         match = re.search(r'\b([ABCD])\b', prediction)
         if match:
             return match.group(1).upper()
-        return prediction.strip()[:1].upper()
+        # No choice letter. Official AIR-Bench maps such replies to an option with an optional GPT
+        # alignment step (`align_in_foundation.py`). Accept a reply that names exactly one option's
+        # text, and leave any other reply unparsed instead of reading its first character.
+        return self._option_named_in_text(prediction, task_state.metadata.get('choices') or {})
+
+    @staticmethod
+    def _option_named_in_text(prediction: str, choices: Dict[str, Any]) -> str:
+        """Return the letter of the only option whose text appears in ``prediction``, else ``''``."""
+        reply = prediction.lower()
+        named: Dict[str, str] = {}
+        for letter, choice in choices.items():
+            text = str(choice).strip().rstrip('.').strip().lower() if choice is not None else ''
+            if text and re.search(rf'(?<![a-z0-9]){re.escape(text)}(?![a-z0-9])', reply):
+                named[letter] = text
+        # An option named only inside a longer named option ("subway" in "subway station") does not count.
+        letters = [letter for letter, text in named.items() if not any(text != o and text in o for o in named.values())]
+        return letters[0] if len(letters) == 1 else ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
             extracted_prediction=filtered_prediction,
             prediction=original_prediction,
+            metadata={'parsed': bool(filtered_prediction)},
         )
         is_correct = (
             isinstance(filtered_prediction, str)
