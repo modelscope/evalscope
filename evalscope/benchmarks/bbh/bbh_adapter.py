@@ -163,6 +163,7 @@ class BBHAdapter(DefaultDataAdapter):
         """Skip trailing explanations that repeat the answer marker without giving an answer."""
         markers = list(re.finditer(r'(?im)(?:\b(so\s+)?the\s+|^[ \t]*)answer\s+is\s+', ans))
         first_line = ans.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
+        short_answer = re.compile(r'(?i:yes|no|true|false|valid|invalid)|[+-]?\d+|[)\]}> ]+')
         for marker in reversed(markers):
             line = ans[marker.end() :].split('\n', 1)[0].strip().removesuffix('.').strip()
             if not line:
@@ -173,11 +174,13 @@ class BBHAdapter(DefaultDataAdapter):
                     return choice.group(1) or choice.group(2) or choice.group(3)
                 if marker.group(1):
                     return line
-            elif marker.group(1) or re.fullmatch(r'\S+|[)\]}> ]+|\*\*.+\*\*', line):
-                return line
-            elif marker is markers[0] and not re.fullmatch(
-                r'(?i:yes|no|true|false|valid|invalid)|[+-]?\d+|[)\]}> ]+', first_line
+            elif (
+                marker.group(1)
+                or short_answer.fullmatch(line.strip('*'))
+                or re.fullmatch(r'\*\*\S+(?:[ \t]+\S+)+\*\*', line)
             ):
+                return line
+            elif marker is markers[0] and not short_answer.fullmatch(first_line.strip('*')):
                 # Word sorting can have a multi-word answer after a reasoning preamble.
                 return line
         return first_line
