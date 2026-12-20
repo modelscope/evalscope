@@ -20,6 +20,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='humaneval',
+        evaluation_version='v1.1',
         execution_environments=('docker', 'e2b', 'volcengine', 'host'),
         pretty_name='HumanEval',
         tags=[Tags.CODING],
@@ -91,10 +92,8 @@ class HumanevalAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
     @classmethod
     def _postprocess(cls, text: str) -> str:
         """Extract code from markdown code blocks."""
-        blocks = re.findall(r'```\w*\n(.*?)```', text, re.DOTALL)
-        if len(blocks) >= 1:
-            text = blocks[0]
-        return text
+        block = re.search(r'```[ \t]*\w*[ \t]*\r?\n(.*?)```', text, re.DOTALL)
+        return block.group(1) if block else text
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
