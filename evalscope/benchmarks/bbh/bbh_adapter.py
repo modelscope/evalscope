@@ -108,7 +108,7 @@ BBH (BIG-Bench Hard) is a subset of 23 challenging tasks from the BIG-Bench benc
         train_split=None,
         eval_split='test',
         metric_list=['acc'],
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template=PROMPT_TEMPLATE,
         few_shot_prompt_template=FEWSHOT_TEMPLATE,
     )
@@ -158,6 +158,12 @@ class BBHAdapter(DefaultDataAdapter):
         else:
             return prediction.strip()
 
+    @staticmethod
+    def _answer_line(ans: str) -> str:
+        """Use the first line after the last answer marker, or the first line of a bare answer."""
+        answer = re.split(r'(?im)(?:\bthe\s+|^[ \t]*)answer\s+is\s+', ans)[-1]
+        return answer.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
+
     @classmethod
     def _extract_mc_answer(cls, ans: str) -> str:
         """
@@ -168,16 +174,7 @@ class BBHAdapter(DefaultDataAdapter):
         - Extra text after answer.
         Always uses the *last* occurrence of "answer is".
         """
-        ans = ans.strip()
-
-        parts = ans.split('So the answer is ')
-        if len(parts) > 1:
-            ans = parts[-1].strip()
-        ans = ans.split('\n')[0].strip()
-
-        # Remove trailing period
-        if ans.endswith('.'):
-            ans = ans[:-1].strip()
+        ans = cls._answer_line(ans)
 
         # Capture uppercase letter inside parentheses (A) (B) ...
         match = re.search(r'\(([A-Z])\)', ans)
@@ -202,16 +199,7 @@ class BBHAdapter(DefaultDataAdapter):
         - Bold-marked answers (**xxx**).
         Always uses the *last* occurrence of "answer is".
         """
-        ans = ans.strip()
-
-        parts = ans.split('So the answer is ')
-        if len(parts) > 1:
-            ans = parts[-1].strip()
-        ans = ans.split('\n')[0].strip()
-
-        # Remove trailing period
-        if ans.endswith('.'):
-            ans = ans[:-1].strip()
+        ans = cls._answer_line(ans)
 
         # If answer is in bold (**xxx**), prefer the content inside
         match = re.search(r'\*\*(.*?)\*\*', ans)

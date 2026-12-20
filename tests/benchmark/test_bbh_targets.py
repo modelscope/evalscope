@@ -8,7 +8,7 @@ def test_bbh_evaluation_version_reflects_target_change() -> None:
     metadata = BENCHMARK_REGISTRY['bbh']
 
     assert metadata.data_adapter is BBHAdapter
-    assert metadata.evaluation_version == 'v1.1'
+    assert metadata.evaluation_version == 'v1.2'
 
 
 def _sample(subset: str, target: str):
@@ -30,6 +30,26 @@ def test_dyck_correct_answer_matches_target() -> None:
     extracted = adapter._extract_ff_answer('So we need ")", "]". So the answer is ) ].')
 
     assert extracted == sample.target
+
+
+@pytest.mark.parametrize(
+    ('response', 'expected'),
+    [
+        ('So the answer is no.\nActually, the answer is **yes**.', 'yes'),
+        ('Reasoning.\nSO THE ANSWER IS\t) ].', ') ]'),
+        ('The answer is valid.', 'valid'),
+        ('Answer is false.', 'false'),
+        ('So the answer is yes.\nThis answer is correct because ...', 'yes'),
+        ('blue green\nexplanation', 'blue green'),
+    ],
+)
+def test_free_form_uses_last_answer_marker(response: str, expected: str) -> None:
+    assert BBHAdapter._extract_ff_answer(response) == expected
+
+
+def test_multiple_choice_uses_last_answer_marker() -> None:
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is (B).') == 'B'
+    assert BBHAdapter._extract_mc_answer('So the answer is (B).\nThis answer is correct because (A) is false.') == 'B'
 
 
 def test_multiple_choice_target_is_the_bare_letter() -> None:
