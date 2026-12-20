@@ -472,6 +472,114 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((output.prompt_tokens, output.completion_tokens), (7180, 0))
         self.assertTrue(any('completion_tokens' in msg for msg in cm.output))
 
+    async def test_n_choices_history_and_timings(self) -> None:
+        """With n > 1 the history must only hold candidate 0, while any candidate's
+        output starts the TTFT clock, regardless of the order inside one SSE event."""
+        usage_event = {
+            'object': 'chat.completion.chunk',
+            'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}],
+            'usage': {'prompt_tokens': 3, 'completion_tokens': 2},
+        }
+        cases = {
+            'zero_before_one': (
+                [
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'role': 'assistant'}}]},
+                    {
+                        'object': 'chat.completion.chunk',
+                        'choices': [
+                            {'index': 0, 'delta': {}},
+                            {'index': 1, 'delta': {'content': 'B'}},
+                        ],
+                    },
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'A'}}]},
+                    usage_event,
+                ],
+                [0.0, 0.035, 0.04, 0.225, 0.4],
+                0.04,
+            ),
+            'one_before_zero': (
+                [
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'role': 'assistant'}}]},
+                    {
+                        'object': 'chat.completion.chunk',
+                        'choices': [
+                            {'index': 1, 'delta': {'content': 'B'}},
+                            {'index': 0, 'delta': {}},
+                        ],
+                    },
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'A'}}]},
+                    usage_event,
+                ],
+                [0.0, 0.035, 0.04, 0.225, 0.4],
+                0.04,
+            ),
+            'separate_events': (
+                [
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'role': 'assistant'}}]},
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 1, 'delta': {'content': 'B'}}]},
+                    {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'A'}}]},
+                    usage_event,
+                ],
+                [0.0, 0.035, 0.04, 0.225, 0.4],
+                0.04,
+            ),
+        }
+
+        for name, (events, timestamps, expected_ttft) in cases.items():
+            with self.subTest(name=name):
+                stream = ''.join(f'data: {json.dumps(event)}\n\n' for event in events) + 'data: [DONE]\n\n'
+
+                async def iter_chunks() -> AsyncIterator[bytes]:
+                    yield stream.encode()
+
+                response = MagicMock()
+                response.status = 200
+                response.headers = {'Content-Type': 'text/event-stream'}
+                response.content.iter_any.return_value = iter_chunks()
+                response.__aenter__.return_value = response
+                client_session = MagicMock()
+                client_session.post.return_value = response
+
+                plugin = OpenaiPlugin(Arguments(model='test-model'))
+                with patch(
+                    'evalscope.perf.plugin.api.default_api.time.perf_counter', side_effect=timestamps
+                ):
+                    output = await plugin.process_request(client_session, 'http://localhost/v1/chat/completions', {}, {})
+
+                self.assertAlmostEqual(output.first_chunk_latency, expected_ttft)
+                self.assertEqual(output.generated_text, 'A')
+                self.assertEqual(output.response_messages, events)
+                self.assertEqual((output.prompt_tokens, output.completion_tokens), (3, 2))
+                self.assertTrue(output.success)
+
+    async def test_n_choices_non_stream_history_uses_candidate_zero(self) -> None:
+        payload = {
+            'object': 'chat.completion',
+            'choices': [
+                {'index': 1, 'message': {'role': 'assistant', 'content': 'B'}},
+                {'index': 0, 'message': {'role': 'assistant', 'content': 'A'}},
+            ],
+            'usage': {'prompt_tokens': 3, 'completion_tokens': 2},
+        }
+        response = MagicMock()
+        response.status = 200
+        response.headers = {'Content-Type': 'application/json'}
+        response.__aenter__.return_value = response
+        client_session = MagicMock()
+        client_session.post.return_value = response
+
+        async def json_result():
+            return payload
+
+        response.json = json_result
+
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        output = await plugin.process_request(client_session, 'http://localhost/v1/chat/completions', {}, {})
+
+        self.assertEqual(output.generated_text, 'A')
+        self.assertEqual(output.response_messages, [payload])
+        self.assertTrue(output.success)
+
 
 class TestOpenAIResponsesPluginStreaming(unittest.IsolatedAsyncioTestCase):
     """Streaming tests for the OpenAI Responses API plugin."""

@@ -208,12 +208,22 @@ class DefaultApiPlugin(ApiPluginBase):
                                 appended = False
                                 if choices := data.get('choices'):
                                     has_response_event = True
-                                    if data.get('object') == 'text_completion':
-                                        content = choices[0].get('text') or ''
-                                        has_output = bool(content)
-                                    else:
-                                        delta = choices[0].get('delta', {})
-                                        content, has_output = _parse_chat_delta(delta)
+                                    # With `n > 1` a single SSE event may carry several candidates, and
+                                    # their order is not guaranteed. Keep the conversation history on
+                                    # candidate 0 only, while any candidate's output starts the clock.
+                                    primary_content = ''
+                                    has_output = False
+                                    for choice in choices:
+                                        if not isinstance(choice, dict):
+                                            continue
+                                        if data.get('object') == 'text_completion':
+                                            content = choice.get('text') or ''
+                                            choice_has_output = bool(content)
+                                        else:
+                                            content, choice_has_output = _parse_chat_delta(choice.get('delta', {}))
+                                        if choice.get('index', 0) == 0:
+                                            primary_content += content
+                                        has_output = has_output or choice_has_output
                                     if has_output:
                                         # First token
                                         if last_output_timestamp is None:
@@ -229,7 +239,7 @@ class DefaultApiPlugin(ApiPluginBase):
                                         # (a partial multi-byte token, the EOS step).
                                         output.n_decode_chunks += 1
 
-                                    generated_text += content
+                                    generated_text += primary_content
                                     output.response_messages.append(data)
                                     appended = True
                                 if usage := data.get('usage'):
@@ -276,7 +286,15 @@ class DefaultApiPlugin(ApiPluginBase):
                             # Extract generated text from choices
                             text = ''
                             if choices := payload.get('choices'):
-                                first = choices[0] if choices else {}
+                                # Candidate 0 owns the conversation history, as in the streaming branch.
+                                first = next(
+                                    (
+                                        choice
+                                        for choice in choices
+                                        if isinstance(choice, dict) and choice.get('index', 0) == 0
+                                    ),
+                                    {},
+                                )
                                 # Chat Completions format
                                 msg = first.get('message') or {}
                                 if isinstance(msg, dict) and msg.get('content') is not None:
