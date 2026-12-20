@@ -6,7 +6,9 @@ block (e.g. Vertex AI's Gemini 2.5 reasoning mode omits
 ``completion_tokens`` from ``usage`` when ``max_tokens`` is reached
 with only reasoning tokens emitted).
 """
+import json
 import unittest
+from unittest.mock import Mock
 
 import pytest
 
@@ -177,6 +179,23 @@ def plugin_with_tokenizer():
     plug = OpenaiPlugin(args)
     plug.tokenizer = _StubTokenizer()
     return plug
+
+
+def test_parse_responses_handles_null_content_in_request_history(plugin_with_tokenizer):
+    tokenizer = plugin_with_tokenizer.tokenizer
+    tokenizer.apply_chat_template = Mock(return_value=[10, 20, 30])
+    messages = [
+        {
+            'role': 'assistant',
+            'content': None,
+            'tool_calls': [{'id': 'call_1', 'type': 'function', 'function': {'name': 'lookup', 'arguments': '{}'}}],
+        },
+        {'role': 'tool', 'tool_call_id': 'call_1', 'content': 'done'},
+    ]
+    responses = [{'object': 'chat.completion', 'choices': [{'index': 0, 'message': {'content': 'ok'}}]}]
+
+    assert plugin_with_tokenizer.parse_responses(responses, json.dumps({'messages': messages})) == (3, 2)
+    tokenizer.apply_chat_template.assert_called_once_with(messages, tokenize=True, add_generation_prompt=True)
 
 
 def test_parse_responses_non_stream_tool_call_null_content(plugin_with_tokenizer):
