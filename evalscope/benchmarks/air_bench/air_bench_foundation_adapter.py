@@ -304,17 +304,18 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         # A lowercase label can start an answer or precede a delimiter, but
         # mentions like "option b is plausible" or "option b, however, A"
         # should not shadow a later explicit choice.
+        contrast = (
+            r',\s*(?i:but|yet|whereas|while|though|although)\s+[A-D]\b'
+            r'(?=\s*[.!]?$|\s+(?i:fits (?:better|best)|and|or|is (?:the )?(?:correct|right|best|answer))\b)'
+        )
         label = re.search(
             r"(?m)\b[A-D]\b|^[b-d]\b(?![-'])|"
-            r"\b[b-d]\b(?![-']|,\s*[a-z]{2,}(?: [a-z]+)*,\s*[A-D]\b)"
+            rf"\b[b-d]\b(?![-']|,\s*[a-z]{{2,}}(?: [a-z]+)*,\s*[A-D]\b|{contrast})"
             r'(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|and|or)\b)',
             line,
         )
         if not label:
-            # A prose introduction can leave the bare answer on its own line.
-            # Never scan earlier reasoning or override an ambiguous list.
-            choice = re.search(r'\n\s*([A-Da-d])\.?\s*\Z', prediction) if explicit is not None else None
-            return choice[1].upper() if choice else ''
+            return self._final_line_choice(prediction) if explicit is not None else ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
         suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
         # A comma can introduce a sentence ("B, A large dog is barking.") or another label ("B, A").
@@ -324,6 +325,27 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         ):
             suffix = suffix[0]
         return parse_single_choice(f'ANSWER: {suffix}', set(VALID_LETTERS)) or ''
+
+    @staticmethod
+    def _final_line_choice(prediction: str) -> str:
+        """Accept a direct selection after an introductory ANSWER: line, without scanning explanations."""
+        _, newline, last = prediction.strip().rpartition('\n')
+        if not newline:
+            return ''
+        last = last.strip()
+        if re.fullmatch(r'[A-Da-d]\.?', last):
+            return last[0].upper()
+        # Require one label followed by punctuation or a reason. A loose prefix
+        # match would also accept "I would choose D or maybe B."
+        choice = re.fullmatch(
+            r'(?i)(?:I (?:would )?(?:choose|pick|select)|(?:the |my )?answer is)\s+'
+            r'([a-d]|\([a-d]\)|\[[a-d]\]|\*\*[a-d]\*\*)'
+            r'(?:[.!]?|,?\s+(?:because|since)\s+.+)',
+            last,
+        )
+        if not choice:
+            return ''
+        return parse_single_choice(f'ANSWER: {choice[1]}', set(VALID_LETTERS)) or ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
