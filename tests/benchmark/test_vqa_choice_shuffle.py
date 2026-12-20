@@ -11,7 +11,16 @@ from evalscope.config import TaskConfig
 
 
 @pytest.mark.parametrize(
-    ('name', 'seed'), [('science_qa', 7), ('a_okvqa', 7), ('ai2d', 0), ('seed_bench_2_plus', 0)]
+    ('name', 'seed'),
+    [
+        ('science_qa', 7),
+        ('a_okvqa', 7),
+        ('ai2d', 0),
+        ('seed_bench_2_plus', 0),
+        ('micro_vqa', 7),
+        ('cc_bench', 7),
+        ('mm_bench', 7),
+    ],
 )
 @pytest.mark.parametrize('shuffle', [False, True])
 def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool) -> None:
@@ -26,8 +35,11 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
         'choices': choices,
         'options': choices,
         'image': {'bytes': image},
+        'images_list': [{'bytes': image}],
         'answer': 0,
         'correct_choice_idx': 0,
+        'correct_index': 0,
+        **{letter: choice for letter, choice in zip('ABCD', choices)},
     }
     if name == 'seed_bench_2_plus':
         record.update({f'choice_{letter}': choice for letter, choice in zip('ABCD', choices)})
@@ -36,6 +48,8 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
             'fixture',
         ))
         record.update(answer='A', question_image_type='chart')
+    if name in ('cc_bench', 'mm_bench'):
+        record['answer'] = 'A'
 
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': shuffle}}, seed=seed)
     adapter = get_benchmark(name, config)
@@ -50,6 +64,8 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
     assert 'Which color is shown?' in text.text
     if name == 'science_qa':
         assert 'Context: Look at the square.' in text.text
+    if name == 'mm_bench':
+        assert 'Hint: Look at the square.\nQuestion: Which color is shown?' in text.text
     if shuffle:
         assert sample.target != 'A'
     else:

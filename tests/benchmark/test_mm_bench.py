@@ -8,9 +8,9 @@ from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 
 
-def _adapter():
-    task_cfg = TaskConfig(model='mock', datasets=['mm_bench'])
-    return get_benchmark('mm_bench', task_cfg)
+def _adapter(name: str = 'mm_bench'):
+    task_cfg = TaskConfig(model='mock', datasets=[name])
+    return get_benchmark(name, task_cfg)
 
 
 def _record(hint: str) -> dict:
@@ -46,4 +46,8 @@ def test_real_hint_is_separated_from_question() -> None:
 
 
 def test_evaluation_version_bumped_for_prompt_change() -> None:
-    assert _adapter()._benchmark_meta.evaluation_version == 'v1.1'
+    assert _adapter().benchmark_meta.evaluation_version == 'v1.2'
+
+
+def test_cc_bench_evaluation_version_bumped_for_shuffle_fix() -> None:
+    assert _adapter('cc_bench').benchmark_meta.evaluation_version == 'v1.1'
