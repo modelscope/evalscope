@@ -603,13 +603,13 @@ def build_request_detail_tabs(run: 'RunData', is_embedding: bool, theme: str = '
     # ── Tab 2: TTFT / TPOT / ITL (milliseconds, LLM only) ───────────────────
     if not is_embedding:
         itl_y = [
-            (sum(r.inter_token_latencies) / len(r.inter_token_latencies)) if r.inter_token_latencies else 0
+            (sum(r.inter_token_latencies) / len(r.inter_token_latencies)) if r.inter_token_latencies else None
             for r in sorted_reqs
         ]
         ttft_tpot_itl_traces = [
             dict(
                 x=xs,
-                y=[r.first_chunk_latency if r.first_chunk_latency is not None else 0 for r in sorted_reqs],
+                y=[r.first_chunk_latency for r in sorted_reqs],
                 mode='lines+markers',
                 name='TTFT',
                 line=dict(color=GREEN, width=1.5),
@@ -617,7 +617,7 @@ def build_request_detail_tabs(run: 'RunData', is_embedding: bool, theme: str = '
             ),
             dict(
                 x=xs,
-                y=[r.time_per_output_token if r.time_per_output_token is not None else 0 for r in sorted_reqs],
+                y=[r.time_per_output_token for r in sorted_reqs],
                 mode='lines+markers',
                 name='TPOT',
                 line=dict(color=YELLOW, width=1.5),
@@ -731,7 +731,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
     latency_traces = [
         dict(
             x=xs,
-            y=[row.latency or 0 for row in run.percentiles.rows],
+            y=[row.latency for row in run.percentiles.rows],
             mode='lines+markers',
             name='Latency',
             line=dict(color=ACCENT, width=2),
@@ -752,7 +752,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
         token_lat_traces = [
             dict(
                 x=xs,
-                y=[(row.ttft or 0) for row in run.percentiles.rows],
+                y=[row.ttft for row in run.percentiles.rows],
                 mode='lines+markers',
                 name='TTFT',
                 line=dict(color=GREEN, width=2),
@@ -760,7 +760,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
             ),
             dict(
                 x=xs,
-                y=[(row.tpot or 0) for row in run.percentiles.rows],
+                y=[row.tpot for row in run.percentiles.rows],
                 mode='lines+markers',
                 name='TPOT',
                 line=dict(color=YELLOW, width=2),
@@ -768,7 +768,7 @@ def build_percentile_chart(run: 'RunData', is_embedding: bool, theme: str = 'dar
             ),
             dict(
                 x=xs,
-                y=[(row.itl or 0) for row in run.percentiles.rows],
+                y=[row.itl for row in run.percentiles.rows],
                 mode='lines+markers',
                 name='ITL',
                 line=dict(color=PURPLE, width=2),

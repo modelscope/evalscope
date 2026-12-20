@@ -95,6 +95,44 @@ class TestPerfReportLoader(unittest.TestCase):
         self.assertEqual(trace['name'], 'R1 · model')
         self.assertEqual(trace['hovertemplate'], '%{y}<extra>R1</extra>')
 
+    def test_request_latency_chart_preserves_missing_measurements(self):
+        from unittest import mock
+
+        from evalscope.perf.utils.perf_models import RequestRecord
+        from evalscope.perf.utils.report import perf_charts
+
+        run = self._by_dir()['parallel_2_number_5']
+        run.requests = [
+            RequestRecord(start_time=2, first_chunk_latency=0, time_per_output_token=0, inter_token_latencies=[0]),
+            RequestRecord(start_time=1),
+            RequestRecord(start_time=3, first_chunk_latency=10, time_per_output_token=4, inter_token_latencies=[2, 4]),
+        ]
+        with mock.patch.object(perf_charts.ChartBuilder, 'line', return_value='chart') as line:
+            perf_charts.build_request_detail_tabs(run, is_embedding=False)
+
+        series = {trace['name']: trace['y'] for call in line.call_args_list for trace in call.args[0]}
+        self.assertEqual(series['TTFT'], [None, 0, 10])
+        self.assertEqual(series['TPOT'], [None, 0, 4])
+        self.assertEqual(series['Avg ITL'], [None, 0, 3])
+
+    def test_percentile_chart_keeps_zero_distinct_from_missing(self):
+        from unittest import mock
+
+        from evalscope.perf.utils.perf_models import PercentileRow
+        from evalscope.perf.utils.report import perf_charts
+
+        run = self._by_dir()['parallel_2_number_5']
+        run.percentiles.rows = [
+            PercentileRow(percentile='50%', latency=0, ttft=0, tpot=0, itl=0),
+            PercentileRow(percentile='99%'),
+        ]
+        with mock.patch.object(perf_charts.ChartBuilder, 'line', return_value='chart') as line:
+            perf_charts.build_percentile_chart(run, is_embedding=False)
+
+        for call in line.call_args_list:
+            for trace in call.args[0]:
+                self.assertEqual(trace['y'], [0, None])
+
     def test_input_length_compare_chart_sorts_and_preserves_gaps(self):
         from unittest import mock
 
