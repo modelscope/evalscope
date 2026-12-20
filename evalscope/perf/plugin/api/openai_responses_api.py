@@ -255,6 +255,8 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             return sum(self._count_input_value(item) for item in value)
         if not isinstance(value, dict):
             return 0
+        if value.get('type') == 'function_call':
+            return self._count_input_value(value.get('name')) + self._count_input_value(value.get('arguments'))
         if value.get('type') == 'function_call_output':
             return self._count_input_value(value.get('output'))
         if isinstance(value.get('content'), str):

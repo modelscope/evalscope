@@ -22,6 +22,10 @@ class _WordTokenizer:
         ({'input': 'one', 'instructions': ''}, 1),
         ({'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': 'one two'}]}]}, 2),
         ({'input': [{'type': 'function_call_output', 'call_id': 'not counted', 'output': 'one two three'}]}, 3),
+        ({'input': [
+            {'type': 'function_call', 'name': 'lookup', 'call_id': 'not counted', 'arguments': '{"x": 1}'},
+            {'type': 'function_call_output', 'call_id': 'not counted', 'output': 'done'},
+        ]}, 4),
         ({'input': [{'type': 'function_call_output', 'call_id': 'not counted', 'output': ''}]}, 0),
         ({'input': [{'type': 'function_call_output', 'call_id': 'not counted', 'output': [
             {'type': 'input_text', 'text': 'one two'},
