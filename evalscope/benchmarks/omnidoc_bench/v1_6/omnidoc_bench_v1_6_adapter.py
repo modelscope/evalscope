@@ -148,7 +148,7 @@ class OmniDocBenchV16Adapter(CodeExecutionSandboxMixin, VisionLanguageAdapter):
         if not isinstance(annotation, dict) or not image_name:
             raise ValueError('OmniDocBench v1.6 scoring requires a page annotation and image_name metadata.')
 
-        program = build_scoring_program(annotation, image_name, original_prediction)
+        program = build_scoring_program(annotation, image_name, filtered_prediction)
         result = self.execute_code_in_sandbox(program, timeout=int(self.review_timeout), language='python')
         metrics = parse_scoring_result(result)
         score = Score(

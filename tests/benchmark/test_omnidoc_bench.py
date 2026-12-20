@@ -130,3 +130,34 @@ def test_legacy_omnidoc_aggregates_canonical_metrics() -> None:
     primary_matches = [score for score in aggregated if selector.matches(score.identity)]
     assert len(primary_matches) == 1
     assert primary_matches[0].score == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize('filtered', ['body', '', None])
+def test_legacy_scores_filtered_markdown_and_supports_old_reviews(filtered: str | None) -> None:
+    adapter = OmniDocBenchAdapter.__new__(OmniDocBenchAdapter)
+    adapter._benchmark_meta = SimpleNamespace(metric_list=[])
+    adapter.match_method = 'quick_match'
+    raw = '<think>draft</think>body'
+    score = Score(prediction=raw, extracted_prediction=filtered, metadata={'reference': {}})
+    with mock.patch('evalscope.benchmarks.omnidoc_bench.legacy.end2end_eval.End2EndEvaluator') as evaluator:
+        evaluator.return_value.score.return_value = {}
+        adapter.aggregate_scores([SampleScore(sample_id=1, score=score)])
+
+    expected = raw if filtered is None else filtered
+    assert evaluator.call_args.kwargs['prediction'] == [expected]
+    assert score.prediction == raw
+
+
+@pytest.mark.parametrize('filtered', ['body', ''])
+def test_v16_passes_filtered_markdown_to_sandbox_and_keeps_raw_prediction(filtered: str) -> None:
+    adapter = _v16_adapter_with_result(_sandbox_result({'text_block_Edit_dist': 0.0}))
+    state = SimpleNamespace(metadata={'image_name': 'page.png'})
+    raw = '<think>draft</think>' + filtered
+    with mock.patch(
+        'evalscope.benchmarks.omnidoc_bench.v1_6.omnidoc_bench_v1_6_adapter.build_scoring_program'
+    ) as program:
+        score = adapter.match_score(raw, filtered, '{}', state)
+
+    program.assert_called_once_with({}, 'page.png', filtered)
+    assert score.prediction == raw
+    assert score.extracted_prediction == filtered
