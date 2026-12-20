@@ -98,6 +98,7 @@ This adapter preserves EvalScope's original 981-page OmniDocBench TSV integratio
         ],
         primary_metric=MetricSelector(name='normalized_score', aggregation='macro_mean'),
         eval_split='train',
+        evaluation_version='v1.1',
         prompt_template=PROMPT_TEMPLATE,
         extra_params={
             'match_method': {

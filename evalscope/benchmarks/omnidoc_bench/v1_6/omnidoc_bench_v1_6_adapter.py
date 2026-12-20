@@ -77,7 +77,7 @@ OmniDocBench v1.6 evaluates end-to-end document parsing for text, formulas, tabl
         metric_list=[*PAGE_METRICS, 'normalized_score'],
         primary_metric='normalized_score',
         eval_split='test',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template=PROMPT_TEMPLATE,
         review_timeout=REVIEW_TIMEOUT,
         sandbox_config=DEFAULT_SANDBOX_CONFIG,

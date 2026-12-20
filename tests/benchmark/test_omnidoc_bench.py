@@ -7,7 +7,7 @@ import pytest
 
 from evalscope.api.dataset import DictDataLoader
 from evalscope.api.metric import MetricSelector, SampleScore, Score
-from evalscope.api.registry import get_benchmark
+from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
 from evalscope.benchmarks.omnidoc_bench.legacy.omnidoc_bench_adapter import OmniDocBenchAdapter
 from evalscope.benchmarks.omnidoc_bench.v1_6.omnidoc_bench_v1_6_adapter import OmniDocBenchV16Adapter
 from evalscope.benchmarks.omnidoc_bench.v1_6.sandbox_scorer import RESULT_SENTINEL, parse_scoring_result
@@ -130,6 +130,14 @@ def test_legacy_omnidoc_aggregates_canonical_metrics() -> None:
     primary_matches = [score for score in aggregated if selector.matches(score.identity)]
     assert len(primary_matches) == 1
     assert primary_matches[0].score == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [('omni_doc_bench', 'v1.1'), ('omni_doc_bench_v1_6', 'v1.2')],
+)
+def test_evaluation_version_bumped_for_filtered_scoring(name: str, expected: str) -> None:
+    assert BENCHMARK_REGISTRY[name].evaluation_version == expected
 
 
 @pytest.mark.parametrize('filtered', ['body', '', None])
