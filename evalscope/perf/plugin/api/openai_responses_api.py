@@ -1,6 +1,7 @@
 import json
 import time
 from collections import defaultdict
+from copy import deepcopy
 from typing import Any, Dict, List, Tuple, Union
 
 import aiohttp
@@ -37,7 +38,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         try:
             if param.query_template is not None:
                 query = self._load_query_template(param.query_template)
-                query['input'] = normalize_responses_input(messages)
+                query = self._render_query_template(query, messages, param.model)
             elif isinstance(messages, dict):
                 query = dict(messages)
                 if 'messages' in query and 'input' not in query:
@@ -207,6 +208,85 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             with open(file_path, 'r', encoding='utf-8') as file:
                 return json.load(file)
         return json.loads(query_template)
+
+    def _render_query_template(self, query: Dict, messages: Union[List[Dict], str, Dict], model: str) -> Dict:
+        """Fill `%m` and `%p` in a `--query-template` body with the model name and the dataset prompt."""
+        if model is not None:
+            self.replace_values(query, model, '%p')  # `%m` only, before any dataset text is inserted
+
+        normalized_messages = normalize_responses_input(messages)
+        history = (
+            [{'role': 'user', 'content': normalized_messages}]
+            if isinstance(normalized_messages, str)
+            else normalized_messages
+        )
+        if not isinstance(history, list):
+            history = []
+        prompts = [m.get('content') for m in history if isinstance(m, dict) and m.get('role') == 'user']
+
+        template_input = query.pop('input', None)
+        fills_field = '%p' in json.dumps(query)
+        prompt_text = None
+        if prompts:
+            content = prompts[-1]
+            if isinstance(content, list):
+                content = '\n'.join(
+                    part['text'] for part in content if part.get('type') in ('text', 'input_text') and 'text' in part
+                )
+            prompt_text = content
+            self.replace_values(query, '%m', prompt_text)
+
+        if isinstance(template_input, str) and '%p' in template_input and prompt_text is not None:
+            query['input'] = template_input.replace('%p', prompt_text)
+        elif isinstance(template_input, list):
+            slots = [
+                i
+                for i, item in enumerate(template_input)
+                if isinstance(item, dict) and '%p' in json.dumps(item.get('content'))
+            ]
+            if slots and prompts:
+                # The last `%p` item wraps every user turn; surrounding items are sent once, so
+                # multi-turn and multi-message histories keep the same template on each request.
+                slot = slots[-1]
+                prefix = [self._fill_prompt(m, prompts[0]) for m in template_input[:slot]]
+                turns = [
+                    self._fill_prompt(template_input[slot], m.get('content'))
+                    if isinstance(m, dict) and m.get('role') == 'user'
+                    else m
+                    for m in history
+                ]
+                query['input'] = prefix + turns + template_input[slot + 1 :]
+            else:
+                query['input'] = normalized_messages
+        elif template_input is not None or not fills_field:
+            # No `%p` to fill in the input: send the normalized dataset messages as they are.
+            query['input'] = normalized_messages
+        return query
+
+    def _fill_prompt(self, template_message: Dict, prompt: Union[str, List[Dict]]) -> Dict:
+        """Return a copy of `template_message` with `%p` replaced by a text or multimodal prompt."""
+        message = deepcopy(template_message)
+        if isinstance(prompt, str):
+            self.replace_values(message, '%m', prompt)
+            return message
+
+        content = message.get('content')
+        if '%p' not in json.dumps(content):
+            return message
+        parts = [{'type': 'input_text', 'text': content}] if isinstance(content, str) else content
+        filled = []
+        for part in parts:
+            if part.get('type') not in ('text', 'input_text') or '%p' not in part.get('text', ''):
+                filled.append(part)
+                continue
+            # Splice the dataset's content parts (text, images, ...) where `%p` stands.
+            for index, text in enumerate(part['text'].split('%p')):
+                if index:
+                    filled.extend(prompt)
+                if text:
+                    filled.append({**part, 'text': text})
+        message['content'] = filled
+        return message
 
     @staticmethod
     def _set_cached_tokens(output: Any, usage: Dict[str, Any]) -> None:
