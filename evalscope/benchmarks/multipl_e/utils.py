@@ -87,6 +87,33 @@ def trim_by_stop_tokens(text: str, stop_tokens: List[str]) -> str:
     return text
 
 
+def _target_definition_offset(code: str, prompt: str) -> int:
+    """
+    Return the offset of the first non-comment line that names the prompt's target function, or 0.
+
+    MultiPL-E stop tokens mark the end of the target function, so trimming must start at its definition.
+    Otherwise the closing brace of a helper written before the target cuts the target away.
+
+    Args:
+        code: Extracted solution code.
+        prompt: Dataset prompt, whose last non-empty line is the target signature.
+
+    Returns:
+        Character offset into `code`.
+    """
+    lines = [line for line in (prompt or '').splitlines() if line.strip()]
+    match = re.search(r'([A-Za-z_]\w*)\s*\(', lines[-1]) if lines else None
+    if match is None:
+        return 0
+    name = re.compile(rf'\b{re.escape(match.group(1))}\s*\(')
+    offset = 0
+    for line in code.splitlines(keepends=True):
+        if not line.lstrip().startswith(('//', '/*', '*', '#')) and name.search(line):
+            return offset
+        offset += len(line)
+    return 0
+
+
 def stop_after_end_token(text: str, language: str) -> str:
     """
     Stop text after encountering an END_TOKEN defined for a language.
@@ -333,7 +360,7 @@ def _assemble_java(code: str, tests: str) -> str:
         return f'#error Invalid MultiPL-E Java solution structure\n{code}\n{tests}'
 
 
-def build_full_code(prediction: str, language: str, stop_tokens: List[str], tests: str) -> str:
+def build_full_code(prediction: str, language: str, stop_tokens: List[str], tests: str, prompt: str = '') -> str:
     """
     Build executable full code from a model prediction:
     Java solutions retain complete methods and receive tests inside their solution class.
@@ -344,6 +371,7 @@ def build_full_code(prediction: str, language: str, stop_tokens: List[str], test
         language: Dataset language identifier (e.g., 'humaneval-ts', 'mbpp-go', 'java').
         stop_tokens: Stop tokens to trim the solution code.
         tests: Dataset test code to append.
+        prompt: Dataset prompt, used to start stop-token trimming at the target function.
 
     Returns:
         Full code string ready for sandbox execution.
@@ -360,7 +388,8 @@ def build_full_code(prediction: str, language: str, stop_tokens: List[str], test
         code = remove_main(code, extract_lang)
     else:
         code, _ = extract_code_from_freeform_completion(prediction, extract_lang, first_block_only=True)
-        code = trim_by_stop_tokens(code, stop_tokens or [])
+        start = _target_definition_offset(code, prompt)
+        code = code[:start] + trim_by_stop_tokens(code[start:], stop_tokens or [])
         code = remove_main(code, extract_lang)
 
     import_helper = IMPORT_HELPER.get(extract_lang, [])

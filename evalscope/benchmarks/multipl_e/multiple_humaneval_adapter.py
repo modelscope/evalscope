@@ -77,7 +77,7 @@ MultiPL-E HumanEval is a multilingual code generation benchmark derived from Ope
         aggregation='mean_and_pass_at_k',
         primary_metric=MetricSelector(name='accuracy', aggregation='pass_at_k', dimensions={'k': 1}),
         eval_split='test',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template='{prompt}',
         review_timeout=30,
         sandbox_config={
@@ -114,6 +114,7 @@ class MultiPLEHumanEvalAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
                 'task_id': record.get('name', record.get('task_id')),
                 'language': record.get('language'),
                 'doctests': record.get('doctests', ''),
+                'prompt': record['prompt'],
             },
         )
 
@@ -137,6 +138,7 @@ class MultiPLEHumanEvalAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
             language=task_state.metadata.get('language'),
             stop_tokens=task_state.metadata.get('stop_tokens', []),
             tests=task_state.metadata.get('tests', ''),
+            prompt=task_state.metadata.get('prompt', ''),
         )
 
     def match_score(
