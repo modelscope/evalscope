@@ -62,11 +62,17 @@ class OpenaiRerankPlugin(ApiPluginBase):
             documents = []
 
             if isinstance(messages, dict):
-                # Direct dict format with query and documents
-                query = messages.get('query', '')
-                documents = messages.get('documents', [])
-                if isinstance(documents, str):
-                    documents = [documents]
+                # A complete JSONL request takes precedence over CLI defaults.
+                payload = dict(messages)
+                payload.setdefault('query', '')
+                payload.setdefault('documents', [])
+                if isinstance(payload['documents'], str):
+                    payload['documents'] = [payload['documents']]
+                if param.model is not None:
+                    payload.setdefault('model', param.model)
+                for key, value in (param.extra_args or {}).items():
+                    payload.setdefault(key, value)
+                return payload
             elif isinstance(messages, list):
                 if len(messages) == 0:
                     return None

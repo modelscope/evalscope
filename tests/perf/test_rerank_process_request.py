@@ -15,6 +15,23 @@ from evalscope.perf.arguments import Arguments
 from evalscope.perf.plugin.api.openai_rerank_api import OpenaiRerankPlugin
 
 
+def test_complete_rerank_body_keeps_row_options() -> None:
+    args = Arguments(model='default', url='http://localhost/v1/rerank', extra_args={'top_n': 3, 'truncate': True})
+    plugin = OpenaiRerankPlugin(args)
+    row = {'query': 'q', 'documents': 'doc', 'model': 'custom', 'top_n': 1, 'return_documents': False}
+
+    assert plugin.build_request(row) == {**row, 'documents': ['doc'], 'truncate': True}
+    assert row['documents'] == 'doc'
+    assert 'truncate' not in row
+    assert plugin.build_request(['q', 'doc']) == {
+        'query': 'q',
+        'documents': ['doc'],
+        'model': 'default',
+        'top_n': 3,
+        'truncate': True,
+    }
+
+
 def _session_returning(payload: Dict[str, Any]) -> MagicMock:
     """Build a mock aiohttp session whose POST answers HTTP 200 with ``payload``."""
     response = MagicMock()
