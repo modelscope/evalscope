@@ -317,8 +317,11 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             return choice[1].upper() if choice else ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
         suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
-        # A comma can introduce a sentence ("B, A dog is barking.") or another label ("B, A").
-        if re.match(r'[A-D]\s*,\s+A\s+[a-z]{2,}\s+is\b', suffix):
+        # A comma can introduce a sentence ("B, A large dog is barking.") or another label ("B, A").
+        if re.match(
+            r'[A-D]\s*,\s+A\s+(?!(?:and|or|if|both|is|are)\b)(?:[a-z]{2,}[ \t]+){1,3}is\b',
+            suffix,
+        ):
             suffix = suffix[0]
         return parse_single_choice(f'ANSWER: {suffix}', set(VALID_LETTERS)) or ''
 
