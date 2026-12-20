@@ -38,8 +38,14 @@ def test_dyck_correct_answer_matches_target() -> None:
         ('So the answer is no.\nActually, the answer is **yes**.', 'yes'),
         ('Reasoning.\nSO THE ANSWER IS\t) ].', ') ]'),
         ('The answer is valid.', 'valid'),
+        ('Reasoning.\nThe answer is ant cat dog.', 'ant cat dog'),
+        ('42\nThe answer is derived from the sum above.', '42'),
         ('Answer is false.', 'false'),
         ('So the answer is yes.\nThis answer is correct because ...', 'yes'),
+        ('So the answer is 42.\nThe answer is derived from the sum above.', '42'),
+        ('So the answer is yes.\nThe answer is correct because ...', 'yes'),
+        ('So the answer is 2.\nThe answer is 3.', '3'),
+        ('So the answer is cat dog.\nSo the answer is ant cat dog.', 'ant cat dog'),
         ('blue green\nexplanation', 'blue green'),
     ],
 )
@@ -49,6 +55,13 @@ def test_free_form_uses_last_answer_marker(response: str, expected: str) -> None
 
 def test_multiple_choice_uses_last_answer_marker() -> None:
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is (B).') == 'B'
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is option (B).') == 'B'
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is [B].') == 'B'
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nSo the answer is option (B).') == 'B'
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nSo the answer is [B].') == 'B'
+    assert BBHAdapter._extract_mc_answer('So the answer is (B).\nThe answer is correct because (A) is false.') == 'B'
+    assert BBHAdapter._extract_mc_answer('So the answer is (B).\nThe answer is (C).') == 'C'
+    assert BBHAdapter._extract_mc_answer('So the answer is B because (A) is false.') == 'B'
     assert BBHAdapter._extract_mc_answer('So the answer is (B).\nThis answer is correct because (A) is false.') == 'B'
 
 

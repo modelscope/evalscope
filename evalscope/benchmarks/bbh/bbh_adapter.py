@@ -159,10 +159,28 @@ class BBHAdapter(DefaultDataAdapter):
             return prediction.strip()
 
     @staticmethod
-    def _answer_line(ans: str) -> str:
-        """Use the first line after the last answer marker, or the first line of a bare answer."""
-        answer = re.split(r'(?im)(?:\bthe\s+|^[ \t]*)answer\s+is\s+', ans)[-1]
-        return answer.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
+    def _answer_line(ans: str, *, multiple_choice: bool = False) -> str:
+        """Skip trailing explanations that repeat the answer marker without giving an answer."""
+        markers = list(re.finditer(r'(?im)(?:\b(so\s+)?the\s+|^[ \t]*)answer\s+is\s+', ans))
+        first_line = ans.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
+        for marker in reversed(markers):
+            line = ans[marker.end() :].split('\n', 1)[0].strip().removesuffix('.').strip()
+            if not line:
+                continue
+            if multiple_choice:
+                choice = re.match(r'(?:\*\*)?(?:(?i:option)\s+)?(?:\(([A-Z])\)|\[([A-Z])\]|([A-Z])\b)', line)
+                if choice:
+                    return choice.group(1) or choice.group(2) or choice.group(3)
+                if marker.group(1):
+                    return line
+            elif marker.group(1) or re.fullmatch(r'\S+|[)\]}> ]+|\*\*.+\*\*', line):
+                return line
+            elif marker is markers[0] and not re.fullmatch(
+                r'(?i:yes|no|true|false|valid|invalid)|[+-]?\d+|[)\]}> ]+', first_line
+            ):
+                # Word sorting can have a multi-word answer after a reasoning preamble.
+                return line
+        return first_line
 
     @classmethod
     def _extract_mc_answer(cls, ans: str) -> str:
@@ -172,9 +190,9 @@ class BBHAdapter(DefaultDataAdapter):
         - "answer is (A)"
         - "The answer is A."
         - Extra text after answer.
-        Always uses the *last* occurrence of "answer is".
+        Prefer the last answer marker followed by a choice.
         """
-        ans = cls._answer_line(ans)
+        ans = cls._answer_line(ans, multiple_choice=True)
 
         # Capture uppercase letter inside parentheses (A) (B) ...
         match = re.search(r'\(([A-Z])\)', ans)
@@ -197,7 +215,7 @@ class BBHAdapter(DefaultDataAdapter):
         - "The answer is **valid**."
         - Extra trailing dots / line breaks.
         - Bold-marked answers (**xxx**).
-        Always uses the *last* occurrence of "answer is".
+        Prefer the last answer marker followed by an answer.
         """
         ans = cls._answer_line(ans)
 
