@@ -181,7 +181,13 @@ class BBHAdapter(DefaultDataAdapter):
             ):
                 return line
             elif marker is markers[0] and not short_answer.fullmatch(first_line.strip('*')):
-                # Word sorting can have a multi-word answer after a reasoning preamble.
+                # Keep a bare word list when a later line explains how it was obtained.
+                if '\n' in ans[: marker.start()].lstrip() and re.match(
+                    r'(?i)(?:(?:in)?correct(?:$| because\b)|(?:obtained|determined|calculated|found) by\b|'
+                    r'based on\b|derived from\b)',
+                    line,
+                ):
+                    continue
                 return line
         return first_line
 
