@@ -302,14 +302,19 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             # a label, not when it introduces the answer text ("a dog").
             line = re.split(r'(?i:\banswer[\s-]+(?:is\s+)?)(?=[A-Db-d]\b)', line)[-1]
         # A lowercase label can start an answer or precede a delimiter, but
-        # "option b is plausible" should not shadow a later explicit choice.
+        # mentions like "option b is plausible" or "option b, however, A"
+        # should not shadow a later explicit choice.
         label = re.search(
             r"(?m)\b[A-D]\b|^[b-d]\b(?![-'])|"
-            r"\b[b-d]\b(?![-'])(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|and|or)\b)",
+            r"\b[b-d]\b(?![-']|,\s*[a-z]{2,}(?: [a-z]+)*,\s*[A-D]\b)"
+            r'(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|and|or)\b)',
             line,
         )
         if not label:
-            return ''
+            # A prose introduction can leave the bare answer on its own line.
+            # Never scan earlier reasoning or override an ambiguous list.
+            choice = re.search(r'\n\s*([A-Da-d])\.?\s*\Z', prediction) if explicit is not None else None
+            return choice[1].upper() if choice else ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
         suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
         # A comma can introduce a sentence ("B, A dog is barking.") or another label ("B, A").
