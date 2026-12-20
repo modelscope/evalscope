@@ -32,6 +32,16 @@ def test_complete_rerank_body_keeps_row_options() -> None:
     }
 
 
+def test_rerank_extra_args_fill_only_missing_fields() -> None:
+    args = Arguments(model='test-rerank', api='openai_rerank', extra_args={'query': 'default', 'documents': 'shared'})
+    plugin = OpenaiRerankPlugin(args)
+
+    assert plugin.build_request({'query': 'q'}) == {'model': 'test-rerank', 'query': 'q', 'documents': ['shared']}
+    assert plugin.build_request({'documents': ['a']}) == {
+        'model': 'test-rerank', 'query': 'default', 'documents': ['a']
+    }
+
+
 def _session_returning(payload: Dict[str, Any]) -> MagicMock:
     """Build a mock aiohttp session whose POST answers HTTP 200 with ``payload``."""
     response = MagicMock()

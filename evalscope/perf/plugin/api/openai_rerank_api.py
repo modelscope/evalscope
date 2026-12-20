@@ -64,14 +64,14 @@ class OpenaiRerankPlugin(ApiPluginBase):
             if isinstance(messages, dict):
                 # A complete JSONL request takes precedence over CLI defaults.
                 payload = dict(messages)
-                payload.setdefault('query', '')
-                payload.setdefault('documents', [])
-                if isinstance(payload['documents'], str):
-                    payload['documents'] = [payload['documents']]
                 if param.model is not None:
                     payload.setdefault('model', param.model)
                 for key, value in (param.extra_args or {}).items():
                     payload.setdefault(key, value)
+                payload.setdefault('query', '')
+                payload.setdefault('documents', [])
+                if isinstance(payload['documents'], str):
+                    payload['documents'] = [payload['documents']]
                 return payload
             elif isinstance(messages, list):
                 if len(messages) == 0:
