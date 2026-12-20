@@ -98,6 +98,15 @@ class CMMUAdapter(VisionLanguageAdapter):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                f'{self.name} shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
+        if self.shuffle_choices:
+            raise ValueError(
+                f'Set shuffle_choices=False for {self.name} because its answer options are rendered into the question '
+                'text.'
+            )
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:

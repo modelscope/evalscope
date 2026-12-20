@@ -9,7 +9,7 @@ import pytest
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 
-FIXED_OPTION_BENCHMARKS = ['blink', 'erqa', 'logic_vista', 'mm_star', 'visulogic', 'vstar_bench']
+FIXED_OPTION_BENCHMARKS = ['blink', 'cmmu', 'erqa', 'logic_vista', 'mm_star', 'visulogic', 'vstar_bench']
 
 
 @pytest.mark.parametrize('name', FIXED_OPTION_BENCHMARKS)
