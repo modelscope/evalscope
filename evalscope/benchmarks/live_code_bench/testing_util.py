@@ -306,6 +306,12 @@ def grade_stdio(
     if method is None:
         return
 
+    def run_case():
+        # Re-exec per case so hoisted `from sys import stdin, stdout` binds this case's patched streams.
+        case_method = get_function(compile_code(code, timeout), 'wrapped_function')
+        _set_alarm(timeout)
+        return case_method()
+
     all_results = []
     total_execution_time = 0
     for idx, (gt_inp, gt_out) in enumerate(zip(all_inputs, all_outputs)):
@@ -315,7 +321,7 @@ def grade_stdio(
         with Capturing() as captured_output:
             try:
                 start = time.time()
-                call_method(method, gt_inp)
+                call_method(run_case, gt_inp)
                 total_execution_time += time.time() - start
                 # reset the alarm
                 _set_alarm(0)
