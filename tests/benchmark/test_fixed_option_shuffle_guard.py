@@ -20,6 +20,14 @@ def test_fixed_option_benchmarks_reject_choice_shuffling(name: str) -> None:
 
 
 @pytest.mark.parametrize('name', FIXED_OPTION_BENCHMARKS)
+@pytest.mark.parametrize('value', [0, 1, 7, 'true', None, 1.0])
+def test_fixed_option_benchmarks_require_boolean_shuffle_choices(name: str, value: object) -> None:
+    config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': value}}, seed=42)
+    with pytest.raises(ValueError, match='shuffle_choices must be a boolean'):
+        get_benchmark(name, config)
+
+
+@pytest.mark.parametrize('name', FIXED_OPTION_BENCHMARKS)
 def test_fixed_option_benchmarks_default_to_unshuffled(name: str) -> None:
     adapter = get_benchmark(name, TaskConfig(datasets=[name]))
     assert adapter.shuffle_choices is False

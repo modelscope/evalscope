@@ -75,6 +75,10 @@ MMStar is an elite vision-indispensable multimodal benchmark designed to ensure 
 class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                f'{self.name} shuffle_choices must be a boolean. Use the top-level seed for reproducible shuffling.'
+            )
         if self.shuffle_choices:
             raise ValueError(
                 f'Set shuffle_choices=False for {self.name} because its answer options are fixed in the question text.'
