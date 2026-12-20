@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
 from evalscope.api.dataset import DatasetDict, DatasetHub, Sample, build_dataset_from_records
-from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
+from evalscope.api.messages import ChatMessage, ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
@@ -57,6 +57,7 @@ perspective: **close**, **far**, **above**, **under**, **left**, and **right**.
         metric_list=['acc'],
         eval_split='test',
         prompt_template=MultipleChoiceTemplate.SINGLE_ANSWER_COT,
+        evaluation_version='v1.1',
     )
 )
 class EmbSpatialBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -100,7 +101,8 @@ class EmbSpatialBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             limit=None,
             repeats=1,
             shuffle=False,
-            seed=None,
+            seed=self.seed,
+            shuffle_choices=self.shuffle_choices,
         )
         dataset_dict = DatasetDict.from_dataset(
             dataset=mem_dataset,
@@ -149,8 +151,20 @@ class EmbSpatialBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             target=target,
             subset_key=record.get('relation', ''),
             metadata={
+                'question': question,
                 'question_id': record.get('question_id', ''),
                 'relation': record.get('relation', ''),
                 'data_source': record.get('data_source', ''),
             },
         )
+
+    def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
+        """Re-render the trailing prompt text after choice shuffling while keeping the leading image."""
+        messages = super().process_sample_messages_input(sample, subset)
+        if self.shuffle_choices is False or self.shuffle_choices is None:
+            return messages
+
+        user = messages[-1]
+        text = prompt(question=sample.metadata['question'], choices=sample.choices, template=self.prompt_template)
+        messages[-1] = user.model_copy(update={'content': [*user.content[:-1], ContentText(text=text)]})
+        return messages

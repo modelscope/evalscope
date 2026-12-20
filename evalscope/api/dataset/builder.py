@@ -22,6 +22,7 @@ def build_dataset_from_records(
     seed: Optional[int],
     filter_func: Optional[Callable[[Sample], bool]] = None,
     auto_id: bool = True,
+    shuffle_choices: Optional[Union[bool, int]] = None,
 ) -> MemoryDataset:
     """Build a MemoryDataset from raw records using the standard adapter mechanics.
 
@@ -52,6 +53,8 @@ def build_dataset_from_records(
         name=name,
         location=location,
         shuffled=shuffle,
+        shuffle_choices=shuffle_choices,
+        seed=seed,
     )
 
 

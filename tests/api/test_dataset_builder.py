@@ -282,3 +282,38 @@ def test_load_local_file_dataset_passes_loader_args(monkeypatch) -> None:
         shuffle_choices=True,
     )
     assert captured['shuffle_choices'] is True
+
+
+def choice_record_to_sample(record: Dict[str, Any]) -> Sample:
+    return Sample(input=str(record['value']), choices=['red', 'blue', 'green', 'yellow'], target='A')
+
+
+def test_build_dataset_from_records_shuffles_choices_when_requested() -> None:
+    records = [{'value': 'Which color is shown?'}]
+    common = dict(
+        records=records,
+        sample_fields=choice_record_to_sample,
+        name='subset',
+        location=None,
+        limit=None,
+        repeats=1,
+        shuffle=False,
+        seed=7,
+    )
+
+    unshuffled = build_dataset_from_records(**common)[0]
+    assert unshuffled.choices == ['red', 'blue', 'green', 'yellow']
+    assert unshuffled.target == 'A'
+
+    shuffled = build_dataset_from_records(**common, shuffle_choices=True)[0]
+    assert shuffled.choices != ['red', 'blue', 'green', 'yellow']
+    assert shuffled.target == chr(65 + shuffled.choices.index('red'))
+
+    rebuilt = build_dataset_from_records(**common, shuffle_choices=True)[0]
+    assert rebuilt.choices == shuffled.choices
+    assert rebuilt.target == shuffled.target
+
+    explicit_seed = build_dataset_from_records(**common, shuffle_choices=0)[0]
+    seeded = build_dataset_from_records(**{**common, 'seed': 0}, shuffle_choices=True)[0]
+    assert explicit_seed.choices == seeded.choices
+    assert explicit_seed.target == seeded.target
