@@ -161,35 +161,31 @@ class BBHAdapter(DefaultDataAdapter):
     @staticmethod
     def _answer_line(ans: str, *, multiple_choice: bool = False) -> str:
         """Skip trailing explanations that repeat the answer marker without giving an answer."""
-        markers = list(re.finditer(r'(?im)(?:\b(so\s+)?the\s+|^[ \t]*)answer\s+is\s+', ans))
-        first_line = ans.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
+        markers = re.finditer(r'(?im)(?:\b(so\s+)?the\s+|^[ \t]*)answer\s+is(?:[ \t]*[:：]\s*|\s+)', ans)
+        answer = ans.strip().split('\n', 1)[0].strip().removesuffix('.').strip()
         short_answer = re.compile(r'(?i:yes|no|true|false|valid|invalid)|[+-]?\d+|[)\]}> ]+')
-        for marker in reversed(markers):
+        for marker in markers:
             line = ans[marker.end() :].split('\n', 1)[0].strip().removesuffix('.').strip()
             if not line:
                 continue
             if multiple_choice:
                 choice = re.match(r'(?:\*\*)?(?:(?i:option)\s+)?(?:\(([A-Z])\)|\[([A-Z])\]|([A-Z])\b)', line)
                 if choice:
-                    return choice.group(1) or choice.group(2) or choice.group(3)
-                if marker.group(1):
-                    return line
-            elif (
-                marker.group(1)
-                or short_answer.fullmatch(line.strip('*'))
-                or re.fullmatch(r'\*\*\S+(?:[ \t]+\S+)+\*\*', line)
-            ):
-                return line
-            elif marker is markers[0] and not short_answer.fullmatch(first_line.strip('*')):
-                # Keep a bare word list when a later line explains how it was obtained.
-                if '\n' in ans[: marker.start()].lstrip() and re.match(
-                    r'(?i)(?:(?:in)?correct(?:$| because\b)|(?:obtained|determined|calculated|found) by\b|'
-                    r'based on\b|derived from\b)',
-                    line,
+                    answer = choice.group(1) or choice.group(2) or choice.group(3)
+                elif marker.group(1):
+                    answer = line
+            elif marker.group(1) or short_answer.fullmatch(line.strip('*')):
+                answer = line
+            elif not short_answer.fullmatch(answer.strip('*')):
+                # A plain word list can correct an earlier list. Ignore explanations of that list.
+                if ans[: marker.start()].strip() and re.match(
+                    r'(?i)(?:(?:in)?correct(?:$| because\b)|based on\b|'
+                    r'(?:given|obtained|determined|calculated|found|produced|derived) (?:by|from|in|using|via)\b)',
+                    line.strip('*'),
                 ):
                     continue
-                return line
-        return first_line
+                answer = line
+        return answer
 
     @classmethod
     def _extract_mc_answer(cls, ans: str) -> str:

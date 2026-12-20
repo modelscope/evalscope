@@ -52,6 +52,18 @@ def test_dyck_correct_answer_matches_target() -> None:
         ('So the answer is 2.\nThe answer is 3.', '3'),
         ('So the answer is cat dog.\nSo the answer is ant cat dog.', 'ant cat dog'),
         ('So the answer is cat dog.\nActually, the answer is **ant cat dog**.', 'ant cat dog'),
+        ('So the answer is cat dog.\nActually, the answer is ant cat dog.', 'ant cat dog'),
+        ('So the answer is cat dog.\nThe answer is ant cat dog.', 'ant cat dog'),
+        ('So the answer is cat dog.\nThe answer is given by sorting.', 'cat dog'),
+        ('So the answer is 42.\nThe answer is computed as follows.', '42'),
+        ('So the answer is yes.\nThe answer is supported by the passage.', 'yes'),
+        ('Reasoning.\nThe answer is **42**.\nThe answer is supported by the passage.', '42'),
+        ('42\nThe answer is supported by the passage.\nThe answer is 43.', '43'),
+        ('ant cat dog\nTo check, the answer is given by sorting.', 'ant cat dog'),
+        ('ant cat dog\nThe answer is obtained from the list.', 'ant cat dog'),
+        ('ant cat dog\nThe answer is **found in the sorted list**.', 'ant cat dog'),
+        ('Reasoning.\nThe answer is: ant cat dog.', 'ant cat dog'),
+        ('So the answer is 42.\nThe answer is：-1.', '-1'),
         ('blue green\nexplanation', 'blue green'),
         ('ant cat dog\nThe answer is obtained by sorting.', 'ant cat dog'),
         ('dog ant cat\nThe answer is obtained by sorting.', 'dog ant cat'),
@@ -75,6 +87,8 @@ def test_free_form_uses_last_answer_marker(response: str, expected: str) -> None
 
 
 def test_multiple_choice_uses_last_answer_marker() -> None:
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is: (B).') == 'B'
+    assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is：(B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is (B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is option (B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is [B].') == 'B'
