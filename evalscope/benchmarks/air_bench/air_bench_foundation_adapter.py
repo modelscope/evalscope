@@ -286,7 +286,11 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         line = explicit if explicit is not None else prediction.strip()
         # Exclude rejected labels both before and after the answer. Keep the
         # surrounding prose so the parser still sees where a list ends.
-        line = re.sub(r'(?i)\b[a-d](?=\s+is\s+(?:wrong|incorrect)\b)', '', line.strip('_'))
+        rejection = r'(?:wrong|incorrect|not\s+(?:correct|right))\b'
+        line = re.sub(rf'(?i)\b[a-d](?=\s+is\s+{rejection})', '', line.strip('_'))
+        # Only consume a complete leading list. Dropping its last two labels
+        # could turn an ambiguous or rejected list into a single answer.
+        line = re.sub(rf'(?i)^[a-d](?:,\s*[a-d])*,?\s+and\s+[a-d](?=\s+are\s+{rejection})', '', line)
         # Avoid the article in "a dog", but accept "a - ..." and "a because ...".
         line = re.sub(
             r'(?m)\ba\b(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|is|seems|and|or)\b)',
@@ -308,6 +312,9 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             return ''
         # Keep the suffix so the single-choice parser can reject lists ("A or b").
         suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
+        # A comma can introduce a sentence ("B, A dog is barking.") or another label ("B, A").
+        if re.match(r'[A-D]\s*,\s+A\s+[a-z]{2,}\s+is\b', suffix):
+            suffix = suffix[0]
         return parse_single_choice(f'ANSWER: {suffix}', set(VALID_LETTERS)) or ''
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
