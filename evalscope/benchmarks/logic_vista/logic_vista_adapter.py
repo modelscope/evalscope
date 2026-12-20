@@ -76,6 +76,10 @@ class LogicVistaAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if self.shuffle_choices:
+            raise ValueError(
+                f'Set shuffle_choices=False for {self.name} because its answer options are fixed in the image.'
+            )
         self.reformat_subset = True
         # A few questions ask for more than one option (ground truth such as 'A, C').
         self.multiple_correct = True

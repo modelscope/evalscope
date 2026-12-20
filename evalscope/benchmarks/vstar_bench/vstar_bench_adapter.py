@@ -63,6 +63,10 @@ V*Bench is a benchmark designed for evaluating visual search capabilities within
 class VstarBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.shuffle_choices:
+            raise ValueError(
+                f'Set shuffle_choices=False for {self.name} because its answer options are fixed in the question text.'
+            )
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question: str = record.get('text', '')

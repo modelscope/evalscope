@@ -72,6 +72,10 @@ VisuLogic is a benchmark for evaluating visual reasoning capabilities of Multimo
 class VisuLogicAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if self.shuffle_choices:
+            raise ValueError(
+                f'Set shuffle_choices=False for {self.name} because its answer options are fixed in the question or image.'
+            )
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:

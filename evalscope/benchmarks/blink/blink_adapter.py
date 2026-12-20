@@ -78,6 +78,10 @@ class BLINKAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if self.shuffle_choices:
+            raise ValueError(
+                f'Set shuffle_choices=False for {self.name} because its answer options are fixed in the question text.'
+            )
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         choices = record.get('choices')
