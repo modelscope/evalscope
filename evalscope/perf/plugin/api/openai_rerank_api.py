@@ -184,7 +184,8 @@ class OpenaiRerankPlugin(ApiPluginBase):
             async with client_session.post(url=url, data=data, headers=headers) as response:
                 if response.status == 200:
                     try:
-                        payload = await response.json()
+                        # Proxies can serve JSON (including in-band errors) as text/plain.
+                        payload = await response.json(content_type=None)
                     except Exception:
                         payload = await response.text()
 

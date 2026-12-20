@@ -51,9 +51,9 @@ def _make_provider(bodies: dict) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             model = self.path.rsplit('/', 1)[-1]
-            body = json.dumps(bodies[model]).encode()
+            body = json.dumps(bodies[model.removeprefix('plain_')]).encode()
             self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', 'text/plain' if model.startswith('plain_') else 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -98,7 +98,7 @@ def _request(plugin, url: str, model: str, body: dict) -> BenchmarkData:
     return asyncio.run(send())
 
 
-@pytest.mark.parametrize('model', ['error_payload', 'flat_error'])
+@pytest.mark.parametrize('model', ['error_payload', 'flat_error', 'plain_error_payload', 'plain_flat_error'])
 def test_embedding_in_band_error_is_failure(embedding_provider: str, model: str) -> None:
     plugin = OpenaiEmbeddingPlugin(Arguments(model=model, api='openai_embedding'))
 
@@ -112,10 +112,11 @@ def test_embedding_in_band_error_is_failure(embedding_provider: str, model: str)
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
 
 
-def test_embedding_ok_remains_success(embedding_provider: str) -> None:
-    plugin = OpenaiEmbeddingPlugin(Arguments(model='ok', api='openai_embedding'))
+@pytest.mark.parametrize('model', ['ok', 'plain_ok'])
+def test_embedding_ok_remains_success(embedding_provider: str, model: str) -> None:
+    plugin = OpenaiEmbeddingPlugin(Arguments(model=model, api='openai_embedding'))
 
-    output = _request(plugin, embedding_provider, 'ok', {'model': 'ok', 'input': 'hello'})
+    output = _request(plugin, embedding_provider, model, {'model': model, 'input': 'hello'})
 
     assert output.success is True
     assert output.error is None
@@ -126,7 +127,7 @@ def test_embedding_ok_remains_success(embedding_provider: str) -> None:
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
 
 
-@pytest.mark.parametrize('model', ['error_payload', 'flat_error'])
+@pytest.mark.parametrize('model', ['error_payload', 'flat_error', 'plain_error_payload', 'plain_flat_error'])
 def test_rerank_in_band_error_is_failure(rerank_provider: str, model: str) -> None:
     plugin = OpenaiRerankPlugin(Arguments(model=model, api='openai_rerank'))
 
@@ -140,10 +141,11 @@ def test_rerank_in_band_error_is_failure(rerank_provider: str, model: str) -> No
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
 
 
-def test_rerank_ok_remains_success(rerank_provider: str) -> None:
-    plugin = OpenaiRerankPlugin(Arguments(model='ok', api='openai_rerank'))
+@pytest.mark.parametrize('model', ['ok', 'plain_ok'])
+def test_rerank_ok_remains_success(rerank_provider: str, model: str) -> None:
+    plugin = OpenaiRerankPlugin(Arguments(model=model, api='openai_rerank'))
 
-    output = _request(plugin, rerank_provider, 'ok', {'model': 'ok', 'query': 'q', 'documents': ['a', 'b']})
+    output = _request(plugin, rerank_provider, model, {'model': model, 'query': 'q', 'documents': ['a', 'b']})
 
     assert output.success is True
     assert output.error is None
