@@ -305,12 +305,14 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         # mentions like "option b is plausible" or "option b, however, A"
         # should not shadow a later explicit choice.
         contrast = (
-            r',\s*(?i:but|yet|whereas|while|though|although)\s+[A-D]\b'
+            r'(?:\s+(?i:is|seems|looks|sounds)\s+(?i:plausible|possible|likely|reasonable))?'
+            r',\s*(?:(?i:but|yet|whereas|while|though|although)|[a-z]{2,}(?: [a-z]+)*,)\s+[A-D]\b'
             r'(?=\s*[.!]?$|\s+(?i:fits (?:better|best)|and|or|is (?:the )?(?:correct|right|best|answer))\b)'
         )
+        # Apply the same contrast guard at a line start as after "option".
+        lower_label = rf"\b[b-d]\b(?![-']|{contrast})"
         label = re.search(
-            r"(?m)\b[A-D]\b|^[b-d]\b(?![-'])|"
-            rf"\b[b-d]\b(?![-']|,\s*[a-z]{{2,}}(?: [a-z]+)*,\s*[A-D]\b|{contrast})"
+            rf'(?m)\b[A-D]\b|^{lower_label}|{lower_label}'
             r'(?=\s*(?:$|[^\w\s])|\s+(?i:because|since|and|or)\b)',
             line,
         )
@@ -339,7 +341,7 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         # match would also accept "I would choose D or maybe B."
         choice = re.fullmatch(
             r'(?i)(?:I (?:would )?(?:choose|pick|select)|(?:the |my )?answer is)\s+'
-            r'([a-d]|\([a-d]\)|\[[a-d]\]|\*\*[a-d]\*\*)'
+            r'(?:(?:option|choice)\s+)?([a-d]|\([a-d]\)|\[[a-d]\]|\*\*[a-d]\*\*)'
             r'(?:[.!]?|,?\s+(?:because|since)\s+.+)',
             last,
         )
