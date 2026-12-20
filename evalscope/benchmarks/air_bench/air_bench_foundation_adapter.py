@@ -286,8 +286,9 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         match = re.search(r'\b([ABCD])\b', prediction)
         if match:
             return match.group(1).upper()
-        # A lone lowercase letter such as "b", "(c)" or "d." is still a choice.
-        match = re.match(r'\s*[(\[]?([a-d])(?:[.)\]:]|\s*$)', prediction)
+        # A lone lowercase letter such as "b", "(c)" or "d." is still a choice. The marker must not
+        # be followed by a letter, so an abbreviation such as "a.k.a." is not read as A.
+        match = re.match(r'\s*[(\[]?([a-d])(?:[.)\]:](?!\w)|\s*$)', prediction)
         if match:
             return match.group(1).upper()
         # No choice letter. Official AIR-Bench maps such replies to an option with an optional GPT

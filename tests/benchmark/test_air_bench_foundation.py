@@ -41,6 +41,8 @@ SCENE = {'A': 'bus', 'B': 'subway', 'C': 'subway station', 'D': 'street'}
         ('b', SCENE, 'B'),
         ('(c)', SCENE, 'C'),
         ('d.', SCENE, 'D'),
+        ('b) the subway', SCENE, 'B'),
+        ('a.k.a. the subway station', SCENE, 'C'),
         ('a street', SCENE, 'D'),
         ('Either a bus or a subway.', SCENE, ''),
         ('The sounds come from a busy road.', SCENE, ''),
