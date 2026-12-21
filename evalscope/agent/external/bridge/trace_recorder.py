@@ -167,6 +167,31 @@ class BridgeTraceRecorder:
                 },
             )
 
+    def record_model_output_failure(
+        self,
+        mode: str,
+        message: str,
+        latency_ms: Optional[float] = None,
+    ) -> None:
+        """Append an ``ERROR`` event for a returned ``ModelOutput.error``.
+
+        Like :meth:`record_turn_failure`, the event occupies the step the
+        attempt would have taken without advancing ``_step`` or mutating the
+        message transcript or usage totals.
+        """
+        with self._lock:
+            self._trace.add_event(
+                step=self._step + 1,
+                type=EventType.ERROR,
+                latency_ms=latency_ms,
+                payload={
+                    'source': 'model_output',
+                    'mode': mode,
+                    'error': 'ModelOutputError',
+                    'message': message[:200],
+                },
+            )
+
     def _record_turn(
         self,
         request_body: Dict[str, Any],

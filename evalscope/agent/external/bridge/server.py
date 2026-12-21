@@ -506,6 +506,17 @@ class ModelProxyServer:
             )
 
         latency_ms = (time.monotonic() - started) * 1000
+        if output.error:
+            session.recorder.record_model_output_failure(mode='json', message=output.error, latency_ms=latency_ms)
+            return web.json_response(
+                {
+                    'error': {
+                        'type': 'api_error',
+                        'message': output.error,
+                    },
+                },
+                status=502,
+            )
         session.recorder.record_openai_turn(body, output, latency_ms=latency_ms)
         _log_turn(session, output, latency_ms, mode='json')
         return web.json_response(model_output_to_openai_response(output, request_model=body.get('model')))
@@ -622,6 +633,17 @@ class ModelProxyServer:
             )
 
         latency_ms = (time.monotonic() - started) * 1000
+        if output.error:
+            session.recorder.record_model_output_failure(mode='json', message=output.error, latency_ms=latency_ms)
+            return web.json_response(
+                {
+                    'error': {
+                        'type': 'api_error',
+                        'message': output.error,
+                    },
+                },
+                status=502,
+            )
         session.recorder.record_responses_turn(body, output, latency_ms=latency_ms)
         _log_turn(session, output, latency_ms, mode='json')
         return web.json_response(model_output_to_responses_payload(output, request_model=body.get('model')))
@@ -758,6 +780,18 @@ class ModelProxyServer:
             )
 
         latency_ms = (time.monotonic() - started) * 1000
+        if output.error:
+            session.recorder.record_model_output_failure(mode='json', message=output.error, latency_ms=latency_ms)
+            return web.json_response(
+                {
+                    'error': {
+                        'code': 502,
+                        'message': output.error,
+                        'status': 'UNAVAILABLE',
+                    },
+                },
+                status=502,
+            )
         session.recorder.record_gemini_turn(body, output, latency_ms=latency_ms)
         _log_turn(session, output, latency_ms, mode='json')
         return web.json_response(model_output_to_gemini_response(output, request_model=body.get('model')))
@@ -841,6 +875,18 @@ class ModelProxyServer:
             )
 
         latency_ms = (time.monotonic() - started) * 1000
+        if output.error:
+            session.recorder.record_model_output_failure(mode='json', message=output.error, latency_ms=latency_ms)
+            return web.json_response(
+                {
+                    'type': 'error',
+                    'error': {
+                        'type': 'api_error',
+                        'message': output.error,
+                    },
+                },
+                status=502,
+            )
         session.recorder.record_anthropic_turn(body, output, latency_ms=latency_ms)
         _log_turn(session, output, latency_ms, mode='json')
         return web.json_response(model_output_to_anthropic_response(output, request_model=body.get('model')))
