@@ -3,37 +3,43 @@
 
 ## 概述
 
-GenEval 2 通过原子级 VQA 问题与软概率评分衡量文生图 prompt 对齐度，解决原始 GenEval 的基准漂移问题。
+GenEval 2 通过原子化 VQA 问题和软概率评分来衡量文本到图像的提示词对齐程度，解决了原始 GenEval 基准测试的漂移问题。
 
 ## 任务描述
 
-- **任务类型**：文生图生成
-- **输入**：被分解为原子视觉问题的 prompt
-- **输出**：通过 Soft-TIFA 对原子问题打分的图像
-- **领域**：对象、属性、计数、位置与动词对齐技能
+- **任务类型**：文本到图像生成
+- **输入**：分解为原子视觉问题的提示词
+- **输出**：通过 Soft-TIFA 对原子问题进行评分的图像
+- **领域**：对象、属性、计数、位置和动词对齐技能
 
-## 核心特性
+## 主要特点
 
-- 800 条官方 prompt，每条含 3-10 个原子问题并带技能标签。
-- Soft-TIFA GM：judge 对接受答案的概率质量，按 prompt 以几何平均聚合；各技能的原子分数在语料层取平均。
-- 默认数据源：Hugging Face 数据集 `shi-labs/GenEval2`，固定 revision
-  `f54cd910012a5476120ed82706fac964689eda9f`（官方 v1.0 数据的 parquet 镜像），
-  经共享数据集加载器加载。官方数据没有 ModelScope 镜像。
+- 包含 800 个官方提示词，每个提示词有 3-10 个原子问题，并带有逐题技能标签。
+- Soft-TIFA GM：聚合每个提示词的几何平均值得到的接受答案的判定器概率质量；按技能划分的原子分数在语料库级别使用平均值进行汇总。
+- 默认情况下，适配器从 [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) 加载 `test` 分割，版本为 `f54cd910012a5476120ed82706fac964689eda9f`。[ModelScope 镜像](https://modelscope.cn/datasets/evalscope/GenEval2) 包含相同的 Parquet 文件。两份副本均保留了 [原始 JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl) 中的所有 800 条记录。
+- GenEval 2 根据 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) 许可证可用于非商业用途。
 
 ## 评估说明
 
-- 评分使用 ``SoftTIFAScore`` 指标与本地 transformers judge；官方 judge 为
-  Qwen/Qwen3-VL-8B-Instruct，需要 transformers >= 4.57 与 GPU 运行环境。
-- 若要使用论文中的算术平均（AM）变体，请将 `metric_list` 设置为
-  ``[{'SoftTIFAScore': {'aggregation': 'am'}}]``。
-- 离线运行或需要精确的官方副本时，可将 `dataset_args.dataset_id` 指向官方
-  ``geneval2_data.jsonl``（github.com/facebookresearch/GenEval2），将以内存方式
-  加载、不经任何 hub 下载。
+要从 ModelScope 加载数据集，请设置 `dataset_hub='modelscope'` 并将这些 `dataset_args` 传递给 `TaskConfig`。
+
+```python
+dataset_args = {
+    'geneval2': {
+        'dataset_id': 'evalscope/GenEval2',
+        'dataset_revision': '0cda187f896b93abc0bee7fb5472fab54751c71e',
+    }
+}
+```
+
+- 评分运行 ``SoftTIFAScore`` 指标，使用本地 transformers 判定器；官方判定器是 Qwen/Qwen3-VL-8B-Instruct，需要 transformers >= 4.57 和 GPU 运行时。
+- 对于论文中的算术平均值变体，请将 `metric_list` 设置为 ``[{'SoftTIFAScore': {'aggregation': 'am'}}]``。
+- 对于离线运行或获取确切的官方副本，请将 `dataset_args.dataset_id` 指向官方 ``geneval2_data.jsonl`` (github.com/facebookresearch/GenEval2)，它将在内存中加载而无需任何 hub 下载。
 
 
-## Properties
+## 属性
 
-| Property | Value |
+| 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `geneval2` |
 | **数据集ID** | [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) |
@@ -41,7 +47,7 @@ GenEval 2 通过原子级 VQA 问题与软概率评分衡量文生图 prompt 对
 | **标签** | `TextToImage` |
 | **指标** | `SoftTIFAScore` |
 | **默认示例数** | 0-shot |
-| **评估划分** | `test` |
+| **评估分割** | `test` |
 
 
 ## 数据统计
@@ -50,7 +56,7 @@ GenEval 2 通过原子级 VQA 问题与软概率评分衡量文生图 prompt 对
 |--------|-------|
 | 总样本数 | 800 |
 | 提示词长度（平均值） | 50.82 字符 |
-| 提示词长度（最小/最大值） | 13 / 93 字符 |
+| 提示词长度（最小/最大） | 13 / 93 字符 |
 
 ## 样例示例
 
@@ -60,7 +66,7 @@ GenEval 2 通过原子级 VQA 问题与软概率评分衡量文生图 prompt 对
 {
   "input": [
     {
-      "id": "8cd0c9c0",
+      "id": "1f278e60",
       "content": "a green backpack and a pig"
     }
   ],
@@ -123,7 +129,7 @@ evalscope eval \
     --api-url http://127.0.0.1:18131/v1 \
     --api-key EMPTY_TOKEN \
     --datasets geneval2 \
-    --limit 10  # 正式评测时移除本行
+    --limit 10  # 正式评估时请删除此行
 ```
 
 ### 使用 Python
@@ -139,7 +145,7 @@ task_cfg = TaskConfig(
     api_url='http://127.0.0.1:18131/v1',
     api_key='EMPTY_TOKEN',
     datasets=['geneval2'],
-    limit=10,  # 正式评测时移除本行
+    limit=10,  # 正式评估时请删除此行
 )
 
 run_task(task_cfg=task_cfg)

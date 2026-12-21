@@ -21,10 +21,8 @@ from evalscope.utils.function_utils import thread_safe
 
 _SCORER = 'SoftTIFAScore'
 
-# The official benchmark data ships only as `geneval2_data.jsonl` in the
-# facebookresearch/GenEval2 GitHub repo (no ModelScope mirror exists). The
-# shi-labs/GenEval2 Hugging Face dataset mirrors that file as a `test` parquet
-# split; the revision below pins the mirrored copy of the official v1.0 data.
+# The Hugging Face and ModelScope mirrors share the same test split, converted
+# from the official facebookresearch/GenEval2 JSONL file to Parquet.
 _HF_DATASET_ID = 'shi-labs/GenEval2'
 _HF_DATASET_REVISION = 'f54cd910012a5476120ed82706fac964689eda9f'
 
@@ -77,11 +75,24 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 - 800 official prompts with 3-10 atoms each and per-question skill labels.
 - Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
   with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
-- Default source: the `shi-labs/GenEval2` Hugging Face dataset at pinned revision
-  `f54cd910012a5476120ed82706fac964689eda9f` (parquet mirror of the official v1.0 data),
-  loaded through the shared dataset loader. No ModelScope mirror of the official data exists.
+- By default, the adapter loads the `test` split from [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2)
+  at revision `f54cd910012a5476120ed82706fac964689eda9f`. The [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GenEval2)
+  contains the same Parquet file. Both copies preserve all 800 records in the
+  [original JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl).
+- GenEval 2 is available for noncommercial use under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 
 ## Evaluation Notes
+
+To load the dataset from ModelScope, set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
+
+```python
+dataset_args = {
+    'geneval2': {
+        'dataset_id': 'evalscope/GenEval2',
+        'dataset_revision': '0cda187f896b93abc0bee7fb5472fab54751c71e',
+    }
+}
+```
 
 - Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
@@ -142,15 +153,11 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
         """Load through the shared dataset loader, honoring explicit dataset overrides.
 
-        Only the built-in default source is re-routed: no ModelScope mirror of the
-        official data exists, so the default ``dataset_id`` is loaded through the
-        shared loader from the pinned Hugging Face revision via a temporary hub
-        switch — the same predicate drives ``effective_dataset_source``, keeping
-        the resolved id, hub, and revision consistent with the actual load. A
-        local official ``geneval2_data.jsonl`` (``dataset_args.dataset_id``) is
-        converted in memory without any hub download, and any other explicit
-        dataset id keeps the selected hub and revision through the base shared
-        loader.
+        The built-in source uses the pinned Hugging Face revision during loading
+        — the same predicate drives ``effective_dataset_source``, so the
+        persisted spec and the actual load stay consistent. An explicit mirror
+        such as ``evalscope/GenEval2`` uses the configured hub and revision. A
+        local ``geneval2_data.jsonl`` is converted in memory.
         """
         if os.path.isfile(self.dataset_id) and self.dataset_id.lower().endswith('.jsonl'):
             return DictDataLoader(
