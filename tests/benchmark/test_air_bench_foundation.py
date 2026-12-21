@@ -64,3 +64,25 @@ def test_foundation_reply_without_letter(reply: str, choices: dict, expected: st
     assert score.extracted_prediction == expected
     assert score.value == {'acc': 1.0 if expected else 0.0}
     assert score.metadata['parsed'] is bool(expected)
+
+
+@pytest.mark.parametrize(
+    ('reply', 'choices', 'expected'),
+    [
+        # The word right after "answer" is not a choice letter (#2330).
+        ('The answer depends on the music.', SCENE, ''),
+        ('The answer could be a bus or a street.', SCENE, ''),
+        ('Answer: Based on the audio, a bus.', SCENE, 'A'),
+        ('Answer: a street', SCENE, 'D'),
+        # Explicit labels still win, in either case, and over option text.
+        ('Answer: D', SCENE, 'D'),
+        ('answer: b', SCENE, 'B'),
+        ('Answer: c.', SCENE, 'C'),
+        ('Answer: B. It sounds like a bus.', SCENE, 'B'),
+        ('The answer is (C), not the bus.', SCENE, 'C'),
+        # No valid label and no unique option: unparsed.
+        ('The answer is unclear from the audio.', SCENE, ''),
+    ],
+)
+def test_foundation_answer_marker(reply: str, choices: dict, expected: str) -> None:
+    test_foundation_reply_without_letter(reply, choices, expected)

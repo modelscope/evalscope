@@ -279,10 +279,13 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         if not prediction:
             return ''
         # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
+        # like ``ANSWER:`` or wrapped in parentheses/brackets. After "answer", an uppercase letter
+        # must not start a word ("Answer: Based on ..." is not B), and a lowercase letter counts only
+        # when the reply ends there or at punctuation ("answer: b."), so neither "The answer depends"
+        # nor "Answer: a street" is read as a choice.
+        match = re.search(r'(?i:answer)\s*[:\-]?\s*(?:([ABCD])(?![A-Za-z])|([abcd])(?=\s*(?:[.,;:)\]]|$)))', prediction)
         if match:
-            return match.group(1).upper()
+            return (match.group(1) or match.group(2)).upper()
         match = re.search(r'\b([ABCD])\b', prediction)
         if match:
             return match.group(1).upper()
