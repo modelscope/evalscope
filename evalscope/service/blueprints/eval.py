@@ -253,6 +253,12 @@ def _benchmark_options(name: str) -> BenchmarkOptions:
         steps=getattr(adapter, 'max_steps_default', None) if loop else None,
         owns_environment=loop and adapter.build_environment is not AgentLoopAdapter.build_environment,
         scoring=policy.value,
+        judge_requirements={
+            'auto': 'required' if policy.judge_by_default else 'inactive',
+            'rule': 'inactive' if policy.rule_supported else 'conflict',
+            'llm': 'required',
+            'llm_recall': 'required' if policy.rule_supported else 'conflict',
+        },
         fixed_tools=restricted,
         position_swap=bool(getattr(adapter, 'supports_position_swap', False)),
         swap_default=bool(getattr(adapter, 'official_position_swap', False)),
@@ -285,11 +291,10 @@ def _validate_benchmark_settings(config: TaskConfig) -> None:
             )
         ):
             raise RequestValidationError(f'{name}: use the benchmark strategy and tools', field='agent_config')
-        if rules.scoring == 'judge_only' and judge.strategy in ('rule', 'llm_recall'):
+        requirement = rules.judge_requirements[judge.strategy]
+        if requirement == 'conflict':
             raise RequestValidationError(f'{name}: rule scoring is unavailable', field='judge')
-        if (
-            judge.strategy in ('llm', 'llm_recall') or (judge.strategy == 'auto' and rules.scoring != 'rule_default')
-        ) and not judge.models:
+        if requirement == 'required' and not judge.models:
             raise RequestValidationError(f'{name}: judge model required', field='judge')
         if rules.single_judge and (
             len(judge.models) != 1 or judge.repeats != 1 or judge.min_valid_judges != 1 or judge.position_swap == 'on'
@@ -312,9 +317,9 @@ def evaluation_options() -> Response:
             'tools': list_agent_tools(),
             'agent_environments': [name for name in list_environments() if name in ('local', 'docker')],
             'generation_fields': {
-                'openai': ['reasoning_effort', 'enable_thinking', 'top_k'],
-                'openai_responses': ['reasoning_effort'],
-                'anthropic': ['reasoning_tokens', 'top_k'],
+                'openai': ['temperature', 'reasoning_effort', 'enable_thinking', 'top_k'],
+                'openai_responses': ['temperature', 'reasoning_effort'],
+                'anthropic': ['temperature', 'reasoning_tokens', 'top_k'],
             },
             'dataset_environments': per_dataset,
             'group_fields': {

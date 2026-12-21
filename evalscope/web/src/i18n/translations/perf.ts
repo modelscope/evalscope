@@ -10,7 +10,7 @@ import type { Dict } from './types'
  */
 
 export const en: Dict = {
-  initialValues: 'The form starts with concurrency 1, 10 requests and a 512-token output limit. Clear the output limit to use the framework default.',
+  initialValues: 'The form starts with concurrency ${parallel}, ${number} requests and a ${tokens}-token output limit. Clear the output limit to use the framework default.',
   tokens: 'Tokens',
   characters: 'Characters without tokenizer',
   filterLength: 'Input length range',
@@ -256,7 +256,7 @@ export const en: Dict = {
 }
 
 export const zh: Dict = {
-  initialValues: '页面预填并发数 1、总请求数 10 和最大输出长度 512 Token。清空输出长度可改用框架默认值。',
+  initialValues: '页面预填并发数 ${parallel}、总请求数 ${number} 和最大输出长度 ${tokens} Token。清空输出长度可改用框架默认值。',
   tokens: '单位为 Token',
   characters: '未提供分词器，按字符计算',
   filterLength: '输入长度范围',

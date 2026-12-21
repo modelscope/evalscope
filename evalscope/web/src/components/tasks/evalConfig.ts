@@ -207,6 +207,64 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
   return next
 }
 
+/** Resolve the visible controls and submission together without mutating saved drafts. */
+export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse | undefined, api: string) {
+  const { generation_config: generation, agent_config: agent, judge } = draft
+  const names = datasetNames(draft.datasets)
+  const benchmarks = names.flatMap(name => {
+    const rules = options?.benchmarks?.[name]
+    return rules ? [{ ...rules, name }] : []
+  })
+  const modes = (benchmarks[0]?.modes ?? ['native', 'external']).filter(mode => benchmarks.every(item => item.modes.includes(mode)))
+  const activeMode = Object.keys(agent).length ? String(agent.mode ?? 'native') : ''
+  const incompatible = benchmarks.filter(item => activeMode && !item.modes.includes(activeMode))
+  const fixed = benchmarks.some(item => item.fixed_tools)
+  const agentEnvironment = !benchmarks.length || benchmarks.some(item => !item.owns_environment)
+  const models = Array.isArray(judge.models) ? judge.models : []
+  const strategy = String(judge.strategy ?? 'auto')
+  const needsJudge = benchmarks.length
+    ? benchmarks.some(item => item.judge_requirements[strategy] === 'required')
+    : strategy === 'llm' || strategy === 'llm_recall'
+  const judgeConflict = benchmarks.filter(item => item.judge_requirements[strategy] === 'conflict')
+  const swap = benchmarks.filter(item => item.position_swap)
+  const single = benchmarks.filter(item => item.single_judge)
+  const invalidJudge = single.length > 0 && (models.length > 1 || Number(judge.repeats ?? 1) !== 1 ||
+    Number(judge.min_valid_judges ?? 1) !== 1 || judge.position_swap === 'on')
+  const fixedConflict = activeMode === 'native' && benchmarks.some(item => item.fixed_tools &&
+    ([agent.tools, agent.mcp_servers, agent.kwargs].some(value => value && Object.keys(value).length) ||
+      (agent.strategy && agent.strategy !== item.strategy)))
+  const allowed = options?.generation_fields?.[api]
+  const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
+  const supports = (field: string) => !(thinking && ['temperature', 'top_k'].includes(field)) &&
+    (!allowed || allowed.includes(field))
+  const active = { ...draft, generation_config: { ...generation } }
+  if (allowed) {
+    const managed = new Set(Object.values(options?.generation_fields ?? {}).flat())
+    for (const key of managed) {
+      if (!supports(key)) delete active.generation_config[key]
+    }
+    const body = objectField(generation.extra_body)
+    if (!supports('enable_thinking') && body.enable_thinking !== undefined) {
+      active.generation_config = patchField(active.generation_config, 'extra_body', patchField(body, 'enable_thinking', undefined))
+    }
+  }
+  if (!swap.length && benchmarks.length && !single.length) active.judge = patchField(judge, 'position_swap', undefined)
+  if (!agentEnvironment && agent.environment) active.agent_config = patchField(agent, 'environment', undefined)
+  if (!needsJudge && benchmarks.length === names.length && benchmarks.length && !draft.editor) {
+    active.judge = judge.strategy ? { strategy: judge.strategy } : {}
+    active.judgeKey = ''
+  }
+  const errors = validateEvalDraft(active, options, true)
+  if (incompatible.length || fixedConflict) errors.agent_config = 'eval.modeConflict'
+  if (judgeConflict.length || invalidJudge) errors.judge = 'eval.judgeConflict'
+  if (needsJudge && !models.length) errors.judgeModel = 'eval.needJudge'
+  if (agent.mode === 'external' && agentEnvironment && !agent.environment) errors.environment = 'eval.needEnvironment'
+  return {
+    names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
+    models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
+  }
+}
+
 export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsResponse, submitting = false): FieldErrors {
   const { settings: s, generation_config: g, sandbox } = draft
   const manager = objectField(sandbox.manager_config)

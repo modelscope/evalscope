@@ -1,23 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useLocale } from '@/contexts/LocaleContext'
 import type { EvalSelection } from '@/components/tasks/useEvalSelection'
 import { previewEval } from '@/api/eval'
-import type { EvalPreviewResponse } from '@/api/types'
 import { usePreview } from '@/components/tasks/usePreview'
-import { isDomainError } from '@/api/errors'
 import Field from '@/components/ui/Field'
 import { inputClass } from '@/components/ui/formStyles'
 import {
   buildEvalPayload,
   connectionPayload,
   datasetEnvironment,
-  datasetNames,
+  resolveEvalForm,
   validateConnection,
   GROUPS,
   objectField,
   patchField,
   updateGroup,
-  validateEvalDraft,
   type EvalDraft,
   type Fields,
   type Group,
@@ -85,15 +82,6 @@ const ORDER = [
 
 const fetchPreview = (body: Fields, signal: AbortSignal) => previewEval(body, signal)
 
-interface Preview {
-  draft: EvalDraft
-  connection: ModelConnection
-  result?: EvalPreviewResponse
-  error?: string
-  field?: string
-  invalid?: boolean
-}
-
 export default function EvalConfigForm({
   formId,
   toolbar,
@@ -108,54 +96,10 @@ export default function EvalConfigForm({
   const { draft, options, execution, effective } = selection
   const { environments, useSandbox } = execution
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
-  const names = datasetNames(draft.datasets)
-  const benchmarks = names.flatMap(name => {
-    const rules = options?.benchmarks?.[name]
-    return rules ? [{ ...rules, name }] : []
-  })
-  const modes = ['native', 'external'].filter(mode => benchmarks.every(item => item.modes.includes(mode)))
-  const activeMode = Object.keys(agent).length ? String(agent.mode ?? 'native') : ''
-  const incompatible = benchmarks.filter(item => activeMode && !item.modes.includes(activeMode))
-  const fixed = benchmarks.some(item => item.fixed_tools)
-  const agentEnvironment = !benchmarks.length || benchmarks.some(item => !item.owns_environment)
-  const judges = Array.isArray(judge.models) ? judge.models : []
-  const strategy = judge.strategy ?? 'auto'
-  const needsJudge = strategy === 'llm' || strategy === 'llm_recall' ||
-    (strategy === 'auto' && benchmarks.some(item => item.scoring !== 'rule_default'))
-  const judgeConflict = benchmarks.filter(item => item.scoring === 'judge_only' && ['rule', 'llm_recall'].includes(String(strategy)))
-  const swap = benchmarks.filter(item => item.position_swap)
-  const single = benchmarks.filter(item => item.single_judge)
-  const invalidJudge = single.length > 0 && (judges.length > 1 || Number(judge.repeats ?? 1) !== 1 ||
-    Number(judge.min_valid_judges ?? 1) !== 1 || judge.position_swap === 'on')
-  const fixedConflict = activeMode === 'native' && benchmarks.some(item => item.fixed_tools &&
-    ((Array.isArray(agent.tools) && agent.tools.length) || (agent.strategy && agent.strategy !== item.strategy)))
-  const allowed = options?.generation_fields?.[connection.api]
-  const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
-  const supports = (field: string) => !(thinking && ['temperature', 'top_k'].includes(field)) &&
-    (field === 'temperature' || !allowed || allowed.includes(field))
-  const submittedGeneration = { ...generation }
-  if (allowed) {
-    for (const field of ['reasoning_effort', 'reasoning_tokens', 'top_k', 'temperature']) {
-      if (!supports(field)) delete submittedGeneration[field]
-    }
-    if (!supports('enable_thinking') && objectField(generation.extra_body).enable_thinking !== undefined) {
-      const body = patchField(objectField(generation.extra_body), 'enable_thinking', undefined)
-      if (Object.keys(body).length) submittedGeneration.extra_body = body
-      else delete submittedGeneration.extra_body
-    }
-  }
-  const active = { ...effective, generation_config: submittedGeneration }
-  if (!swap.length && benchmarks.length && !single.length) active.judge = patchField(judge, 'position_swap', undefined)
-  if (!agentEnvironment && agent.environment) active.agent_config = patchField(agent, 'environment', undefined)
-  if (!needsJudge && benchmarks.length === names.length && benchmarks.length && !draft.editor) {
-    active.judge = judge.strategy ? { strategy: judge.strategy } : {}
-    active.judgeKey = ''
-  }
-  const errors = validateEvalDraft(active, options, true)
-  if (incompatible.length || fixedConflict) errors.agent_config = 'eval.modeConflict'
-  if (judgeConflict.length || invalidJudge) errors.judge = 'eval.judgeConflict'
-  if (needsJudge && !judges.length) errors.judgeModel = 'eval.needJudge'
-  if (agent.mode === 'external' && agentEnvironment && !agent.environment) errors.environment = 'eval.needEnvironment'
+  const {
+    names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
+    models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
+  } = resolveEvalForm(effective, options, connection.api)
   const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
     kind: 'eval',
@@ -165,58 +109,33 @@ export default function EvalConfigForm({
     moreParamsIds: MORE,
     valueFor: () => draft,
   })
-  const [response, setResponse] = useState<Preview>()
-  const preview = response?.draft === draft && response.connection === connection ? response : undefined
   const payload = { ...buildEvalPayload(active), ...connectionPayload(connection, 'eval') }
-  const live = usePreview(!preview && options?.benchmarks && !Object.keys(errors).length &&
-    !Object.keys(validateConnection(connection)).length && connection.api !== 'local' ? payload : null, fetchPreview)
-  const result = preview?.result ?? live?.value
-  const issue = (preview?.field ?? live?.field) === 'sandboxE2BKey' ? t('eval.needE2BKey') : preview?.error ?? (live?.error === 'unavailable' ? t('eval.unavailable') : live?.error)
-  const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [draft, connection])
-  const field = preview ? preview.field : rejection?.field
+  const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
+  const { preview, check } = usePreview(valid ? payload : null, fetchPreview, Boolean(options?.benchmarks))
+  const result = preview?.value
+  const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
+    : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
+  const manual = preview?.manual ? preview : undefined
+  const field = manual ? manual.field : rejection?.field
   const target = field === 'sandbox' ? 'sandboxEngine' : field
   const focusId = target && ORDER.includes('eval-' + target) ? 'eval-' + target : undefined
   useEffect(() => {
-    if (!focusId && !preview) return
+    if (!focusId && !manual) return
     if (focusId && MORE.includes(focusId)) setShowMore(true)
     const frame = requestAnimationFrame(() => focusField(focusId ?? 'eval-preview'))
     return () => cancelAnimationFrame(frame)
-  }, [focusId, preview, setShowMore])
+  }, [focusId, manual, setShowMore])
   function error(id: string) {
-    return id === focusId ? (preview?.error ?? rejection?.rejection) : errorFor(id)
+    return id === focusId ? (issue ?? rejection?.rejection) : errorFor(id)
   }
 
-  async function check(payload: Fields) {
-    request.current?.abort()
-    const controller = new AbortController()
-    request.current = controller
-    const state = { draft, connection }
-    setResponse(state)
-    const timeout = window.setTimeout(() => controller.abort(), 10000)
-    try {
-      const result = await previewEval(payload, controller.signal)
-      if (!controller.signal.aborted) setResponse({ ...state, result })
-    } catch (err) {
-      if (controller !== request.current) return
-      const invalid = isDomainError(err) && (err.status === 400 || err.status === 422)
-      setResponse({
-        ...state,
-        invalid,
-        field: invalid ? err.field : undefined,
-        error: invalid ? err.message : t('eval.unavailable'),
-      })
-    } finally {
-      window.clearTimeout(timeout)
-    }
-  }
   function submit(action?: string) {
-    if (action !== 'preview' && (preview?.invalid || live?.invalid)) {
+    if (action !== 'preview' && preview?.invalid) {
       if (focusId && MORE.includes(focusId)) setShowMore(true)
       requestAnimationFrame(() => focusField(focusId ?? 'eval-preview'))
       return
     }
-    if (action === 'preview') void check(payload)
+    if (action === 'preview') void check()
     else return onSubmit(payload)
   }
 
@@ -226,6 +145,18 @@ export default function EvalConfigForm({
     </EvalGroup>
   )
   const update = (key: Group, value: Fields) => onChange(updateGroup(draft, key, value))
+  const resolved: Fields | undefined = result && { ...result.settings, model_id: result.model_id, eval_batch_size: result.eval_batch_size, repeats: result.repeats }
+  const generationValue = (key: string) => result?.settings['request.' + key] ?? result?.generation_config[key]
+  function display(id: string, value: unknown) {
+    if (value == null) return t('eval.notSpecified')
+    if (typeof value === 'boolean') return t(`eval.${value}`)
+    return ['judgeStrategy', 'aggregation', 'positionSwap'].includes(id) ? t(`eval.choice_${value}`) : String(value)
+  }
+  function summaryField(key: string, label: string, value: unknown) {
+    if (value == null && key !== 'generation_config.temperature') return null
+    const inherited = value != null && !result?.supplied?.includes(key)
+    return <span key={key}>{t(`eval.${label}`)} · {display(label, value)}{inherited && ' (' + t('perf.inherited') + ')'}</span>
+  }
   function control(
     group: Group,
     key: string,
@@ -240,17 +171,14 @@ export default function EvalConfigForm({
     const hint = ['topK', 'reasoningTokens', 'reasoningEffort', 'enableThinking', 'seed', 'retries', 'batchSize', 'repeats', 'ignoreErrors', 'collectPerf', 'analysisReport', 'debug', 'judgeUrl', 'positionSwap', 'minJudges', 'temperature', 'topP', 'timeout'].includes(id)
       ? 'eval.' + id + 'Hint'
       : undefined
-    const parsed = group === 'generation_config' ? (key === 'max_tokens' ? result?.settings['request.max_tokens'] ?? result?.generation_config[key] :
-      result?.generation_config[key === 'enable_thinking' ? 'extra_body.enable_thinking' : key])
-      : group === 'settings' ? (key === 'model_id' ? result?.model_id : key === 'eval_batch_size' ? result?.eval_batch_size
-        : key === 'repeats' ? result?.repeats : result?.settings[key]) : result?.settings[group + '.' + key]
-    const display = typeof parsed === 'boolean' ? t(`eval.${parsed}`) :
-      ['judgeStrategy','aggregation','positionSwap'].includes(id) ? t(`eval.choice_${parsed}`) : String(parsed)
+    const parsed = group === 'generation_config'
+      ? generationValue(key === 'enable_thinking' ? 'extra_body.enable_thinking' : key)
+      : resolved?.[group === 'settings' ? key : group + '.' + key]
     const inherited = value == null || value === ''
     const auto = id === 'agentMode' ? t('eval.byBenchmark')
       : id === 'framework' || (id === 'environment' && activeMode === 'external') ? t('eval.selectRequired')
       : !inherited ? t('eval.clearValue')
-      : parsed != null ? t('eval.resolved', { value: display })
+      : parsed != null ? t('eval.resolved', { value: display(id, parsed) })
         : group === 'generation_config' && result ? t('eval.notSpecified') : t('eval.unset')
     const description = id === 'model_id' ? t('eval.modelIdHint') + (inherited && result ? ' ' + auto : '')
       : id === 'agentMode' ? t(`eval.mode_${(activeMode || 'default')}`)
@@ -294,7 +222,6 @@ export default function EvalConfigForm({
     )
   }
   const body = objectField(generation.extra_body)
-  const models = Array.isArray(judge.models) ? judge.models : []
   const model = objectField(models[0])
   const advanced = (
     <>
@@ -453,7 +380,7 @@ export default function EvalConfigForm({
   const summary = [
     settings.eval_batch_size != null && t('eval.batchSize') + ' ' + settings.eval_batch_size,
     settings.repeats != null && t('eval.repeats') + ' ' + settings.repeats,
-    submittedGeneration.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
+    active.generation_config.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
     generation.max_tokens != null && 'Max Tokens ' + generation.max_tokens,
   ].filter(Boolean)
   const changedLabels = [
@@ -477,7 +404,7 @@ export default function EvalConfigForm({
       title={t('eval.config')}
       toolbar={toolbar}
       moreParams={advanced}
-      summary={(preview || live || selection.lookupFailed || incompatible.length > 0 || judgeConflict.length > 0 || needsJudge || benchmarks.length > 0) && (
+      summary={(preview || selection.lookupFailed || needsJudge || benchmarks.length > 0) && (
         <section id="eval-preview" tabIndex={-1} role="status" className="space-y-2 rounded bg-[var(--bg-card2)] p-3 text-sm">
           {benchmarks.map(item => {
             const mode = activeMode || item.inference
@@ -508,10 +435,10 @@ export default function EvalConfigForm({
             {judgeConflict.map(i => i.name).join(', ')} · {t('eval.judgeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('judge', patchField(judge, 'strategy', undefined))}>{t('eval.choice_auto')}</button>
           </p>}
-          {needsJudge && !judges.length && <button type="button" className="text-[var(--accent)]"
+          {needsJudge && !models.length && <button type="button" className="text-[var(--accent)]"
             onClick={() => { setShowMore(true); requestAnimationFrame(() => focusField('eval-judgeModel')) }}>{t('eval.needJudge')} →</button>}
           {issue && <p role="alert" className="break-words text-[var(--danger)]">{issue}</p>}
-          {(preview || live) && !issue && !result && t('eval.checking')}
+          {preview && !issue && !result && t('eval.checking')}
           {result && <>
             <h3 className="font-semibold">{t('eval.effective')}</h3>
             <p className="text-xs text-[var(--text-muted)]">{t(result.settings['request.omit_sampling'] ? 'eval.omitSampling' :
@@ -524,7 +451,7 @@ export default function EvalConfigForm({
             <p>{t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats}</p>
             {activeMode === 'external' && <p>{t('eval.framework')} · {String(agent.framework)} · {String(active.agent_config.environment ?? t('eval.managedEnvironment'))}</p>}
             {Array.isArray(agent.tools) && agent.tools.length > 0 && <p>{t('eval.tools')} · {agent.tools.join(', ')}</p>}
-            {submittedGeneration.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(submittedGeneration.reasoning_effort)}</p>}
+            {active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
             {needsJudge && <p>{t('eval.judgeModel')} · {models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ temperature: 'temperature', max_tokens: 'maxTokens', top_p: 'topP', top_k: 'topK', stream: 'stream',
@@ -532,21 +459,15 @@ export default function EvalConfigForm({
                 .map(([key,label]) => {
                   if (result.settings['request.omit_sampling'] && ['temperature','top_p'].includes(key)) return null
                   if (['temperature','top_k','reasoning_tokens'].includes(key) && !supports(key)) return null
-                  const v = result.settings['request.' + key] ?? result.generation_config[key]
-                  if (v == null && key !== 'temperature') return null
-                  return <span key={key}>{t(`eval.${label}`)} · {v == null ? t('eval.notSpecified') : typeof v === 'boolean' ? t(`eval.${v}`) : String(v)}
-                    {v != null && !result.supplied?.includes('generation_config.' + key) && ' (' + t('perf.inherited') + ')'}</span>
+                  return summaryField('generation_config.' + key, label, generationValue(key))
                 })}
             </div>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ dataset_hub: 'datasetHub', seed: 'seed', collect_perf: 'collectPerf', ignore_errors: 'ignoreErrors',
                 analysis_report: 'analysisReport', debug: 'debug', ...(needsJudge ? {'judge.repeats':'judgeRepeats', 'judge.position_swap':'positionSwap', 'judge.aggregation':'aggregation'} : {}) })
                 .map(([key,label]) => {
-                  const v = result.settings[key]
-                  if (v == null || (key === 'judge.position_swap' && !swap.length)) return null
-                  return <span key={key}>{t(`eval.${label}`)} · {typeof v === 'boolean' ? t(`eval.${v}`) :
-                    ['judge.position_swap','judge.aggregation'].includes(key) ? t(`eval.choice_${v}`) : String(v)}
-                    {!result.supplied?.includes(key) && ' (' + t('perf.inherited') + ')'}</span>
+                  if (key === 'judge.position_swap' && !swap.length) return null
+                  return summaryField(key, label, result.settings[key])
                 })}
             </p>
             <details>

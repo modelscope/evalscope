@@ -8,6 +8,8 @@ import Field from '@/components/ui/Field'
 import { inputClass } from '@/components/ui/formStyles'
 import {
   buildPerfPayload,
+  DEFAULT_PERF,
+  extraPerfFields,
   PERF_FIELDS,
   validatePerfDraft,
   type ModelConnection,
@@ -33,17 +35,6 @@ interface Props {
 
 const fetchPreview = (payload: Record<string, unknown>, signal: AbortSignal) => previewPerf(payload, signal)
 const ADVANCED = ['rate', 'minTokens', 'maxPromptLen', 'minPromptLen'] as const
-const FIELD_LABELS: Record<PerfField, string> = {
-  dataset: 'perf.task.dataset',
-  parallel: 'perf.task.parallel',
-  number: 'perf.task.number',
-  maxTokens: 'perf.task.maxTokens',
-  tokenizerPath: 'perf.task.tokenizerPath',
-  rate: 'perf.task.rate',
-  minTokens: 'perf.task.minTokens',
-  maxPromptLen: 'perf.task.maxPromptLen',
-  minPromptLen: 'perf.task.minPromptLen',
-}
 const ADVANCED_IDS = ADVANCED.map((key) => `perf-${key}`)
 const DOM_ORDER = [
   'connection-model', 'connection-url',
@@ -56,20 +47,23 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
   const { lookup, options, dataset, option } = selection
   const open = usesOpenLoop(draft, option)
   const requiredTokenizer = perfRequires(option, draft, 'tokenizer_path')
-  const extra = [...(option?.fields ?? []), ...(option?.arguments ?? [])].filter(key => !Object.values(PERF_FIELDS).includes(key))
+  const extra = option ? extraPerfFields(option) : []
+  const primary = (key: string) => key === 'open_loop' || option?.required.includes(key)
+  const advanced = extra.filter(key => !primary(key))
   const errors = validatePerfDraft(draft, option)
   if (!option && (options || lookup.error || (draft.dataset.trim() && dataset !== 'openqa') || Object.keys(draft.extra).length))
     errors.dataset = options ? 'perf.noMatch' : 'perf.unavailable'
   const connectionErrors = validateConnection(connection)
   if (option?.trace) delete connectionErrors.model
   const valid = !Object.keys(errors).length && !Object.keys(connectionErrors).length
-  const preview = usePreview(valid && option ? buildPerfPayload(draft, connection, option) : null, fetchPreview)
+  const payload = valid ? buildPerfPayload(draft, connection, option) : null
+  const { preview } = usePreview(option ? payload : null, fetchPreview)
   const { errorFor, clearError, showMore, toggleMore, submitHandler } = useTaskForm({
     kind: 'perf',
     validate: () => errors,
     onValidateConnection: () => onValidateConnection(option?.trace),
     domOrder: [...DOM_ORDER, ...extra.map(key => 'perf-' + key)],
-    moreParamsIds: [...ADVANCED_IDS, ...extra.filter(key => !option?.required.includes(key) && key !== 'open_loop').map(key => 'perf-' + key), ...(requiredTokenizer ? [] : ['perf-tokenizerPath'])],
+    moreParamsIds: [...ADVANCED_IDS, ...advanced.map(key => 'perf-' + key), ...(requiredTokenizer ? [] : ['perf-tokenizerPath'])],
     valueFor: () => draft,
   })
 
@@ -115,7 +109,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
       <Field
         id={id}
         name={PERF_FIELDS[key]}
-        labelKey={FIELD_LABELS[key]}
+        labelKey={`perf.task.${key}`}
         description={unit ? unit + (hint ?? t('perf.filterLength')) : hint}
         hintKey={key === 'maxTokens' ? 'perf.archive.maxTokensHint' : key === 'rate' && !open ? 'perf.task.rateHint' : undefined}
         required={key === 'tokenizerPath' && requiredTokenizer}
@@ -145,8 +139,8 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
     <TaskFormShell
       formId={formId}
       onSubmit={(event) => submitHandler(event, () => {
-        if (preview?.invalid) return
-        return onSubmit(buildPerfPayload(draft, connection, option))
+        if (!payload || preview?.invalid) return
+        return onSubmit(payload)
       })}
       summary={(preview || lookup.error || (options && !option)) && (
         <section className="space-y-1 rounded bg-[var(--bg-card2)] p-3 text-sm" role="status">
@@ -161,7 +155,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
               {Object.entries(preview.value.values).map(([key, value]) => {
                 if (value == null || key === 'open_loop') return null
                 const field = (Object.keys(PERF_FIELDS) as PerfField[]).find(k => PERF_FIELDS[k] === key)
-                return <span key={key}>{field ? t(FIELD_LABELS[field]) : t(`perf.${key}`)}{['max_prompt_length','min_prompt_length'].includes(key) && ' (' + t(draft.tokenizerPath.trim() ? 'perf.tokens' : 'perf.characters') + ')'} · {typeof value === 'boolean' ? t(`eval.${value}`) : String(value)}
+                return <span key={key}>{field ? t(`perf.task.${field}`) : t(`perf.${key}`)}{['max_prompt_length','min_prompt_length'].includes(key) && ' (' + t(draft.tokenizerPath.trim() ? 'perf.tokens' : 'perf.characters') + ')'} · {typeof value === 'boolean' ? t(`eval.${value}`) : String(value)}
                   {!preview.value?.supplied.includes(key) && ' (' + t('perf.inherited') + ')'}</span>
               })}
             </div>
@@ -186,7 +180,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
           {field('maxPromptLen', { type: 'number', min: 0 })}
           {field('minPromptLen', { type: 'number', min: 0 })}
           {!requiredTokenizer && tokenizer}
-          {extra.filter(key => !option?.required.includes(key) && key !== 'open_loop').map(optionField)}
+          {advanced.map(optionField)}
         </>
       }
     >
@@ -195,11 +189,11 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
         status={lookup.error ? t('perf.unavailable') : lookup.loading ? t('eval.checking') : undefined}
         onChange={value => onChange({ ...draft, dataset: value, extra: value === draft.dataset ? draft.extra : draft.extra.open_loop ? { open_loop: draft.extra.open_loop } : {} })} />
       {errors.dataset === 'perf.turnConflict' && <button type="button" className="text-[var(--danger)]" onClick={() => onChange({...draft, extra: {...draft.extra, open_loop: ''}})}>{t('perf.turnConflict')}</button>}
-      {option && !option.trace && <p className="text-xs text-[var(--text-muted)] md:col-span-2">{t('perf.initialValues')}</p>}
+      {option && !option.trace && <p className="text-xs text-[var(--text-muted)] md:col-span-2">{t('perf.initialValues', { parallel: DEFAULT_PERF.parallel, number: DEFAULT_PERF.number, tokens: DEFAULT_PERF.maxTokens })}</p>}
       {option?.vision && <p className="text-sm text-[var(--text-muted)]">{t('perf.visionHint')}</p>}
       {option?.multi_turn && <p className="text-sm text-[var(--text-muted)]">{t('perf.multiMode')}</p>}
       {requiredTokenizer && tokenizer}
-      {extra.filter(key => option?.required.includes(key) || key === 'open_loop').map(optionField)}
+      {extra.filter(primary).map(optionField)}
       {open && field('rate', { type: 'text' })}
       {field('parallel', { placeholder: '1, 4, 8' })}
       {field('number', { placeholder: '10, 100' })}

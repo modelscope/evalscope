@@ -397,6 +397,17 @@
         "inference": {
           "type": "string"
         },
+        "judge_requirements": {
+          "additionalProperties": {
+            "enum": [
+              "required",
+              "inactive",
+              "conflict"
+            ],
+            "type": "string"
+          },
+          "type": "object"
+        },
         "modes": {
           "items": {
             "type": "string"
@@ -446,6 +457,7 @@
         "steps",
         "owns_environment",
         "scoring",
+        "judge_requirements",
         "fixed_tools",
         "single_judge",
         "position_swap",

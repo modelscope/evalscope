@@ -20,7 +20,13 @@ import re
 import sqlite3
 from typing import List, Optional, Tuple
 
-from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
+from evalscope.perf.utils.perf_models import (
+    BenchmarkSummary,
+    PercentileResult,
+    RequestRecord,
+    RunData,
+    response_details,
+)
 from evalscope.utils.logger import get_logger
 
 # Re-export for backward compatibility
@@ -48,8 +54,8 @@ class _DataReader(pickle.Unpickler):
         raise pickle.UnpicklingError('Object references are not supported')
 
 
-def _response_details(encoded: str | None) -> dict:
-    """Read only reported values. Finish and usage may arrive in separate stream chunks."""
+def _legacy_response_details(encoded: str | None) -> dict:
+    """Decode legacy rows only. New archives store the three scalar fields directly."""
     if not encoded:
         return {}
     try:
@@ -60,33 +66,7 @@ def _response_details(encoded: str | None) -> dict:
     except (ValueError, TypeError, OverflowError, EOFError, pickle.UnpicklingError):
         return {}
 
-    details = {}
-    for message in messages if isinstance(messages, list) else [messages]:
-        if not isinstance(message, dict):
-            continue
-        response = message.get('response') or message
-        if not isinstance(response, dict):
-            continue
-        usage = response.get('usage')
-        if isinstance(usage, dict):
-            tokens = usage.get('completion_tokens_details') or usage.get('output_tokens_details')
-            if isinstance(tokens, dict):
-                for key in ('reasoning_tokens', 'text_tokens'):
-                    count = tokens.get(key)
-                    if type(count) is int and count >= 0:
-                        details[key] = count
-        incomplete = response.get('incomplete_details')
-        reason = incomplete.get('reason') if isinstance(incomplete, dict) else response.get('stop_reason')
-        choices = response.get('choices')
-        reasons = [reason]
-        if isinstance(choices, list):
-            reasons.extend(c.get('finish_reason') for c in choices if isinstance(c, dict))
-        for reason in reasons:
-            if reason in ('length', 'max_tokens', 'max_output_tokens'):
-                details['finish_reason'] = 'length'
-            elif reason in ('stop', 'end_turn', 'tool_calls', 'content_filter', 'tool_use'):
-                details.setdefault('finish_reason', reason)
-    return details
+    return response_details(messages)
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +200,9 @@ class RunLoader:
             inter_token_latencies=[v * 1000 for v in itl],
             time_per_output_token=(tpot * 1000) if tpot is not None else None,
             success=bool(d.get('success', 0)),
-            **_response_details(d.get('response_messages')),
+            finish_reason=d.get('finish_reason'),
+            reasoning_tokens=d.get('reasoning_tokens'),
+            text_tokens=d.get('text_tokens'),
         )
 
     # Columns selected for a per-request record (shared by full + paged reads).
@@ -333,8 +315,11 @@ class RunLoader:
                 count_row = cursor.fetchone()
                 total = int(count_row[0]) if count_row else 0
                 columns = RunLoader._RESULT_COLUMNS
-                # Keep response payloads out of bulk chart reads and bound each archived row.
-                if any(row[1] == 'response_messages' for row in cursor.execute('PRAGMA table_info(result)')):
+                available = {row[1] for row in cursor.execute('PRAGMA table_info(result)')}
+                if {'finish_reason', 'reasoning_tokens', 'text_tokens'} <= available:
+                    columns += ', finish_reason, reasoning_tokens, text_tokens'
+                elif 'response_messages' in available:
+                    # Bound the encoded payload on the legacy path.
                     columns += (
                         ', CASE WHEN length(CAST(response_messages AS BLOB)) <= 4194304 '
                         'THEN response_messages END AS response_messages'
@@ -344,7 +329,10 @@ class RunLoader:
                     (limit, offset),
                 )
                 for row in cursor:
-                    records.append(RunLoader._row_to_record(dict(row)))
+                    values = dict(row)
+                    if 'response_messages' in values:
+                        values.update(_legacy_response_details(values.pop('response_messages')))
+                    records.append(RunLoader._row_to_record(values))
         except Exception as exc:
             logger.warning(f'Failed to query DB {db_path}: {exc}')
             return [], 0

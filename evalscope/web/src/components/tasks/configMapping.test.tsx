@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { perfOptions } from '@/api/perf'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { EvalFormHarness as EvalConfigForm, PerfFormHarness as PerfConfigForm } from '@/test/TaskFormHarness'
 
 vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(() => new Promise(() => {})) }))
+
+vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(() => new Promise(() => {})), previewPerf: vi.fn() }))
 
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -295,18 +298,34 @@ describe('Performance form → Arguments payload', () => {
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
-  it('checks minimums against backend defaults when maximums are blank', () => {
+  it('checks minimums against backend defaults when maximums are blank', async () => {
+    vi.mocked(perfOptions).mockResolvedValueOnce({
+      default_dataset: 'openqa',
+      datasets: { openqa: {
+        fields: ['parallel', 'rate', 'number', 'min_tokens', 'max_tokens', 'min_prompt_length', 'max_prompt_length'],
+        defaults: { max_tokens: 64, max_prompt_length: 1024 },
+        arguments: [], required: [], choices: {}, requires: {}, excluded_by: {},
+        trace: false, vision: false, multi_turn: false, tokenizer_without_file: false,
+      } },
+    })
     const submit = perfForm()
+    await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-maxTokens', '')
-    change('perf-minTokens', '3000')
+    change('perf-minTokens', '65')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
     change('perf-minTokens', '0')
     change('perf-maxPromptLen', '')
-    change('perf-minPromptLen', '200000')
+    change('perf-minPromptLen', '1025')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
+    change('perf-minPromptLen', '1024')
+    change('perf-minTokens', '64')
+    submitPerf()
+    expect(submit).toHaveBeenCalledOnce()
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('max_tokens')
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('max_prompt_length')
   })
   it('requires and reveals tokenizer_path for the random dataset', () => {
     const submit = perfForm()

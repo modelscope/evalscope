@@ -1,14 +1,19 @@
 import json
 import math
 import os
+from typing import Literal, get_args, get_origin
 
 from flask import Blueprint, Response, current_app, jsonify, request, send_file
 from tabulate import tabulate
 
 from evalscope.metrics.semantics import resolve_perf_semantics
 from evalscope.perf.arguments import Arguments as PerfArguments
+from evalscope.perf.plugin import datasets as dataset_plugins
 from evalscope.perf.plugin.api.base import ApiPluginBase
-from evalscope.perf.plugin.datasets.random_dataset import RandomDatasetPlugin
+from evalscope.perf.plugin.datasets.custom import CustomMultiTurnDatasetPlugin
+from evalscope.perf.plugin.datasets.dataset_args import BaseDatasetArgs, MultiTurnDatasetArgs, TextLengthArgs
+from evalscope.perf.plugin.datasets.share_gpt import ShareGPTDatasetPluginBase
+from evalscope.perf.plugin.datasets.trie import TrieReplayBase
 from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
 from evalscope.perf.sla.sla_run import SLAResult, format_sla_tables
 from evalscope.perf.utils.benchmark_util import Metrics
@@ -124,27 +129,39 @@ def _send_safe_perf_report(report_file: str):
 
 
 # These plugins require a different wire format from the four task form protocols.
-_OTHER_PROTOCOLS = {
-    'embedding',
-    'embed',
-    'embedding_batch',
-    'random_embedding',
-    'random_embedding_batch',
-    'rerank',
-    'random_rerank',
-    'open_decisions',
-}
+_OTHER_PROTOCOLS = (
+    dataset_plugins.EmbeddingDatasetPlugin,
+    dataset_plugins.RandomEmbeddingDatasetPlugin,
+    dataset_plugins.RerankDatasetPlugin,
+    dataset_plugins.RandomRerankDatasetPlugin,
+    dataset_plugins.OpenDecisionsDatasetPlugin,
+)
+_VISION = (
+    dataset_plugins.RandomVLDatasetPlugin,
+    dataset_plugins.MMMUMultiImageDatasetPlugin,
+    dataset_plugins.FlickrDatasetPlugin,
+    dataset_plugins.KontextDatasetPlugin,
+)
 _WEB_APIS = {'openai', 'openai_responses', 'anthropic', 'local'}
-_LOAD_FIELDS = ('number', 'parallel', 'rate', 'max_tokens', 'min_tokens', 'min_prompt_length', 'max_prompt_length')
+_LOCAL_FILES = (
+    dataset_plugins.CustomDatasetPlugin,
+    CustomMultiTurnDatasetPlugin,
+    dataset_plugins.LineByLineDatasetPlugin,
+)
 
 
 def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
     plugin = DatasetRegistry.get_class(name)
-    if name in _OTHER_PROTOCOLS or (api == 'local' and plugin.provides_arrival_schedule):
+    if issubclass(plugin, _OTHER_PROTOCOLS) or (api == 'local' and plugin.provides_arrival_schedule):
         return None
     trace = plugin.provides_arrival_schedule
-    multi = name.endswith('_multi_turn') or name.startswith('trie_') or name == 'swe_smith'
-    vision = name in ('random_vl', 'mmmu_multi_image', 'flickr8k', 'kontext_bench')
+    schema = plugin.args_schema
+    trie = issubclass(plugin, TrieReplayBase)
+    multi = trie or issubclass(schema, MultiTurnDatasetArgs) or issubclass(plugin, CustomMultiTurnDatasetPlugin)
+    synthetic = issubclass(plugin, dataset_plugins.RandomDatasetPlugin)
+    local_file = issubclass(plugin, _LOCAL_FILES)
+    text = issubclass(schema, TextLengthArgs) or issubclass(plugin, ShareGPTDatasetPluginBase)
+    swe = issubclass(plugin, dataset_plugins.SweSmithDatasetPlugin)
     fields = ['number']
     required = []
     if not trace:
@@ -153,50 +170,46 @@ def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
             fields.append('min_tokens')
         if not multi:
             fields.append('open_loop')
-        if name.startswith(('random', 'share_gpt_')) or name in (
-            'custom',
-            'custom_multi_turn',
-            'line_by_line',
-            'longalpaca',
-            'openqa',
-        ):
+        if text or local_file or (synthetic and not trie):
             fields.extend(['min_prompt_length', 'max_prompt_length'])
-    if trace or name in {'custom', 'custom_multi_turn', 'line_by_line'}:
+    if trace or local_file:
         required.append('dataset_path')
     if plugin.dataset_source or 'dataset_path' in required:
         fields.append('dataset_path')
     if plugin.dataset_source:
         fields.append('data_source')
-    if issubclass(plugin, RandomDatasetPlugin):
+    if synthetic:
         required.append('tokenizer_path')
-    if name in ('random', 'random_vl'):
+    if synthetic and not multi:
         fields.extend(['prefix_length', 'dataset_offset'])
-    if name == 'random':
-        fields.append('prefix_count')
-    if name == 'random_vl':
-        fields.extend(['image_num', 'image_width', 'image_height', 'image_format'])
-    if name in ('random_multi_turn', 'swe_smith'):
-        fields.extend(['min_turns', 'dataset_offset'])
-    if multi and not name.startswith('trie_'):
+        if issubclass(plugin, dataset_plugins.RandomVLDatasetPlugin):
+            fields.extend(['image_num', 'image_width', 'image_height', 'image_format'])
+        else:
+            fields.append('prefix_count')
+    if multi and not trie:
+        if swe or synthetic:
+            fields.extend(['min_turns', 'dataset_offset'])
         fields.append('max_turns')
-    if name == 'random_multi_turn':
-        required.append('max_turns')
-    nested = plugin.args_schema.model_fields
-    if multi and name != 'swe_smith':
-        nested = {}
-    if 'num_workers' in nested or name == 'random':
+        if synthetic:
+            required.append('max_turns')
+
+    # Only SWE-Smith consumes synthetic turn lengths; other multi-turn loaders use the source turns.
+    nested = {} if multi and not swe else schema.model_fields
+    if 'num_workers' in nested or plugin is dataset_plugins.RandomDatasetPlugin:
         fields.append('num_workers')
-    arguments = [key for key in nested if key != 'num_workers' and (key != 'chars_per_token' or name == 'swe_smith')]
-    defaults = {field: PerfArguments.model_fields[field].default for field in fields}
-    defaults.update({key: nested[key].default for key in arguments if not nested[key].is_required()})
-    choices = {
-        'open_loop': ['true', 'false'],
-        'match_output_length': ['true', 'false'],
-        'data_source': ['modelscope', 'huggingface'],
-        'image_format': ['RGB', 'RGBA'],
-        'input_len_mode': ['cap', 'drop'],
-        'prefix_role': ['system', 'user'],
-    }
+    arguments = [key for key in nested if key != 'num_workers']
+    defaults = {}
+    choices = {'data_source': ['modelscope', 'huggingface'], 'image_format': ['RGB', 'RGBA']}
+    for key in fields + arguments:
+        field = PerfArguments.model_fields[key] if key in fields else nested[key]
+        if field.is_required():
+            required.append(key)
+        else:
+            defaults[key] = field.default
+        if field.annotation is bool:
+            choices[key] = ['true', 'false']
+        elif get_origin(field.annotation) is Literal:
+            choices[key] = list(get_args(field.annotation))
     if 'data_source' in fields:
         defaults['data_source'] = 'modelscope'
     requires = {}
@@ -204,7 +217,7 @@ def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
     if 'target_input_len' in arguments:
         requires.update(input_len_mode='target_input_len', prefix_file='target_input_len', prefix_role='prefix_file')
         excluded_by.update(min_prompt_length='target_input_len', max_prompt_length='target_input_len')
-    if name == 'swe_smith':
+    if swe:
         excluded_by.update({key: 'dataset_path' for key in [*arguments, 'num_workers', 'min_turns', 'max_turns']})
     return PerfDatasetOption(
         choices={key: choices[key] for key in fields + arguments if key in choices},
@@ -216,8 +229,8 @@ def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
         defaults=defaults,
         multi_turn=multi,
         trace=trace,
-        vision=vision,
-        tokenizer_without_file=name == 'swe_smith',
+        vision=issubclass(plugin, _VISION),
+        tokenizer_without_file=swe,
     )
 
 
@@ -253,15 +266,13 @@ def _validate_performance_config(args: PerfArguments) -> None:
             raise ValueError('Min Tokens cannot exceed Max Tokens')
     if args.min_prompt_length < 0 or args.max_prompt_length < args.min_prompt_length:
         raise ValueError('Invalid prompt length range')
-    if args.api not in _WEB_APIS:
-        return
-    option = _dataset_option(args.dataset, args.api)
-    if option is None:
-        raise ValueError('Dataset incompatible with selected API')
+
+
+def _validate_dataset_fields(args: PerfArguments, option: PerfDatasetOption) -> None:
     for field in option.required:
-        if not getattr(args, field):
+        if field in option.fields and not getattr(args, field):
             raise ValueError(f'{args.dataset} requires {field}')
-    if args.dataset == 'random_vl' and args.image_format not in option.choices['image_format']:
+    if 'image_format' in option.choices and args.image_format not in option.choices['image_format']:
         raise ValueError('Unsupported image format')
     if option.tokenizer_without_file and not args.dataset_path and not args.tokenizer_path:
         raise ValueError('Live dataset construction requires tokenizer_path')
@@ -275,10 +286,6 @@ def _validate_performance_config(args: PerfArguments) -> None:
         raise ValueError('max_turns must be at least min_turns')
     if args.min_turns < 1 or min(args.image_width, args.image_height, args.image_num) < 1:
         raise ValueError('Turns and image dimensions must be positive')
-    try:
-        DatasetRegistry.get_class(args.dataset).args_schema.model_validate(args.dataset_args or {})
-    except ValueError:
-        raise ValueError('Invalid dataset_args for the selected dataset') from None
     if (args.dataset_args or {}).get('target_input_len') is not None and not args.tokenizer_path:
         raise ValueError('target_input_len requires tokenizer_path')
 
@@ -300,46 +307,38 @@ def _performance_config(data: dict) -> PerfArguments:
     return args
 
 
+def _dataset_settings(args: PerfArguments) -> tuple[PerfDatasetOption, BaseDatasetArgs]:
+    option = _dataset_option(args.dataset, args.api)
+    if option is None:
+        raise ValueError('Dataset incompatible with selected API')
+    if args.api in _WEB_APIS:
+        _validate_dataset_fields(args, option)
+    try:
+        nested = DatasetRegistry.get_class(args.dataset).args_schema.model_validate(args.dataset_args or {})
+    except ValueError:
+        raise ValueError('Invalid dataset_args for the selected dataset') from None
+    return option, nested
+
+
 @bp_perf.post('/preview')
 def preview_performance() -> Response:
     """Resolve task-form arguments without connecting, loading files or scheduling work."""
     data = request.get_json()
     try:
         args = _performance_config(data)
-        option = _dataset_option(args.dataset, args.api)
-        if option is None:
-            raise ValueError('Unsupported dataset')
+        option, nested = _dataset_settings(args)
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
+    # Only fields selected by the server are eligible. Paths remain in the local draft.
     values = {
-        key: getattr(args, key)
-        for key in option.fields
-        if key in _LOAD_FIELDS
-        or key
-        in (
-            'open_loop',
-            'min_turns',
-            'max_turns',
-            'image_width',
-            'image_height',
-            'image_num',
-            'prefix_length',
-            'dataset_offset',
-            'prefix_count',
-            'num_workers',
-        )
+        key: getattr(args, key) for key in option.fields if key not in {'dataset_path', 'tokenizer_path', 'data_source'}
     }
-    if args.data_source and 'data_source' in option.fields and not args.dataset_path:
-        values['data_source'] = args.data_source
-    elif 'data_source' in option.fields and not args.dataset_path:
-        values['data_source'] = option.defaults['data_source']
-    if 'image_format' in option.fields:
-        values['image_format'] = args.image_format
+    if 'data_source' in option.fields and not args.dataset_path:
+        values['data_source'] = args.data_source or option.defaults['data_source']
     if args.open_loop:
         values.pop('parallel', None)
     if option.trace and 'number' not in data:
         values.pop('number', None)
-    nested = DatasetRegistry.get_class(args.dataset).args_schema.model_validate(args.dataset_args or {})
     for key in option.arguments:
         value = getattr(nested, key)
         if key not in {'prefix_file', 'model_override', 'model_mapping'} and value is not None:
@@ -351,9 +350,9 @@ def preview_performance() -> Response:
     for key, parent in option.excluded_by.items():
         if params.get(parent):
             values.pop(key, None)
-    supplied = params.keys()
     return json_response(
-        PerfPreviewResponse, {'dataset': args.dataset, 'values': values, 'supplied': sorted(supplied & values.keys())}
+        PerfPreviewResponse,
+        {'dataset': args.dataset, 'values': values, 'supplied': sorted(params.keys() & values.keys())},
     )
 
 
@@ -377,6 +376,8 @@ def run_performance_test():
 
     try:
         perf_args = _performance_config(data)
+        if perf_args.api in _WEB_APIS:
+            _dataset_settings(perf_args)
     except ValueError as error:
         return jsonify({'error': str(error)}), 400
 

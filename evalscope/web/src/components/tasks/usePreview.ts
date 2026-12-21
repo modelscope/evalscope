@@ -1,42 +1,56 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDomainError } from '@/api/errors'
 
 interface Preview<T> {
   key: string
+  manual?: boolean
   value?: T
   error?: string
   field?: string
   invalid?: boolean
 }
 
-/** Debounce edits and only expose a response for the exact current request. */
-export function usePreview<T>(payload: Record<string, unknown> | null, fetcher: (body: Record<string, unknown>, signal: AbortSignal) => Promise<T>) {
+// Explicit checks replace a pending debounce or an in-flight automatic check.
+export function usePreview<T>(
+  payload: Record<string, unknown> | null,
+  fetcher: (body: Record<string, unknown>, signal: AbortSignal) => Promise<T>,
+  automatic = true,
+) {
   const key = payload ? JSON.stringify(payload) : ''
   const [snapshot, setSnapshot] = useState<Preview<T>>()
-  useEffect(() => {
+  const cancel = useRef<() => void>(() => {})
+  const check = useCallback(async (manual = true) => {
+    cancel.current()
     if (!key) return
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 10000)
     let disposed = false
-    const request = new AbortController()
-    const timeout = window.setTimeout(() => request.abort(), 10000)
-    const timer = window.setTimeout(async () => {
-      try {
-        const value = await fetcher(JSON.parse(key), request.signal)
-        if (!request.signal.aborted) setSnapshot({ key, value })
-      } catch (err) {
-        if (disposed) return
-        const invalid = isDomainError(err) && err.kind === 'http-4xx'
-        setSnapshot({ key, invalid, field: invalid ? err.field : undefined, error: invalid ? err.message : 'unavailable' })
-      } finally {
-        window.clearTimeout(timeout)
-      }
-    }, 300)
-    return () => {
+    cancel.current = () => {
       disposed = true
-      window.clearTimeout(timer)
       window.clearTimeout(timeout)
-      request.abort()
+      controller.abort()
+    }
+    setSnapshot({ key, manual })
+    try {
+      const value = await fetcher(JSON.parse(key), controller.signal)
+      if (!controller.signal.aborted) setSnapshot({ key, manual, value })
+    } catch (err) {
+      if (disposed) return
+      const invalid = isDomainError(err) && err.kind === 'http-4xx'
+      setSnapshot({ key, manual, invalid, field: invalid ? err.field : undefined, error: invalid ? err.message : 'unavailable' })
+    } finally {
+      window.clearTimeout(timeout)
     }
   }, [key, fetcher])
-  if (!key) return undefined
-  return snapshot?.key === key ? snapshot : { key }
+
+  useEffect(() => {
+    if (key && automatic) {
+      const timer = window.setTimeout(() => void check(false), 300)
+      cancel.current = () => window.clearTimeout(timer)
+    }
+    return () => cancel.current()
+  }, [key, automatic, check])
+
+  const preview = snapshot?.key === key ? snapshot : key && automatic ? { key } : undefined
+  return { preview, check }
 }

@@ -508,6 +508,27 @@ describe('Task workspace', () => {
     expect(vi.mocked(submitEvalTask).mock.calls[0][0]).toEqual(vi.mocked(previewEval).mock.calls[0][0])
     expect(vi.mocked(submitEvalTask).mock.calls[0][0]).not.toHaveProperty('generation_config')
   })
+  it('replaces a running automatic preview with a manual check for the current input', async () => {
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: ['gsm8k'], environments: { gsm8k: [] }, dataset_environments: {}, group_fields: {}, benchmarks: {},
+    })
+    await act(async () => { mount() })
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    vi.mocked(previewEval).mockImplementationOnce(() => new Promise(() => {}))
+    await act(async () => { vi.advanceTimersByTime(300) })
+    expect(previewEval).toHaveBeenCalledOnce()
+    const pending = vi.mocked(previewEval).mock.calls[0][1]
+    vi.mocked(previewEval).mockResolvedValueOnce({
+      model: 'same-model', model_id: 'same-model', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: {}, settings: {},
+    })
+    await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
+    expect(pending.aborted).toBe(true)
+    expect(screen.getByText('Effective settings')).toBeVisible()
+    expect(previewEval).toHaveBeenCalledTimes(2)
+  })
+
   it('invalidates stale previews and still allows launch after a service outage', async () => {
     mount()
     fillConnection()

@@ -10,6 +10,7 @@ class BenchmarkOptions(ApiResponseModel):
     steps: int | None
     owns_environment: bool
     scoring: str
+    judge_requirements: Dict[str, Literal['required', 'inactive', 'conflict']]
     fixed_tools: bool
     single_judge: bool
     position_swap: bool

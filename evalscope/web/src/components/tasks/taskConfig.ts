@@ -97,10 +97,9 @@ export function usesOpenLoop(draft: PerfDraft, option?: PerfDatasetOption) {
 }
 
 export function activePerfOption(option: PerfDatasetOption, draft: PerfDraft): PerfDatasetOption {
-  const active = (key: string) => {
+  const active = (key: string): boolean => {
     const parent = option.requires[key]
-    if (parent && !draft.extra[parent]?.trim()) return false
-    if (parent === 'prefix_file' && !draft.extra.target_input_len?.trim()) return false
+    if (parent && (!draft.extra[parent]?.trim() || !active(parent))) return false
     const exclusion = option.excluded_by[key]
     return !exclusion || !draft.extra[exclusion]?.trim()
   }
@@ -113,11 +112,13 @@ export function perfRequires(option: PerfDatasetOption | undefined, draft: PerfD
   return Boolean(option?.required.includes(field))
 }
 
-const textKeys = ['data_source', 'dataset_path', 'image_format', 'input_len_mode', 'prefix_file', 'prefix_role', 'model_override']
+export function extraPerfFields(option: PerfDatasetOption) {
+  return [...option.fields, ...option.arguments].filter(key => !Object.values(PERF_FIELDS).includes(key))
+}
 
-function parseOption(key: string, value: string) {
-  if (textKeys.includes(key)) return value
-  if (key === 'open_loop' || key === 'match_output_length') return value === 'true'
+function parseOption(key: string, value: string, option: PerfDatasetOption) {
+  if (typeof option.defaults[key] === 'boolean') return value === 'true'
+  if (option.choices[key] || ['dataset_path', 'prefix_file', 'model_override'].includes(key)) return value
   if (key === 'model_mapping') return JSON.parse(value)
   if (key.endsWith('_turn_length') && value.includes(',')) return parseNumericList(value)
   return Number(value)
@@ -175,22 +176,24 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
         errors.number = 'perf.task.sweepLengthMismatch'
     }
   }
-  const maxTokens = draft.maxTokens.trim() ? Number(draft.maxTokens) : 2048
-  const maxPrompt = draft.maxPromptLen.trim() ? Number(draft.maxPromptLen) : 131072
-  if (draft.minTokens.trim() && Number(draft.minTokens) > maxTokens) errors.minTokens = 'perf.task.invalidTokenRange'
-  if (draft.minPromptLen.trim() && Number(draft.minPromptLen) > maxPrompt)
+  // Leave unknown limits to the server when the options request is still pending.
+  const resolved = (key: string, input?: string) => input?.trim() ? Number(input) : option?.defaults[key]
+  const exceeds = (min: string, max: unknown) => min.trim() && typeof max === 'number' && Number(min) > max
+  if (exceeds(draft.minTokens, resolved('max_tokens', draft.maxTokens))) errors.minTokens = 'perf.task.invalidTokenRange'
+  if (exceeds(draft.minPromptLen, resolved('max_prompt_length', draft.maxPromptLen)))
     errors.minPromptLen = 'perf.task.invalidPromptRange'
   for (const key of Object.keys(errors)) if (!enabled(key as PerfField)) delete errors[key]
   if (perfRequires(option, draft, 'tokenizer_path') && !draft.tokenizerPath.trim()) errors.tokenizerPath = FORM_MESSAGE_KEYS.required
-  for (const key of [...(option?.fields ?? []), ...(option?.arguments ?? [])]) {
-    if (Object.values(PERF_FIELDS).includes(key)) continue
+  if (trace && draft.number.includes(',')) errors.number = 'perf.singleCount'
+  if (!option) return errors
+  for (const key of extraPerfFields(option)) {
     const raw = draft.extra[key]?.trim()
     if (!raw) {
-      if (option?.required.includes(key)) errors[key] = FORM_MESSAGE_KEYS.required
+      if (option.required.includes(key)) errors[key] = FORM_MESSAGE_KEYS.required
       continue
     }
     try {
-      const value = parseOption(key, raw)
+      const value = parseOption(key, raw, option)
       if (key === 'model_mapping' && (!value || typeof value !== 'object' || Array.isArray(value) ||
         Object.values(value).some(v => typeof v !== 'string'))) errors[key] = 'eval.invalidJson'
       const min = ['prefix_length', 'dataset_offset', 'num_workers'].includes(key) ? 0 : 1
@@ -204,12 +207,12 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
       errors[key] = 'eval.invalidJson'
     }
   }
-  if (option?.arguments.includes('prefix_file') && draft.extra.prefix_file?.trim() && draft.extra.input_len_mode === 'drop')
+  if (option.arguments.includes('prefix_file') && draft.extra.prefix_file?.trim() && draft.extra.input_len_mode === 'drop')
     errors.prefix_file = 'perf.prefixConflict'
   if (Number(draft.extra.prefix_count) > 1 && !(Number(draft.extra.prefix_length) > 0)) errors.prefix_length = 'perf.needPrefix'
-  if (trace && draft.number.includes(',')) errors.number = 'perf.singleCount'
-  if (option?.multi_turn && draft.extra.open_loop === 'true') errors.dataset = 'perf.turnConflict'
-  if (option?.multi_turn && draft.extra.max_turns && Number(draft.extra.max_turns) < Number(draft.extra.min_turns || 1))
+  if (option.multi_turn && draft.extra.open_loop === 'true') errors.dataset = 'perf.turnConflict'
+  const minTurns = resolved('min_turns', draft.extra.min_turns)
+  if (option.multi_turn && draft.extra.max_turns && typeof minTurns === 'number' && Number(draft.extra.max_turns) < minTurns)
     errors.max_turns = 'perf.invalidTurns'
   return errors
 }
@@ -254,13 +257,13 @@ export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection, 
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
   if (draft.tokenizerPath.trim() && !option?.trace) payload.tokenizer_path = draft.tokenizerPath.trim()
   if (option?.trace) delete payload.model
-  if (option?.fields.includes('open_loop') && draft.extra.open_loop === 'false') payload.open_loop = false
+  if (!option) return payload
   const nested: Record<string, unknown> = {}
-  for (const [key, input] of Object.entries(draft.extra)) {
-    const raw = input.trim()
-    if (!raw || key === 'open_loop' || Object.values(PERF_FIELDS).includes(key)) continue
-    if (option?.fields.includes(key)) payload[key] = parseOption(key, raw)
-    if (option?.arguments.includes(key)) nested[key] = parseOption(key, raw)
+  for (const key of extraPerfFields(option)) {
+    const raw = draft.extra[key]?.trim()
+    if (!raw) continue
+    const target = option.arguments.includes(key) ? nested : payload
+    target[key] = parseOption(key, raw, option)
   }
   if (Object.keys(nested).length) payload.dataset_args = nested
   return payload

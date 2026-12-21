@@ -472,6 +472,9 @@ export interface EvalOptionsResponse {
 export interface BenchmarkOptions {
   fixed_tools: boolean;
   inference: string;
+  judge_requirements: {
+    [k: string]: "required" | "inactive" | "conflict";
+  };
   modes: string[];
   owns_environment: boolean;
   position_swap: boolean;
