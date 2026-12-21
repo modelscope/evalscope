@@ -192,7 +192,7 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }:
                 if (value === null || value === undefined) return null
                 return (
                   <div key={key} className="min-w-0 rounded bg-[var(--bg-card2)] px-3 py-2">
-                    <dt className="text-xs">{t(CONFIG_LABELS[key])}</dt>
+                    <dt className="text-xs">{t(key === 'number' && config.dataset === 'workload_trace' ? 'perf.traceLimit' : CONFIG_LABELS[key])}</dt>
                     <dd className="break-words text-[var(--text)]">{configValue(key, value, t)}</dd>
                   </div>
                 )

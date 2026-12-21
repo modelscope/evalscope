@@ -184,7 +184,9 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
       {/* Workload context for the selected run. */}
       {workload && (
         <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)]">
-          <LabelledField label={t('perf.archive.concurrency')} value={run?.parallel === -1 ? t('perf.archive.unlimitedConcurrency') : workload.concurrency} numeric />
+          {run?.parallel !== 0 && (
+            <LabelledField label={t('perf.archive.concurrency')} value={run?.parallel === -1 ? t('perf.archive.unlimitedConcurrency') : workload.concurrency} numeric />
+          )}
           <LabelledField label={t('perf.archive.numberOfRequests')} value={workload.numberOfRequests} numeric />
           <LabelledField label={t('perf.archive.requestRate')} value={rateLabel ?? '—'} numeric />
         </div>

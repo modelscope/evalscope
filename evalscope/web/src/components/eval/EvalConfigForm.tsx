@@ -111,7 +111,7 @@ export default function EvalConfigForm({
   })
   const payload = { ...buildEvalPayload(active), ...connectionPayload(connection, 'eval') }
   const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
-  const { preview, check } = usePreview(valid ? payload : null, fetchPreview, Boolean(options?.benchmarks))
+  const { preview, check } = usePreview(valid && !selection.pending ? payload : null, fetchPreview, Boolean(options?.benchmarks))
   const result = preview?.value
   const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
     : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
@@ -404,7 +404,7 @@ export default function EvalConfigForm({
       title={t('eval.config')}
       toolbar={toolbar}
       moreParams={advanced}
-      summary={(preview || selection.lookupFailed || needsJudge || benchmarks.length > 0) && (
+      summary={(preview || selection.pending || selection.lookupFailed || needsJudge || benchmarks.length > 0) && (
         <section id="eval-preview" tabIndex={-1} role="status" className="space-y-2 rounded bg-[var(--bg-card2)] p-3 text-sm">
           {benchmarks.map(item => {
             const mode = activeMode || item.inference
@@ -419,7 +419,9 @@ export default function EvalConfigForm({
             </p>
           })}
           {!needsJudge && models.length > 0 && benchmarks.length === names.length && <p>{t('eval.judgeInactive')}</p>}
-          {selection.lookupFailed && <p role="alert">{t('eval.rulesUnavailable')}</p>}
+          {selection.lookupFailed ? <p role="alert">
+            {t('eval.rulesUnavailable')} <button type="button" className="text-[var(--accent)]" onClick={selection.reload}>{t('common.retry')}</button>
+          </p> : selection.pending && t('eval.checking')}
           {incompatible.length > 0 && <p role="alert" className="text-[var(--danger)]">
             {incompatible.map(i => i.name).join(', ')} · {t('eval.modeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>

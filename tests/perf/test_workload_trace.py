@@ -1,15 +1,19 @@
 """Tests for workload_trace dataset plugin."""
 
+import asyncio
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from evalscope.perf.arguments import Arguments
+from evalscope.perf.benchmark import get_requests
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
 from evalscope.perf.plugin.datasets.workload_trace import WorkloadTraceDatasetPlugin
 from evalscope.perf.utils.body_meta import BODY_META_ARRIVAL_OFFSET, BODY_META_HEADERS, BODY_META_REQUEST_ID
+from evalscope.utils.tqdm_utils import ProgressTracker
 
 
 def _make_trace_file(records, tmp_path):
@@ -95,6 +99,22 @@ class TestBasicLoading:
         args = _make_args(path)
         WorkloadTraceDatasetPlugin(args)
         assert args.number == 5
+
+    @pytest.mark.parametrize('limit', [None, 10])
+    def test_replay_progress_uses_loaded_count(self, tmp_path: Path, limit: int | None) -> None:
+        path = _make_trace_file([_record(), _record(timestamp=1)], tmp_path)
+        args = _make_args(path, enable_progress_tracker=True, **({'number': limit} if limit else {}))
+
+        async def consume() -> None:
+            async for _, warmup in get_requests(args, OpenaiPlugin(args)):
+                if not warmup:
+                    tracker.update()
+
+        with ProgressTracker(str(tmp_path), pipeline='perf', total_count=sum(args.number)) as tracker:
+            asyncio.run(consume())
+        progress = json.loads((tmp_path / 'progress.json').read_text())
+        assert progress['total_count'] == progress['processed_count'] == 2
+        assert progress['percent'] == 100
 
     def test_missing_optional_fields(self, tmp_path):
         path = _make_trace_file([{'body': {'model': 'm', 'messages': []}, 'timestamp': 0.0}], tmp_path)

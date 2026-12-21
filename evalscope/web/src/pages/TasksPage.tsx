@@ -52,6 +52,7 @@ export default function TasksPage() {
   const submission = taskId ? submissions[taskId] : undefined
   const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
   const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
+  const evalDisabled = selection.pending || workspace.connection.api === 'local'
   const perfSelection = usePerfSelection(workspace.connection.api, workspace.perf, !taskId && tab === 'perf')
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
@@ -233,6 +234,7 @@ export default function TasksPage() {
   }
 
   async function submit(payload: Record<string, unknown>) {
+    if (tab === 'eval' && evalDisabled) return
     const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
     const id = `${tab}_${Date.now()}_${suffix}`
     const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
@@ -377,13 +379,13 @@ export default function TasksPage() {
               type="submit"
               form={taskFormId}
               variant="primary"
-              disabled={tab === 'eval' && workspace.connection.api === 'local'}
+              disabled={tab === 'eval' && evalDisabled}
               className="btn-glow flex-1 sm:flex-none"
             >
               {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
             </Button>
             {tab === 'eval' && <Button type="submit" value="preview" form={taskFormId} variant="outline"
-              disabled={workspace.connection.api === 'local'}>{t('eval.preview')}</Button>}
+              disabled={evalDisabled}>{t('eval.preview')}</Button>}
           </div>
         </>
       )}

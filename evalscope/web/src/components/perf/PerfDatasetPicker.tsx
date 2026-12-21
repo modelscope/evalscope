@@ -15,9 +15,13 @@ interface Props {
 
 export default function PerfDatasetPicker({ names, value, placeholder, error, status, onChange }: Props) {
   const { t } = useLocale()
-  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState<string | null>(null)
+  const open = query !== null
   const [cursor, setCursor] = useState(-1)
-  const search = names.includes(value) ? '' : value.trim().toLowerCase()
+  const input = query ?? value
+  const name = input.trim()
+  const exact = !name || names.includes(name)
+  const search = exact ? '' : name.toLowerCase()
   const title = (name: string) => {
     const key = 'perf.ds_' + name
     return t(key) === key ? name : name + ' · ' + t(key)
@@ -27,9 +31,9 @@ export default function PerfDatasetPicker({ names, value, placeholder, error, st
   useEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
-  function choose(name: string) {
-    onChange(name)
-    setOpen(false)
+  function close(name = value) {
+    if (name !== value) onChange(name)
+    setQuery(null)
     setCursor(-1)
   }
   return (
@@ -38,21 +42,21 @@ export default function PerfDatasetPicker({ names, value, placeholder, error, st
       {aria => (
         <div className="relative">
           <input {...aria} role="combobox" aria-expanded={open} aria-controls={open ? 'perf-options' : undefined}
-            aria-autocomplete="list" aria-activedescendant={active} autoComplete="off" value={value} placeholder={placeholder}
-            className={inputClass(error)} onClick={() => setOpen(true)}
-            onBlur={() => { setOpen(false); setCursor(-1) }}
-            onChange={event => { onChange(event.target.value); setCursor(-1); setOpen(true) }}
+            aria-autocomplete="list" aria-activedescendant={active} autoComplete="off" value={input} placeholder={placeholder}
+            className={inputClass(error)} onClick={() => setQuery(input)}
+            onBlur={() => close(exact ? name : value)}
+            onChange={event => { setQuery(event.target.value); setCursor(-1) }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing) return
-              if (event.key === 'Escape') { setOpen(false); setCursor(-1) }
+              if (event.key === 'Escape') close()
               if (event.key === 'Enter' && open) {
                 event.preventDefault()
-                const match = matches[cursor] ?? (names.includes(value) ? value : matches[0])
-                if (match) choose(match)
+                const match = matches[cursor] ?? (exact || !names.length ? name : matches[0])
+                if (match !== undefined) close(match)
               }
               if (['ArrowDown', 'ArrowUp'].includes(event.key) && matches.length) {
                 event.preventDefault()
-                setOpen(true)
+                setQuery(input)
                 setCursor(event.key === 'ArrowDown' ? (cursor + 1) % matches.length : cursor <= 0 ? matches.length - 1 : cursor - 1)
               }
             }} />
@@ -62,7 +66,7 @@ export default function PerfDatasetPicker({ names, value, placeholder, error, st
             {matches.map((name, index) => (
               <button key={name} id={'perf-option-' + index} role="option" type="button" aria-selected={value === name}
                 className={'block w-full px-3 py-2 text-left text-sm hover:bg-[var(--bg-card2)] ' + (index === cursor ? 'bg-[var(--bg-card2)]' : '')}
-                onMouseDown={event => event.preventDefault()} onClick={() => choose(name)}>{title(name)}</button>
+                onMouseDown={event => event.preventDefault()} onClick={() => close(name)}>{title(name)}</button>
             ))}
           </div>}
         </div>

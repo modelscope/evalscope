@@ -275,7 +275,9 @@ export default function PerfReportDetailPage() {
           <h1 className="type-title-md text-[var(--text)] break-words">{data.alias || data.model || data.dataset || '—'}</h1>
           {/* Provider and Protocol as two independent, individually-labelled fields. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <LabelledField label={t('eval.modelName')} value={data.model} />
+            {data.dataset === 'workload_trace'
+              ? <span className="text-sm">{t('perf.traceMode')}</span>
+              : <LabelledField label={t('eval.modelName')} value={data.model} />}
             <LabelledField label={t('perf.archive.provider')} value={identity.provider} />
             <LabelledField label={t('perf.archive.protocol')} value={identity.protocol} />
             {endpoint && <LabelledField label={t('perf.archive.endpoint')} value={endpoint} />}

@@ -38,6 +38,12 @@ describe('selected task monitor', () => {
     await click('View A')
     expect(screen.getByText(label, { selector: 'dd' })).toBeInTheDocument()
   })
+  it('labels an explicit replay cap separately from the number of requests sent', async () => {
+    vi.mocked(getTask).mockResolvedValue({ ...TASK, kind: 'perf', config: { dataset: 'workload_trace', number: [10] } })
+    render(<Runner />)
+    await click('View A')
+    expect(screen.getByText('Replay request limit').nextElementSibling).toHaveTextContent('10')
+  })
   it('shows the saved execution settings in Chinese', async () => {
     localStorage.setItem('evalscope-locale', 'zh')
     vi.mocked(getTask).mockResolvedValue({ ...TASK, config: {

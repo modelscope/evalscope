@@ -13,7 +13,7 @@ import TasksPage from './TasksPage'
 
 vi.mock('@/api/eval', () => ({
   previewEval: vi.fn(),
-  evalOptions: vi.fn(() => new Promise(() => {})),
+  evalOptions: vi.fn(async () => ({ datasets: [], environments: {}, dataset_environments: {}, group_fields: {} })),
   submitEvalTask: vi.fn(() => new Promise(() => {})),
   stopEvalTask: vi.fn(),
   getEvalLog: vi.fn(() => new Promise(() => {})),
@@ -60,6 +60,10 @@ function mount(search = '', expandConnection = true) {
 }
 function change(id: string, value: string) {
   fireEvent.change(document.getElementById(id)!, { target: { value } })
+}
+async function selectDataset(name: string) {
+  change('eval-datasets', name)
+  await act(async () => { await vi.advanceTimersByTimeAsync(150) })
 }
 function tab(kind: 'eval' | 'perf') {
   fireEvent.click(screen.getByRole('tab', { name: kind === 'eval' ? 'Evaluation' : 'Performance' }))
@@ -135,14 +139,14 @@ describe('Task workspace', () => {
     }
   })
 
-  it('summarizes a saved connection and opens invalid fields when submitting', () => {
+  it('summarizes a saved connection and opens invalid fields when submitting', async () => {
     const state = emptyWorkspace()
     state.connection = { ...state.connection, model: 'saved-model', url: 'http://localhost/v1' }
     state.connections = [{ id: 'a', name: 'Saved server', value: { ...state.connection }, rememberKey: false }]
     state.selectedConnection = 'a'
     state.eval.datasets = 'gsm8k'
     writeWorkspace(state)
-    mount('', false)
+    await act(async () => { mount('', false) })
     expect(screen.getByRole('button', { name: 'Model connection · Edit connection' })).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('connection-model')).not.toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Model connection · Edit connection' }))
@@ -155,10 +159,10 @@ describe('Task workspace', () => {
     expect(document.getElementById('connection-model')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Model connection · Collapse' })).toBeEnabled()
   })
-  it('submits evaluation and performance with one shared connection', () => {
+  it('submits evaluation and performance with one shared connection', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
     expect(submitEvalTask).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -337,7 +341,7 @@ describe('Task workspace', () => {
   it('keeps a temporary judge key across JSON edits until the destination changes', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     fireEvent.click(screen.getByText('Judge and agent settings'))
     change('eval-judgeModel', 'judge')
@@ -359,10 +363,10 @@ describe('Task workspace', () => {
     await flushDraft()
     expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('temporary-test-key')
   })
-  it('keeps arbitrary dataset extensions in memory only and blocks unfinished template edits', () => {
+  it('keeps arbitrary dataset extensions in memory only and blocks unfinished template edits', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     fireEvent.click(document.getElementById('eval-dataset_args')!)
     change('eval-editor', '{"gsm8k":{"few_shot_num":4}}')
@@ -457,7 +461,7 @@ describe('Task workspace', () => {
   it('keeps an E2B key for returning to the draft and excludes it from storage', async () => {
     const view = mount()
     fillConnection()
-    change('eval-datasets', 'humaneval')
+    await selectDataset('humaneval')
     fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
     change('eval-sandboxEngine', 'e2b')
     change('eval-e2bConnection', 'custom')
@@ -486,10 +490,60 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-sandboxE2BDomain')).toHaveValue('next.sandbox.example')
   })
 
+  it('waits for the selected benchmark before previewing or submitting a previous sandbox and judge', async () => {
+    const state = emptyWorkspace()
+    state.eval.datasets = 'humaneval'
+    state.eval.sandbox = { enabled: true, engine: 'docker' }
+    state.eval.judge = { models: [{ model_id: 'previous' }] }
+    writeWorkspace(state)
+    const options = { datasets: ['humaneval', 'gsm8k'], dataset_environments: {}, group_fields: {} }
+    let resolve!: (value: Awaited<ReturnType<typeof evalOptions>>) => void
+    vi.mocked(evalOptions)
+      .mockResolvedValueOnce({ ...options, environments: { humaneval: ['docker'] }, benchmarks: {} })
+      .mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    await act(async () => { mount() })
+    fillConnection()
+    change('eval-datasets', 'gsm8k')
+    const start = screen.getByText('Start Evaluation')
+    expect(start).toBeDisabled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText('Preview settings')).toBeDisabled()
+    fireEvent.submit((start as HTMLButtonElement).form!)
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    expect(previewEval).not.toHaveBeenCalled()
+    await act(async () => resolve({
+      ...options, environments: { gsm8k: [] },
+      benchmarks: { gsm8k: {
+        inference: 'single', modes: ['native', 'external'], steps: null, strategy: null,
+        owns_environment: false, scoring: 'rule_default', judge_requirements: { auto: 'inactive' },
+        fixed_tools: false, single_judge: false, position_swap: false, swap_default: false,
+      } },
+    }))
+    expect(start).toBeEnabled()
+    fireEvent.click(start)
+    const payload = vi.mocked(submitEvalTask).mock.calls[0][0]
+    expect(payload).toMatchObject({ datasets: ['gsm8k'] })
+    expect(payload).not.toHaveProperty('sandbox')
+    expect(payload).not.toHaveProperty('judge')
+  })
+
+  it('retries a failed lookup before allowing a custom benchmark', async () => {
+    mount()
+    fillConnection()
+    vi.mocked(evalOptions).mockRejectedValueOnce(new Error('offline'))
+    await selectDataset('custom')
+    const start = screen.getByText('Start Evaluation')
+    expect(start).toBeDisabled()
+    await act(async () => { fireEvent.click(screen.getByText('Retry')) })
+    expect(start).toBeEnabled()
+    fireEvent.click(start)
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ datasets: ['custom'] }), expect.any(String))
+  })
+
   it('uses the same sparse payload for optional preview and launch', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     vi.mocked(previewEval).mockResolvedValueOnce({
       model: 'same-model', model_id: 'same-model', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
       eval_batch_size: 8, repeats: 1, environment: null, generation_config: { temperature: 0 }, settings: {},
@@ -509,12 +563,12 @@ describe('Task workspace', () => {
     expect(vi.mocked(submitEvalTask).mock.calls[0][0]).not.toHaveProperty('generation_config')
   })
   it('replaces a running automatic preview with a manual check for the current input', async () => {
+    mount()
     vi.mocked(evalOptions).mockResolvedValueOnce({
       datasets: ['gsm8k'], environments: { gsm8k: [] }, dataset_environments: {}, group_fields: {}, benchmarks: {},
     })
-    await act(async () => { mount() })
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     vi.mocked(previewEval).mockImplementationOnce(() => new Promise(() => {}))
     await act(async () => { vi.advanceTimersByTime(300) })
     expect(previewEval).toHaveBeenCalledOnce()
@@ -532,7 +586,7 @@ describe('Task workspace', () => {
   it('invalidates stale previews and still allows launch after a service outage', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     let finish!: (value: Awaited<ReturnType<typeof previewEval>>) => void
     vi.mocked(previewEval).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     fireEvent.click(screen.getByText('Preview settings'))
@@ -551,7 +605,7 @@ describe('Task workspace', () => {
   it('blocks a rejected preview until the draft changes', async () => {
     mount()
     fillConnection()
-    change('eval-datasets', 'gsm8k')
+    await selectDataset('gsm8k')
     vi.mocked(previewEval).mockRejectedValueOnce(new DomainError('http-4xx', 'Invalid field', 400, 'generation_config'))
     await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
     act(() => { vi.advanceTimersToNextFrame() })

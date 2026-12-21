@@ -157,6 +157,31 @@ class TestPerfArchive(unittest.TestCase):
                 self.assertNotIn(key, row['values'])
                 self.assertNotIn(key, row['sample_counts'])
 
+    def test_trace_without_global_model_preserves_mixed_history(self) -> None:
+        path = 'trace_task/perf'
+        directory = 'rate_-1.0_number_1000'
+        _make_run(
+            os.path.join(self.tmp, path),
+            sub_name=directory,
+            with_html=False,
+            args={'dataset': 'workload_trace', 'model': None, 'number': 1000, 'max_tokens': 2048, 'parallel': -1},
+        )
+        params = {'root_path': self.tmp, 'path': path}
+        listing = self.client.get('/api/v1/perf/list', query_string=params)
+        self.assertEqual(listing.status_code, 200, listing.text)
+        models = {run['path']: run['model'] for run in listing.json['runs']}
+        self.assertEqual(models[self.cli_rel], 'my-model')
+        self.assertEqual(models[path], 'workload_trace')
+        detail = self.client.get('/api/v1/perf/detail', query_string=params)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json['model'], models[path])
+        self.assertEqual(detail.json['basic_info']['Model'], models[path])
+        self.assertEqual(detail.json['configuration'], {'api': 'openai', 'dataset': 'workload_trace'})
+        run = self.client.get('/api/v1/perf/runs', query_string=params).json['runs'][0]
+        self.assertEqual(run['dir_name'], directory)
+        self.assertEqual(run['number'], 2)
+        self.assertNotIn('1000', run['name'])
+
     def test_list_finds_both_layouts(self):
         res = self.client.get('/api/v1/perf/list', query_string={'root_path': self.tmp})
         self.assertEqual(res.status_code, 200)
@@ -557,6 +582,7 @@ class TestPerfArchive(unittest.TestCase):
             db.execute('ALTER TABLE result ADD COLUMN response_messages TEXT')
             db.executemany('UPDATE result SET response_messages = ? WHERE rowid = ?', [
                 (encode_data(chunks), 1), (encode_data(zero), 2), ('invalid', 3), (encode_data([ValueError]), 4),
+                (encode_data([{'type': 'message_delta', 'delta': {'stop_reason': 'max_tokens'}}]), 5),
             ])
         params = {'root_path': self.tmp, 'path': self.cli_rel, 'run': run, 'status': 'success'}
         body = self.client.get('/api/v1/perf/requests', query_string=params).get_json()
@@ -571,7 +597,8 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(rows[1]['Finish'], 'stop')
         self.assertEqual(rows[1]['Reasoning'], 0)
         self.assertIsNone(rows[1]['Text'])
-        self.assertTrue(all(row['Finish'] is None and row['Reasoning'] is None for row in rows[2:]))
+        self.assertTrue(all(row['Finish'] is None and row['Reasoning'] is None for row in rows[2:4]))
+        self.assertEqual(rows[4]['Finish'], 'length')
 
     def test_requests_rejects_unknown_run(self):
         res = self.client.get(

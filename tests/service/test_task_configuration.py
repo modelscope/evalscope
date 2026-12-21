@@ -12,7 +12,7 @@ from evalscope.perf.plugin.datasets.workload_trace import WorkloadTraceDatasetPl
 from evalscope.perf.plugin.registry import DatasetRegistry
 from evalscope.service.app import create_app
 from evalscope.service.blueprints.eval import _eval_task_info
-from evalscope.service.utils.log import write_task_manifest
+from evalscope.service.utils.log import build_task_info, write_task_manifest
 
 
 @pytest.fixture
@@ -132,6 +132,13 @@ def test_replay_sweep_preserves_explicit_limit(
     if limit:
         data['number'] = [limit]
     args = Arguments.from_dict(data)
+
+    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
+    info = build_task_info('perf_trace', 'perf', args, None)
+    expected = {'api': 'openai', 'dataset': 'workload_trace'}
+    if limit:
+        expected['number'] = [limit]
+    assert info.config.model_dump(exclude_none=True) == expected
 
     def load_trace(args: Arguments, output_path: str) -> dict:
         WorkloadTraceDatasetPlugin(args)

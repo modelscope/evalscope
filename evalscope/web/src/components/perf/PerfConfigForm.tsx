@@ -95,6 +95,10 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
     </Field>
   }
 
+  function fieldLabel(key: PerfField) {
+    return key === 'number' && option?.trace ? 'perf.traceLimit' : `perf.task.${key}`
+  }
+
   function field(key: PerfField, options: { placeholder?: string; type?: 'text' | 'number'; min?: number } = {}) {
     const id = `perf-${key}`
     if (option && !option.fields.includes(PERF_FIELDS[key])) return null
@@ -109,7 +113,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
       <Field
         id={id}
         name={PERF_FIELDS[key]}
-        labelKey={`perf.task.${key}`}
+        labelKey={fieldLabel(key)}
         description={unit ? unit + (hint ?? t('perf.filterLength')) : hint}
         hintKey={key === 'maxTokens' ? 'perf.archive.maxTokensHint' : key === 'rate' && !open ? 'perf.task.rateHint' : undefined}
         required={key === 'tokenizerPath' && requiredTokenizer}
@@ -155,7 +159,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
               {Object.entries(preview.value.values).map(([key, value]) => {
                 if (value == null || key === 'open_loop') return null
                 const field = (Object.keys(PERF_FIELDS) as PerfField[]).find(k => PERF_FIELDS[k] === key)
-                return <span key={key}>{field ? t(`perf.task.${field}`) : t(`perf.${key}`)}{['max_prompt_length','min_prompt_length'].includes(key) && ' (' + t(draft.tokenizerPath.trim() ? 'perf.tokens' : 'perf.characters') + ')'} · {typeof value === 'boolean' ? t(`eval.${value}`) : String(value)}
+                return <span key={key}>{field ? t(fieldLabel(field)) : t(`perf.${key}`)}{['max_prompt_length','min_prompt_length'].includes(key) && ' (' + t(draft.tokenizerPath.trim() ? 'perf.tokens' : 'perf.characters') + ')'} · {typeof value === 'boolean' ? t(`eval.${value}`) : String(value)}
                   {!preview.value?.supplied.includes(key) && ' (' + t('perf.inherited') + ')'}</span>
               })}
             </div>
@@ -187,7 +191,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
       <PerfDatasetPicker value={draft.dataset} names={Object.keys(options?.datasets ?? {})}
         placeholder={options?.default_dataset ?? 'openqa'} error={errorFor('perf-dataset')}
         status={lookup.error ? t('perf.unavailable') : lookup.loading ? t('eval.checking') : undefined}
-        onChange={value => onChange({ ...draft, dataset: value, extra: value === draft.dataset ? draft.extra : draft.extra.open_loop ? { open_loop: draft.extra.open_loop } : {} })} />
+        onChange={dataset => onChange({ ...draft, dataset, extra: draft.extra.open_loop ? { open_loop: draft.extra.open_loop } : {} })} />
       {errors.dataset === 'perf.turnConflict' && <button type="button" className="text-[var(--danger)]" onClick={() => onChange({...draft, extra: {...draft.extra, open_loop: ''}})}>{t('perf.turnConflict')}</button>}
       {option && !option.trace && <p className="text-xs text-[var(--text-muted)] md:col-span-2">{t('perf.initialValues', { parallel: DEFAULT_PERF.parallel, number: DEFAULT_PERF.number, tokens: DEFAULT_PERF.maxTokens })}</p>}
       {option?.vision && <p className="text-sm text-[var(--text-muted)]">{t('perf.visionHint')}</p>}

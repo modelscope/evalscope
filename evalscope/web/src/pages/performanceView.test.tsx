@@ -165,6 +165,19 @@ describe('PerfReportDetailPage', () => {
     expect(chartTypes).toContain('req_latency')
   })
 
+  it('shows replay timing and actual count without a synthetic model or concurrency', async () => {
+    vi.mocked(perfApi.listPerfRunDetails).mockResolvedValue({
+      total: 1,
+      runs: [{ ...singleRunFixture.runs[0], parallel: 0, rate: -1, number: 2 }],
+    })
+    await renderDetail({ ...detailFixture, model: 'workload_trace', dataset: 'workload_trace' })
+    expect(screen.getByText(/Trace timing/)).toBeVisible()
+    expect(screen.queryByText('Model Name')).toBeNull()
+    expect(screen.queryByText('Concurrency')).toBeNull()
+    expect(labelledValue('Number of requests')).toBe('2')
+    expect(labelledValue('Request rate')).toBe('open-loop')
+  })
+
   it('renders Provider and Protocol as two independent labelled fields', async () => {
     await renderDetail()
 

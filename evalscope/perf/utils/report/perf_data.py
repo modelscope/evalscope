@@ -130,6 +130,11 @@ class RunLoader:
         summary_dict = RunLoader._load_json(os.path.join(run_dir, 'benchmark_summary.json')) or {}
         percentile_rows = RunLoader._load_json(os.path.join(run_dir, 'benchmark_percentile.json')) or []
         args = RunLoader._load_json(os.path.join(run_dir, 'benchmark_args.json')) or {}
+        # A replay can route each record to a different model. Normalize the
+        # display identity once for historical and newly generated reports.
+        trace = args.get('dataset') == 'workload_trace'
+        if trace and not args.get('model'):
+            args['model'] = args.get('model_id') or args['dataset']
         requests = RunLoader._load_db(run_dir) if with_requests else []
 
         summary = BenchmarkSummary.from_dict(summary_dict)
@@ -149,7 +154,8 @@ class RunLoader:
             # open-loop mode: parallel has no meaningful value; use 0 as a
             # placeholder.  The real ordering key is the rate field.
             parallel = 0
-            number = int(m_rate.group(2))
+            # The directory is named before replay resolves the actual record count.
+            number = summary.total_requests if trace else int(m_rate.group(2))
             rate = float(m_rate.group(1))
         else:
             parallel = summary.concurrency

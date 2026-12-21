@@ -195,6 +195,19 @@ class TestPdMetrics(unittest.TestCase):
         con.close()
         return db
 
+    def test_anthropic_stream_keeps_the_same_finish_reason_as_a_message(self) -> None:
+        from evalscope.perf.utils.perf_models import response_details
+
+        for reason, expected in [('max_tokens', 'length'), ('end_turn', 'end_turn'), ('tool_use', 'tool_use')]:
+            message = {'type': 'message', 'stop_reason': reason}
+            events = [
+                {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': 'ok'}},
+                {'type': 'message_delta', 'delta': {'stop_reason': reason}},
+                {'type': 'message_stop'},
+            ]
+            self.assertEqual(response_details(message), {'finish_reason': expected})
+            self.assertEqual(response_details(events), response_details(message))
+
     def test_request_details_survive_without_archived_response(self) -> None:
         from evalscope.perf.utils.report.perf_data import RunLoader
 

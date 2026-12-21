@@ -495,6 +495,8 @@ def response_details(messages: object) -> dict[str, str | int]:
                         details[key] = count
         incomplete = response.get('incomplete_details')
         reason = incomplete.get('reason') if isinstance(incomplete, dict) else response.get('stop_reason')
+        if response.get('type') == 'message_delta' and isinstance(response.get('delta'), dict):
+            reason = response['delta'].get('stop_reason')
         choices = response.get('choices')
         reasons = [reason]
         if isinstance(choices, list):

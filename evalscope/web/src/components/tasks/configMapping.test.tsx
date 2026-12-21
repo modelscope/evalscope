@@ -218,6 +218,7 @@ describe('Performance form → Arguments payload', () => {
     change('perf-maxTokens', '32')
     change('perf-minTokens', '0')
     change('perf-dataset', ' openqa ')
+    fireEvent.keyDown(document.getElementById('perf-dataset')!, { key: 'Enter' })
     change('perf-maxPromptLen', '100')
     change('perf-minPromptLen', '0')
     change('perf-tokenizerPath', ' /tmp/tokenizer ')
@@ -330,6 +331,7 @@ describe('Performance form → Arguments payload', () => {
   it('requires and reveals tokenizer_path for the random dataset', () => {
     const submit = perfForm()
     change('perf-dataset', 'random')
+    fireEvent.keyDown(document.getElementById('perf-dataset')!, { key: 'Enter' })
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
     expect(screen.getByLabelText(/^Tokenizer Path/)).toHaveAttribute('aria-invalid', 'true')

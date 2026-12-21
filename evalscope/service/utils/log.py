@@ -178,6 +178,9 @@ def build_task_info(
     if kind == 'eval':
         fields = ('datasets', 'limit', 'eval_batch_size', 'repeats')
         endpoint_url = getattr(config, 'api_url', None)
+    elif config.dataset == 'workload_trace':
+        fields = ('api', 'dataset', 'number') if 'number' in config.model_fields_set else ('api', 'dataset')
+        endpoint_url = config.url
     else:
         fields = (
             'api',
