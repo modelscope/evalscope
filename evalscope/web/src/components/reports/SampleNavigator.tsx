@@ -36,7 +36,7 @@ export default function SampleNavigator({
 
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (disabled) return
+    if (disabled || total < 2) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (container.current?.closest('[hidden]')) return
@@ -48,6 +48,8 @@ export default function SampleNavigator({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [page, total, onPageChange, disabled])
+
+  if (!total) return null
 
   const atStart = disabled || page <= 1
   const atEnd = disabled || page >= total
