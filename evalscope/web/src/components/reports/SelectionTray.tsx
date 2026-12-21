@@ -33,19 +33,19 @@ export default function SelectionTray({
   if (count < 1) return null
 
   return (
-    <div className="sticky bottom-0 z-30 mt-2 -mx-1 px-1">
-      <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-[var(--accent-dim)] bg-[var(--bg-card)] px-4 py-3 shadow-[var(--shadow-lg)]">
+    <div className="sticky bottom-2 z-30">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] px-3 py-2 shadow-[var(--shadow-lg)]">
         <span className="text-sm font-semibold text-[var(--text)]">
           {count} {t('reports.selected')}
         </span>
 
         {compareLimit != null && count > compareLimit && (
-          <span className="text-xs text-[var(--warning-color)]" role="status" aria-live="polite">
+          <span className="text-xs text-[var(--warning-text)]" role="status" aria-live="polite">
             {t('compare.compareFirstN', { n: compareLimit })}
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           {onDelete && (
             <Button
               variant="outline"

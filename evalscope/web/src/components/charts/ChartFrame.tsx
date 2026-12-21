@@ -210,13 +210,13 @@ export default function ChartFrame({
   return (
     <div
       className={cn(
-        'rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden',
+        'min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden',
         className,
       )}
     >
       {title && (
         <div className="px-4 py-2.5 border-b border-[var(--border)]">
-          <h4 className="type-label-xs">{title}</h4>
+          <h4 className="text-sm font-semibold text-[var(--text)]">{title}</h4>
         </div>
       )}
       {isError ? (

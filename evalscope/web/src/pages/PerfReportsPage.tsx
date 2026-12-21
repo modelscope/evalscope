@@ -60,7 +60,7 @@ function PerfRunCard({
   return (
     <div
       className={[
-        'flex items-center gap-1 px-3 py-2 transition-colors',
+        'flex items-center gap-1 px-1 py-1 transition-colors sm:px-2',
         selected ? 'bg-[var(--accent-dim)]' : 'hover:bg-[var(--bg-card2)]',
       ].join(' ')}
     >
@@ -73,7 +73,7 @@ function PerfRunCard({
       <button
         type="button"
         onClick={onClick}
-        className="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-2 text-left sm:grid-cols-[minmax(0,1fr)_17rem_auto]"
+        className="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-2 text-left sm:grid-cols-[minmax(0,1fr)_19rem_auto] lg:grid-cols-[minmax(0,1fr)_minmax(22rem,42%)_auto]"
       >
         <div className="min-w-0 space-y-1.5">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -93,7 +93,7 @@ function PerfRunCard({
           {metrics.map(({ key, label, value }) => (
             <div key={key} className="min-w-0 sm:text-right">
               <span className="block text-xs text-[var(--text-muted)]">{label}</span>
-              <span className="mt-1 block whitespace-nowrap text-sm font-medium tabular-nums text-[var(--text)]">
+              <span className="mt-0.5 block break-words text-sm font-semibold tabular-nums text-[var(--text)]">
                 {formatMetric(value, perfSemantics?.[key]).primary}
               </span>
             </div>
@@ -251,7 +251,7 @@ export default function PerfReportsPage() {
   )
 
   return (
-    <div className="page-enter mx-auto flex w-full max-w-7xl flex-col gap-5">
+    <div className="page-enter flex min-w-0 flex-col gap-4">
       {error && (
         <ErrorAlert>{error}</ErrorAlert>
       )}
@@ -274,12 +274,12 @@ export default function PerfReportsPage() {
       ) : (
         <>
           {/* Controls */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <SearchInput
               value={query}
               onChange={setQuery}
               placeholder={t('perf.archive.searchPlaceholder')}
-              className="w-full sm:max-w-lg sm:flex-1 [&>input]:h-10 [&>input]:py-0"
+              className="w-full sm:w-80"
             />
             <SegmentedControl
               options={SORT_KEYS.map((k) => ({ value: k, label: t(`perf.archive.sort_${k}`) }))}
@@ -287,7 +287,7 @@ export default function PerfReportsPage() {
               onChange={setSortBy}
               ariaLabel={t('perf.archive.sortLabel')}
               size="sm"
-              className="h-10 w-fit"
+              className="min-h-9 max-w-full overflow-x-auto"
             />
           </div>
 

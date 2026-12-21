@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ArrowUpDown, ChevronDown, Layers } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
+import { inputClass } from '@/components/ui/formStyles'
 import SearchInput from '@/components/ui/SearchInput'
 import FilterChip from '@/components/ui/FilterChip'
 import Button from '@/components/ui/Button'
@@ -40,7 +41,7 @@ function MultiSelectDropdown({
   onChange: (selected: string[]) => void
 }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
 
   const toggle = (val: string) => {
     if (selected.includes(val)) onChange(selected.filter((s) => s !== val))
@@ -48,16 +49,23 @@ function MultiSelectDropdown({
   }
 
   return (
-    <div ref={ref} className="relative">
+    <div className="relative" onKeyDown={(event) => {
+      if (event.key === 'Escape' && open) {
+        setOpen(false)
+        button.current?.focus()
+      }
+    }}>
       <button
         type="button"
+        ref={button}
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={cn(
           'coarse-target flex items-center gap-1.5 px-3 py-2 text-sm rounded-[var(--radius-sm)]',
-          'bg-[var(--bg-deep)] border border-[var(--border)] text-[var(--text)]',
-          'hover:border-[var(--border-md)] transition-all duration-[var(--transition)]',
+          'bg-[var(--field)] border border-[var(--border-md)] text-[var(--text)]',
+          'hover:border-[var(--accent)] transition-all duration-[var(--transition)]',
           'cursor-pointer',
-          selected.length > 0 && 'border-[var(--accent-dim)]',
+          selected.length > 0 && 'border-[var(--accent)] bg-[var(--accent-dim)] text-[var(--accent)]',
         )}
       >
         <span className="truncate max-w-[120px]">
@@ -83,7 +91,7 @@ function MultiSelectDropdown({
                     type="checkbox"
                     checked={selected.includes(opt)}
                     onChange={() => toggle(opt)}
-                    className="accent-[var(--accent)] w-3.5 h-3.5"
+                    className="accent-[var(--accent-fill)] size-4"
                   />
                   <span className="truncate">{opt}</span>
                 </label>
@@ -159,7 +167,7 @@ export default function ReportFiltersBar({
           variant={filters.groupByModel ? 'outline' : 'ghost'}
           size="sm"
           onClick={() => update({ groupByModel: !filters.groupByModel })}
-          className={cn('gap-1.5', filters.groupByModel && 'border-[var(--accent-dim)]')}
+          className={cn('h-9 gap-1.5', filters.groupByModel && 'border-[var(--accent)] bg-[var(--accent-dim)] text-[var(--accent)]')}
           title={t('reports.filters.groupByModelHint')}
           aria-pressed={filters.groupByModel}
         >
@@ -171,9 +179,10 @@ export default function ReportFiltersBar({
         <div className="flex items-center gap-1 ml-auto">
           <span className="text-[var(--text-muted)] text-xs">{t('reports.filters.sortBy')}:</span>
           <select
+            aria-label={t('reports.filters.sortBy')}
             value={filters.sortBy}
             onChange={(e) => update({ sortBy: e.target.value as ReportFilters['sortBy'] })}
-            className="appearance-none px-2 py-1.5 pr-6 text-xs rounded-[var(--radius-sm)] bg-[var(--bg-deep)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+            className={inputClass(undefined, 'w-auto')}
           >
             {sortOptions.map((o) => (
               <option key={o.value} value={o.value}>

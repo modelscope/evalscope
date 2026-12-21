@@ -1,4 +1,5 @@
-import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import { Plus, X, ChevronDown } from 'lucide-react'
 import { parseReportRef } from '@/domain/report/reportRef'
 import { MAX_COMPARE_SLOTS } from '@/domain/compare/selection'
 import Button from '@/components/ui/Button'
@@ -37,30 +38,37 @@ export default function CompareReportRail({
   onAddReport: () => void
   t: Translate
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const visibility = expanded ? '' : 'hidden lg:block'
   const normalizedSearch = reportSearch.trim().toLowerCase()
   const visibleReports = reportNames.filter((name) => {
     if (!normalizedSearch) return true
     return (displayLabels[name] ?? name).toLowerCase().includes(normalizedSearch)
   })
   const isPrediction = activeTab === 'prediction'
+  const count = isPrediction
+    ? `${predictionReportNames.length} / ${MAX_COMPARE_SLOTS}`
+    : t('compare.reportCount', { n: reportNames.length })
 
   return (
     <aside className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] lg:sticky lg:top-20">
-      <div className="border-b border-[var(--border)] px-4 py-3">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-sm font-semibold lg:hidden">
+        {t('compare.selectedReports')}
+        <span className="tabular-nums text-[var(--accent)]">{count}</span>
+        <ChevronDown size={16} className={expanded ? 'ml-auto rotate-180' : 'ml-auto'} />
+      </button>
+      <div className="hidden border-b border-[var(--border)] px-4 py-3 lg:block">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="type-label-xs">{t('compare.selectedReports')}</h2>
-          <span className="text-xs font-semibold tabular-nums text-[var(--accent)]">
-            {isPrediction
-              ? `${predictionReportNames.length} / ${MAX_COMPARE_SLOTS}`
-              : t('compare.reportCount', { n: reportNames.length })}
-          </span>
+          <h2 className="type-title-md">{t('compare.selectedReports')}</h2>
+          <span className="text-xs font-semibold tabular-nums text-[var(--accent)]">{count}</span>
         </div>
         <p className="mt-1.5 text-xs leading-5 text-[var(--text-muted)]">
           {isPrediction ? t('compare.predictionSelectionHint') : t('compare.scoreSelectionHint')}
         </p>
       </div>
 
-      <div className="p-3">
+      <div className={`p-3 ${visibility}`}>
         <SearchInput
           value={reportSearch}
           onChange={setReportSearch}
@@ -68,7 +76,7 @@ export default function CompareReportRail({
         />
       </div>
 
-      <div className="max-h-[360px] overflow-y-auto border-y border-[var(--border)] lg:max-h-[calc(100vh-360px)] lg:min-h-[280px]">
+      <div className={`max-h-[360px] overflow-y-auto border-y border-[var(--border)] lg:max-h-[max(8rem,calc(100vh-360px))] ${visibility}`}>
         {visibleReports.map((name) => {
           const checked = isPrediction ? predictionReportNames.includes(name) : true
           const disabled = isPrediction
@@ -90,7 +98,7 @@ export default function CompareReportRail({
                 if (isPrediction) onTogglePredictionReport(name)
                 else onRemoveReport(name)
               }}
-              className="w-full justify-start gap-2.5 border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--bg-card2)]"
+              className="w-full justify-start gap-2.5 disabled:opacity-100 disabled:[&>span:first-child]:opacity-50 border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--bg-card2)]"
             >
               <span className="flex min-w-0 items-start gap-2">
                 {palette ? (
@@ -105,11 +113,11 @@ export default function CompareReportRail({
                     className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full border border-[var(--border-strong)]"
                   />
                 ) : (
-                  <span className="mt-0.5 min-w-5 shrink-0 rounded-[var(--radius-xs)] bg-[var(--bg-deep)] px-1 py-0.5 text-center text-[10px] tabular-nums text-[var(--text-dim)]">
+                  <span className="mt-0.5 min-w-5 shrink-0 rounded-[var(--radius-xs)] bg-[var(--bg-deep)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--text-muted)]">
                     {reportIndex + 1}
                   </span>
                 )}
-                <span className="min-w-0 break-words text-xs font-medium leading-5 text-[var(--text)]" title={label}>
+                <span className="min-w-0 [overflow-wrap:anywhere] text-[13px] font-medium leading-5 text-[var(--text)]" title={label}>
                   {label}
                 </span>
               </span>
@@ -118,7 +126,7 @@ export default function CompareReportRail({
         })}
       </div>
 
-      <div className="p-3">
+      <div className={`p-3 ${visibility}`}>
         {showAddInput ? (
           <div className="flex flex-col gap-2">
             <input
@@ -131,7 +139,7 @@ export default function CompareReportRail({
               }}
               placeholder={t('compare.reportNamePlaceholder')}
               autoFocus
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
+              className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--field)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
             />
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={onAddReport}>{t('compare.addModel')}</Button>

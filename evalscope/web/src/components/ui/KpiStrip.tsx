@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
+import { ArrowUpRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** One counter in a KPI strip. */
 export interface KpiItem {
-  /** Caption under the value. */
+  /** Metric caption. */
   label: string
   /** Pre-formatted value — formatting stays with the caller's metric layer. */
   value: string
   /** Accent colour for the value; defaults to the plain text colour. */
   color?: string
-  /** Leading icon tile. Rendered by the `hero` layout only. */
+  /** Label icon. Rendered by the `hero` layout only. */
   icon?: ReactNode
   /** Full text for the native tooltip when the displayed value is shortened. */
   title?: string
@@ -19,9 +20,9 @@ export interface KpiItem {
 
 /**
  * Visual density of the strip:
- * - `hero`     — landing-page counters: 2-up grid, 4-up from `lg`, 20-px padding, icon tile.
- * - `dense`    — metric overview inside a panel: 2/3/4-up grid of hairline-separated cells.
- * - `inline`   — identity/config strip: one flexible row that wraps, no icons.
+ * - `hero`     — landing-page counters: 2-up grid, 4-up from `lg`, summary surface.
+ * - `dense`    — metric overview inside a panel: responsive grid with larger values.
+ * - `inline`   — identity/config strip: responsive grid of compact counters, no icons.
  */
 export type KpiStripLayout = 'hero' | 'dense' | 'inline'
 
@@ -30,17 +31,15 @@ export type KpiStripLayout = 'hero' | 'dense' | 'inline'
  * occupy the exact same box as the resolved strip.
  */
 export const KPI_HERO_CONTAINER =
-  'grid grid-cols-2 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] lg:grid-cols-4'
+  'grid grid-cols-2 gap-y-4 overflow-hidden rounded-[var(--radius)] bg-[var(--summary-bg)] py-4 text-[var(--summary-muted)] lg:grid-cols-4 lg:py-5'
 
 /** Padding of a `hero` cell, exported for the same skeleton alignment reason. */
-export const KPI_HERO_CELL = 'border-[var(--border)] p-5 lg:border-r lg:last:border-r-0'
+export const KPI_HERO_CELL = 'min-w-0 border-white/15 px-4 even:border-l sm:px-6 lg:border-l lg:first:border-l-0'
 
 const CONTAINER: Record<KpiStripLayout, string> = {
   hero: cn(KPI_HERO_CONTAINER, 'shadow-[var(--shadow-sm)]'),
-  dense:
-    'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-px overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--border)]',
-  inline:
-    'flex flex-wrap overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)]',
+  dense: 'sm:grid-cols-3 xl:grid-cols-4',
+  inline: 'sm:grid-cols-4',
 }
 
 interface KpiStripProps {
@@ -52,26 +51,22 @@ interface KpiStripProps {
 function HeroCell({ item }: { item: KpiItem }) {
   const content = (
     <>
-      {item.icon && (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-dim)] text-[var(--accent)]">
-          {item.icon}
-        </span>
-      )}
-      <span className="min-w-0">
-        <span className="type-title-md block truncate text-[var(--text)]" title={item.title}>
-          {item.value}
-        </span>
-        <span className="block truncate type-body-xs text-[var(--text-muted)]">{item.label}</span>
+      <span className="flex items-center gap-2 text-[13px] [&>svg]:shrink-0">
+        {item.icon}
+        {item.label}
+        {item.onClick && <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5" />}
+      </span>
+      <span className="mt-1 block text-lg sm:text-xl font-semibold tracking-tight text-white tabular-nums group-first:text-[var(--summary-input)] lg:text-[clamp(20px,1.9vw,28px)] lg:leading-9" title={item.title}>
+        {item.value}
       </span>
     </>
   )
 
-  const className =
-    'flex min-w-0 items-center gap-3 border-b border-r border-[var(--border)] p-5 text-left transition-colors even:border-r-0 lg:border-b-0 lg:even:border-r lg:last:border-r-0'
+  const className = cn(KPI_HERO_CELL, 'group text-left [overflow-wrap:anywhere]')
 
   if (item.onClick) {
     return (
-      <button type="button" onClick={item.onClick} className={cn(className, 'hover:bg-[var(--bg-card2)]')}>
+      <button type="button" onClick={item.onClick} className={cn(className, 'cursor-pointer hover:text-white focus-visible:-outline-offset-2')}>
         {content}
       </button>
     )
@@ -79,32 +74,17 @@ function HeroCell({ item }: { item: KpiItem }) {
   return <div className={className}>{content}</div>
 }
 
-function DenseCell({ item }: { item: KpiItem }) {
+function MetricCell({ item, compact }: { item: KpiItem; compact: boolean }) {
   return (
     <div className="min-w-0 bg-[var(--bg-card)] px-3 py-2.5">
       <div
-        className="text-lg font-semibold leading-tight tabular-nums"
+        className={cn('break-words font-semibold leading-tight tabular-nums', compact ? 'text-base' : 'text-lg')}
         style={{ color: item.color ?? 'var(--text)' }}
         title={item.title}
       >
         {item.value}
       </div>
-      <div className="mt-0.5 break-words text-[10px] text-[var(--text-muted)]">{item.label}</div>
-    </div>
-  )
-}
-
-function InlineCell({ item, last }: { item: KpiItem; last: boolean }) {
-  return (
-    <div className={cn('min-w-[140px] flex-1 px-4 py-3', !last && 'border-r border-[var(--border)]')}>
-      <div
-        className="type-body-sm-strong tabular-nums text-[var(--text)]"
-        style={item.color ? { color: item.color } : undefined}
-        title={item.title}
-      >
-        {item.value}
-      </div>
-      <div className="type-table-xs mt-0.5">{item.label}</div>
+      <div className="mt-1 break-words text-xs text-[var(--text-muted)]">{item.label}</div>
     </div>
   )
 }
@@ -121,14 +101,16 @@ export default function KpiStrip({ items, layout = 'hero', className }: KpiStrip
   if (items.length === 0) return null
 
   return (
-    <div className={cn(CONTAINER[layout], className)}>
-      {items.map((item, index) =>
+    <div className={cn(
+      layout !== 'hero' && 'grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] [&>div]:ring-1 [&>div]:ring-[var(--border)]',
+      CONTAINER[layout],
+      className,
+    )}>
+      {items.map((item) =>
         layout === 'hero' ? (
           <HeroCell key={item.label} item={item} />
-        ) : layout === 'dense' ? (
-          <DenseCell key={item.label} item={item} />
         ) : (
-          <InlineCell key={item.label} item={item} last={index === items.length - 1} />
+          <MetricCell key={item.label} item={item} compact={layout === 'inline'} />
         ),
       )}
     </div>

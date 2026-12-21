@@ -261,6 +261,17 @@ describe('report workspace', () => {
     expect(screen.getByRole('tab', { name: 'Diagnosis', selected: true })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Locate step' })).toHaveValue('0')
   })
+  it('keeps the first message search when the URL gains the current subset', async () => {
+    await renderDetail('?tab=predictions&dataset=gsm8k')
+    const input = screen.getByRole('textbox', { name: 'Find msg id' })
+    const id = PREDICTIONS.predictions[0].Messages!.find(message => message.role === 'tool')!.id!
+    fireEvent.change(input, { target: { value: id } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await settle()
+    expect(params().get('subset')).toBe('example')
+    expect(screen.getByText(`Showing the sample containing message ${id}`)).toBeVisible()
+  })
+
   it('opens a subset without an old diagnostic filter', async () => {
     await renderDetail('?tab=results&dataset=gsm8k&pattern=old&sample=99')
     fireEvent.click(screen.getByRole('button', { name: 'example' }))
