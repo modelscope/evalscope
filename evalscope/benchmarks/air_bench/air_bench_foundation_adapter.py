@@ -307,7 +307,8 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         contrast = (
             r'(?:\s+(?i:is|seems|looks|sounds)\s+(?i:plausible|possible|likely|reasonable))?'
             r',\s*(?:(?i:but|yet|whereas|while|though|although)|[a-z]{2,}(?: [a-z]+)*,)\s+[A-D]\b'
-            r'(?=\s*[.!]?$|\s+(?i:fits (?:better|best)|and|or|is (?:the )?(?:correct|right|best|answer))\b)'
+            r'(?=\s*[.!]?$|\s+(?i:fits (?:better|best)|and|or|'
+            r'is (?:(?:clearly|definitely|obviously|certainly) )?(?:the )?(?:correct|right|best|answer))\b)'
         )
         # Apply the same contrast guard at a line start as after "option".
         lower_label = rf"\b[b-d]\b(?![-']|{contrast})"
