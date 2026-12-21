@@ -66,7 +66,7 @@ class _TraceTurn:
 
     start_time: float
     completed_time: float
-    ttft: float
+    ttft: Optional[float]
     latency: float
     prompt_tokens: int
     completion_tokens: int
@@ -88,14 +88,16 @@ class _TraceState:
         return max(self.turns[-1].completed_time - self.turns[0].start_time, 0.0)
 
     @property
-    def first_turn_ttft(self) -> float:
-        return self.turns[0].ttft if self.turns else 0.0
+    def first_turn_ttft(self) -> Optional[float]:
+        return self.turns[0].ttft if self.turns else None
 
     @property
-    def ttfat(self) -> float:
+    def ttfat(self) -> Optional[float]:
         if not self.turns:
-            return 0.0
+            return None
         last = self.turns[-1]
+        if last.ttft is None:
+            return None
         first = self.turns[0]
         return max((last.start_time + last.ttft) - first.start_time, 0.0)
 
@@ -103,7 +105,7 @@ class _TraceState:
     def decode_tps(self) -> float:
         samples: List[float] = []
         for t in self.turns:
-            if t.completion_tokens > 1 and t.latency > t.ttft:
+            if t.ttft is not None and t.completion_tokens > 1 and t.latency > t.ttft:
                 samples.append((t.completion_tokens - 1) / (t.latency - t.ttft))
         if not samples:
             return 0.0
