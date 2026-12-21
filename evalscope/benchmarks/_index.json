@@ -283,6 +283,7 @@
  "tau2_bench": "evalscope.benchmarks.tau_bench.tau2_bench.tau2_bench_adapter",
  "tau3_bench": "evalscope.benchmarks.tau_bench.tau3_bench.tau3_bench_adapter",
  "tau_bench": "evalscope.benchmarks.tau_bench.tau_bench.tau_bench_adapter",
+ "terminal_bench_science_v0_1": "evalscope.benchmarks.terminal_bench.terminal_bench_adapter",
  "terminal_bench_v2": "evalscope.benchmarks.terminal_bench.terminal_bench_adapter",
  "terminal_bench_v2_1": "evalscope.benchmarks.terminal_bench.terminal_bench_adapter",
  "terminal_bench_v4": "evalscope.benchmarks.terminal_bench.terminal_bench_adapter",

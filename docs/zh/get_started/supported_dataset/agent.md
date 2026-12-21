@@ -43,6 +43,7 @@
 | `tau2_bench` | [τ²-bench](../../benchmarks/tau2_bench.md) | `Agent`, `FunctionCalling`, `Reasoning` |
 | `tau3_bench` | [τ³-bench](../../benchmarks/tau3_bench.md) | `Agent`, `FunctionCalling`, `Reasoning` |
 | `tau_bench` | [τ-bench](../../benchmarks/tau_bench.md) | `Agent`, `FunctionCalling`, `Reasoning` |
+| `terminal_bench_science_v0_1` | [Terminal-Bench-Science-0.1](../../benchmarks/terminal_bench_science_v0_1.md) | `Coding` |
 | `terminal_bench_v2` | [Terminal-Bench-2.0](../../benchmarks/terminal_bench_v2.md) | `Coding` |
 | `terminal_bench_v2_1` | [Terminal-Bench-2.1](../../benchmarks/terminal_bench_v2_1.md) | `Coding` |
 | `terminal_bench_v4` | [Terminal-Bench-4.0](../../benchmarks/terminal_bench_v4.md) | `Coding` |
@@ -93,6 +94,7 @@
 ../../benchmarks/tau2_bench.md
 ../../benchmarks/tau3_bench.md
 ../../benchmarks/tau_bench.md
+../../benchmarks/terminal_bench_science_v0_1.md
 ../../benchmarks/terminal_bench_v2.md
 ../../benchmarks/terminal_bench_v2_1.md
 ../../benchmarks/terminal_bench_v4.md
