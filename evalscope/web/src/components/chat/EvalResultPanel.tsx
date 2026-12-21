@@ -73,7 +73,6 @@ export interface EvalResultPanelProps {
   threshold: number
   showPred: boolean
   metrics?: ReportMetric[]
-  compact?: boolean
   recordedError?: string | null
 }
 
@@ -96,7 +95,6 @@ export function EvalResultPanel({
   threshold,
   showPred,
   metrics,
-  compact = false,
   recordedError,
 }: EvalResultPanelProps) {
   const { t } = useLocale()
@@ -255,29 +253,12 @@ export function EvalResultPanel({
       )}
     </section>
   )
-  const result = compact ? <details className="group rounded-[var(--radius)] border border-[var(--border)]">
-    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 bg-[var(--bg-card2)] rounded-[var(--radius)] px-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
-      <span className="flex shrink-0 items-center gap-2 font-medium"><ChevronRight size={14} className="group-open:rotate-90" />{t('prediction.evalResult')}</span>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-        {showPred && pred && <span className="max-w-[min(100%,12rem)] truncate" title={pred}>{t('prediction.extractedAnswer')}: {pred}</span>}
-        {goldAnswers.length > 0 && <span className="max-w-[min(100%,12rem)] truncate" title={goldAnswers.join(' / ')}>{t('prediction.expectedAnswer')}: {goldAnswers.join(' / ')}</span>}
-        {nScore === null ? <span className="text-[var(--warning-text)]">{t('prediction.unavailable')}</span> : <>
-          <span className="inline-flex max-w-full flex-wrap items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{mainMetric ? formatMetricIdentityLabel(mainMetric.identity, mainMetric.semantics) : mainName}</span><ScoreBadge score={mainValue ?? nScore} semantics={mainMetric?.semantics ?? RATIO_PERCENT_SEMANTICS} /></span>
-          {secondaryValues.map(([name, value]) => {
-            const metric = metricFor(name)
-            return <span key={name} className="inline-flex max-w-full flex-wrap items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{metric ? formatMetricIdentityLabel(metric.identity, metric.semantics) : name}</span><ScoreBadge score={Number(value)} semantics={metric?.semantics} /></span>
-          })}
-        </>}
-      </span>
-    </summary>
-    {panel}
-  </details> : panel
-  if (!recordedError) return result
+  if (!recordedError) return panel
   return <div className="space-y-2">
     <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2">
       <p className="text-xs font-medium text-[var(--warning-text)]">{t('diagnosis.recordedError')}</p>
       <p className="whitespace-pre-wrap break-words text-sm">{recordedError}</p>
     </div>
-    {result}
+    {panel}
   </div>
 }

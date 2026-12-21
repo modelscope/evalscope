@@ -24,7 +24,7 @@ import { renderContentBlocks } from './MediaBlocks'
 
 /* ─── CopyIconButton ───────────────────────────────────────── */
 
-const CHIP_CLASS = 'px-[7px] py-[1px] rounded-[4px] bg-[var(--bg-deep)] border border-[var(--border)] text-[0.65rem] font-mono text-[var(--text-muted)]'
+const CHIP_CLASS = 'min-w-0 max-w-full px-[7px] py-[1px] rounded-[4px] bg-[var(--bg-deep)] border border-[var(--border)] text-[0.65rem] font-mono text-[var(--text-muted)]'
 
 export function CopyIconButton({ text }: { text: string }) {
   const { t } = useLocale()
@@ -54,7 +54,7 @@ export function MsgIdChip({ msgId }: { msgId: string }) {
       onClick={(e) => { e.stopPropagation(); copy(msgId) }}
       title={t('prediction.copyMsgId')}
       className={[
-        'inline-flex items-center gap-[3px] px-[6px] py-[1px] rounded-[4px] border border-[var(--border)] bg-[var(--bg-deep)]',
+        'inline-flex min-w-0 max-w-full items-center gap-[3px] px-[6px] py-[1px] rounded-[4px] border border-[var(--border)] bg-[var(--bg-deep)]',
         'text-[0.62rem] font-mono cursor-pointer opacity-70 hover:opacity-100 transition-[opacity,color] duration-150',
         copied ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]',
       ].join(' ')}
@@ -109,7 +109,7 @@ export function HeaderPerfChip({
 
   if (items.length === 0) return null
   return (
-    <span className="inline-flex items-center gap-2 text-[0.65rem] font-mono text-[var(--text-muted)] opacity-85 whitespace-nowrap flex-wrap">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-[var(--text-muted)]">
       {items}
     </span>
   )
@@ -183,15 +183,10 @@ export function MessageRow({
               {labelOverride ?? palette.label}
             </span>
             {toolFunction && <span className={CHIP_CLASS}>{toolFunction}</span>}
+            {model && <span className={CHIP_CLASS}>{model}</span>}
+            {headerExtra}
             <span className="flex-1" />
-            {(model || headerExtra || msgId) && <details className="min-w-0 text-[var(--text-muted)] open:order-last open:w-full">
-              <summary className="cursor-pointer list-none text-xs" aria-label={t('trace.recordDetails')}>{t('trace.recordDetails')}</summary>
-              <div className="mt-2 flex max-w-full flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] p-2 [overflow-wrap:anywhere] [&>span]:max-w-full">
-                {model && <span className={CHIP_CLASS}>{model}</span>}
-                {headerExtra}
-                {msgId && <MsgIdChip msgId={msgId} />}
-              </div>
-            </details>}
+            {msgId && <MsgIdChip msgId={msgId} />}
             {copyText && <CopyIconButton text={copyText} />}
           </div>
         )}

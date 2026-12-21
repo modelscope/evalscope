@@ -1,3 +1,4 @@
+import { stepLabel } from './roleConfig'
 import { scrollToContent } from './scrollToContent'
 import { useState, useCallback, useMemo, useRef, useId, useEffect } from 'react'
 import { AlertCircle, Flag, List, User, Star } from 'lucide-react'
@@ -199,15 +200,11 @@ export default function ChatView({
           >
             <option value="" disabled>{t('trace.locateStep')}</option>
             {steps.map(group => <option key={group.step} value={group.step}>
-              {t('trace.step')} {group.step} · {group.assistant?.tool_calls?.map(call => call.function).join(', ')
-                || group.traceEvents.filter(event => event.type === 'tool_call').map(event => String(event.payload.name ?? '')).join(', ')
-                || t('trace.assistant')}
+              {t('trace.step')} {group.step} · {stepLabel(group, t)}
             </option>)}
           </select>}
           {!toolbar && steps.map((g) => {
-            const calls =
-              g.assistant?.tool_calls?.map((c) => c.function) ??
-              g.traceEvents.filter((e) => e.type === 'tool_call').map((e) => String(e.payload.name ?? ''))
+            const label = stepLabel(g, t)
             const flagged = diagnosis?.findings?.some((f) =>
               f.call_ids?.some(
                 (id) =>
@@ -229,8 +226,8 @@ export default function ChatView({
                   {flagged ? <AlertCircle size={13} /> : <List size={13} />}
                   {t('trace.step')} {g.step}
                 </span>
-                <span className="mt-1 block truncate pl-5 font-mono" title={calls.join(', ')}>
-                  {calls.join(', ') || t('trace.assistant')}
+                <span className="mt-1 block truncate pl-5 font-mono" title={label}>
+                  {label}
                 </span>
               </button>
             )
@@ -296,7 +293,6 @@ export default function ChatView({
             threshold={threshold}
             showPred={!!showPred}
             metrics={metrics}
-            compact={navigation === 'toolbar'}
             recordedError={diagnosis?.recorded_error}
           />
 

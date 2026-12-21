@@ -176,7 +176,6 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
   const handleMsgIdSearch = useCallback(() => {
     const q = msgIdSearch.trim()
     if (!q) return
-    // Search across all predictions (not just filtered) to locate the sample
     const idx = filtered.findIndex(p =>
       p.Messages?.some(m => m.id && m.id.startsWith(q))
     )
@@ -418,7 +417,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
                 </p>
               )}
               <ChatView
-                key={`${rowScope}/${focusStep ?? ''}`}
+                key={`${rowScope}/${focusStep ?? ''}/${highlightMsgId ?? ''}`}
                 prediction={row}
                 threshold={threshold}
                 highlightMsgId={highlightMsgId}

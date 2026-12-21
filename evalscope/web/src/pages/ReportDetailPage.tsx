@@ -276,7 +276,7 @@ export default function ReportDetailPage() {
               'report-predictions-panel': (
                 <div className={PANEL_CLASS}>
                   <PredictionsTab
-                    key={`${rootPath}/${reportName}/${activeDataset}/${initialSubset ?? ''}`}
+                    key={`${rootPath}/${reportName}/${activeDataset}`}
                     reportName={reportName}
                     datasetName={activeDataset}
                     rootPath={rootPath}
