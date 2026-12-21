@@ -666,10 +666,11 @@ describe('Task workspace', () => {
     await selectDataset('gsm8k')
     vi.mocked(previewEval).mockResolvedValueOnce({
       model: 'same-model', model_id: 'same-model', eval_type: 'openai_api', datasets: ['gsm8k'], limit: 5,
-      eval_batch_size: 8, repeats: 1, environment: null, generation_config: { temperature: 0 }, settings: {},
+      eval_batch_size: 8, repeats: 1, environment: null, generation_config: {}, settings: {},
     })
     await act(async () => { fireEvent.click(screen.getByText('Preview settings')) })
     expect(screen.getByText('Effective settings')).toBeVisible()
+    expect(screen.getByText(/Leave temperature blank to use the model provider/)).toBeVisible()
     act(() => { vi.advanceTimersToNextFrame() })
     expect(document.getElementById('eval-preview')).toHaveFocus()
     const more = screen.getByRole('button', { name: 'More Parameters' })
