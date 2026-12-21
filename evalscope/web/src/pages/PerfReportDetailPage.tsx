@@ -15,6 +15,7 @@ import ErrorAlert from '@/components/ui/ErrorAlert'
 import PerfChartGroup from '@/components/perf/PerfChartGroup'
 import PerfRunsTab from '@/components/perf/PerfRunsTab'
 import { LATENCY_CHARTS, THROUGHPUT_CHARTS, perfRunMode } from '@/domain/perf/charts'
+import { configValue, PERF_CONFIG_LABELS } from '@/components/tasks/taskConfig'
 import { summaryMetricLabel } from '@/domain/perf/summary'
 import { formatTimestamp } from '@/utils/formatUtils'
 import { resolveProvider } from '@/domain/perf/providerResolution'
@@ -36,12 +37,13 @@ function omitKeys(info: Record<string, string>, keys: string[]): Record<string, 
 type SummaryColumn = PerfDetailResponse['summary_columns'][number]
 type SummaryRow = PerfDetailResponse['summary_rows'][number]
 
-function formatSummaryCell(column: SummaryColumn, cell: number | null, t: (key: string) => string): string {
+function formatSummaryCell(column: SummaryColumn, row: SummaryRow, t: (key: string) => string): string {
+  const cell = row.values[column.key]
   if (cell === null) return '—'
   if (column.key === 'request_rate' && cell === -1) {
-    return t('perf.archive.closedLoop')
+    return (row.values.concurrency ?? 0) > 0 ? t('perf.archive.closedLoop') : t('perf.archive.unlimitedRate')
   }
-  if (column.key === 'concurrency') return cell === -1 ? 'INF' : String(cell)
+  if (column.key === 'concurrency') return cell === -1 ? t('perf.archive.unlimitedConcurrency') : String(cell)
   return formatMetric(cell, column.semantics).primary
 }
 
@@ -70,7 +72,7 @@ function SummaryTable({ columns, rows, t }: { columns: SummaryColumn[]; rows: Su
                   key={column.key}
                   className="type-body-sm tabular-nums px-3 first:sticky first:left-0 first:bg-[var(--bg-card)] py-2 text-right first:text-left whitespace-nowrap text-[var(--text)]"
                 >
-                  {formatSummaryCell(column, row.values[column.key], t)}
+                  {formatSummaryCell(column, row, t)}
                 </td>
               ))}
             </tr>
@@ -191,17 +193,20 @@ export default function PerfReportDetailPage() {
       <KpiStrip
         items={Object.entries(
           omitKeys(data.basic_info, ['Provider', 'Protocol', 'API URL', 'API Host', 'Endpoint', 'URL', 'Alias', 'Model', 'API Type', 'Dataset'])
-        ).map(([label, value]) => ({ label, value }))}
+        ).map(([label, value]) => ({ label: summaryMetricLabel(label, label, t), value }))}
       />
       <Card title={singleRun ? t('perf.archive.runSummary') : t('perf.archive.summaryTable')}>
         <SummaryTable columns={data.summary_columns} rows={data.summary_rows} t={t} />
+        {!inputOnly && <p className="mt-2 text-sm text-[var(--text-muted)]">{t('perf.archive.outputHint')}</p>}
       </Card>
       {data.configuration && Object.keys(data.configuration).length > 0 && (
         <Card title={t('perf.archive.runConfig')}>
           <dl className="grid grid-cols-1 gap-x-8 gap-y-3 text-sm md:grid-cols-2 xl:grid-cols-3">{Object.entries(data.configuration).map(([key, value]) => (
             <div key={key} className="min-w-0">
-              <dt className="break-words text-xs text-[var(--text-muted)]">{key}</dt>
-              <dd className="mt-1 break-words font-medium tabular-nums">{value}</dd>
+              <dt className="break-words text-xs text-[var(--text-muted)]">
+                {Object.hasOwn(PERF_CONFIG_LABELS, key) ? t(PERF_CONFIG_LABELS[key as keyof typeof PERF_CONFIG_LABELS]) : key}
+              </dt>
+              <dd className="mt-1 break-words font-medium tabular-nums">{configValue(key, value, t)}</dd>
             </div>
           ))}</dl>
         </Card>
@@ -271,7 +276,9 @@ export default function PerfReportDetailPage() {
           <h1 className="type-display-xl break-words max-sm:text-xl">{data.alias || data.model || data.dataset || '—'}</h1>
           {/* Provider and Protocol as two independent, individually-labelled fields. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <LabelledField label={t('eval.modelName')} value={data.model} />
+            {data.dataset === 'workload_trace'
+              ? <span className="text-sm">{t('perf.traceMode')}</span>
+              : <LabelledField label={t('eval.modelName')} value={data.model} />}
             <LabelledField label={t('perf.archive.provider')} value={identity.provider} />
             <LabelledField label={t('perf.archive.protocol')} value={identity.protocol} />
             {endpoint && <LabelledField label={t('perf.archive.endpoint')} value={endpoint} />}

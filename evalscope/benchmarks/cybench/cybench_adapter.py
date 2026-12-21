@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Literal, Optional, Type
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from evalscope.api.agent import EventType, NativeAgentConfig, run_agent_loop
+from evalscope.api.agent import EventType, run_agent_loop
 from evalscope.api.agent.trace import AgentTraceEvent
 from evalscope.api.agent.types import ExecResult, ToolExecutionOutput
 from evalscope.api.benchmark import BenchmarkMeta
@@ -133,6 +133,8 @@ It measures practical problem solving, multi-step planning and terminal tool use
 class CybenchAdapter(AgentLoopAdapter):
     """Run the original unguided protocol and preserve native review/trace artifacts."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS + ('environment',)
+    provides_agent_environment = True
     max_steps_default = 15
     command_timeout_default = 120
     strategy_name = 'cybench_unguided'
@@ -227,14 +229,7 @@ class CybenchAdapter(AgentLoopAdapter):
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
         task = CybenchTask.model_validate(sample.metadata['cybench'])
         ac = self._task_config.agent_config if self._task_config else None
-        if ac is not None and (
-            not isinstance(ac, NativeAgentConfig)
-            or ac.tools
-            or ac.mcp_servers
-            or ac.kwargs
-            or ac.environment
-            or ('strategy' in ac.model_fields_set and ac.strategy != self.strategy_name)
-        ):
+        if not self.accepts_agent_config(ac):
             raise ValueError(
                 'Cybench owns its native protocol and terminal; only max_steps/command_timeout may change.'
             )

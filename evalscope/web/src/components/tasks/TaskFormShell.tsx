@@ -8,6 +8,7 @@ interface Props {
   toolbar?: ReactNode
   onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void
   children: ReactNode
+  summary?: ReactNode
   moreParams: ReactNode
   moreParamsLabel: string
   showMore: boolean
@@ -20,6 +21,7 @@ export default function TaskFormShell({
   toolbar,
   onSubmit,
   children,
+  summary,
   moreParams,
   moreParamsLabel,
   showMore,
@@ -47,6 +49,7 @@ export default function TaskFormShell({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{moreParams}</div>
           </div>
         )}
+        {summary}
       </form>
     </Card>
   )

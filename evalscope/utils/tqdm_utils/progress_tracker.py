@@ -97,6 +97,12 @@ class ProgressTracker:
             self._processed_count += n
             self._write(force=False)
 
+    def adjust_total(self, delta: int) -> None:
+        """Correct an estimated workload once its actual size is known."""
+        with self._lock:
+            self._total_count += delta
+            self._write(force=True)
+
     def set_status(self, status: str) -> None:
         with self._lock:
             self._status = status

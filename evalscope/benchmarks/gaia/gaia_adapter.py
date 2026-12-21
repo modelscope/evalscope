@@ -108,6 +108,7 @@ class GaiaAdapter(AgentLoopAdapter):
     """GAIA adapter: ReAct + bash, Docker sandbox, dataset attachments mounted at /shared_files."""
 
     strategy_name: str = 'react'
+    provides_agent_environment = True
     max_steps_default: int = 50
 
     def __init__(self, **kwargs: Any) -> None:

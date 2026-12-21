@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
-from evalscope.api.agent import NativeAgentConfig, run_agent_loop
+from evalscope.api.agent import run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
@@ -18,7 +18,7 @@ from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
-from evalscope.api.sandbox.e2b import require_e2b_engine
+from evalscope.api.sandbox.e2b import require_e2b_engine, validate_grader_settings
 from evalscope.api.tool import ToolCall
 from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
@@ -157,6 +157,7 @@ run_task(TaskConfig(
         extra_params={
             'agent_template': {'type': 'str', 'value': 'base', 'description': 'Clean E2B Python agent template.'},
             'grader_template': {
+                'required': True,
                 'type': 'str',
                 'value': None,
                 'description': 'E2B template with a running Docker daemon.',
@@ -172,6 +173,8 @@ run_task(TaskConfig(
 class NL2RepoBenchAdapter(AgentLoopAdapter):
     """Evaluate a native agent's submitted Python workspace with hidden tests."""
 
+    fixed_agent_fields = ('tools', 'mcp_servers')
+    sandbox_default_fields = ('sandbox_timeout', 'env_vars')
     max_steps_default = 300
 
     def __init__(self, **kwargs: Any) -> None:
@@ -227,14 +230,9 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
     def _validate_runtime(self) -> None:
         require_e2b_engine(self._task_config)
         agent = self._task_config.agent_config
-        if agent is not None and (
-            not isinstance(agent, NativeAgentConfig)
-            or agent.tools
-            or agent.mcp_servers
-            or agent.strategy != self.strategy_name
-        ):
+        if not self.accepts_agent_config(agent):
             raise ValueError('NL2RepoBench requires the native function-calling agent with only Bash.')
-        unsupported = self._task_sandbox_config().keys() - {'sandbox_timeout', 'env_vars'}
+        unsupported = self._task_sandbox_config().keys() - self.sandbox_default_fields
         if unsupported:
             raise ValueError(
                 f'NL2RepoBench does not support sandbox.default_config fields: {", ".join(sorted(unsupported))}. '
@@ -248,10 +246,11 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
                     f'NL2RepoBench does not support agent_config.environment_extra fields: '
                     f'{", ".join(sorted(unsupported))}. Use agent_config.command_timeout for the Bash timeout.'
                 )
-        if not self.extra_params['grader_template'] or self.extra_params['grader_timeout'] <= 0:
-            raise ValueError('NL2RepoBench requires extra_params.grader_template and a positive grader_timeout.')
-        if self.extra_params['agent_template'] == self.extra_params['grader_template']:
-            raise ValueError('NL2RepoBench requires distinct coding and grading templates.')
+        validate_grader_settings(
+            self.extra_params['grader_template'],
+            self.extra_params['grader_timeout'],
+            self.extra_params.get('agent_template'),
+        )
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         """Validate the pinned index and expose the coding task to the native agent."""

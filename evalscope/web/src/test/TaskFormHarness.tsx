@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
+import { usePerfSelection } from '@/components/tasks/usePerfSelection'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useEvalSelection } from '@/components/tasks/useEvalSelection'
@@ -23,8 +24,9 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
   const formId = useId()
   const [connection, setConnection] = useState({ ...DEFAULT_CONNECTION })
   const [evalDraft, setEvalDraft] = useState({ ...DEFAULT_EVAL })
-  const selection = useEvalSelection(evalDraft, kind === 'eval')
   const [perfDraft, setPerfDraft] = useState({ ...DEFAULT_PERF })
+  const perfSelection = usePerfSelection(connection.api, perfDraft, kind === 'perf')
+  const selection = useEvalSelection(evalDraft, kind === 'eval')
   const [errors, setErrors] = useState<FieldErrors>({})
   function checkConnection() {
     const next = validateConnection(connection)
@@ -58,6 +60,7 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         />
       ) : (
         <PerfConfigForm
+          selection={perfSelection}
           formId={formId}
           connection={connection}
           onSubmit={onSubmit}

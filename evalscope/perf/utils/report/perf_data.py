@@ -10,13 +10,23 @@ for backward compatibility.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
+import pickle
+import pickletools
 import re
 import sqlite3
 from typing import List, Optional, Tuple
 
-from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, RequestRecord, RunData
+from evalscope.perf.utils.perf_models import (
+    BenchmarkSummary,
+    PercentileResult,
+    RequestRecord,
+    RunData,
+    response_details,
+)
 from evalscope.utils.logger import get_logger
 
 # Re-export for backward compatibility
@@ -29,6 +39,35 @@ __all__ = [
 ]
 
 logger = get_logger()
+
+# Archived chunks use db_util.encode_data. Only accept the scalar/list/dict
+# opcodes of JSON data, never object constructors, extensions or callables.
+_JSON_OPS = frozenset(
+    'PROTO FRAME STOP MARK NONE NEWTRUE NEWFALSE BININT BININT1 BININT2 LONG1 BINFLOAT '
+    'SHORT_BINUNICODE BINUNICODE EMPTY_DICT EMPTY_LIST APPEND APPENDS SETITEM SETITEMS '
+    'MEMOIZE BINGET LONG_BINGET'.split()
+)
+
+
+class _DataReader(pickle.Unpickler):
+    def find_class(self, module: str, name: str) -> None:
+        raise pickle.UnpicklingError('Object references are not supported')
+
+
+def _legacy_response_details(encoded: str | None) -> dict:
+    """Decode legacy rows only. New archives store the three scalar fields directly."""
+    if not encoded:
+        return {}
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        if any(op.name not in _JSON_OPS for op, _, _ in pickletools.genops(raw)):
+            return {}
+        messages = _DataReader(io.BytesIO(raw)).load()
+    except (ValueError, TypeError, OverflowError, EOFError, pickle.UnpicklingError):
+        return {}
+
+    return response_details(messages)
+
 
 # ---------------------------------------------------------------------------
 # Loader
@@ -91,6 +130,11 @@ class RunLoader:
         summary_dict = RunLoader._load_json(os.path.join(run_dir, 'benchmark_summary.json')) or {}
         percentile_rows = RunLoader._load_json(os.path.join(run_dir, 'benchmark_percentile.json')) or []
         args = RunLoader._load_json(os.path.join(run_dir, 'benchmark_args.json')) or {}
+        # A replay can route each record to a different model. Normalize the
+        # display identity once for historical and newly generated reports.
+        trace = args.get('dataset') == 'workload_trace'
+        if trace and not args.get('model'):
+            args['model'] = args.get('model_id') or args['dataset']
         requests = RunLoader._load_db(run_dir) if with_requests else []
 
         summary = BenchmarkSummary.from_dict(summary_dict)
@@ -110,7 +154,8 @@ class RunLoader:
             # open-loop mode: parallel has no meaningful value; use 0 as a
             # placeholder.  The real ordering key is the rate field.
             parallel = 0
-            number = int(m_rate.group(2))
+            # The directory is named before replay resolves the actual record count.
+            number = summary.total_requests if trace else int(m_rate.group(2))
             rate = float(m_rate.group(1))
         else:
             parallel = summary.concurrency
@@ -161,13 +206,16 @@ class RunLoader:
             inter_token_latencies=[v * 1000 for v in itl],
             time_per_output_token=(tpot * 1000) if tpot is not None else None,
             success=bool(d.get('success', 0)),
+            finish_reason=d.get('finish_reason'),
+            reasoning_tokens=d.get('reasoning_tokens'),
+            text_tokens=d.get('text_tokens'),
         )
 
     # Columns selected for a per-request record (shared by full + paged reads).
     _RESULT_COLUMNS = (
-        'SELECT start_time, completed_time, latency, first_chunk_latency, '
+        'start_time, completed_time, latency, first_chunk_latency, '
         'prompt_tokens, completion_tokens, inter_token_latencies, '
-        'time_per_output_token, success FROM result'
+        'time_per_output_token, success'
     )
 
     @staticmethod
@@ -181,7 +229,7 @@ class RunLoader:
             with sqlite3.connect(db_path) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
-                cursor.execute(RunLoader._RESULT_COLUMNS)
+                cursor.execute(f'SELECT {RunLoader._RESULT_COLUMNS} FROM result')
                 for row in cursor.fetchall():
                     records.append(RunLoader._row_to_record(dict(row)))
         except Exception as exc:
@@ -276,12 +324,25 @@ class RunLoader:
                 cursor.execute(f'SELECT COUNT(*) FROM result{where}')
                 count_row = cursor.fetchone()
                 total = int(count_row[0]) if count_row else 0
+                columns = RunLoader._RESULT_COLUMNS
+                available = {row[1] for row in cursor.execute('PRAGMA table_info(result)')}
+                if {'finish_reason', 'reasoning_tokens', 'text_tokens'} <= available:
+                    columns += ', finish_reason, reasoning_tokens, text_tokens'
+                elif 'response_messages' in available:
+                    # Bound the encoded payload on the legacy path.
+                    columns += (
+                        ', CASE WHEN length(CAST(response_messages AS BLOB)) <= 4194304 '
+                        'THEN response_messages END AS response_messages'
+                    )
                 cursor.execute(
-                    f'{RunLoader._RESULT_COLUMNS}{where} ORDER BY rowid LIMIT ? OFFSET ?',
+                    f'SELECT {columns} FROM result{where} ORDER BY rowid LIMIT ? OFFSET ?',
                     (limit, offset),
                 )
-                for row in cursor.fetchall():
-                    records.append(RunLoader._row_to_record(dict(row)))
+                for row in cursor:
+                    values = dict(row)
+                    if 'response_messages' in values:
+                        values.update(_legacy_response_details(values.pop('response_messages')))
+                    records.append(RunLoader._row_to_record(values))
         except Exception as exc:
             logger.warning(f'Failed to query DB {db_path}: {exc}')
             return [], 0

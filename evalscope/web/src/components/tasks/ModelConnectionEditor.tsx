@@ -12,6 +12,7 @@ import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, sameConnectionTar
 import type { ConnectionPreset } from './configStorage'
 
 interface Props {
+  trace?: boolean
   connection: ModelConnection
   entries: ConnectionPreset[]
   selectedId: string
@@ -25,6 +26,7 @@ interface Props {
 
 export default function ModelConnectionEditor({
   connection,
+  trace,
   entries,
   selectedId,
   errors,
@@ -109,12 +111,12 @@ export default function ModelConnectionEditor({
               </select>
             )}
           </Field>
-          <ModelField
+          {trace ? <p className="text-sm">{t('perf.traceHint')}</p> : <ModelField
             id="connection-model"
             value={connection.model}
             error={errors.model ? t(errors.model) : undefined}
             onChange={(model) => onChange({ model })}
-          />
+          />}
           {isRemoteApi(connection.api) && (
             <>
               <ApiUrlField

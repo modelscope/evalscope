@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
+import { usePerfSelection } from '@/components/tasks/usePerfSelection'
 import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
@@ -61,6 +62,9 @@ export default function TasksPage() {
   }, [initialDraft, workspace.eval, location.state, location.search, navigate])
 
   const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
+  const evalDisabled = selection.pending || workspace.connection.api === 'local'
+  const perfSelection = usePerfSelection(workspace.connection.api, workspace.perf, !taskId && tab === 'perf')
+  const submitDisabled = tab === 'eval' ? evalDisabled : !perfSelection.option
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
     if (previousTaskId.current && !taskId) {
@@ -78,8 +82,9 @@ export default function TasksPage() {
     if (clear()) setConnectionErrors({})
   }
 
-  function checkConnection() {
+  function checkConnection(skipModel = false) {
     const errors = validateConnection(workspace.connection)
+    if (skipModel) delete errors.model
     setConnectionErrors(errors)
     return Object.fromEntries(Object.entries(errors).map(([field, error]) => [`connection-${field}`, error]))
   }
@@ -143,7 +148,7 @@ export default function TasksPage() {
   }
 
   function savePerf(name: string, asNew: boolean): boolean {
-    if (Object.keys(validatePerfDraft(workspace.perf)).length) {
+    if (!perfSelection.option || Object.keys(validatePerfDraft(workspace.perf, perfSelection.option)).length) {
       setMessage('invalidTemplate')
       return false
     }
@@ -240,6 +245,7 @@ export default function TasksPage() {
   }
 
   async function submit(payload: Record<string, unknown>) {
+    if (submitDisabled) return
     const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
     const id = `${tab}_${Date.now()}_${suffix}`
     const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
@@ -328,6 +334,7 @@ export default function TasksPage() {
             actions={actions}
             beforePanels={
               <ModelConnectionEditor
+                trace={tab === 'perf' && perfSelection.option?.trace}
                 connection={workspace.connection}
                 entries={workspace.connections}
                 selectedId={workspace.selectedConnection}
@@ -370,6 +377,7 @@ export default function TasksPage() {
               ),
               'tasks-perf-panel': (
                 <PerfConfigForm
+                  selection={perfSelection}
                   formId={taskFormId}
                   draft={workspace.perf}
                   connection={workspace.connection}
@@ -386,13 +394,13 @@ export default function TasksPage() {
               type="submit"
               form={taskFormId}
               variant="primary"
-              disabled={tab === 'eval' && workspace.connection.api === 'local'}
+              disabled={submitDisabled}
               className="flex-1 sm:flex-none"
             >
               {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
             </Button>
             {tab === 'eval' && <Button type="submit" value="preview" form={taskFormId} variant="outline"
-              disabled={workspace.connection.api === 'local'}>{t('eval.preview')}</Button>}
+              disabled={evalDisabled}>{t('eval.preview')}</Button>}
           </div>
         </>
       )}

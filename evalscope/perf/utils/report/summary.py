@@ -140,6 +140,9 @@ def build_basic_info(
 
 
 def build_run_config(args_dict: dict, runs: list | None = None) -> dict[str, str]:
+    """Show workload settings without attributing global defaults to replayed requests."""
+    if args_dict.get('dataset') == 'workload_trace':
+        return {key: str(args_dict[key]) for key in ('api', 'dataset') if args_dict.get(key) is not None}
     fields = (
         'api',
         'dataset',

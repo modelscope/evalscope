@@ -10,7 +10,7 @@ import { useLocale } from '@/contexts/LocaleContext'
 import { formatTaskId, formatTimestamp } from '@/utils/formatUtils'
 import TaskMonitor from '@/components/eval/TaskMonitor'
 import LogViewer from '@/components/ui/LogViewer'
-import { CONNECTION_APIS, isConnectionApi } from './taskConfig'
+import { configValue, PERF_CONFIG_LABELS } from './taskConfig'
 
 interface Props {
   taskId: string
@@ -29,15 +29,15 @@ const CONFIG_LABELS: Record<Exclude<keyof TaskConfigSummary, 'limit_mode'>, stri
   temperature: 'eval.temperature',
   top_p: 'eval.topP',
   top_k: 'eval.topK',
-  api: 'perf.task.apiType',
-  dataset: 'perf.task.dataset',
-  parallel: 'perf.task.concurrency',
-  number: 'perf.task.totalRequests',
-  rate: 'perf.task.rate',
-  max_tokens: 'perf.task.maxTokens',
-  min_tokens: 'perf.task.minTokens',
-  max_prompt_length: 'perf.task.maxPromptLen',
-  min_prompt_length: 'perf.task.minPromptLen',
+  model_id: 'tasks.resultDirectory',
+  sandbox_engine: 'eval.sandboxEngine',
+  e2b_provider: 'eval.e2bConnection',
+  agent_mode: 'eval.agentMode',
+  agent_max_steps: 'eval.maxSteps',
+  agent_framework: 'eval.framework',
+  judge_strategy: 'eval.judgeStrategy',
+  judge_models: 'eval.judgeModel',
+  ...PERF_CONFIG_LABELS,
 }
 
 export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }: Props) {
@@ -190,12 +190,10 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }:
                     value = value.toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 12 })
                 }
                 if (value === null || value === undefined) return null
-                const label = key === 'api' && typeof value === 'string' && isConnectionApi(value)
-                  ? CONNECTION_APIS[value] : String(value)
                 return (
                   <div key={key} className="min-w-0 rounded bg-[var(--bg-card2)] px-3 py-2">
-                    <dt className="text-xs">{t(CONFIG_LABELS[key])}</dt>
-                    <dd className="break-words text-[var(--text)]">{Array.isArray(value) ? value.join(', ') : label}</dd>
+                    <dt className="text-xs">{t(key === 'number' && config.dataset === 'workload_trace' ? 'perf.traceLimit' : CONFIG_LABELS[key])}</dt>
+                    <dd className="break-words text-[var(--text)]">{configValue(key, value, t)}</dd>
                   </div>
                 )
               })}

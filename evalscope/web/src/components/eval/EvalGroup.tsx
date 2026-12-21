@@ -27,6 +27,12 @@ export default function EvalGroup({ draft, onChange, options, group, issue, chil
   const [error, setError] = useState('')
   const edit = draft.editor?.group === group ? draft.editor : null
   const id = 'eval-' + group
+  const examples = {
+    settings: { repeats: 2 }, generation_config: { temperature: 0 },
+    dataset_args: { [draft.datasets.split(/[,，\n]/)[0].trim() || 'gsm8k']: { subset_list: ['main'], local_path: '/data/examples' } },
+    model_args: { trust_remote_code: false }, judge: { models: [{ model_id: 'judge-a' }, { model_id: 'judge-b' }] },
+    sandbox: { enabled: true, engine: 'docker' }, agent_config: { mode: 'native', max_steps: 10 },
+  }
   function close(value: EvalDraft) {
     onChange({ ...value, editor: null })
     setError('')
@@ -87,6 +93,7 @@ export default function EvalGroup({ draft, onChange, options, group, issue, chil
         <div className="space-y-2">
           <p className="text-xs text-[var(--text-muted)]">
             {t('eval.jsonHint')} · {group}
+            <code className="mt-1 block break-all">{t('eval.example')} {JSON.stringify(examples[group])}</code>
           </p>
           <textarea
             id="eval-editor"
