@@ -23,6 +23,8 @@ pip install -e '.[perf]'
 :::
 ::::
 
+高并发压测建议使用 Python 3.12 或更高版本。比较不同轮次的结果时，请记录每轮使用的 Python 和 `aiohttp` 版本。EvalScope 在客户端测量首个 token 的等待时间（TTFT），因此客户端任务调度和请求上传也可能计入 TTFT。
+
 ## 基本使用
 
 示例使用在 A100 上通过 vLLM 部署的 Qwen2.5-0.5B-Instruct，输入和输出各设为 1,024 个 token。请先启动兼容 OpenAI 的模型服务，将 `url`、`model` 和 `tokenizer_path` 换成实际配置。若服务需要认证，请按[参数说明](./parameters.md)设置 API 密钥。
