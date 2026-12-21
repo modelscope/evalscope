@@ -77,8 +77,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
         HTTP 200. Downstream code otherwise reads it as an empty assistant reply, so a
         failed request is scored as a blank answer. Mirror the #1918 OpenAI/LiteLLM fix
         by raising ``EmptyCompletionError`` so the sample is recorded as an error and the
-        request is retried through the same path. ``cancelled`` is left untouched (it only
-        surfaces in background mode).
+        request is retried through the same path. Background and cancelled responses are
+        validated separately after this retry boundary.
         """
         if getattr(response, 'status', None) != 'failed':
             return
@@ -197,6 +197,9 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
         total_time: float,
         ttft: Optional[float],
     ) -> ModelOutput:
+        status = getattr(response, 'status', None)
+        if status in ('queued', 'in_progress', 'cancelled'):
+            raise ValueError(f'Responses API returned status={status}; no finished response is available to evaluate.')
         self.on_response(response.model_dump())
         choices = self.chat_choices_from_response(response, tools)
         output = model_output_from_openai_response(response, choices)
