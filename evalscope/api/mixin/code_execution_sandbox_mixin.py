@@ -11,6 +11,7 @@ The mixin only:
 * exposes a simple ``execute_code_in_sandbox`` facade for adapters.
 """
 
+import secrets
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
@@ -34,6 +35,22 @@ if TYPE_CHECKING:
     from evalscope.config import TaskConfig
 
 logger = get_logger()
+
+
+def add_completion_marker(program: str) -> 'tuple[str, str]':
+    """Append a line that prints a fresh random marker once everything before it has run.
+
+    A zero exit code alone does not show that the tests ran: a solution that calls ``sys.exit(0)``
+    or ``os._exit(0)`` before them also exits with 0. The marker is printed only when the program
+    reaches its end, and the solution cannot know it in advance.
+    """
+    marker = f'__EVALSCOPE_TESTS_COMPLETED_{secrets.token_hex(16)}__'
+    return f'{program}\nprint({marker!r}, flush=True)\n', marker
+
+
+def reached_completion_marker(result: Dict[str, Any], marker: str) -> bool:
+    """True when the program exited successfully and printed ``marker``."""
+    return result.get('status') == 'success' and marker in (result.get('output') or '')
 
 
 class CodeExecutionBackend(ABC):
