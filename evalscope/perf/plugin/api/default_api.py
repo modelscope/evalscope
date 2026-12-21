@@ -32,6 +32,11 @@ def _parse_chat_delta(delta: Any) -> tuple[str, bool]:
     if text:
         return text, True
 
+    # Refusal text is streamed separately from assistant content.
+    refusal = delta.get('refusal')
+    if isinstance(refusal, str) and refusal:
+        return '', True
+
     # Structured reasoning must only affect timing: providers disagree on whether
     # these values are incremental or cumulative, so appending them would corrupt
     # generated_text. Encrypted payloads and type-only records are metadata.

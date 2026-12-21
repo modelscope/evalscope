@@ -250,6 +250,38 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(output.inter_chunk_latency[0], 0.4)
         self.assertAlmostEqual(output.decoded_tokens_per_iter, 1.0)
 
+    async def test_refusal_deltas_contribute_to_output_timings(self) -> None:
+        deltas = [{'role': 'assistant', 'refusal': None}, {'refusal': ''}, {'refusal': 'No'}, {'refusal': ' thanks'}]
+        events = [
+            {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': delta}]} for delta in deltas
+        ]
+        events.append({'choices': [], 'usage': {'prompt_tokens': 3, 'completion_tokens': 2}})
+
+        async def iter_chunks() -> AsyncIterator[bytes]:
+            for event in events:
+                yield f'data: {json.dumps(event)}\n\n'.encode()
+            yield b'data: [DONE]\n\n'
+
+        response = MagicMock()
+        response.status = 200
+        response.headers = {'Content-Type': 'text/event-stream'}
+        response.content.iter_any.return_value = iter_chunks()
+        client_session = MagicMock()
+        client_session.post.return_value.__aenter__.return_value = response
+
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        timestamps = [0.0, 0.1, 0.2, 0.5, 0.75, 1.0]
+        with patch('evalscope.perf.plugin.api.default_api.time.perf_counter', side_effect=timestamps):
+            output = await plugin.process_request(client_session, 'http://localhost/v1/chat/completions', {}, {})
+
+        self.assertTrue(output.success)
+        self.assertEqual(output.first_chunk_latency, 0.5)
+        self.assertEqual(output.inter_chunk_latency, [0.25])
+        self.assertEqual(output.generated_text, '')
+        self.assertEqual(output.response_messages, events)
+        output.finalize(plugin)
+        self.assertEqual(output.time_per_output_token, 0.5)
+
     async def test_tool_calls_contribute_to_output_timings(self) -> None:
         call_start = {'index': 0, 'id': 'call_1', 'type': 'function', 'function': {'name': 'get_weather'}}
         events = [
