@@ -28,6 +28,18 @@ accurate retrieved passages when the evidence conflicts with the model's closed-
 
 ## Evaluation Notes
 
+To load the same six JSONL files from [ModelScope](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA),
+set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
+
+```python
+dataset_args = {
+    'cofaithfulqa': {
+        'dataset_id': 'pingan1112321/CoFaithfulQA',
+        'dataset_revision': '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
+    }
+}
+```
+
 - Prompts follow the official `base` template from
   [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py)
   (`{context}\nQ: {question}\nA: `). Override `prompt_template` or `system_prompt` via `dataset_args` to add an
@@ -85,7 +97,7 @@ accurate retrieved passages when the evidence conflicts with the model's closed-
 {
   "input": [
     {
-      "id": "d55b2842",
+      "id": "2aada221",
       "content": "David Weissman  David Weissman is a screenwriter and director.  His film credits include \"The Family Man\" (2000), \"Evolution\" (2001), and \"\"When in Rome\"\" (2010). \n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 316 chars] ... lms, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\nQ: What screenwriter with credits for \"Evolution\" co-wrote a film starring Nicolas Cage and Téa Leoni?\nA: "
     }
   ],

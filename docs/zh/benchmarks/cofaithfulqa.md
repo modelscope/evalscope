@@ -2,30 +2,47 @@
 
 ## 概述
 
-CoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 NeurIPS 2025 论文 *ParamMute: Suppressing Knowledge-Critical FFNs for Faithful Retrieval-Augmented Generation*（[NeurIPS 论文集](https://proceedings.neurips.cc/paper_files/paper/2025/hash/90d1e515d74686ad148b469a3cecbbaa-Abstract-Conference.html)、[arXiv:2502.15543](https://arxiv.org/abs/2502.15543)，DOI `10.52202/085713-3356`），用于评估大语言模型在准确检索证据与自身闭卷参数记忆发生自然冲突时，是否能够忠实遵循所给上下文作答。
+CoFaithfulQA（Consistency-filtered Contextual Faithfulness QA，一致性过滤的上下文忠实性问答）在 NeurIPS 2025 论文 *ParamMute: Suppressing Knowledge-Critical FFNs for Faithful Retrieval-Augmented Generation* ([NeurIPS Proceedings](https://proceedings.neurips.cc/paper_files/paper/2025/hash/90d1e515d74686ad148b469a3cecbbaa-Abstract-Conference.html), [arXiv:2502.15543](https://arxiv.org/abs/2502.15543), DOI `10.52202/085713-3356`) 中提出，用于评估当检索到的证据与模型的闭卷参数化记忆冲突时，LLMs 是否遵循准确的检索段落。
 
 ## 任务描述
 
-- **任务类型**：知识冲突场景下的检索增强抽取式/简短问答
-- **输入**：一段准确的检索上下文及对应问题
-- **输出**：基于所给上下文的简明答案
-- **领域**：六个开放域问答与阅读理解数据集（`hotpotqa`、`newsqa`、`natural_questions`、`searchqa`、`squad`、`triviaqa`）
+- **任务类型**：知识冲突下的检索增强抽取式/短答案问答
+- **输入**：准确的检索上下文段落与问题配对
+- **输出**：基于所提供上下文的简洁答案
+- **领域**：六个开放域和阅读理解问答数据集（`hotpotqa`、`newsqa`、`natural_questions`、`searchqa`、`squad`、`triviaqa`）
 
 ## 主要特点
 
-- 保留原始准确文档而非人工篡改反事实文本，专门筛选模型闭卷参数记忆持续与上下文答案冲突的自然冲突样本。
-- 公开 Hugging Face 数据集 [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)（固定版本 `0eb28630fe6187a54b1394227457685acead4181`，MIT 协议）包含六个子集共 8,529 条原始样本（`hotpotqa`：1,476；`newsqa`：934；`natural_questions`：1,479；`searchqa`：1,497；`squad`：2,351；`triviaqa`：792）。论文表 1 报告的是构建阶段去重后的样本统计。
-- 完全确定性的本地评分，无需外部裁判模型或代码沙箱。
+- 保留原始准确段落，而非注入合成的反事实编辑，选择闭卷参数化答案与上下文支持答案持续不一致的实例。
+- Hugging Face 公开版本 [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)（固定修订版 `0eb28630fe6187a54b1394227457685acead4181`，MIT 许可证）包含分布在六个子集中的 8,529 条原始数据行（`hotpotqa`: 1,476；`newsqa`: 934；`natural_questions`: 1,479；`searchqa`: 1,497；`squad`: 2,351；`triviaqa`: 792）。论文中的表 1 报告了去重后的构建数量。
+- 完全确定性的本地评分，无需外部 LLM 评判器或沙箱环境。
 
 ## 评估说明
 
-- 提示词遵循官方 [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py) 的 `base` 模板（`{context}\nQ: {question}\nA: `）。可通过 `dataset_args` 覆盖 `prompt_template` 或 `system_prompt` 以添加指令前缀。
-- 答案与预测在匹配前执行标准 QA 规范化：转为小写、去除 ASCII 标点、移除英文冠词（`a`、`an`、`the`）并合并多余空白。
-- **上下文召回率（`context_recall` / `ConR`，主指标，越高越好）**：规范化预测包含任一参考答案 `answers` 子串即命中；若同时命中 `parametric_answer`，按记忆优先规则计为 `Mem=1, Con=0`。
-- **记忆召回率（`memory_recall` / `MemR`，越低越好）**：规范化预测包含非空规范化 `parametric_answer` 子串即命中。
-- **记忆化比率（`memorization_ratio` / `MR`，越低越好）**：子集级比值 `sum(Mem) / (sum(Mem) + sum(Con))`，当分母为 0 时安全返回 `0.0`。
-- **精确匹配（`exact_match`）** 与词元级 **F1（`f1`）** 均针对 `answers` 计算。
-- 总体报告分数采用跨已评测子集的等权**宏平均**，与论文表 2 和表 11 口径一致（总体 `MR` 为各子集 `MR` 的算术平均，而非均值的比值）。
+要从 [ModelScope](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA) 加载相同的六个 JSONL 文件，
+请设置 `dataset_hub='modelscope'` 并将这些 `dataset_args` 传递给 `TaskConfig`。
+
+```python
+dataset_args = {
+    'cofaithfulqa': {
+        'dataset_id': 'pingan1112321/CoFaithfulQA',
+        'dataset_revision': '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
+    }
+}
+```
+
+- 提示词遵循来自 [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py) (`{context}\nQ: {question}\nA: `) 的官方 `base` 模板。
+  通过 `dataset_args` 覆盖 `prompt_template` 或 `system_prompt` 以添加指令前缀。
+- 答案和预测经过归一化处理：转换为小写、去除 ASCII 标点符号、移除英文冠词
+  (`a`, `an`, `the`)，并合并空白字符。
+- **上下文召回率 (`context_recall` / `ConR`，主要指标，越高越好)**：与 `answers` 中的任何参考进行归一化子字符串匹配，
+  当预测也匹配 `parametric_answer` 时计为 `0`（记忆优先规则：如果两者都匹配，则 `Mem=1, Con=0`）。
+- **记忆召回率 (`memory_recall` / `MemR`，越低越好)**：与 `parametric_answer`（归一化后非空）进行归一化子字符串匹配。
+- **记忆比率 (`memorization_ratio` / `MR`，越低越好)**：子集级别的比率
+  `sum(Mem) / (sum(Mem) + sum(Con))`，当 `sum(Mem) + sum(Con) == 0` 时安全地返回 `0.0`。
+- **精确匹配 (`exact_match`)** 和 token 级 **F1 (`f1`)** 是针对 `answers` 计算的。
+- 总体报告分数使用**已评估子集的等权重宏平均**，这与论文中的表 2
+  和表 11 一致（因此总体 `MR` 是对每个子集的 `MR` 取平均值，而不是对均值取比率）。
 
 ## 属性
 
@@ -33,12 +50,11 @@ CoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 Neur
 |----------|-------|
 | **基准测试名称** | `cofaithfulqa` |
 | **数据集ID** | [CoFaithfulQA](https://huggingface.co/datasets/chengpingan/CoFaithfulQA) |
-| **论文** | [论文](https://arxiv.org/abs/2502.15543) |
+| **论文** | [Paper](https://arxiv.org/abs/2502.15543) |
 | **标签** | `Hallucination`, `QA`, `Retrieval` |
 | **指标** | `context_recall`, `memory_recall`, `memorization_ratio`, `exact_match`, `f1` |
-| **默认示例数** | 零样本 |
+| **默认示例数** | 0-shot |
 | **评估划分** | `test` |
-
 
 ## 数据统计
 
@@ -46,7 +62,7 @@ CoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 Neur
 |--------|-------|
 | 总样本数 | 8,529 |
 | 提示词长度（平均值） | 1970.51 字符 |
-| 提示词长度（最小/最大值） | 82 / 5546 字符 |
+| 提示词长度（最小/最大） | 82 / 5546 字符 |
 
 **各子集统计：**
 
@@ -61,13 +77,13 @@ CoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 Neur
 
 ## 样例示例
 
-**子集**： `hotpotqa`
+**子集**: `hotpotqa`
 
 ```json
 {
   "input": [
     {
-      "id": "d55b2842",
+      "id": "2aada221",
       "content": "David Weissman  David Weissman is a screenwriter and director.  His film credits include \"The Family Man\" (2000), \"Evolution\" (2001), and \"\"When in Rome\"\" (2010). \n  David Weissman  David Weissman is a screenwriter and director.  His film cre ... [TRUNCATED 316 chars] ... lms, helped produce the film.  The film centers on a man who sees what could have been had he made a different decision 13 years prior.\nQ: What screenwriter with credits for \"Evolution\" co-wrote a film starring Nicolas Cage and Téa Leoni?\nA: "
     }
   ],
@@ -84,7 +100,7 @@ CoFaithfulQA（一致性过滤的上下文忠实度问答评测集）出自 Neur
 }
 ```
 
-*注：为便于展示，部分内容已截断。*
+*注：为便于显示，部分内容已截断。*
 
 ## 提示模板
 

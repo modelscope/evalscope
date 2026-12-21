@@ -67,6 +67,18 @@ accurate retrieved passages when the evidence conflicts with the model's closed-
 
 ## Evaluation Notes
 
+To load the same six JSONL files from [ModelScope](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA),
+set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
+
+```python
+dataset_args = {
+    'cofaithfulqa': {
+        'dataset_id': 'pingan1112321/CoFaithfulQA',
+        'dataset_revision': '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
+    }
+}
+```
+
 - Prompts follow the official `base` template from
   [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py)
   (`{context}\\nQ: {question}\\nA: `). Override `prompt_template` or `system_prompt` via `dataset_args` to add an
