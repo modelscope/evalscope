@@ -1,8 +1,9 @@
 import os
 import time
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from openai import APIStatusError
+from openai import APIStatusError, AsyncStream, Stream
 from openai._types import NOT_GIVEN
 
 from evalscope.api.messages import ChatMessage
@@ -76,8 +77,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
         HTTP 200. Downstream code otherwise reads it as an empty assistant reply, so a
         failed request is scored as a blank answer. Mirror the #1918 OpenAI/LiteLLM fix
         by raising ``EmptyCompletionError`` so the sample is recorded as an error and the
-        request is retried through the same path. ``cancelled`` is left untouched (it only
-        surfaces in background mode).
+        request is retried through the same path. Background and cancelled responses are
+        validated separately after this retry boundary.
         """
         if getattr(response, 'status', None) != 'failed':
             return
@@ -107,7 +108,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
                 if self._is_response_object(raw_response):
                     response, stream_ttft = raw_response, None
                 else:
-                    response, stream_ttft = collect_response_stream(raw_response, request_start=t_start)
+                    with raw_response if isinstance(raw_response, Stream) else nullcontext():
+                        response, stream_ttft = collect_response_stream(raw_response, request_start=t_start)
                 self._raise_if_failed(response)
                 return response, stream_ttft
 
@@ -146,7 +148,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
                 if self._is_response_object(raw_response):
                     response, stream_ttft = raw_response, None
                 else:
-                    response, stream_ttft = await async_collect_response_stream(raw_response, request_start=t_start)
+                    async with raw_response if isinstance(raw_response, AsyncStream) else nullcontext():
+                        response, stream_ttft = await async_collect_response_stream(raw_response, request_start=t_start)
                 self._raise_if_failed(response)
                 return response, stream_ttft
 
@@ -194,6 +197,9 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
         total_time: float,
         ttft: Optional[float],
     ) -> ModelOutput:
+        status = getattr(response, 'status', None)
+        if status in ('queued', 'in_progress', 'cancelled'):
+            raise ValueError(f'Responses API returned status={status}; no finished response is available to evaluate.')
         self.on_response(response.model_dump())
         choices = self.chat_choices_from_response(response, tools)
         output = model_output_from_openai_response(response, choices)

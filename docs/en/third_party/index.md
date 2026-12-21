@@ -9,6 +9,7 @@ Before using these benchmarks, please follow the instructions in each benchmark'
 
 terminal_bench.md
 miniwob.md
+osworld_verified.md
 skillsbench.md
 toolathlon.md
 gaia.md

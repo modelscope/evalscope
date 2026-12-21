@@ -81,6 +81,7 @@
 
 ## 🎉 内容更新
 
+- 🔥 **[2026.12.15]** 新增 Terminal-Bench 4.1、SciCode-Verified 等 14 个评测基准，支持导入 OpenTelemetry Agent 轨迹，并简化 Web 任务配置。
 - 🔥 **[2026.11.28]** [v1.15.1](https://github.com/modelscope/evalscope/releases/tag/v1.15.1) 新增 BBEH、HLE-Diamond、Global-MMLU 等基准，改进评测诊断和压测结果对比。
 - 🔥 **[2026.11.12]** 新增 **E2B 远端沙箱**，支持官方 E2B 和阿里云 Agent Sandbox。SWE-bench Agentic、HumanEval、LiveCodeBench 等基准可在云端运行，本机无需安装 Docker。详见[沙箱使用指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#e2b)。
 - 🔥 **[2026.10.09]** 支持 [System One 决策模型评测](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/systemone.html)，新增 ANLI、BoolQ、BANKING77、ContractNLI 和 RewardBench v1。

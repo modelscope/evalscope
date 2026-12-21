@@ -192,10 +192,11 @@ def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[flo
             }
         )
     else:
+        avg_ttft = summary.measured_average('avg_ttft')
         values.update(
             {
-                'avg_ttft': summary.measured_average('avg_ttft'),
-                'p99_ttft': run.get_p99('ttft'),
+                'avg_ttft': avg_ttft,
+                'p99_ttft': run.get_p99('ttft') if avg_ttft is not None else None,
                 'avg_tpot': summary.avg_tpot,
                 'p99_tpot': run.get_p99('tpot'),
                 'avg_itl': _measured_itl(summary),
@@ -225,6 +226,7 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
     if stream_successful is None:
         stream_successful = min(successful, summary.stream_requests) if summary.stream_requests > 0 else successful
     generation_successful = stream_successful if stream_successful > 0 else successful
+    ttft_samples = request_counts.get('ttft', generation_successful)
 
     return {
         'time_taken': 1,
@@ -233,8 +235,8 @@ def _summary_sample_counts(run: Any, request_counts: Optional[Dict[str, int]] = 
         'p99_latency': successful,
         'input_token_throughput': successful,
         'avg_input_tokens': successful,
-        'avg_ttft': generation_successful,
-        'p99_ttft': generation_successful,
+        'avg_ttft': ttft_samples,
+        'p99_ttft': ttft_samples,
         'avg_tpot': generation_successful,
         'p99_tpot': generation_successful,
         'avg_itl': generation_successful,
