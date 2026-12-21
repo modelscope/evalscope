@@ -1,8 +1,9 @@
 import os
 import time
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from openai import APIStatusError
+from openai import APIStatusError, AsyncStream, Stream
 from openai._types import NOT_GIVEN
 
 from evalscope.api.messages import ChatMessage
@@ -107,7 +108,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
                 if self._is_response_object(raw_response):
                     response, stream_ttft = raw_response, None
                 else:
-                    response, stream_ttft = collect_response_stream(raw_response, request_start=t_start)
+                    with raw_response if isinstance(raw_response, Stream) else nullcontext():
+                        response, stream_ttft = collect_response_stream(raw_response, request_start=t_start)
                 self._raise_if_failed(response)
                 return response, stream_ttft
 
@@ -146,7 +148,8 @@ class OpenAIResponsesAPI(OpenAICompatibleAPI):
                 if self._is_response_object(raw_response):
                     response, stream_ttft = raw_response, None
                 else:
-                    response, stream_ttft = await async_collect_response_stream(raw_response, request_start=t_start)
+                    async with raw_response if isinstance(raw_response, AsyncStream) else nullcontext():
+                        response, stream_ttft = await async_collect_response_stream(raw_response, request_start=t_start)
                 self._raise_if_failed(response)
                 return response, stream_ttft
 
