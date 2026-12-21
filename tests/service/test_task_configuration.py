@@ -39,10 +39,10 @@ def test_mixed_benchmark_defaults_and_explicit_steps(client: FlaskClient) -> Non
 
 
 def test_agent_capabilities_match_execution(client: FlaskClient) -> None:
-    names = 'osworld_verified,nl2repobench,mcp_atlas,gaia,agentharm_benign,gsm8k'
+    names = 'osworld_verified,osworld_v2_1,nl2repobench,mcp_atlas,gaia,agentharm_benign,gsm8k'
     options = client.get('/api/v1/eval/options', query_string={'datasets': names}).json
     rules = options['benchmarks']
-    for name in ('osworld_verified', 'nl2repobench'):
+    for name in ('osworld_verified', 'osworld_v2_1', 'nl2repobench'):
         assert options['environments'][name] == ['e2b']
         assert rules[name]['modes'] == ['native']
         assert rules[name]['strategy'] == 'function_calling'
@@ -69,6 +69,7 @@ NL2_ARGS = {'dataset_args': {'nl2repobench': {'extra_params': {'grader_template'
     ('agentharm', {'judge': JUDGE, 'agent_config': {**EXTERNAL, 'environment': 'docker'}}),
     ('agentharm', {'judge': JUDGE, 'agent_config': {'mode': 'native', 'tools': ['extra']}}),
     ('osworld_verified', {}),
+    ('osworld_v2_1', {}),
     ('osworld_verified', {'sandbox': {**E2B, 'default_config': {'template': 'base'}}}),
     ('osworld_verified', {'sandbox': {**E2B, 'default_config': {'template': 'desktop:latest'}}}),
     ('nl2repobench', {'sandbox': E2B}),

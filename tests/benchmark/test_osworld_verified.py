@@ -13,10 +13,12 @@ from evalscope.api.messages import ContentImage
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.osworld_verified import osworld_verified_adapter as adapter
+from evalscope.benchmarks.osworld_verified import runtime
 from evalscope.benchmarks.osworld_verified.actions import DesktopAction
 from evalscope.benchmarks.osworld_verified.runtime import load_inventory, read_task
 from evalscope.benchmarks.osworld_verified.worker import _check_controller_response
 from evalscope.constants import ScoreStatus
+from evalscope.utils.download_utils import file_sha256
 
 
 @pytest.fixture
@@ -30,7 +32,7 @@ def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
     session.request.side_effect = lambda p: {'reward': 0.75} if p is None else {'screenshot': 'frame.png'}
 
     @contextmanager
-    def open_session(*args: Any) -> Iterator[Mock]:
+    def open_session(*args: Any, **kwargs: Any) -> Iterator[Mock]:
         try:
             yield session
         finally:
@@ -231,3 +233,36 @@ def test_report_preserves_partial_credit_and_excludes_failed_session(desktop: Mo
     assert report['execution_summary']['errored'] == 1
     assert report['execution_summary']['succeeded'] == 4
     assert report['metrics'][0]['score'] == pytest.approx(0.4375)
+
+
+def test_modelscope_assets_preserve_web_targets_and_original_digest(tmp_path: Path) -> None:
+    folder = tmp_path / 'evaluation_examples/examples/os'
+    folder.mkdir(parents=True)
+    prefix = 'https://huggingface.co/datasets/xlangai/ubuntu_osworld_file_cache/resolve/main/'
+    url = prefix + 'os/1/test%20file.pdf?download=true'
+    website = 'https://huggingface.co/papers/date/2024-03-01'
+    task = dict(
+        instruction=f'Download {url}',
+        config=[{'url': url}, {'urls_to_open': [website]}],
+        evaluator={'expected': {'path': [url]}, 'postconfig': [{'url': url}]},
+    )
+    path = folder / '1.json'
+    path.write_text(json.dumps(task))
+    digest = file_sha256(path)
+    out = read_task(tmp_path, dict(domain='os', id='1', task_sha256=digest))
+    mirror = f'https://www.modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache/resolve/{runtime.ASSET_REVISION}/'
+    assert json.dumps(out).count(mirror + 'os/1/test%20file.pdf?download=true') == 4
+    assert out['config'][1]['urls_to_open'] == [website]
+    assert file_sha256(path) == digest
+
+
+def test_history_seed_only_uploaded_for_browser_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = tmp_path / 'seed.sqlite'
+    db.write_bytes(b'seed')
+    fetch = Mock(return_value=str(db))
+    monkeypatch.setattr(runtime, 'download_dataset_file', fetch)
+    assert runtime.history_files({'id': '1'}, 'hub') == {}
+    fetch.assert_not_called()
+    files = runtime.history_files({'id': '2', 'config': [{'type': 'update_browse_history'}]}, 'hub')
+    assert files == {'cache/2/history_new.sqlite': db}
+    assert fetch.call_args.kwargs['revision'] == runtime.ASSET_REVISION
