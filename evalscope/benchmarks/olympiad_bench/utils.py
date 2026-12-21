@@ -70,6 +70,7 @@ class OlympiadBenchPrompter:
         answer_type,
         is_multiple_answer,
         unit,
+        context=None,
     ):
         self.is_chinese = language == 'Chinese'
         self.is_math = subject == 'Math'
@@ -138,6 +139,9 @@ class OlympiadBenchPrompter:
                     f'{multiple_answer_text}." and give the result explicitly'
                     f'{unit_text}.'
                 )
+        # Like the official code, put the shared setup or constants of a physics problem before its question
+        if context and not self.is_math:
+            problem = context + '\n' + problem
         # Add problem statement to the prompt
         prompt = prompt + '\n' + problem + '\n'
         # Add step-by-step reasoning instruction
