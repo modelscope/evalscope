@@ -9,6 +9,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import DockerImageSpec
 from evalscope.constants import Tags
@@ -67,7 +68,7 @@ MBPP Plus is a fortified version of the MBPP benchmark, created to improve evalu
         eval_split='test',
         prompt_template=PROMPT,
         review_timeout=60,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         sandbox_config={'image': 'python3.11-numpy', 'tools_config': {'shell_executor': {}, 'python_executor': {}}},
     )
 )
@@ -148,8 +149,9 @@ class MBPPplusAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
         # Keep future imports at the start of the solution; test imports only need to precede the asserts.
         completion = '\n'.join([filtered_prediction, *problem['test_imports'], *problem['test_list'], problem['test']])
 
+        completion, marker = add_completion_marker(completion)
         res = self.execute_code_in_sandbox(code=completion, timeout=self.review_timeout, language='python')
-        passed = res.get('status') == 'success'
+        passed = reached_completion_marker(res, marker)
         # Set score values
         score.value = {'acc': passed}
         score.metadata = {'task_id': problem['task_id'], 'timeout': self.review_timeout, 'execution_result': res}

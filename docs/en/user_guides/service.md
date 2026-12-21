@@ -65,6 +65,8 @@ Supply a new `EvalScope-Task-Id` request header for each submission. Keep this I
 
 Use the service base URL for `api_url`. Start with one GSM8K question to check that the model responds and scoring completes.
 
+EvalScope omits `temperature` by default, so the model API uses its own sampling temperature. To specify a value, set `generation_config.temperature` in the request body.
+
 ```bash
 eval_id="eval-$(date +%s)"
 curl -sS http://127.0.0.1:9000/api/v1/eval/invoke \

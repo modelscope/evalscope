@@ -208,6 +208,7 @@ class _SWEBenchAgenticAdapterBase(AgentLoopAdapter):
     """
 
     strategy_name = 'swe_bench_toolcall'
+    provides_agent_environment = True
     max_steps_default = 250
 
     @staticmethod

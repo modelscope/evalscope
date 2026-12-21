@@ -138,6 +138,7 @@ class JobBenchAdapter(AgentLoopAdapter):
 
     scoring_policy = ScoringPolicy.JUDGE_ONLY
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 250
 
     def __init__(self, **kwargs: Any) -> None:

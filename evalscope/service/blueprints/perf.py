@@ -1,13 +1,19 @@
 import json
 import math
 import os
+from typing import Literal, get_args, get_origin
 
-from flask import Blueprint, current_app, jsonify, request, send_file
+from flask import Blueprint, Response, current_app, jsonify, request, send_file
 from tabulate import tabulate
 
 from evalscope.metrics.semantics import resolve_perf_semantics
 from evalscope.perf.arguments import Arguments as PerfArguments
+from evalscope.perf.plugin import datasets as dataset_plugins
 from evalscope.perf.plugin.api.base import ApiPluginBase
+from evalscope.perf.plugin.datasets.custom import CustomMultiTurnDatasetPlugin
+from evalscope.perf.plugin.datasets.dataset_args import BaseDatasetArgs, MultiTurnDatasetArgs, TextLengthArgs
+from evalscope.perf.plugin.datasets.share_gpt import ShareGPTDatasetPluginBase
+from evalscope.perf.plugin.datasets.trie import TrieReplayBase
 from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
 from evalscope.perf.sla.sla_run import SLAResult, format_sla_tables
 from evalscope.perf.utils.benchmark_util import Metrics
@@ -18,6 +24,8 @@ from evalscope.service.api_models import (
     ListPerfRunsResponse,
     LogResponse,
     PerfDetailResponse,
+    PerfOptionsResponse,
+    PerfPreviewResponse,
     PerfRequestsResponse,
     PerfRunsListResponse,
     ProgressResponse,
@@ -27,6 +35,7 @@ from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import sanitize_endpoint, validate_http_endpoint
 
 from .. import perf_archive
+from ..api_models.perf import PerfDatasetOption
 from ..perf_archive import PerfArchiveError
 from ..responses import json_response
 from ..utils import (
@@ -119,6 +128,129 @@ def _send_safe_perf_report(report_file: str):
     return send_file(report_file, mimetype='text/html', as_attachment=not is_current_perf_report(report_file))
 
 
+# These plugins require a different wire format from the four task form protocols.
+_OTHER_PROTOCOLS = (
+    dataset_plugins.EmbeddingDatasetPlugin,
+    dataset_plugins.RandomEmbeddingDatasetPlugin,
+    dataset_plugins.RerankDatasetPlugin,
+    dataset_plugins.RandomRerankDatasetPlugin,
+    dataset_plugins.OpenDecisionsDatasetPlugin,
+)
+_VISION = (
+    dataset_plugins.RandomVLDatasetPlugin,
+    dataset_plugins.MMMUMultiImageDatasetPlugin,
+    dataset_plugins.FlickrDatasetPlugin,
+    dataset_plugins.KontextDatasetPlugin,
+)
+_WEB_APIS = {'openai', 'openai_responses', 'anthropic', 'local'}
+_LOCAL_FILES = (
+    dataset_plugins.CustomDatasetPlugin,
+    CustomMultiTurnDatasetPlugin,
+    dataset_plugins.LineByLineDatasetPlugin,
+)
+
+
+def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
+    plugin = DatasetRegistry.get_class(name)
+    if issubclass(plugin, _OTHER_PROTOCOLS) or (api == 'local' and plugin.provides_arrival_schedule):
+        return None
+    trace = plugin.provides_arrival_schedule
+    schema = plugin.args_schema
+    trie = issubclass(plugin, TrieReplayBase)
+    multi = trie or issubclass(schema, MultiTurnDatasetArgs) or issubclass(plugin, CustomMultiTurnDatasetPlugin)
+    synthetic = issubclass(plugin, dataset_plugins.RandomDatasetPlugin)
+    local_file = issubclass(plugin, _LOCAL_FILES)
+    text = issubclass(schema, TextLengthArgs) or issubclass(plugin, ShareGPTDatasetPluginBase)
+    swe = issubclass(plugin, dataset_plugins.SweSmithDatasetPlugin)
+    fields = ['number']
+    required = []
+    if not trace:
+        fields.extend(['parallel', 'rate', 'max_tokens', 'tokenizer_path'])
+        if api in ('openai', 'local'):
+            fields.append('min_tokens')
+        if not multi:
+            fields.append('open_loop')
+        if text or local_file or (synthetic and not trie):
+            fields.extend(['min_prompt_length', 'max_prompt_length'])
+    if trace or local_file:
+        required.append('dataset_path')
+    if plugin.dataset_source or 'dataset_path' in required:
+        fields.append('dataset_path')
+    if plugin.dataset_source:
+        fields.append('data_source')
+    if synthetic:
+        required.append('tokenizer_path')
+    if synthetic and not multi:
+        fields.extend(['prefix_length', 'dataset_offset'])
+        if issubclass(plugin, dataset_plugins.RandomVLDatasetPlugin):
+            fields.extend(['image_num', 'image_width', 'image_height', 'image_format'])
+        else:
+            fields.append('prefix_count')
+    if multi and not trie:
+        if swe or synthetic:
+            fields.extend(['min_turns', 'dataset_offset'])
+        fields.append('max_turns')
+        if synthetic:
+            required.append('max_turns')
+
+    # Only SWE-Smith consumes synthetic turn lengths; other multi-turn loaders use the source turns.
+    nested = {} if multi and not swe else schema.model_fields
+    if 'num_workers' in nested or plugin is dataset_plugins.RandomDatasetPlugin:
+        fields.append('num_workers')
+    arguments = [key for key in nested if key != 'num_workers']
+    # Length matching injects OpenAI Chat's max_tokens and the ignore_eos extension.
+    if 'match_output_length' in arguments and api != 'openai':
+        arguments.remove('match_output_length')
+    defaults = {}
+    choices = {'data_source': ['modelscope', 'huggingface'], 'image_format': ['RGB', 'RGBA']}
+    for key in fields + arguments:
+        field = PerfArguments.model_fields[key] if key in fields else nested[key]
+        if field.is_required():
+            required.append(key)
+        else:
+            defaults[key] = field.default
+        if field.annotation is bool:
+            choices[key] = ['true', 'false']
+        elif get_origin(field.annotation) is Literal:
+            choices[key] = list(get_args(field.annotation))
+    if 'data_source' in fields:
+        defaults['data_source'] = 'modelscope'
+    requires = {}
+    excluded_by = {'data_source': 'dataset_path'} if 'data_source' in fields else {}
+    if 'target_input_len' in arguments:
+        requires.update(input_len_mode='target_input_len', prefix_file='target_input_len', prefix_role='prefix_file')
+        excluded_by.update(min_prompt_length='target_input_len', max_prompt_length='target_input_len')
+    if swe:
+        excluded_by.update({key: 'dataset_path' for key in [*arguments, 'num_workers', 'min_turns', 'max_turns']})
+    return PerfDatasetOption(
+        choices={key: choices[key] for key in fields + arguments if key in choices},
+        requires=requires,
+        excluded_by=excluded_by,
+        fields=fields,
+        required=required,
+        arguments=arguments,
+        defaults=defaults,
+        multi_turn=multi,
+        trace=trace,
+        vision=issubclass(plugin, _VISION),
+        tokenizer_without_file=swe,
+    )
+
+
+@bp_perf.get('/options')
+def performance_options() -> Response:
+    """List registered datasets and their configuration without loading any data."""
+    api = request.args.get('api', 'openai')
+    datasets = {
+        name: option
+        for name in sorted(DatasetRegistry.all_classes())
+        if (option := _dataset_option(name, api)) is not None
+    }
+    return json_response(
+        PerfOptionsResponse, {'datasets': datasets, 'default_dataset': PerfArguments.model_fields['dataset'].default}
+    )
+
+
 def _validate_performance_config(args: PerfArguments) -> None:
     plugin = ApiRegistry.get_class(args.api)
     if plugin.process_request is ApiPluginBase.process_request:
@@ -137,8 +269,96 @@ def _validate_performance_config(args: PerfArguments) -> None:
             raise ValueError('Min Tokens cannot exceed Max Tokens')
     if args.min_prompt_length < 0 or args.max_prompt_length < args.min_prompt_length:
         raise ValueError('Invalid prompt length range')
-    if args.dataset == 'random' and not args.tokenizer_path:
-        raise ValueError('The random dataset requires tokenizer_path')
+
+
+def _validate_dataset_fields(args: PerfArguments, option: PerfDatasetOption) -> None:
+    for field in option.required:
+        if field in option.fields and not getattr(args, field):
+            raise ValueError(f'{args.dataset} requires {field}')
+    if 'image_format' in option.choices and args.image_format not in option.choices['image_format']:
+        raise ValueError('Unsupported image format')
+    if option.tokenizer_without_file and not args.dataset_path and not args.tokenizer_path:
+        raise ValueError('Live dataset construction requires tokenizer_path')
+    if option.trace and not args.open_loop:
+        raise ValueError('workload_trace requires open_loop')
+    if option.multi_turn and not args.multi_turn:
+        raise ValueError(f'{args.dataset} requires multi_turn')
+    if args.prefix_length < 0 or args.dataset_offset < 0 or args.prefix_count < 1:
+        raise ValueError('Invalid prefix length, count or dataset offset')
+    if args.max_turns is not None and args.max_turns < args.min_turns:
+        raise ValueError('max_turns must be at least min_turns')
+    if args.min_turns < 1 or min(args.image_width, args.image_height, args.image_num) < 1:
+        raise ValueError('Turns and image dimensions must be positive')
+    if (args.dataset_args or {}).get('target_input_len') is not None and not args.tokenizer_path:
+        raise ValueError('target_input_len requires tokenizer_path')
+
+
+def _performance_config(data: dict) -> PerfArguments:
+    if not isinstance(data, dict) or not data:
+        raise ValueError('Request body must be a JSON object')
+    data.setdefault('api', 'openai')
+    if not isinstance(data['api'], str) or not isinstance(data.get('dataset', ''), str):
+        raise ValueError('Invalid API or dataset name')
+    if data['api'] not in ('local', 'local_vllm') or data.get('url'):
+        validate_http_endpoint(data.get('url'))
+        data['url'] = data['url'].strip()
+    try:
+        args = PerfArguments.from_dict(data)
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError('Invalid performance configuration') from None
+    _validate_performance_config(args)
+    return args
+
+
+def _dataset_settings(args: PerfArguments) -> tuple[PerfDatasetOption, BaseDatasetArgs]:
+    option = _dataset_option(args.dataset, args.api)
+    if option is None:
+        raise ValueError('Dataset incompatible with selected API')
+    if args.api in _WEB_APIS:
+        _validate_dataset_fields(args, option)
+    try:
+        nested = DatasetRegistry.get_class(args.dataset).args_schema.model_validate(args.dataset_args or {})
+    except ValueError:
+        raise ValueError('Invalid dataset_args for the selected dataset') from None
+    if option.trace and getattr(nested, 'match_output_length', False) and 'match_output_length' not in option.arguments:
+        raise ValueError('match_output_length requires an OpenAI Chat endpoint supporting ignore_eos')
+    return option, nested
+
+
+@bp_perf.post('/preview')
+def preview_performance() -> Response:
+    """Resolve task-form arguments without connecting, loading files or scheduling work."""
+    data = request.get_json()
+    try:
+        args = _performance_config(data)
+        option, nested = _dataset_settings(args)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    # Only fields selected by the server are eligible. Paths remain in the local draft.
+    values = {
+        key: getattr(args, key) for key in option.fields if key not in {'dataset_path', 'tokenizer_path', 'data_source'}
+    }
+    if 'data_source' in option.fields and not args.dataset_path:
+        values['data_source'] = args.data_source or option.defaults['data_source']
+    if args.open_loop:
+        values.pop('parallel', None)
+    if option.trace and 'number' not in data:
+        values.pop('number', None)
+    for key in option.arguments:
+        value = getattr(nested, key)
+        if key not in {'prefix_file', 'model_override', 'model_mapping'} and value is not None:
+            values[key] = value
+    params = {**data, **(data.get('dataset_args') or {})}
+    for key, parent in option.requires.items():
+        if not params.get(parent):
+            values.pop(key, None)
+    for key, parent in option.excluded_by.items():
+        if params.get(parent):
+            values.pop(key, None)
+    return json_response(
+        PerfPreviewResponse,
+        {'dataset': args.dataset, 'values': values, 'supplied': sorted(params.keys() & values.keys())},
+    )
 
 
 @bp_perf.route('/invoke', methods=['POST'])
@@ -151,11 +371,6 @@ def run_performance_test():
     if not isinstance(data, dict) or not data:
         return jsonify({'error': 'Request body must be a JSON object'}), 400
 
-    required_fields = ['model']
-    for field in required_fields:
-        if field not in data:
-            return jsonify({'error': f'{field} is required'}), 400
-
     task_id = request.headers.get('EvalScope-Task-Id')
     if not task_id:
         return jsonify({'error': 'EvalScope-Task-Id header is required'}), 400
@@ -164,24 +379,10 @@ def run_performance_test():
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
-    # Default to openai API
-    if 'api' not in data:
-        data['api'] = 'openai'
-
-    requires_url = data['api'] not in ('local', 'local_vllm') or bool(data.get('url'))
-    if requires_url:
-        try:
-            validate_http_endpoint(data.get('url'))
-        except ValueError as error:
-            return jsonify({'error': str(error)}), 400
-        data['url'] = data['url'].strip()
-
     try:
-        perf_args = PerfArguments.from_dict(data)
-    except (ValueError, TypeError):
-        return jsonify({'error': 'Invalid performance configuration'}), 400
-    try:
-        _validate_performance_config(perf_args)
+        perf_args = _performance_config(data)
+        if perf_args.api in _WEB_APIS:
+            _dataset_settings(perf_args)
     except ValueError as error:
         return jsonify({'error': str(error)}), 400
 

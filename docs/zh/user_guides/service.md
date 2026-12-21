@@ -64,6 +64,8 @@ curl -sS http://127.0.0.1:9000/health
 
 用 `api_url` 指定模型服务的基地址。第一次先评测一道 GSM8K 题，验证模型能返回答案且评分成功。
 
+默认情况下，EvalScope 不传 `temperature`，由模型 API 决定采样温度。要指定温度，可在请求体中设置 `generation_config.temperature`。
+
 ```bash
 eval_id="eval-$(date +%s)"
 curl -sS http://127.0.0.1:9000/api/v1/eval/invoke \

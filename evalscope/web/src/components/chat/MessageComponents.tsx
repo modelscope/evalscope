@@ -24,7 +24,7 @@ import { renderContentBlocks } from './MediaBlocks'
 
 /* ─── CopyIconButton ───────────────────────────────────────── */
 
-const CHIP_CLASS = 'px-[7px] py-[1px] rounded-[4px] bg-[var(--bg-deep)] border border-[var(--border)] text-[0.65rem] font-mono text-[var(--text-muted)]'
+const CHIP_CLASS = 'min-w-0 max-w-full px-[7px] py-[1px] rounded-[4px] bg-[var(--bg-deep)] border border-[var(--border)] text-[0.65rem] font-mono text-[var(--text-muted)]'
 
 export function CopyIconButton({ text }: { text: string }) {
   const { t } = useLocale()
@@ -54,7 +54,7 @@ export function MsgIdChip({ msgId }: { msgId: string }) {
       onClick={(e) => { e.stopPropagation(); copy(msgId) }}
       title={t('prediction.copyMsgId')}
       className={[
-        'inline-flex items-center gap-[3px] px-[6px] py-[1px] rounded-[4px] border border-[var(--border)] bg-[var(--bg-deep)]',
+        'inline-flex min-w-0 max-w-full items-center gap-[3px] px-[6px] py-[1px] rounded-[4px] border border-[var(--border)] bg-[var(--bg-deep)]',
         'text-[0.62rem] font-mono cursor-pointer opacity-70 hover:opacity-100 transition-[opacity,color] duration-150',
         copied ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]',
       ].join(' ')}
@@ -109,7 +109,7 @@ export function HeaderPerfChip({
 
   if (items.length === 0) return null
   return (
-    <span className="inline-flex items-center gap-2 text-[0.65rem] font-mono text-[var(--text-muted)] opacity-85 whitespace-nowrap flex-wrap">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-[var(--text-muted)]">
       {items}
     </span>
   )
@@ -171,27 +171,22 @@ export function MessageRow({
       role={roleToBubble(role)}
       variant="card"
       highlighted={isHighlighted}
-      className="flex w-full px-4 py-3"
+      className="flex w-full px-3 py-3 sm:px-4"
       style={{ animation: 'fadeInUp 240ms ease-out both' }}
     >
       <div ref={ref} data-message-role={role} data-evidence-source={quotes.length > 0 || undefined} className="flex-1 min-w-0">
         {/* Header row */}
         {!compact && (
-          <div className="flex items-center gap-2 mb-[0.4rem] flex-wrap">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             <RoleIcon size={13} className="shrink-0" style={{ color: palette.labelColor }} />
             <span className="text-xs font-semibold" style={{ color: palette.labelColor }}>
               {labelOverride ?? palette.label}
             </span>
             {toolFunction && <span className={CHIP_CLASS}>{toolFunction}</span>}
+            {model && <span className={CHIP_CLASS}>{model}</span>}
+            {headerExtra}
             <span className="flex-1" />
-            {(model || headerExtra || msgId) && <details className="relative text-[var(--text-muted)]">
-              <summary className="cursor-pointer list-none text-xs" aria-label={t('trace.recordDetails')}>{t('trace.recordDetails')}</summary>
-              <div className="absolute right-0 z-10 mt-2 flex w-max max-w-96 flex-wrap items-center gap-2 rounded border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-lg">
-                {model && <span className={CHIP_CLASS}>{model}</span>}
-                {headerExtra}
-                {msgId && <MsgIdChip msgId={msgId} />}
-              </div>
-            </details>}
+            {msgId && <MsgIdChip msgId={msgId} />}
             {copyText && <CopyIconButton text={copyText} />}
           </div>
         )}
@@ -206,7 +201,7 @@ export function MessageRow({
 
         {/* Content */}
         <EvidenceQuotes.Provider value={quotes}>
-        <div className="text-[0.85rem] leading-[1.55]">
+        <div className="text-sm leading-relaxed">
           {Array.isArray(content)
             ? renderContentBlocks(content, { includeReasoning: role === 'assistant' })
             : <MarkdownRenderer content={content} />}

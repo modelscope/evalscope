@@ -44,6 +44,8 @@ from .utils.openai import (
     openai_completion_params,
     openai_handle_bad_request,
     raise_if_error_payload,
+    requested_choice_count,
+    require_stream_choices,
 )
 
 logger = get_logger()
@@ -99,6 +101,25 @@ def _validate_stream_finish_reason(response: Any) -> None:
         response.received_finish_reason or response.intermittent_finish_reason
     ):
         raise RuntimeError('LiteLLM stream ended without a provider finish reason')
+
+
+def _validate_stream_choices(completion: ChatCompletion, response: Any, request: Dict[str, Any]) -> None:
+    expected = requested_choice_count(request)
+    if expected is None or expected == 1:
+        return
+
+    # LiteLLM drops unsupported parameters. Use the routed provider to avoid
+    # rejecting its valid single-choice streams.
+    if isinstance(response, litellm.CustomStreamWrapper):
+        model, provider = response.model, response.custom_llm_provider
+    else:
+        try:
+            model, provider, _, _ = litellm.get_llm_provider(model=request['model'], api_base=request.get('api_base'))
+        except BadRequestError:
+            return
+    supported = litellm.get_supported_openai_params(model=model, custom_llm_provider=provider)
+    if supported and 'n' in supported:
+        require_stream_choices(completion, expected)
 
 
 class LiteLLMAPI(ModelAPI):
@@ -173,6 +194,7 @@ class LiteLLMAPI(ModelAPI):
                     )
                     if finish_chunks is None:
                         _validate_stream_finish_reason(response)
+                    _validate_stream_choices(completion, response, request)
                     return completion, ttft, True
                 raise_if_error_payload(response)
                 return response, None, False
@@ -255,6 +277,7 @@ class LiteLLMAPI(ModelAPI):
                     )
                     if finish_chunks is None:
                         _validate_stream_finish_reason(response)
+                    _validate_stream_choices(completion, response, request)
                     return completion, ttft, True
                 raise_if_error_payload(response)
                 return response, None, False

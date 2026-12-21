@@ -35,6 +35,16 @@ def with_e2b_image_mapping(manager_config: Dict[str, Any]) -> Dict[str, Any]:
     return {**manager_config, 'image_mapping': load_e2b_image_mapping()}
 
 
+def validate_grader_settings(grader_template: str, grader_timeout: int, agent_template: str | None = None) -> None:
+    """Validate the separate E2B grader before launching a coding task."""
+    if not isinstance(grader_template, str) or not grader_template.strip():
+        raise ValueError('Provide extra_params.grader_template with a running Docker daemon.')
+    if not isinstance(grader_timeout, int) or grader_timeout <= 0:
+        raise ValueError('extra_params.grader_timeout must be a positive integer.')
+    if agent_template == grader_template.strip():
+        raise ValueError('Use distinct coding and grading templates.')
+
+
 def require_e2b_engine(task_config: 'TaskConfig | None') -> None:
     """Require a remote image sandbox for pipeline stages that depend on E2B."""
     if resolve_task_engine(task_config) is not SandboxEngine.E2B:

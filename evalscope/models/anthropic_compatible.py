@@ -1,15 +1,18 @@
 import os
 import time
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 from anthropic import (
     Anthropic,
     APIStatusError,
     AsyncAnthropic,
+    AsyncStream,
     AuthenticationError,
     BadRequestError,
     NotFoundError,
     PermissionDeniedError,
+    Stream,
     UnprocessableEntityError,
 )
 from anthropic.types import Message
@@ -185,7 +188,8 @@ class AnthropicCompatibleAPI(ModelAPI):
                 message = self.client.messages.create(**request)
                 if isinstance(message, Message):
                     return message, None
-                return collect_stream_response(message, request_start=t_start)
+                with message if isinstance(message, Stream) else nullcontext(message) as stream:
+                    return collect_stream_response(stream, request_start=t_start)
 
             message, ttft = retry_call(
                 _create_and_collect,
@@ -273,7 +277,8 @@ class AnthropicCompatibleAPI(ModelAPI):
                 message = await self.async_client.messages.create(**request)
                 if isinstance(message, Message):
                     return message, None
-                return await async_collect_stream_response(message, request_start=t_start)
+                async with message if isinstance(message, AsyncStream) else nullcontext(message) as stream:
+                    return await async_collect_stream_response(stream, request_start=t_start)
 
             message, ttft = await async_retry_call(
                 _create_and_collect,

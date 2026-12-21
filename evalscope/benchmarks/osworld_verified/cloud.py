@@ -12,7 +12,7 @@ from typing import Any, Iterator
 
 from evalscope.utils.logger import get_logger
 
-from .runtime import DEFAULT_TEMPLATE, proxy_config
+from .runtime import DEFAULT_TEMPLATE, TEMPLATE_PATTERN, proxy_config
 
 _ROOT = '/tmp/osworld'
 _SOURCE = Path(__file__).parent
@@ -142,7 +142,7 @@ def desktop_session(
     extra_env: dict[str, str] | None = None,
 ) -> Iterator[Desktop]:
     """Keep management credentials on the host and grant each worker access to just its desktop."""
-    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', template):
+    if not re.fullmatch(TEMPLATE_PATTERN, template):
         raise ValueError('OSWorld requires an immutable E2B template ID or name followed by :build_id.')
     if not api_key:
         raise ValueError('OSWorld requires E2B_API_KEY.')

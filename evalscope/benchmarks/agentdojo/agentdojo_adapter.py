@@ -189,6 +189,7 @@ def row_id(suite: str, user_task_id: str, injection_task_id: Optional[str]) -> s
 class AgentDojoAdapter(AgentLoopAdapter):
     """AgentDojo prompt-injection benchmark on EvalScope's native AgentLoop."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS
     max_steps_default = 15
     strategy_name = SUPPORTED_STRATEGY
 

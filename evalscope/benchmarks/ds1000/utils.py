@@ -11,6 +11,8 @@ import sys
 import tempfile
 from typing import Any, Dict
 
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker
+
 _THINK_RE = re.compile(r'<think>.*?</think>', re.DOTALL)
 _FENCE_RE = re.compile(r'```[ \t]*(?:python|py)?[ \t]*\n(.*?)```', re.IGNORECASE | re.DOTALL)
 _STOP_MARKERS = ('</code>', '\nEND SOLUTION', '# SOLUTION END')
@@ -54,6 +56,7 @@ def run_locally(program: str, timeout: float) -> Dict[str, Any]:
     Tests write files such as ``output.png`` in the working directory, so every program gets its own.
     This is NOT a security sandbox: the program runs with the permissions of the evaluating user.
     """
+    program, marker = add_completion_marker(program)
     with tempfile.TemporaryDirectory(prefix='ds1000_') as workdir:
         with open(os.path.join(workdir, 'test_program.py'), 'w', encoding='utf-8') as f:
             f.write(program)
@@ -70,5 +73,6 @@ def run_locally(program: str, timeout: float) -> Dict[str, Any]:
             )
         except subprocess.TimeoutExpired:
             return {'passed': False, 'status': 'timeout', 'stderr': ''}
-    passed = proc.returncode == 0
+    # A zero exit code alone is also what an early sys.exit(0) in the solution gives.
+    passed = proc.returncode == 0 and marker in proc.stdout
     return {'passed': passed, 'status': 'passed' if passed else 'failed', 'stderr': proc.stderr[-2000:]}

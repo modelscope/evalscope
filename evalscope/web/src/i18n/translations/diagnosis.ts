@@ -1,6 +1,9 @@
 import type { Dict } from './types'
 
 export const en: Dict = {
+  factsHint: 'Use saved answers and scores to find failed samples and check for issues such as truncation or tool errors. No model calls are needed.',
+  failedShare: 'Failure rate',
+  knownOnly: 'Among known outcomes',
   commandLine: 'Command-line option',
   generateFacts: 'Generate basic analysis',
   updateFacts: 'Update basic analysis',
@@ -230,6 +233,9 @@ export const en: Dict = {
 }
 
 export const zh: Dict = {
+  factsHint: '根据已有回答和评分定位未通过样本，检查输出截断、工具报错等异常。基础分析无需调用模型。',
+  failedShare: '未通过率',
+  knownOnly: '仅统计成败已知样本',
   commandLine: '使用命令行',
   generateFacts: '生成基础分析',
   updateFacts: '更新基础分析',

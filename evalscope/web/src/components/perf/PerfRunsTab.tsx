@@ -13,7 +13,8 @@ import EmptyState from '@/components/common/EmptyState'
 import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import PlotlyChart from '@/components/charts/PlotlyChart'
-import { normalizeWorkload } from '@/domain/perf/perfWorkload'
+import { summaryMetricLabel } from '@/domain/perf/summary'
+import { CLOSED_LOOP_LABEL, OPEN_LOOP_LABEL, normalizeWorkload } from '@/domain/perf/perfWorkload'
 import { Database } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -123,10 +124,36 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
     )
   }
 
+  const truncated = requests?.rows.filter(row => row.Finish === 'length').length ?? 0
+  function displayValue(key: string, value: unknown) {
+    if (key === 'Success' && value === 'OK') return t('perf.archive.status_success')
+    if (key === 'Success' && value === 'FAIL') return t('perf.archive.status_failed')
+    if (key === 'Finish') {
+      if (value === 'length') return t('perf.archive.finishLength')
+      if (value === 'stop' || value === 'end_turn') return t('perf.archive.finishStop')
+      if (value === 'tool_calls' || value === 'tool_use') return t('perf.archive.finishTool')
+      if (value === 'content_filter') return t('perf.archive.finishFilter')
+    }
+    if (key === 'Percentiles' && value === 'min') return t('perf.archive.minimum')
+    if (key === 'Percentiles' && value === 'max') return t('perf.archive.maximum')
+    return value ?? '—'
+  }
+
   const perRequestCharts = hideGeneration
     ? (['req_latency', 'req_tokens', 'req_success'] as const)
     : (['req_latency', 'req_ttft_tpot', 'req_tokens', 'req_success'] as const)
-  const visibleColumns = (columns: string[]) => columns.filter((column) => !hideGeneration || !/TTFT|TPOT|ITL/i.test(column))
+  function table(columns: string[], rows: Record<string, unknown>[]) {
+    const keys = columns.filter(column => !hideGeneration || !/TTFT|TPOT|ITL/i.test(column))
+    const labels = keys.map(key => summaryMetricLabel(key, key, t))
+    return {
+      columns: labels,
+      rows: rows.map(row => Object.fromEntries(keys.map((key, i) => [labels[i], displayValue(key, row[key])]))),
+    }
+  }
+  const pct = table(run?.percentile_columns ?? [], toRecords(run?.percentile_columns ?? [], run?.percentile_rows ?? []))
+  const req = table(requests?.columns ?? [], requests?.rows ?? [])
+  const rateLabel = workload?.rateLabel === CLOSED_LOOP_LABEL ? t('perf.archive.closedLoop')
+    : workload?.rateLabel === OPEN_LOOP_LABEL ? t('perf.archive.openLoop') : workload?.rateLabel
 
   return (
     <div className="flex flex-col gap-4">
@@ -144,7 +171,7 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
               className={cn(
                 'px-3 py-1.5 type-button-sm rounded-[var(--radius-sm)] border transition-colors',
                 r.dir_name === selected
-                  ? 'bg-[var(--accent)] text-[var(--text-on-filled)] border-[var(--accent)]'
+                  ? 'bg-[var(--accent-fill)] text-[var(--text-on-filled)] border-[var(--accent)]'
                   : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border)] hover:bg-[var(--bg-card2)]',
               )}
             >
@@ -157,9 +184,11 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
       {/* Workload context for the selected run. */}
       {workload && (
         <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)]">
-          <LabelledField label={t('perf.archive.concurrency')} value={workload.concurrency} numeric />
+          {run?.parallel !== 0 && (
+            <LabelledField label={t('perf.archive.concurrency')} value={run?.parallel === -1 ? t('perf.archive.unlimitedConcurrency') : workload.concurrency} numeric />
+          )}
           <LabelledField label={t('perf.archive.numberOfRequests')} value={workload.numberOfRequests} numeric />
-          <LabelledField label={t('perf.archive.requestRate')} value={workload.rateLabel} numeric />
+          <LabelledField label={t('perf.archive.requestRate')} value={rateLabel ?? '—'} numeric />
         </div>
       )}
 
@@ -167,18 +196,18 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
       <Card title={t('perf.archive.percentiles')}>
         {run && run.percentile_rows.length > 0 ? (
           <div className="flex flex-col gap-4">
-            <DataTable columns={visibleColumns(run.percentile_columns)} data={toRecords(run.percentile_columns, run.percentile_rows)} />
+            <DataTable columns={pct.columns} data={pct.rows} />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <PlotlyChart
                 src={reqUrl('percentile_latency')}
-                fallbackTable={{ columns: visibleColumns(run.percentile_columns), rows: toRecords(run.percentile_columns, run.percentile_rows) }}
+                fallbackTable={pct}
                 title={t('perf.archive.latencyPercentiles')}
                 height={320}
               />
               {!hideGeneration && (
                 <PlotlyChart
                   src={reqUrl('percentile_token')}
-                  fallbackTable={{ columns: run.percentile_columns, rows: toRecords(run.percentile_columns, run.percentile_rows) }}
+                  fallbackTable={pct}
                   title={t('perf.archive.tokenPercentiles')}
                   height={320}
                 />
@@ -196,6 +225,12 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
           <EmptyState icon={<Database size={28} strokeWidth={1.5} />} title={t('perf.archive.noDb')} hint={t('perf.archive.noDbHint')} />
         ) : (
           <div className="flex flex-col gap-4">
+            {!hideGeneration && (
+              <div className="space-y-1 text-sm text-[var(--text-muted)]">
+                {truncated > 0 && <p className="font-medium text-[var(--warning-text)]">{t('perf.archive.truncation', { n: truncated })}</p>}
+                <p>{t('perf.archive.outputHint')} {t('perf.archive.missingDetail')}</p>
+              </div>
+            )}
             {/* Status filter */}
             <div className="flex items-center gap-2">
               {(['all', 'success', 'failed'] as const).map((s) => (
@@ -213,7 +248,7 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
                 </button>
               ))}
               {requests && (
-                <span className="ml-auto type-caption-mono text-[var(--text-muted)]">{requests.total} reqs</span>
+                <span className="ml-auto type-caption-mono text-[var(--text-muted)]">{t('perf.archive.numberOfRequests')} {requests.total}</span>
               )}
             </div>
 
@@ -223,7 +258,7 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
                 <PlotlyChart
                   key={ct}
                   src={reqUrl(ct)}
-                  fallbackTable={{ columns: visibleColumns(requests?.columns ?? []), rows: requests?.rows ?? [] }}
+                  fallbackTable={req}
                   height={300}
                 />
               ))}
@@ -234,7 +269,7 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
               <Skeleton lines={6} height={16} />
             ) : requests && requests.rows.length > 0 ? (
               <>
-                <DataTable columns={visibleColumns(requests.columns)} data={requests.rows} />
+                <DataTable columns={req.columns} data={req.rows} />
                 {reqTotalPages > 1 && (
                   <div className="flex items-center justify-center gap-3 pt-1 type-body-sm">
                     <button

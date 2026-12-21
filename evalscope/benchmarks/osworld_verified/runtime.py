@@ -19,6 +19,7 @@ _ORIGINAL = f'https://huggingface.co/datasets/{ASSET_REPO}/resolve/main/'
 _MIRROR = f'https://www.modelscope.cn/datasets/{ASSET_REPO}/resolve/{ASSET_REVISION}/'
 _HISTORY = 'chrome/44ee5668-ecd5-4366-a6ce-c1c9b8d4e938/history_empty.sqlite'
 
+TEMPLATE_PATTERN = r'[a-z0-9][a-z0-9_-]*:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 DEFAULT_TEMPLATE = 'z5mh0bepqq5fzpby2kmo:aea78b1d-7c00-45f8-b9fd-e3e700e88a42'
 OSWORLD_COMMIT = 'fc31a9049664292fcb35d6e501ee1dc839f2cf6d'
 _INDEX_HASH = 'fcb9497e93a8986407345d3012c872c9c2fed253420730fbea64ccfcace67dbb'

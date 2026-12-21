@@ -128,6 +128,7 @@ class GDPvalAdapter(AgentLoopAdapter):
     """GDPval adapter using ModelScope data and EvalScope's native agent loop."""
 
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 250
 
     def __init__(self, **kwargs: Any) -> None:

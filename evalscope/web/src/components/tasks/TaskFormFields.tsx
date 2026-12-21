@@ -1,4 +1,5 @@
 import Field from '@/components/ui/Field'
+import { useLocale } from '@/contexts/LocaleContext'
 import { FORM_INPUT_CLASS, inputClass } from '@/components/ui/formStyles'
 
 interface TaskTextFieldProps {
@@ -12,8 +13,9 @@ interface ModelFieldProps extends TaskTextFieldProps {
 }
 
 export function ModelField({ id, value, error, onChange }: ModelFieldProps) {
+  const { t } = useLocale()
   return (
-    <Field id={id} name="model" labelKey="eval.modelName" required error={error} autoComplete="off">
+    <Field id={id} name="model" labelKey="eval.modelName" description={t('eval.modelHint')} required error={error} autoComplete="off">
       {(aria) => (
         <input
           {...aria}

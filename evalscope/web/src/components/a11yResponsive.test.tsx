@@ -27,7 +27,7 @@
 // timers would otherwise stall (mirrors Field.test.tsx / Tabs.test.tsx).
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { axe } from 'jest-axe'
 
@@ -61,11 +61,11 @@ function renderWithLocale(ui: React.ReactNode) {
   return render(<LocaleProvider>{ui}</LocaleProvider>)
 }
 
-/** Render helper: Locale provider + a router (needed by TopNav's NavLink). */
-function renderWithRouter(ui: React.ReactNode) {
+/** Render helper: Locale provider + a router (needed by TopNav's links). */
+function renderWithRouter(ui: React.ReactNode, path = '/') {
   return render(
     <LocaleProvider>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
     </LocaleProvider>,
   )
 }
@@ -119,6 +119,35 @@ describe('Responsive wrapping — metadata wraps, never truncates', () => {
 
     // The tabular metadata region must not truncate any run field.
     expect(container.querySelector('tbody .truncate')).toBeNull()
+  })
+})
+
+describe('Report navigation', () => {
+  it.each([
+    ['/reports/example/model', '/reports'],
+    ['/compare', '/reports'],
+    ['/perf-report', '/performance'],
+    ['/perf-compare', '/performance'],
+  ])('keeps the parent section current on %s', (route, section) => {
+    const { container } = renderWithRouter(<TopNav />, route)
+    for (const nav of container.querySelectorAll('nav')) {
+      const links = nav.querySelectorAll('a[aria-current="location"]')
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveAttribute('href', section)
+    }
+  })
+
+  it('opens a report once from its model button without selecting it', () => {
+    const report = makeReport()
+    const open = vi.fn()
+    const toggle = vi.fn()
+    renderWithLocale(
+      <ReportsTable reports={[report]} selected={[]} allSelected={false}
+        onToggleSelectAll={vi.fn()} onToggleSelect={toggle} onRowClick={open} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: report.model_name }))
+    expect(open).toHaveBeenCalledExactlyOnceWith(`${report.run_id}/${report.model_id}`)
+    expect(toggle).not.toHaveBeenCalled()
   })
 })
 

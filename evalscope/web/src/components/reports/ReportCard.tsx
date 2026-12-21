@@ -32,7 +32,7 @@ export default function ReportCard({ report, selected, onSelect, onClick }: Repo
   return (
     <div
       className={cn(
-        'group flex items-center gap-3 px-4 py-3 rounded-[var(--radius)] border bg-[var(--bg-card)]',
+        'group flex items-center gap-1 px-1 py-3 sm:gap-3 sm:px-4 rounded-[var(--radius)] border bg-[var(--bg-card)]',
         'transition-all duration-[var(--transition)]',
         selected
           ? 'border-[var(--accent)] shadow-[0_0_0_1px_var(--accent-dim)]'
@@ -51,11 +51,11 @@ export default function ReportCard({ report, selected, onSelect, onClick }: Repo
       {/* Content — clicking navigates to detail; selection stays on the checkbox. */}
       <button
         type="button"
-        className="flex-1 min-w-0 min-h-11 flex items-center gap-4 cursor-pointer text-left"
+        className="flex-1 min-w-0 min-h-11 flex flex-wrap items-center gap-2 cursor-pointer text-left sm:gap-4"
         onClick={() => onClick(ref)}
       >
         {/* Model + Dataset */}
-        <span className="block flex-1 min-w-0">
+        <span className="block min-w-0 basis-full sm:flex-1">
           {/* Primary row: model name + timestamp for disambiguation */}
           <span className="flex items-baseline gap-2 flex-wrap">
             <span className="line-clamp-2 min-w-0 break-words text-base font-bold text-[var(--text)]" title={report.alias || report.model_name}>
@@ -74,7 +74,7 @@ export default function ReportCard({ report, selected, onSelect, onClick }: Repo
             </span>
           )}
           {/* Secondary row: dataset + sample count */}
-          <span className="flex items-center gap-3 mt-0.5">
+          <span className="flex flex-wrap items-center gap-2 mt-1">
             <span className="text-sm text-[var(--text-muted)] break-words min-w-0" title={report.dataset_name}>
               {datasetLabel(report)}
             </span>

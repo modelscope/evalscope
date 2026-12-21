@@ -515,9 +515,10 @@ def test_image_editing_service_keeps_its_eval_type() -> None:
     )
 
     assert task_config.eval_type == EvalType.IMAGE_EDITING
-    # Image editing runs a local pipeline and ignores api_url, so the diffusion defaults must survive.
     assert task_config.generation_config.num_inference_steps == DEFAULT_IMAGE_GEN_CONFIG['num_inference_steps']
-    assert task_config.generation_config.guidance_scale == DEFAULT_IMAGE_GEN_CONFIG['guidance_scale']
+    assert task_config.generation_config.height is None
+    assert task_config.generation_config.width is None
+    assert task_config.generation_config.guidance_scale is None
 
 
 def test_image_generation_service_drops_diffusion_defaults() -> None:

@@ -141,14 +141,19 @@ export default function ResultsTab({
   ]
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       {details.loading && <Skeleton lines={4} />}
       {details.error && <ErrorAlert>{details.error}</ErrorAlert>}
       {/* Subset Scores Table */}
       {subsetData.data.length > 0 && (
         <section className="space-y-4">
-          <h3 className="text-sm font-semibold">{t('reportDetail.subsetScores')}</h3>
-          <Table columns={subsetColumns} data={subsetData.data} defaultSort={{ key: 'Score', dir: 'desc' }} />
+          <h3 className="type-title-md">{t('reportDetail.subsetScores')}</h3>
+          <Table
+            className="max-sm:[&_th]:px-1.5 max-sm:[&_td]:px-1.5 [&_th]:whitespace-nowrap"
+            columns={subsetColumns}
+            data={subsetData.data}
+            defaultSort={{ key: 'Score', dir: 'desc' }}
+          />
         </section>
       )}
 
@@ -156,8 +161,8 @@ export default function ResultsTab({
 
       {/* Performance Metrics */}
       {perfMetrics?.summary && (
-        <section className="space-y-4 border-t border-[var(--border)] pt-6">
-          <h3 className="text-sm font-semibold">{t('reportDetail.perfMetrics')}</h3>
+        <section className="space-y-4 border-t border-[var(--border)] pt-4">
+          <h3 className="type-title-md">{t('reportDetail.perfMetrics')}</h3>
           <PerfMetricsPanel perfMetrics={perfMetrics} compact />
         </section>
       )}

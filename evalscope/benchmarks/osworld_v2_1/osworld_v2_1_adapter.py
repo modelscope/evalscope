@@ -141,6 +141,7 @@ def task_ids(subset: str) -> list[str]:
 @register_benchmark(
     BenchmarkMeta(
         name='osworld_v2_1',
+        execution_environments=('e2b',),
         pretty_name='OSWorld 2.1',
         evaluation_version='v1.0',
         dataset_id=TASK_REPO,

@@ -1,4 +1,5 @@
 import React from 'react'
+import type { StepGroup } from '@/domain/trace/stepGroups'
 import { User, Bot, Monitor, Shield, Wrench } from 'lucide-react'
 import { bubbleAccent, type BubbleRole } from '@/components/ui/ChatBubble'
 
@@ -41,4 +42,19 @@ export function rolePalette(role: Role, t: (k: string) => string): RolePalette {
     default:
       return { icon: Shield, labelColor: 'var(--text-muted)', label: t('prediction.systemPrompt') }
   }
+}
+
+/** Use the same label in the timeline, sidebar and embedded step picker. */
+export function stepLabel(group: StepGroup, t: (key: string) => string): string {
+  const names = group.assistant?.tool_calls?.map(call => call.function).filter(Boolean)
+  const calls = names?.length ? names : group.traceEvents
+    .filter(event => event.type === 'tool_call')
+    .map(event => String(event.payload.name ?? '')).filter(Boolean)
+  if (calls.length) return calls.join(', ')
+  if (group.traceEvents.some(event => event.type === 'error')) return t('trace.error')
+  if (group.assistant) return t('trace.assistant')
+  if (group.traceEvents.some(event => event.type === 'env_reset')) return t('trace.envReset')
+  if (group.traceEvents.some(event => event.type === 'submit')) return t('trace.submit')
+  if (group.traceEvents.some(event => event.type === 'tool_result')) return t('trace.toolResult')
+  return t('trace.envExec')
 }

@@ -13,6 +13,7 @@ from evalscope.perf.utils.db_util import load_prompt, summary_result
 from evalscope.perf.utils.handler import exception_handler
 from evalscope.perf.utils.worker_util import resolve_dataset_generation_workers
 from evalscope.utils.logger import get_logger
+from evalscope.utils.tqdm_utils import ProgressTracker
 from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
 
 if TYPE_CHECKING:
@@ -51,7 +52,13 @@ async def get_requests(args: Arguments, api_plugin: 'ApiPluginBase') -> AsyncGen
 
     async def _generate_from_dataset():
         """Generate requests by cycling through a dataset."""
+        requested = args._current_number()
         message_generator = DatasetRegistry.get_class(args.dataset)(args)
+        # Adjust only this run's contribution to the sweep after loading the trace.
+        delta = args._current_number() - requested
+        tracker = ProgressTracker.get_current() if args.enable_progress_tracker else None
+        if tracker and delta:
+            tracker.adjust_total(delta)
         # Re-read: dataset plugins may adjust args.number / args.warmup_num.
         total_count = args.total_count
         warmup_count = args.warmup_count

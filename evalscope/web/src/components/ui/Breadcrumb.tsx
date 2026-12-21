@@ -14,11 +14,11 @@ interface BreadcrumbProps {
 
 export default function Breadcrumb({ items, className }: BreadcrumbProps) {
   return (
-    <nav className={cn('flex items-center gap-1.5 text-sm', className)}>
+    <nav className={cn('flex min-w-0 items-center gap-1.5 text-[13px]', className)}>
       {items.map((item, i) => {
         const isLast = i === items.length - 1
         return (
-          <span key={i} className="flex items-center gap-1.5">
+          <span key={i} className="flex min-w-0 items-center gap-1.5 first:shrink-0">
             {/* text-dim allowed: chevron separator icon (DESIGN.md §Text) */}
             {i > 0 && <ChevronRight size={12} className="text-[var(--text-dim)]" />}
             {item.href && !isLast ? (
@@ -29,7 +29,7 @@ export default function Breadcrumb({ items, className }: BreadcrumbProps) {
                 {item.label}
               </Link>
             ) : (
-              <span className={isLast ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}>
+              <span title={item.label} className={cn('truncate', isLast ? 'text-[var(--text)]' : 'text-[var(--text-muted)]')}>
                 {item.label}
               </span>
             )}

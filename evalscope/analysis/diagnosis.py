@@ -52,7 +52,7 @@ def config_fingerprint(config: AnalysisReportConfig) -> str:
     if config.level != 'facts':
         from .llm import PROMPT, PROTOCOL_VERSION
 
-        payload += PROMPT.read_text() + PROTOCOL_VERSION
+        payload += PROMPT.read_text(encoding='utf-8') + PROTOCOL_VERSION
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -60,7 +60,7 @@ def _atomic_write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}.')
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as stream:
             stream.write(content)
         os.replace(temporary, path)
     finally:
@@ -267,7 +267,7 @@ def _diagnose_benchmark(
     samples_path = target / 'samples.jsonl'
     if not force and path.is_file() and samples_path.is_file():
         try:
-            cached = DiagnosisSnapshot.model_validate_json(path.read_text())
+            cached = DiagnosisSnapshot.model_validate_json(path.read_text(encoding='utf-8'))
         except (ValueError, OSError):
             cached = None
         if (
@@ -413,7 +413,7 @@ def _diagnose_benchmark(
 def _write_report_analysis(run_dir: str, model: str, benchmark: str, report: DiagnosisReport, language: str) -> None:
     path = Path(run_dir) / 'reports' / model / f'{benchmark}.json'
     if path.is_file():
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding='utf-8'))
         data['analysis'] = render_markdown(report, language)
         _atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + '\n')
 

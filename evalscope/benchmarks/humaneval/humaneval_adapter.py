@@ -10,6 +10,7 @@ from evalscope.api.messages.chat_message import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
@@ -20,6 +21,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='humaneval',
+        evaluation_version='v1.1',
         execution_environments=('docker', 'e2b', 'volcengine', 'host'),
         pretty_name='HumanEval',
         tags=[Tags.CODING],
@@ -117,8 +119,9 @@ class HumanevalAdapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
             check_program = (
                 problem['prompt'] + completion + '\n' + problem['test'] + '\n' + f'check({problem["entry_point"]})'
             )
+            check_program, marker = add_completion_marker(check_program)
             res = self.execute_code_in_sandbox(code=check_program, timeout=self.review_timeout, language='python')
-            passed = res.get('status') == 'success'
+            passed = reached_completion_marker(res, marker)
         # Set score values
         score.value = {'acc': passed}
         score.metadata = {'task_id': problem['task_id'], 'timeout': self.review_timeout, 'execution_result': res}

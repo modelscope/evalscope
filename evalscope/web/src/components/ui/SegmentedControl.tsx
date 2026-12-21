@@ -29,8 +29,8 @@ interface SegmentedControlProps<T extends string> {
 }
 
 const SIZE: Record<'sm' | 'md', string> = {
-  sm: 'px-2 py-1.5 type-button-sm',
-  md: 'px-4 py-2 type-button-md',
+  sm: 'px-2 py-1 type-button-sm',
+  md: 'px-3 py-1.5 type-button-md',
 }
 
 /**
@@ -55,12 +55,12 @@ export default function SegmentedControl<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)]',
+        'inline-flex max-w-full gap-0.5 bg-[var(--bg-deep)] p-0.5 rounded-[var(--radius-sm)] border border-[var(--border)]',
         fullWidth && 'flex w-full',
         className,
       )}
     >
-      {options.map((option, index) => {
+      {options.map((option) => {
         const isActive = option.value === value
         return (
           <button
@@ -72,14 +72,13 @@ export default function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onChange(option.value)}
             className={cn(
-              'flex min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap transition-colors',
+              'flex min-w-0 rounded-md cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap transition-colors',
               SIZE[size],
               fullWidth && 'flex-1',
               isActive
-                ? 'bg-[var(--accent)] text-[var(--text-on-filled)]'
+                ? 'bg-[var(--bg-card)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
                 : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text)]',
               option.disabled && 'cursor-not-allowed opacity-40 hover:text-[var(--text-muted)]',
-              index < options.length - 1 && 'border-r border-[var(--border)]',
             )}
           >
             {option.icon}

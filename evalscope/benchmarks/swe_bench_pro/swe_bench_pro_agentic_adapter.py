@@ -213,6 +213,7 @@ _EXTRA_PARAMS: Dict[str, Any] = {
 )
 class SWEBenchProAgenticAdapter(AgentLoopAdapter):
     strategy_name = 'swe_bench_toolcall'
+    provides_agent_environment = True
     max_steps_default = 250
 
     def __init__(self, **kwargs: Any) -> None:

@@ -446,6 +446,8 @@ def query_request_page(
     # Unfiltered row count drives has_db; avoid an extra query when unfiltered.
     db_total = RunLoader.count_requests(sub_dir) if status else total
 
+    optional = {'Reasoning': 'reasoning_tokens', 'Text': 'text_tokens', 'Finish': 'finish_reason'}
+    extras = {k: v for k, v in optional.items() if any(getattr(r, v) is not None for r in records)}
     rows = []
     for i, r in enumerate(records):
         rows.append(
@@ -457,11 +459,12 @@ def query_request_page(
                 'Prompt': r.prompt_tokens,
                 'Completion': r.completion_tokens,
                 'Success': 'OK' if r.success else 'FAIL',
+                **{k: getattr(r, v) for k, v in extras.items()},
             }
         )
 
     return {
-        'columns': ['#', 'Latency(s)', 'TTFT(ms)', 'TPOT(ms)', 'Prompt', 'Completion', 'Success'],
+        'columns': ['#', 'Latency(s)', 'TTFT(ms)', 'TPOT(ms)', 'Prompt', 'Completion', 'Success', *extras],
         'rows': rows,
         'total': total,
         'page': page,
