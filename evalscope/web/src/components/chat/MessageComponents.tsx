@@ -171,22 +171,22 @@ export function MessageRow({
       role={roleToBubble(role)}
       variant="card"
       highlighted={isHighlighted}
-      className="flex w-full px-4 py-3"
+      className="flex w-full px-3 py-3 sm:px-4"
       style={{ animation: 'fadeInUp 240ms ease-out both' }}
     >
       <div ref={ref} data-message-role={role} data-evidence-source={quotes.length > 0 || undefined} className="flex-1 min-w-0">
         {/* Header row */}
         {!compact && (
-          <div className="flex items-center gap-2 mb-[0.4rem] flex-wrap">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             <RoleIcon size={13} className="shrink-0" style={{ color: palette.labelColor }} />
             <span className="text-xs font-semibold" style={{ color: palette.labelColor }}>
               {labelOverride ?? palette.label}
             </span>
             {toolFunction && <span className={CHIP_CLASS}>{toolFunction}</span>}
             <span className="flex-1" />
-            {(model || headerExtra || msgId) && <details className="relative text-[var(--text-muted)]">
+            {(model || headerExtra || msgId) && <details className="min-w-0 text-[var(--text-muted)] open:order-last open:w-full">
               <summary className="cursor-pointer list-none text-xs" aria-label={t('trace.recordDetails')}>{t('trace.recordDetails')}</summary>
-              <div className="absolute right-0 z-10 mt-2 flex w-max max-w-96 flex-wrap items-center gap-2 rounded border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-lg">
+              <div className="mt-2 flex max-w-full flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] p-2 [overflow-wrap:anywhere] [&>span]:max-w-full">
                 {model && <span className={CHIP_CLASS}>{model}</span>}
                 {headerExtra}
                 {msgId && <MsgIdChip msgId={msgId} />}
@@ -206,7 +206,7 @@ export function MessageRow({
 
         {/* Content */}
         <EvidenceQuotes.Provider value={quotes}>
-        <div className="text-[0.85rem] leading-[1.55]">
+        <div className="text-sm leading-relaxed">
           {Array.isArray(content)
             ? renderContentBlocks(content, { includeReasoning: role === 'assistant' })
             : <MarkdownRenderer content={content} />}

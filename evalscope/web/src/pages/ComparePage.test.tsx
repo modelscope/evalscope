@@ -135,6 +135,10 @@ describe('ComparePage', () => {
     expect(screen.getAllByRole('group', { name: /^Filter: / })).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }))
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Above filter' })[0])
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'All Below' }))
     expect(screen.getByRole('button', { name: 'All Below' })).toHaveAttribute('aria-pressed', 'true')
     screen.getAllByRole('button', { name: 'Below filter' }).forEach((button) => {
@@ -167,16 +171,19 @@ describe('ComparePage', () => {
 
     const longLabel = 'Qwen3-235B-A22B-Thinking-2507 · gsm8k'
     expect(screen.getAllByTitle(longLabel).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 better · 0 tied · 0 worse')).toHaveLength(2)
     const positiveDelta = screen.getAllByText('+10 pp')[0]
     expect(positiveDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
     expect(screen.getByText('Baseline mode')).toBeInTheDocument()
     expect(screen.getByLabelText('Higher is better')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[1] } })
+    expect(screen.getAllByText('0 better · 0 tied · 1 worse')).toHaveLength(3)
     expect(screen.getAllByText('-10 pp').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Absolute' }))
     expect(screen.getByLabelText('Baseline')).toBeDisabled()
+    expect(screen.queryByText(/better ·/)).toBeNull()
   })
 
   it('colors a lower-is-better decrease as an improvement', async () => {
@@ -197,6 +204,7 @@ describe('ComparePage', () => {
     await renderPage()
 
     const improvedDelta = screen.getAllByText('-10 pp')[0]
+    expect(improvedDelta.closest('tr')).toHaveTextContent('1 better · 0 tied · 0 worse')
     expect(improvedDelta).toHaveClass('text-[var(--success)]')
     expect(improvedDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
   })
@@ -224,6 +232,7 @@ describe('ComparePage', () => {
     expect(screen.getByRole('columnheader', { name: /gsm8k.*WER ↓/ })).toBeInTheDocument()
     expect(screen.getByText('20%')).toBeInTheDocument()
     expect(screen.getByText('10%')).toBeInTheDocument()
+    expect(screen.getAllByText(/better ·/)).toHaveLength(1)
     expect(screen.queryByText(/80 pp/)).not.toBeInTheDocument()
     expect(screen.queryByText('0 pp')).not.toBeInTheDocument()
   })

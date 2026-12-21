@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Hash, List, ArrowUp, ArrowDown, HelpCircle, Search, MessageSquare, AlertCircle } from 'lucide-react'
+import { SlidersHorizontal, List, ArrowUp, ArrowDown, HelpCircle, Search, MessageSquare, AlertCircle } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { useScopedState } from '@/hooks/useScopedState'
@@ -197,17 +197,17 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
   // pass/fail outcome.
   const filterOptions: SegmentedOption<string>[] = [
     { value: 'All', label: t('common.all'), icon: <List size={13} />, count: candidates.length },
-    { value: 'Above', label: t('prediction.aboveFilter'), icon: <ArrowUp size={13} />, count: aboveCount },
-    { value: 'Below', label: t('prediction.belowFilter'), icon: <ArrowDown size={13} />, count: belowCount },
+    { value: 'Above', label: t('prediction.above'), accessibleLabel: t('prediction.aboveFilter'), icon: <ArrowUp size={13} />, count: aboveCount },
+    { value: 'Below', label: t('prediction.below'), accessibleLabel: t('prediction.belowFilter'), icon: <ArrowDown size={13} />, count: belowCount },
   ]
 
-  const searchInputBase = 'pl-7 pr-2 py-[0.3rem] text-[0.8rem] w-full sm:w-[120px] bg-[var(--field)] rounded-[var(--radius-sm)] text-[var(--text)] outline-none transition-colors'
+  const searchInputBase = 'h-9 min-w-0 w-full rounded-[var(--radius-sm)] bg-[var(--field)] pl-7 pr-2 text-[13px] focus:border-[var(--accent)]'
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="relative flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <strong className="min-w-0 break-words text-sm">{report?.dataset_pretty_name || datasetName}</strong>
-        <div className="w-36 shrink-0 [&_label]:sr-only">
+    <div className="@container flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--bg-card2)] p-3">
+        <strong className="min-w-0 max-w-48 break-words text-sm">{report?.dataset_pretty_name || datasetName}</strong>
+        <div className="min-w-0 w-32 max-sm:flex-1 [&_label]:sr-only">
           <Select
             label={t('reportDetail.selectSubset')}
             options={subsetOptions}
@@ -221,21 +221,20 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
         </div>
 
         <SampleNavigator
-          className="mx-auto max-w-full max-sm:w-full max-sm:justify-between max-sm:gap-1"
+          className="ml-auto max-w-full gap-2 @max-lg:order-2 @max-lg:w-full @max-lg:justify-between @min-[59rem]:mr-auto"
           page={page}
           total={totalPages}
           onPageChange={goToSample}
         >
           <span className="flex items-center gap-[0.3rem] text-sm tabular-nums text-[var(--text-muted)]">
-            <Hash size={13} className="opacity-50" />
             {t('reportDetail.samplePosition', { page, total: totalPages })}
             {row && (
-              <span className="ml-1 text-xs opacity-50">{t('reportDetail.sampleIndex', { index: row.Index })}</span>
+              <span className="ml-1 rounded-md border border-[var(--border)] bg-[var(--bg-card)] px-1.5 py-0.5 text-xs">{t('reportDetail.sampleIndex', { index: row.Index })}</span>
             )}
           </span>
         </SampleNavigator>
 
-        <div className="grid min-w-0 grid-cols-2 gap-2 max-sm:w-full">
+        <div className="grid min-w-0 grid-cols-2 gap-2 @max-lg:w-full @lg:@max-[59rem]:basis-[60%] @lg:@max-[59rem]:grow @min-[59rem]:w-64">
           <div className="relative flex min-w-0 items-center">
             <Search size={12} className="absolute left-2 text-[var(--text-dim)] pointer-events-none" />
             <input
@@ -253,7 +252,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
               className={`${searchInputBase} border ${indexError ? 'border-[var(--danger)]' : 'border-[var(--border)]'}`}
             />
             {indexError && (
-              <span className="absolute -right-5 text-[var(--danger)] inline-flex">
+              <span className="pointer-events-none absolute right-1 text-[var(--danger)] inline-flex">
                 <AlertCircle size={13} />
               </span>
             )}
@@ -276,18 +275,18 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
               className={`${searchInputBase} border ${msgIdError ? 'border-[var(--danger)]' : 'border-[var(--border)]'}`}
             />
             {msgIdError && (
-              <span className="absolute -right-5 text-[var(--danger)] inline-flex">
+              <span className="pointer-events-none absolute right-1 text-[var(--danger)] inline-flex">
                 <AlertCircle size={13} />
               </span>
             )}
           </div>
         </div>
-        <details className="ml-auto">
-          <summary className="cursor-pointer rounded-md border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-muted)]">
-            {t('diagnosis.filters')}
-            {diagnosticFilterActive && <span className="ml-2 text-[var(--accent)]">{t('diagnosis.filterActive')}</span>}
+        <details className="group contents [&::details-content]:min-w-0 [&::details-content]:basis-full">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-[13px] group-open:border-[var(--accent)] group-open:text-[var(--accent)] [&::-webkit-details-marker]:hidden">
+            <SlidersHorizontal size={14} />{t('diagnosis.filters')}
+            {(diagnosticFilterActive || mode !== 'All') && <span className="ml-2 text-[var(--accent)]">{t('diagnosis.filterActive')}</span>}
           </summary>
-          <div className="absolute right-0 top-full z-20 mt-2 flex max-h-[65vh] w-full max-w-[700px] flex-wrap items-end gap-3 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-lg">
+          <div className="flex w-full min-w-0 flex-wrap items-end gap-3 border-t border-[var(--border)] pt-3 [&>div]:min-w-0 [&>div]:max-w-full">
             <div className="flex max-w-full flex-wrap items-end gap-2 pb-[2px]">
               <ScoreThresholdInput
                 id="prediction-score-threshold"
@@ -305,6 +304,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
               </Tooltip>
             </div>
             <SegmentedControl
+              className="flex-wrap [&>button]:shrink-0" size="sm"
               options={filterOptions}
               value={mode}
               onChange={(next) => {
@@ -390,9 +390,6 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
         </details>
       </div>
 
-      {/* Divider */}
-      <hr className="border-none border-t border-[var(--border)] m-0" />
-
       {loading && <Skeleton lines={4} />}
 
       {loadError && (
@@ -414,7 +411,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
         <>
           {/* Content area */}
           {row && (
-            <div className="transition-all duration-200">
+            <div className="min-w-0 [--sample-reader-height:max(22rem,calc(100dvh-325px))]">
               {highlightMsgId && (
                 <p className="type-body-xs mb-2 text-[var(--text-muted)]" role="status">
                   {t('prediction.messageLocated', { id: highlightMsgId })}

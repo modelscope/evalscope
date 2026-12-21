@@ -29,7 +29,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
-import type { MergedPrediction, PerModelFilter } from '@/components/compare/compareSlots'
+import { matchesPrediction, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
 // Types                                                               //
@@ -76,7 +76,7 @@ export default function ComparePage() {
   )
   const [selectedDs, setSelectedDs] = useState('')
   const [selectedSubset, setSelectedSubset] = useState('')
-  const [perModelFilter, setPerModelFilter] = useState<Record<string, PerModelFilter>>({})
+  const [perModelFilter, setPerModelFilter] = useState<PredictionFilter>({})
   const [threshold, setThreshold] = useState(0.99)
 
   // Sync root path
@@ -284,18 +284,7 @@ export default function ComparePage() {
 
   // Filtered predictions using per-model constraints
   const filtered = useMemo(() => {
-    return mergedPredictions.filter((row) =>
-      predictionReportNames.every((name) => {
-        const f = perModelFilter[name] ?? 'any'
-        if (f === 'any') return true
-        // The threshold is a view-only filter (above/below), not a pass/fail
-        // verdict. A sample without a usable score matches neither side.
-        const score = row.models[name]?.NScore
-        if (score == null) return false
-        const above = score >= threshold
-        return f === 'above' ? above : !above
-      }),
-    )
+    return mergedPredictions.filter(row => matchesPrediction(row.models, predictionReportNames, perModelFilter, threshold))
   }, [mergedPredictions, perModelFilter, threshold, predictionReportNames])
 
   // Fraction of samples per model that sit above the view filter (full set).
@@ -430,7 +419,7 @@ export default function ComparePage() {
           )}
 
           <Tabs
-            className="w-fit max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs"
+            className="w-fit max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:items-stretch max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs"
             tabs={[
               {
                 key: 'score',

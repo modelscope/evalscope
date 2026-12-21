@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowRight, ChevronDown, FileText } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, FileText, ScanSearch, Lightbulb } from 'lucide-react'
 import DiagnosisSamplePanel from './DiagnosisSamplePanel'
 import DiagnosisActions from './DiagnosisActions'
 import type { ReportMetric } from '@/domain/report/primaryMetrics'
@@ -167,12 +167,14 @@ export default function DiagnosisTab({ rootPath, reportName, datasetName, locati
   const command = `evalscope analyze --run-dir ${quote(`${rootPath}/${ref.runId}`)} --model ${quote(ref.modelId)} --benchmark ${quote(datasetName)} --level facts`
   if (!state || state.status !== 'ready' || !state.report)
     return (
-      <div className="space-y-3" role="status">
-        <p>{t(`diagnosis.${state?.status === 'stale' ? 'stale' : state?.status === 'error' ? 'error' : 'missing'}`)}</p>
+      <div className="flex flex-col items-center gap-4 px-2 py-8 text-center sm:py-14" role="status">
+        <span className="rounded-[var(--radius)] bg-[var(--accent-dim)] p-3 text-[var(--accent)]"><ScanSearch size={24} /></span>
+        <h3 className="text-lg font-semibold">{t(`diagnosis.${state?.status === 'stale' ? 'stale' : state?.status === 'error' ? 'error' : 'missing'}`)}</h3>
+        <p className="max-w-md text-sm leading-relaxed text-[var(--text-muted)]">{t('diagnosis.factsHint')}</p>
         {actions}
-        <details className="text-sm">
-          <summary className="diagnosis-link w-fit cursor-pointer">{t('diagnosis.commandLine')}</summary>
-          <code className="mt-2 block select-all overflow-x-auto whitespace-pre-wrap rounded bg-[var(--bg-deep)] p-3">
+        <details className="max-w-full text-left text-sm">
+          <summary className="diagnosis-link mx-auto w-fit cursor-pointer">{t('diagnosis.commandLine')}</summary>
+          <code className="mt-2 block select-all whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-[var(--bg-deep)] p-3">
             {command}
           </code>
         </details>
@@ -187,6 +189,7 @@ export default function DiagnosisTab({ rootPath, reportName, datasetName, locati
 
   const report = state.report
   const c = report.coverage
+  const failedShare = c.task_success_known ? c.task_failed / c.task_success_known : null
   const translated = (group: string, key: string, fallback: string) => {
     const path = `diagnosis.${group}.${key}`
     return t(path) === path ? t(`diagnosis.${group}.${fallback}`) : t(path)
@@ -240,79 +243,86 @@ export default function DiagnosisTab({ rootPath, reportName, datasetName, locati
       type="button"
       aria-pressed={selected?.id === entry.id}
       onClick={() => onLocate(entry.filters)}
-      className={`w-full rounded-md border-l-4 px-3 py-3 text-left transition-colors ${selected?.id === entry.id
-        ? 'border-[var(--accent)] bg-[var(--accent-dim)]'
-        : 'border-transparent hover:bg-[var(--bg-card2)]'}`}
+      className={`inline-flex items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-sm font-medium transition-colors ${selected?.id === entry.id
+        ? 'border-[var(--accent)] bg-[var(--accent-dim)] text-[var(--accent)]'
+        : 'border-[var(--border)] hover:bg-[var(--bg-card2)]'}`}
     >
-      <span className="flex items-start justify-between gap-3 text-sm font-semibold">
-        <span>{entry.title}</span>
-        <span className="shrink-0 font-mono text-[var(--text-muted)]">{t('diagnosis.issueCount', { count: entry.count })}</span>
-      </span>
+      {entry.title}
+      <span className="shrink-0 rounded bg-[var(--bg-card)] px-1.5 text-xs tabular-nums">{t('diagnosis.issueCount', { count: entry.count })}</span>
     </button>
   )
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[var(--border)] pb-4">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p className="text-base font-semibold">{t(c.task_success_known ? 'diagnosis.overview' : 'diagnosis.summaryNoOutcome', {
+      <div className="flex flex-wrap items-center gap-4 rounded-[var(--radius)] bg-[var(--summary-bg)] px-4 py-4 text-[var(--summary-muted)] sm:gap-x-6 sm:px-5">
+        {failedShare !== null && (
+          <div className="flex items-baseline gap-2 sm:block sm:border-r sm:border-white/15 sm:pr-6" title={t('diagnosis.knownOnly')}>
+            <div className="text-xs">{t('diagnosis.failedShare')}</div>
+            <strong className="text-2xl tracking-tight text-[var(--summary-judge)] tabular-nums">{formatProportion(failedShare).primary}</strong>
+          </div>
+        )}
+        <div className="min-w-0 basis-full space-y-1 sm:flex-1">
+          <p className="text-base font-semibold text-white">{t(c.task_success_known ? 'diagnosis.overview' : 'diagnosis.summaryNoOutcome', {
             samples: c.samples, failed: c.task_failed, known: c.task_success_known,
           })}</p>
-          {c.task_failed > 0 && <p className="text-sm text-[var(--text-muted)]">{t('diagnosis.clueSummary', {
+          {c.task_failed > 0 && <p className="text-[13px]">{t('diagnosis.clueSummary', {
             clues: Math.max(0, c.task_failed - c.unexplained_failures), pending: c.unexplained_failures,
           })}</p>}
+          {failedShare !== null && <div aria-hidden="true" className="mt-2.5 h-1.5 max-w-lg overflow-hidden rounded-full bg-[var(--summary-input)]">
+            <div className="h-full bg-[var(--summary-judge)]" style={{ width: `${failedShare * 100}%` }} />
+          </div>}
         </div>
-        {risk && <button type="button" className="flex items-center gap-2 text-sm text-[var(--yellow)]"
+        {risk && <button type="button" className="flex items-center gap-2 text-sm text-[var(--summary-judge)] underline-offset-4 hover:underline"
           aria-pressed={selected?.id === 'risk'} onClick={() => onLocate(risk.filters)}>
           <AlertTriangle size={16} />{t('diagnosis.riskCount', { count: risk.count })}<ArrowRight size={14} />
         </button>}
-        {(c.outcome_unknown > 0 || c.errored_without_record > 0 || c.unreadable > 0) && <p className="w-full text-xs text-[var(--text-muted)]">{[
+        {(c.outcome_unknown > 0 || c.errored_without_record > 0 || c.unreadable > 0) && <p className="w-full text-xs">{[
           ['unknown', c.outcome_unknown], ['executionErrors', c.errored_without_record], ['unreadable', c.unreadable],
         ].filter(([, count]) => Number(count) > 0).map(([key, count]) => `${t(`diagnosis.${key}`)} ${count}`).join(' · ')}</p>}
       </div>
-      {actions}
-      {issues.length > 1 && <p className="text-xs text-[var(--text-muted)]">{t('diagnosis.overlappingIssues')}</p>}
-      <div id="diagnosis-issues" className="grid scroll-mt-20 grid-cols-[220px_minmax(0,1fr)] items-start gap-5">
-        <section aria-label={t('diagnosis.majorIssues')} className="min-w-0 space-y-2 border-r border-[var(--border)] pr-4">
-          <h3 className="border-b border-[var(--border)] pb-3 text-base font-semibold">{t('diagnosis.majorIssues')}</h3>
+      <div id="diagnosis-issues" className="scroll-mt-20 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="type-title-md">{t('diagnosis.majorIssues')}</h3>
+          {actions}
+        </div>
+        <section aria-label={t('diagnosis.majorIssues')} className="flex flex-wrap items-center gap-2">
           {issues.map(issueButton)}
-          {pending && <div className="border-t border-[var(--border)] pt-2">
-            {issueButton(pending)}
-            {c.proposals_without_rule_clues > 0 && <p className="px-3 pt-1 text-xs text-[var(--text-muted)]">
-              {t('diagnosis.proposalsWithoutRuleClues', { count: c.proposals_without_rule_clues })}
-            </p>}
-          </div>}
-          {!issues.length && !pending && <p className="py-3 text-sm text-[var(--text-muted)]">
+          {pending && issueButton(pending)}
+          {unscored && issueButton(unscored)}
+          {!issues.length && !pending && selected && <p className="text-sm text-[var(--text-muted)]">
             {t(c.task_failed ? 'diagnosis.noIdentifiedIssues' : c.task_success_known ? 'diagnosis.noFailures' : 'diagnosis.noTaskOutcome')}
           </p>}
-          {unscored && issueButton(unscored)}
           {scoreFact && <a href="#diagnosis-scores" className="diagnosis-link inline-block px-3 py-2 text-sm"
             onClick={() => { const details = document.getElementById('diagnosis-scores'); if (details instanceof HTMLDetailsElement) details.open = true }}>
             {t('diagnosis.scoreEvidence')}
           </a>}
-          <a href="#diagnosis-analysis-info" className="diagnosis-link mt-6 flex items-center gap-2 border-t border-[var(--border)] pt-4 text-xs"
+          <a href="#diagnosis-analysis-info" className="diagnosis-link ml-auto flex items-center gap-2 py-2 text-[13px]"
             onClick={() => { const record = document.getElementById('diagnosis-analysis-info'); if (record instanceof HTMLDetailsElement) record.open = true }}>
             <FileText size={14} />{t('diagnosis.analysisInformation')}
           </a>
+          {issues.length > 1 && <p className="w-full text-xs text-[var(--text-muted)]">{t('diagnosis.overlappingIssues')}</p>}
+          {pending && c.proposals_without_rule_clues > 0 && <p className="w-full text-xs text-[var(--text-muted)]">
+            {t('diagnosis.proposalsWithoutRuleClues', { count: c.proposals_without_rule_clues })}
+          </p>}
         </section>
         <div className="min-w-0 space-y-4">
           {selected ? <>
-            {selected.filters.index === undefined && <header className="space-y-1">
-              <h3 className="text-lg font-semibold">{selected.title}</h3>
+            {selected.filters.index === undefined && <header className="space-y-1 rounded-[var(--radius-sm)] bg-[var(--bg-card2)] px-4 py-3 [overflow-wrap:anywhere]">
+              <h3 className={selected.id === 'risk' ? 'text-sm font-semibold' : 'sr-only'}>{selected.title}</h3>
               {tools.length > 0 && <p className="text-xs text-[var(--text-muted)]">{t('diagnosis.relatedTools')}: <span className="font-mono">{tools.join(' / ')}</span></p>}
               <p className="text-sm leading-relaxed">{selected.description}</p>
-              {selected.suggestion && <p className="text-sm leading-relaxed text-[var(--text-muted)]">{selected.suggestion}</p>}
+              {selected.suggestion && <p className="flex items-start gap-2 text-[13px] leading-relaxed text-[var(--text-muted)]"><Lightbulb size={15} className="mt-0.5 shrink-0 text-[var(--accent)]" />{selected.suggestion}</p>}
             </header>}
             <DiagnosisSamplePanel key={report.generated_at} rootPath={rootPath} reportName={reportName}
               datasetName={datasetName} filters={selected.filters} metrics={metrics} focusStep={focusStep} onSamples={onSamples}
               position={position} expectedSample={location.sample} onPositionChange={next => onLocate(selected.filters, undefined, undefined, next)} />
-          </> : <p className="py-6 text-sm text-[var(--text-muted)]">{t(c.task_success_known ? 'diagnosis.noFailures' : 'diagnosis.noTaskOutcome')}</p>}
+          </> : <p className="py-6 text-sm text-[var(--text-muted)]">{t(c.task_failed ? 'diagnosis.noIdentifiedIssues' : c.task_success_known ? 'diagnosis.noFailures' : 'diagnosis.noTaskOutcome')}</p>}
         </div>
       </div>
       {hasNarrative && report.narrative && <section aria-label={t('diagnosis.modelSummary')} className="space-y-3 border-t border-[var(--border)] pt-4">
         <h3 className="text-base font-semibold">{t('diagnosis.modelSummary')}</h3>
         <p className="text-xs text-[var(--text-muted)]">{t('diagnosis.proposalNotice')}</p>
-        <div className={narrativeGroups.length > 1 ? 'grid grid-cols-2 gap-6' : 'space-y-3'}>{narrativeGroups.map(group => <section key={group.key} className="space-y-2"><h4 className="text-sm font-medium">{t(`diagnosis.${group.key}`)}</h4><ul className="space-y-3 text-sm">{group.items.map((item, index) => <li key={index}>
+        <div className={narrativeGroups.length > 1 ? 'grid gap-4 md:grid-cols-2' : 'space-y-3'}>{narrativeGroups.map(group => <section key={group.key} className="min-w-0 space-y-2 rounded-[var(--radius-sm)] bg-[var(--bg-card2)] p-4 [overflow-wrap:anywhere]"><h4 className="text-sm font-medium">{t(`diagnosis.${group.key}`)}</h4><ul className="space-y-3 text-sm">{group.items.map((item, index) => <li key={index}>
           {item.text} {item.refs.map(reference => {
             const sample = report.narrative_samples[reference]
             const fact = report.facts.find(f => f.id === reference)

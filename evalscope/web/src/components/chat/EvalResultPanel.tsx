@@ -123,7 +123,7 @@ export function EvalResultPanel({
   const goldAnswers = (Array.isArray(gold) ? gold : [gold]).filter(answer => answer.trim() && answer !== '*No Gold Provided*')
   const panel = (
     <section
-      className="overflow-hidden rounded-xl border border-[var(--border-md)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]"
+      className="@container overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]"
       style={{ animation: 'fadeInUp 300ms ease-out 160ms both' }}
     >
       <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-card2)] px-4 py-3">
@@ -136,12 +136,12 @@ export function EvalResultPanel({
       <div
         className={`grid grid-cols-1 gap-0 px-4 py-4 ${
           decision || !goldAnswers.length ? '' : showPred
-            ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,auto)]'
-            : 'md:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)]'
+            ? '@xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,auto)]'
+            : '@xl:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)]'
         }`}
       >
         {!decision && showPred && (
-          <div className="pb-4 md:border-r md:border-[var(--border)] md:pb-0 md:pr-4">
+          <div className="pb-4 @xl:border-r @xl:border-[var(--border)] @xl:pb-0 @xl:pr-4">
             <div className={eyebrowBase}>
               <Scissors size={13} />
               {t('prediction.extractedAnswer')}
@@ -158,7 +158,7 @@ export function EvalResultPanel({
           </div>
         )}
 
-        {!decision && goldAnswers.length > 0 && <div className={`${showPred ? 'border-t border-[var(--border)] py-4 md:border-t-0 md:px-4 md:py-0' : 'pb-4 md:border-r md:border-[var(--border)] md:pb-0 md:pr-4'} md:border-r`}>
+        {!decision && goldAnswers.length > 0 && <div className={`${showPred ? 'border-t border-[var(--border)] py-4 @xl:border-t-0 @xl:px-4 @xl:py-0' : 'pb-4 @xl:border-r @xl:border-[var(--border)] @xl:pb-0 @xl:pr-4'} @xl:border-r`}>
           <div className={eyebrowBase}>
             <Target size={13} />
             {t('prediction.expectedAnswer')}
@@ -178,7 +178,7 @@ export function EvalResultPanel({
           </div>
         </div>}
 
-        <div className={decision ? '' : 'border-t border-[var(--border)] pt-4 md:border-t-0 md:pl-4 md:pt-0'}>
+        <div className={decision ? '' : 'border-t border-[var(--border)] pt-4 @xl:border-t-0 @xl:pl-4 @xl:pt-0'}>
           <div className={eyebrowBase}>
             <Gauge size={13} />
             {t('prediction.score')}
@@ -255,17 +255,17 @@ export function EvalResultPanel({
       )}
     </section>
   )
-  const result = compact ? <details className="group rounded-lg border border-[var(--border)]">
-    <summary className="flex cursor-pointer list-none items-center gap-4 px-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
+  const result = compact ? <details className="group rounded-[var(--radius)] border border-[var(--border)]">
+    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 bg-[var(--bg-card2)] rounded-[var(--radius)] px-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
       <span className="flex shrink-0 items-center gap-2 font-medium"><ChevronRight size={14} className="group-open:rotate-90" />{t('prediction.evalResult')}</span>
-      <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {showPred && pred && <span className="max-w-48 truncate" title={pred}>{t('prediction.extractedAnswer')}: {pred}</span>}
-        {goldAnswers.length > 0 && <span className="max-w-48 truncate" title={goldAnswers.join(' / ')}>{t('prediction.expectedAnswer')}: {goldAnswers.join(' / ')}</span>}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        {showPred && pred && <span className="max-w-[min(100%,12rem)] truncate" title={pred}>{t('prediction.extractedAnswer')}: {pred}</span>}
+        {goldAnswers.length > 0 && <span className="max-w-[min(100%,12rem)] truncate" title={goldAnswers.join(' / ')}>{t('prediction.expectedAnswer')}: {goldAnswers.join(' / ')}</span>}
         {nScore === null ? <span className="text-[var(--warning-text)]">{t('prediction.unavailable')}</span> : <>
-          <span className="inline-flex items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{mainMetric ? formatMetricIdentityLabel(mainMetric.identity, mainMetric.semantics) : mainName}</span><ScoreBadge score={mainValue ?? nScore} semantics={mainMetric?.semantics ?? RATIO_PERCENT_SEMANTICS} /></span>
+          <span className="inline-flex max-w-full flex-wrap items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{mainMetric ? formatMetricIdentityLabel(mainMetric.identity, mainMetric.semantics) : mainName}</span><ScoreBadge score={mainValue ?? nScore} semantics={mainMetric?.semantics ?? RATIO_PERCENT_SEMANTICS} /></span>
           {secondaryValues.map(([name, value]) => {
             const metric = metricFor(name)
-            return <span key={name} className="inline-flex items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{metric ? formatMetricIdentityLabel(metric.identity, metric.semantics) : name}</span><ScoreBadge score={Number(value)} semantics={metric?.semantics} /></span>
+            return <span key={name} className="inline-flex max-w-full flex-wrap items-center gap-2"><span className="text-xs text-[var(--text-muted)]">{metric ? formatMetricIdentityLabel(metric.identity, metric.semantics) : name}</span><ScoreBadge score={Number(value)} semantics={metric?.semantics} /></span>
           })}
         </>}
       </span>

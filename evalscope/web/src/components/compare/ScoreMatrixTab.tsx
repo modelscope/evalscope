@@ -50,6 +50,22 @@ export default function ScoreMatrixTab({
     [baselineReport, dataRows, reportKeys],
   )
 
+  function comparisonRecord(report: string) {
+    if (comparisonMode !== 'baseline' || report === baselineReport) return null
+    const counts = { better: 0, equal: 0, worse: 0 }
+    for (const row of dataRows) {
+      const score = row[report]
+      const baseline = row[baselineReport]
+      if (typeof score !== 'number' || typeof baseline !== 'number') continue
+      const verdict = getComparisonVerdict(score - baseline, scoreSemantics[String(row.dataset_id)])
+      if (verdict !== 'incomparable') counts[verdict]++
+    }
+    if (!counts.better && !counts.equal && !counts.worse) return null
+    return <span className="block text-xs font-normal tabular-nums text-[var(--text-muted)]" title={t('compare.recordHint')}>
+      {t('compare.record', counts)}
+    </span>
+  }
+
   const renderScoreCell = (
     score: number | null,
     baselineScore: number | null,
@@ -74,24 +90,22 @@ export default function ScoreMatrixTab({
       >
         <span className="text-sm font-semibold text-[var(--text)]">
           {comparisonMode === 'absolute' && isBest && (
-            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle opacity-80" />
+            <span title={t('compare.best')} aria-label={t('compare.best')} role="img" className="mr-1.5 inline-block size-2 rounded-full bg-[var(--accent)] align-middle" />
           )}
           {formatMetric(score, semantics).primary}
         </span>
-        <span
-          aria-hidden={comparisonMode !== 'baseline'}
+        {comparisonMode === 'baseline' && <span
           className={cn(
-            'mt-0.5 h-4 text-[10px] font-semibold transition-opacity duration-[var(--transition)]',
-            comparisonMode === 'baseline' ? 'opacity-100' : 'opacity-0',
+            'mt-0.5 text-xs font-medium',
             isBaseline || verdict === 'equal' || verdict === 'incomparable'
-              ? 'text-[var(--text-dim)]'
+              ? 'text-[var(--text-muted)]'
               : verdict === 'better'
                 ? 'text-[var(--success)]'
                 : 'text-[var(--danger)]',
           )}
         >
           {isBaseline ? t('compare.baseline') : delta == null ? '—' : signedDifference(delta, semantics)}
-        </span>
+        </span>}
       </div>
     )
   }
@@ -116,18 +130,6 @@ export default function ScoreMatrixTab({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PlotlyChart
-        src={getCompareChartUrl(rootPath, reportNames, 'radar')}
-        fallbackTable={{
-          columns: ['dataset', 'metric', ...reportKeys],
-          rows: scoreTableData,
-          scoreColumns: reportKeys,
-          semantics: undefined,
-        }}
-        height={320}
-        title={t('multi.modelRadar')}
-      />
-
       <div className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
           <h3 className="type-title-md">{t('multi.modelScores')}</h3>
@@ -158,7 +160,7 @@ export default function ScoreMatrixTab({
                 label={t('compare.baseline')}
                 options={reportKeys.map((report) => ({
                   value: report,
-                  label: displayLabels[report] ?? displayNames[report] ?? report,
+                  label: displayNames[report] ?? displayLabels[report] ?? report,
                 }))}
                 value={baselineReport}
                 onChange={setSelectedBaselineReport}
@@ -180,7 +182,7 @@ export default function ScoreMatrixTab({
               </colgroup>
               <thead className="bg-[var(--bg-card2)]">
                 <tr className="border-b border-[var(--border)]">
-                  <th className="sm:sticky sm:left-0 sm:z-10 min-w-36 max-w-40 sm:min-w-56 sm:max-w-72 border-r border-[var(--border)] bg-[var(--bg-card2)] px-4 py-2.5 text-left type-table-xs">
+                  <th className="sm:sticky sm:left-0 sm:z-10 min-w-44 max-w-48 sm:min-w-56 sm:max-w-72 border-r border-[var(--border)] bg-[var(--bg-card2)] px-4 py-2.5 text-left type-table-xs">
                     {t('compare.model')}
                   </th>
                   {dataRows.map((row) => {
@@ -212,23 +214,23 @@ export default function ScoreMatrixTab({
                   const modelLabel = displayLabels[rk] ?? displayNames[rk] ?? rk
                   return (
                   <tr key={rk} className="border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--bg-card2)] transition-colors">
-                    <td className="sm:sticky sm:left-0 sm:z-10 min-w-36 max-w-40 sm:min-w-56 sm:max-w-72 border-r border-[var(--border)] bg-[var(--bg-card)] px-4 py-1 text-xs font-medium">
-                      <div className="flex min-h-12 items-center gap-2">
+                    <td className="sm:sticky sm:left-0 sm:z-10 min-w-44 max-w-48 sm:min-w-56 sm:max-w-72 border-r border-[var(--border)] bg-[var(--bg-card)] px-4 py-1 text-xs font-medium">
+                      <div className="flex min-h-14 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
                         {rkIdx < MODEL_PALETTE.length ? (
-                          <span className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: MODEL_PALETTE[rkIdx].dot }} />
+                          <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ backgroundColor: MODEL_PALETTE[rkIdx].dot }} />
                         ) : (
                           <span className="min-w-5 shrink-0 rounded-[var(--radius-xs)] bg-[var(--bg-deep)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--text-muted)]">
                             {rkIdx + 1}
                           </span>
                         )}
-                        <span
-                          className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap leading-5 text-[var(--text)]"
-                          title={modelLabel}
-                        >
-                          {modelLabel}
-                        </span>
+                        <div className="min-w-0 flex-1 space-y-0.5 max-sm:basis-[80%]">
+                          <span className="block text-[13px] font-semibold [overflow-wrap:anywhere]" title={modelLabel}>
+                            {displayNames[rk] || modelLabel}
+                          </span>
+                          {comparisonRecord(rk)}
+                        </div>
                         {isBaseline && (
-                          <Badge variant="default" className="ml-auto shrink-0">{t('compare.baseline')}</Badge>
+                          <Badge variant="default" className="ml-auto shrink-0 max-sm:ml-4">{t('compare.baseline')}</Badge>
                         )}
                       </div>
                     </td>
@@ -258,6 +260,17 @@ export default function ScoreMatrixTab({
           </div>
         )}
       </div>
+      <PlotlyChart
+        src={getCompareChartUrl(rootPath, reportNames, 'radar')}
+        fallbackTable={{
+          columns: ['dataset', 'metric', ...reportKeys],
+          rows: scoreTableData,
+          scoreColumns: reportKeys,
+          semantics: undefined,
+        }}
+        height={320}
+        title={t('multi.modelRadar')}
+      />
     </div>
   )
 }
