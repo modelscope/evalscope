@@ -252,14 +252,36 @@ describe('Shared connection and template semantics', () => {
     // The default openai connection must not send eval_type so the backend keeps its default.
     expect(connectionPayload(connection, 'eval')).not.toHaveProperty('eval_type')
   })
-  it('clears credentials when switching destinations, but not model or URL path', () => {
+  it('clears credentials across services but keeps them for equivalent endpoints and other models', () => {
     const connection = savedWorkspace().connection
     expect(editConnection(connection, { url: 'http://server-b:8000/v1' }).apiKey).toBe('')
     expect(editConnection(connection, { api: 'local' }).apiKey).toBe('')
     expect(editConnection(connection, { url: 'http://server-a:8000/v1/chat/completions' }).apiKey).toBe('fake-secret')
+    expect(editConnection(connection, { url: 'http://server-a:8000/other/v1' }).apiKey).toBe('')
     expect(editConnection(connection, { model: 'other-model' }).apiKey).toBe('fake-secret')
     expect(connection.apiKey).toBe('fake-secret')
   })
+  it('requires a provider for legacy E2B defaults and preserves explicit targets through exports', () => {
+    const state = savedWorkspace()
+    state.eval = { ...state.eval, datasets: 'humaneval', sandbox: { enabled: true, engine: 'e2b' } }
+    state.evalTemplates = [{ id: 'a', name: 'Sandbox', value: state.eval }]
+    const old = JSON.parse(exportLibrary(state, false))
+    delete old.evalTemplates[0].value.e2bProvider
+    const imported = parseImport(JSON.stringify(old)).evalTemplates[0].value
+    expect(validateEvalDraft(imported, undefined, true)).toHaveProperty('e2bConnection')
+    state.eval.sandbox.manager_config = { domain: 'e2b.app', api_url: 'https://api.e2b.app' }
+    expect(parseImport(exportLibrary(state, false)).evalTemplates[0].value.e2bProvider).toBe('official')
+  })
+
+  it('restores a trace with an omitted cap separately from an explicit limit', () => {
+    const state = savedWorkspace()
+    state.perfTemplates = ['', '10'].map((number, i) => ({
+      id: String(i), name: 'Trace ' + i, value: { ...DEFAULT_PERF, dataset: 'workload_trace', number,
+        extra: { dataset_path: 'trace.jsonl', model_override: 'target', speed: '2' } },
+    }))
+    expect(parseImport(exportLibrary(state, false)).perfTemplates).toEqual(state.perfTemplates)
+  })
+
   it('validates templates without requiring a model connection', () => {
     expect(validateEvalDraft({ ...DEFAULT_EVAL, datasets: 'gsm8k', limitMode: 'percent', limit: '25', generation_config: { top_p: 0.95 } })).toEqual({})
     expect(validatePerfDraft({ ...DEFAULT_PERF, parallel: '1,2', number: '4,8', rate: '2.5' })).toEqual({})

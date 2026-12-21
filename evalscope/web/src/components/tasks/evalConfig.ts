@@ -20,6 +20,7 @@ export interface EvalDraft extends Record<Group, Fields> {
   limitMode: 'count' | 'percent' | 'all'
   limit: string
   customE2B: boolean
+  e2bProvider: string
   sandboxE2BKey: string
   judgeKey: string
   editor: { group: Group; text: string } | null
@@ -31,6 +32,7 @@ export const DEFAULT_EVAL: EvalDraft = {
   limitMode: 'count',
   limit: '5',
   customE2B: false,
+  e2bProvider: '',
   sandboxE2BKey: '',
   judgeKey: '',
   editor: null,
@@ -89,7 +91,7 @@ export function requirements(names: string[], options?: EvalOptionsResponse) {
   )
   const unknown = names.filter((name) => !Object.hasOwn(known, name))
   const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => names.includes(name))
-  const useSandbox = !environments.length || required.length > 0 || unknown.length > 0
+  const useSandbox = required.length > 0 || unknown.length > 0 || (!environments.length && !options?.benchmarks)
   return { required, choices, unknown, environments, useSandbox }
 }
 
@@ -166,6 +168,15 @@ function singleJudge(judge: Fields) {
   return Array.isArray(judge.models) && judge.models.length === 1 ? objectField(judge.models[0]) : undefined
 }
 
+export function e2bProvider(manager: Fields): string {
+  const domain = String(manager.domain || '')
+  if (manager.api_url === 'https://api.' + domain) {
+    if (domain === 'e2b.app') return 'official'
+    if (/^[a-z0-9-]+\.sandbox\.aliyuncs\.com$/.test(domain)) return 'aliyun'
+  }
+  return domain || manager.api_url ? 'custom' : ''
+}
+
 export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): EvalDraft {
   const next = { ...draft, [group]: fields, omitted: draft.omitted.filter((name) => name !== group) }
   if (group === 'sandbox') {
@@ -174,7 +185,10 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
     if (fields.engine !== draft.sandbox.engine || before.api_url !== after.api_url || before.domain !== after.domain) {
       next.sandboxE2BKey = ''
     }
-    next.customE2B = fields.engine === 'e2b' && Boolean(after.api_url || after.domain || draft.customE2B)
+    if (fields.engine !== 'e2b') next.e2bProvider = ''
+    else if (before.api_url !== after.api_url || before.domain !== after.domain)
+      next.e2bProvider = draft.customE2B ? 'custom' : e2bProvider(after)
+    next.customE2B = next.e2bProvider === 'custom'
   }
   if (group === 'judge' && draft.judgeKey) {
     const before = singleJudge(draft.judge)
@@ -193,7 +207,7 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
   return next
 }
 
-export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsResponse): FieldErrors {
+export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsResponse, submitting = false): FieldErrors {
   const { settings: s, generation_config: g, sandbox } = draft
   const manager = objectField(sandbox.manager_config)
   const defaults = objectField(sandbox.default_config)
@@ -246,6 +260,10 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
   }
   if (sandbox.engine === 'e2b') {
     const url = String(manager.api_url ?? '').trim()
+    if (submitting && !draft.e2bProvider) errors.e2bConnection = 'eval.chooseProvider'
+    if (submitting && draft.e2bProvider === 'custom' && !url) errors.sandboxE2BUrl = FORM_MESSAGE_KEYS.required
+    if (submitting && draft.e2bProvider === 'custom' && !manager.domain) errors.sandboxE2BDomain = FORM_MESSAGE_KEYS.required
+    if (submitting && draft.e2bProvider === 'aliyun' && e2bProvider(manager) !== 'aliyun') errors.region = 'eval.invalidRegion'
     const error = validateApiUrl(url, false)
     if (error || /[?#]/.test(url)) errors.sandboxE2BUrl = error ?? 'eval.sandboxE2BInvalidUrl'
     const domain = String(manager.domain ?? '').trim()
@@ -271,7 +289,8 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
 }
 
 export function buildEvalPayload(draft: EvalDraft): Fields {
-  const payload: Fields = { ...draft.settings, datasets: datasetNames(draft.datasets) }
+  const names = datasetNames(draft.datasets)
+  const payload: Fields = { ...draft.settings, datasets: names }
   if (draft.limitMode === 'count') payload.limit = Number(draft.limit)
   if (draft.limitMode === 'percent') {
     // JSON serialization erases the distinction between 1 and 1.0.
@@ -280,6 +299,9 @@ export function buildEvalPayload(draft: EvalDraft): Fields {
   for (const group of GROUPS) {
     if (group !== 'settings' && Object.keys(draft[group]).length) payload[group] = draft[group]
   }
+  const selected = Object.fromEntries(Object.entries(draft.dataset_args).filter(([name]) => names.includes(name)))
+  if (Object.keys(selected).length) payload.dataset_args = selected
+  else delete payload.dataset_args
   if (typeof draft.generation_config.reasoning_effort === 'string') {
     payload.generation_config = patchField(
       draft.generation_config,

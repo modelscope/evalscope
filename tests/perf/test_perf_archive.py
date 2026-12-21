@@ -544,6 +544,35 @@ class TestPerfArchive(unittest.TestCase):
         self.assertEqual(res3.get_json()['total'], self.n_failed)
         self.assertTrue(res3.get_json()['has_db'])
 
+    def test_request_usage_and_finish_do_not_change_success(self) -> None:
+        from evalscope.perf.utils.db_util import encode_data
+
+        run = 'parallel_1_number_2'
+        chunks = [
+            {'choices': [{'finish_reason': 'length', 'delta': {'content': 'private answer'}}]},
+            {'choices': [], 'usage': {'completion_tokens_details': {'reasoning_tokens': 15, 'text_tokens': 4}}},
+        ]
+        zero = {'choices': [{'finish_reason': 'stop'}], 'usage': {'completion_tokens_details': {'reasoning_tokens': 0}}}
+        with sqlite3.connect(os.path.join(self.tmp, self.cli_rel, run, 'benchmark_data.db')) as db:
+            db.execute('ALTER TABLE result ADD COLUMN response_messages TEXT')
+            db.executemany('UPDATE result SET response_messages = ? WHERE rowid = ?', [
+                (encode_data(chunks), 1), (encode_data(zero), 2), ('invalid', 3), (encode_data([ValueError]), 4),
+            ])
+        params = {'root_path': self.tmp, 'path': self.cli_rel, 'run': run, 'status': 'success'}
+        body = self.client.get('/api/v1/perf/requests', query_string=params).get_json()
+        self.assertEqual(body['total'], self.n_success)
+        rows = body['rows']
+        self.assertEqual(rows[0]['Success'], 'OK')
+        self.assertEqual(rows[0]['Finish'], 'length')
+        self.assertEqual(rows[0]['Completion'], 20)
+        self.assertEqual(rows[0]['Reasoning'], 15)
+        self.assertEqual(rows[0]['Text'], 4)
+        self.assertNotIn('private answer', json.dumps(body))
+        self.assertEqual(rows[1]['Finish'], 'stop')
+        self.assertEqual(rows[1]['Reasoning'], 0)
+        self.assertIsNone(rows[1]['Text'])
+        self.assertTrue(all(row['Finish'] is None and row['Reasoning'] is None for row in rows[2:]))
+
     def test_requests_rejects_unknown_run(self):
         res = self.client.get(
             '/api/v1/perf/requests',

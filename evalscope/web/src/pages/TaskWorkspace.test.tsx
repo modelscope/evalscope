@@ -19,6 +19,8 @@ vi.mock('@/api/eval', () => ({
   getEvalLog: vi.fn(() => new Promise(() => {})),
 }))
 vi.mock('@/api/perf', () => ({
+  perfOptions: vi.fn(() => new Promise(() => {})),
+  previewPerf: vi.fn(),
   submitPerfTask: vi.fn(() => new Promise(() => {})),
   stopPerfTask: vi.fn(),
   getPerfLog: vi.fn(() => new Promise(() => {})),

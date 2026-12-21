@@ -3,11 +3,30 @@ from typing import Any, Dict, List, Literal, Optional
 from .common import ApiResponseModel
 
 
+class BenchmarkOptions(ApiResponseModel):
+    inference: str
+    modes: List[str]
+    strategy: str | None
+    steps: int | None
+    owns_environment: bool
+    scoring: str
+    fixed_tools: bool
+    single_judge: bool
+    position_swap: bool
+    swap_default: bool
+
+
 class EvalOptionsResponse(ApiResponseModel):
     datasets: List[str]
     environments: Dict[str, List[str]]
     dataset_environments: Dict[str, List[str]]
     group_fields: Dict[str, List[str]]
+    benchmarks: Dict[str, BenchmarkOptions] | None = None
+    generation_fields: Dict[str, List[str]] | None = None
+    runners: List[str] | None = None
+    strategies: List[str] | None = None
+    tools: List[str] | None = None
+    agent_environments: List[str] | None = None
 
 
 class EvalPreviewResponse(ApiResponseModel):
@@ -21,6 +40,7 @@ class EvalPreviewResponse(ApiResponseModel):
     environment: str | None
     generation_config: Dict[str, str | int | float | bool]
     settings: Dict[str, int | str | bool | None]
+    supplied: List[str] | None = None
 
 
 class EvalInvokeResponse(ApiResponseModel):

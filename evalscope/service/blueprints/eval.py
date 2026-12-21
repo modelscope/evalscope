@@ -10,10 +10,18 @@ from tabulate import tabulate
 
 from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.api.agent import NativeAgentConfig
+from evalscope.api.benchmark.adapters.agent_adapter import AgentLoopAdapter
+from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
 from evalscope.api.model.generate_config import GenerateConfig
-from evalscope.api.registry import BENCHMARK_REGISTRY
+from evalscope.api.registry import (
+    BENCHMARK_REGISTRY,
+    list_agent_tools,
+    list_environments,
+    list_runners,
+    list_strategies,
+)
 from evalscope.config import JudgeConfig, SandboxTaskConfig, TaskConfig
-from evalscope.constants import EvalType
+from evalscope.constants import EvalType, ScoringPolicy
 from evalscope.report import Report
 from evalscope.report.combinator import get_display_data_frame, get_report_list
 from evalscope.service.api_models import (
@@ -30,6 +38,7 @@ from evalscope.utils.argument_utils import get_secret_value
 from evalscope.utils.logger import get_logger
 from evalscope.utils.uri_utils import validate_http_endpoint
 
+from ..api_models.eval import BenchmarkOptions
 from ..responses import json_response
 from ..utils import (
     DEFAULT_MULTIMODAL_BENCHMARKS,
@@ -227,6 +236,67 @@ def _execution_choices(names: list[str]) -> tuple[dict[str, tuple[str, ...]], di
     return engines, per_dataset
 
 
+def _benchmark_options(name: str) -> BenchmarkOptions:
+    adapter = BENCHMARK_REGISTRY[name].data_adapter
+    loop = issubclass(adapter, AgentLoopAdapter)
+    hook = getattr(adapter, '_on_inference', None)
+    # Overridden inference hooks own their execution flow. Only the standard
+    # hooks route through the external runner bridge.
+    standard = hook in (DefaultDataAdapter._on_inference, AgentLoopAdapter._on_inference)
+    restricted = name in ('agentharm', 'agentharm_benign', 'agentdojo', 'programbench', 'cybench', 'miniwob')
+    modes = ['native', 'external'] if standard and not restricted else (['native'] if loop else [])
+    policy = getattr(adapter, 'scoring_policy', ScoringPolicy.RULE_DEFAULT)
+    return BenchmarkOptions(
+        inference='loop' if loop else ('single' if standard else 'managed'),
+        modes=modes,
+        strategy=getattr(adapter, 'strategy_name', None) if loop else None,
+        steps=getattr(adapter, 'max_steps_default', None) if loop else None,
+        owns_environment=loop and adapter.build_environment is not AgentLoopAdapter.build_environment,
+        scoring=policy.value,
+        fixed_tools=restricted,
+        position_swap=bool(getattr(adapter, 'supports_position_swap', False)),
+        swap_default=bool(getattr(adapter, 'official_position_swap', False)),
+        single_judge=name in ('agentharm', 'agentharm_benign'),
+    )
+
+
+def _validate_benchmark_settings(config: TaskConfig) -> None:
+    agent = config.agent_config
+    judge = config.judge
+    for name in config.datasets or []:
+        if not BENCHMARK_REGISTRY.is_registered(name):
+            continue
+        rules = _benchmark_options(name)
+        if agent and agent.mode not in rules.modes:
+            raise RequestValidationError(f'{name}: unsupported agent mode {agent.mode}', field='agent_config')
+        if isinstance(agent, ExternalAgentConfig):
+            if agent.environment == 'e2b' or (config.sandbox.enabled and config.sandbox.engine == 'e2b'):
+                raise RequestValidationError(f'{name}: external agents cannot use E2B', field='agent_config')
+            if not rules.owns_environment and not agent.environment:
+                raise RequestValidationError(f'{name}: select an external agent environment', field='agent_config')
+        if (
+            isinstance(agent, NativeAgentConfig)
+            and rules.fixed_tools
+            and (
+                agent.tools
+                or agent.mcp_servers
+                or agent.kwargs
+                or ('strategy' in agent.model_fields_set and agent.strategy != rules.strategy)
+            )
+        ):
+            raise RequestValidationError(f'{name}: use the benchmark strategy and tools', field='agent_config')
+        if rules.scoring == 'judge_only' and judge.strategy in ('rule', 'llm_recall'):
+            raise RequestValidationError(f'{name}: rule scoring is unavailable', field='judge')
+        if (
+            judge.strategy in ('llm', 'llm_recall') or (judge.strategy == 'auto' and rules.scoring != 'rule_default')
+        ) and not judge.models:
+            raise RequestValidationError(f'{name}: judge model required', field='judge')
+        if rules.single_judge and (
+            len(judge.models) != 1 or judge.repeats != 1 or judge.min_valid_judges != 1 or judge.position_swap == 'on'
+        ):
+            raise RequestValidationError(f'{name}: use one judge, one verdict and no position swap', field='judge')
+
+
 @bp_eval.get('/options')
 def evaluation_options() -> Response:
     """Return lightweight suggestions and constraints for the current selection."""
@@ -236,6 +306,16 @@ def evaluation_options() -> Response:
         {
             'datasets': discover_all_benchmarks(),
             'environments': engines,
+            'benchmarks': {name: _benchmark_options(name) for name in engines},
+            'runners': list_runners(),
+            'strategies': list_strategies(),
+            'tools': list_agent_tools(),
+            'agent_environments': [name for name in list_environments() if name in ('local', 'docker')],
+            'generation_fields': {
+                'openai': ['reasoning_effort', 'enable_thinking', 'top_k'],
+                'openai_responses': ['reasoning_effort'],
+                'anthropic': ['reasoning_tokens', 'top_k'],
+            },
             'dataset_environments': per_dataset,
             'group_fields': {
                 'generation_config': sorted(_GENERATION_FIELDS),
@@ -362,6 +442,7 @@ def _build_task_config(data: dict) -> TaskConfig:
             raise RequestValidationError(
                 'Check dataset options. Execution requirements are set by the benchmark.', field='dataset_args'
             )
+    _validate_benchmark_settings(task_config)
     task_config.no_timestamp = True
     task_config.enable_progress_tracker = True
     if 'analysis_report' not in data:
@@ -435,6 +516,35 @@ def _execute_task(task_id: str, task_config: TaskConfig, label: str = 'Task', ta
         return jsonify({'status': 'error', 'task_id': task_id, 'error': 'Task failed; check the task log'}), 500
 
 
+def _inference_settings(config: TaskConfig) -> dict[str, dict]:
+    result = {}
+    for name in config.datasets or []:
+        if not BENCHMARK_REGISTRY.is_registered(name):
+            continue
+        rules = _benchmark_options(name)
+        agent = config.agent_config
+        settings = result[name] = {'inference': agent.mode if agent else rules.inference}
+        if isinstance(agent, NativeAgentConfig) or (not agent and rules.inference == 'loop'):
+            settings['max_steps'] = (
+                agent.max_steps if agent and ('max_steps' in agent.model_fields_set or not rules.steps) else rules.steps
+            )
+            settings['strategy'] = (
+                agent.strategy
+                if agent and ('strategy' in agent.model_fields_set or not rules.strategy)
+                else rules.strategy
+            )
+    return result
+
+
+def _eval_task_info(task_id: str, config: TaskConfig, alias: str | None) -> ActiveTaskInfo:
+    steps = {
+        name: values['max_steps']
+        for name, values in _inference_settings(config).items()
+        if values.get('max_steps') is not None
+    }
+    return build_task_info(task_id, 'eval', config, alias, agent_steps=steps)
+
+
 @bp_eval.post('/preview')
 def preview_evaluation() -> Response:
     """Resolve the same defaults as invoke without scheduling a run or returning arbitrary extensions."""
@@ -465,6 +575,9 @@ def preview_evaluation() -> Response:
         exclude_none=True,
     )
     settings = {
+        'judge.repeats': config.judge.repeats,
+        'judge.position_swap': config.judge.position_swap,
+        'judge.min_valid_judges': config.judge.min_valid_judges,
         'dataset_hub': config.dataset_hub,
         'seed': config.seed,
         'ignore_errors': config.ignore_errors,
@@ -475,13 +588,24 @@ def preview_evaluation() -> Response:
         'judge.aggregation': config.judge.aggregation,
         'judge.models': len(config.judge.models),
     }
+    if config.eval_type in (EvalType.OPENAI_API, EvalType.OPENAI_RESPONSES_API):
+        from evalscope.models.utils.openai import is_openai_official_endpoint, is_openai_reasoning_model
+
+        if is_openai_official_endpoint(config.api_url) and is_openai_reasoning_model(config.model):
+            settings['request.omit_sampling'] = True
+    if config.eval_type == EvalType.ANTHROPIC_API:
+        settings['request.max_tokens'] = generation.get('max_tokens', 4096)
     thinking = (config.generation_config.extra_body or {}).get('enable_thinking')
     if isinstance(thinking, bool):
         generation['extra_body.enable_thinking'] = thinking
     if config.agent_config:
-        if isinstance(config.agent_config, NativeAgentConfig):
+        if isinstance(config.agent_config, ExternalAgentConfig):
+            settings['agent_config.timeout'] = config.agent_config.timeout
+        if isinstance(config.agent_config, NativeAgentConfig) and 'max_steps' in config.agent_config.model_fields_set:
             settings['agent.max_steps'] = config.agent_config.max_steps
         settings['agent.mode'] = config.agent_config.mode
+    for name, inference in _inference_settings(config).items():
+        settings.update({f'{name}.{key}': value for key, value in inference.items()})
     for name in _execution_choices(config.datasets)[1]:
         settings[f'{name}.environment_type'] = config.dataset_args[name]['extra_params']['environment_type']
     if sandbox.enabled:
@@ -499,6 +623,33 @@ def preview_evaluation() -> Response:
             'environment': environment,
             'generation_config': generation,
             'settings': settings,
+            'supplied': sorted(
+                (
+                    data.keys()
+                    & {
+                        'model_id',
+                        'limit',
+                        'eval_batch_size',
+                        'repeats',
+                        'seed',
+                        'dataset_hub',
+                        'analysis_report',
+                        'ignore_errors',
+                        'collect_perf',
+                        'debug',
+                    }
+                )
+                | {
+                    f'generation_config.{k}'
+                    for k in generation
+                    if k in data.get('generation_config', {}) or k == 'extra_body.enable_thinking'
+                }
+                | {
+                    f'judge.{k}'
+                    for k in ('strategy', 'aggregation', 'repeats', 'position_swap', 'min_valid_judges')
+                    if k in data.get('judge', {})
+                }
+            ),
         },
     )
 
@@ -515,7 +666,7 @@ def run_evaluation():
     task_config = _build_task_config(data)
     task_config.work_dir = os.path.join(OUTPUT_DIR, task_id)
 
-    task_meta = build_task_info(task_id, 'eval', task_config, alias)
+    task_meta = _eval_task_info(task_id, task_config, alias)
 
     logger.info(f'[{task_id}] Running evaluation task for model: {task_config.model}')
     logger.info(f'[{task_id}] Datasets: {task_config.datasets}')
@@ -566,7 +717,7 @@ def resume_evaluation():
     existing_manifest = read_task_manifest(work_dir)
     if alias is None and existing_manifest:
         alias = existing_manifest.get('alias')
-    task_meta = build_task_info(task_id, 'eval', task_config, alias)
+    task_meta = _eval_task_info(task_id, task_config, alias)
 
     logger.info(f'[{task_id}] Running resume task, work_dir: {work_dir}')
     logger.info(f'[{task_id}] Model: {task_config.model}, Datasets: {task_config.datasets}')

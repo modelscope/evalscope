@@ -14,12 +14,14 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
   }, [names])
   const { data: options, error } = useAsyncResource((signal) => evalOptions(lookup, signal), [lookup], { enabled })
   const execution = requirements(datasets, options)
+  if (draft.agent_config.mode && !execution.environments.length) execution.useSandbox = true
   const effective = execution.useSandbox
     ? draft
     : {
         ...draft,
         sandbox: {},
         customE2B: false,
+        e2bProvider: '',
         sandboxE2BKey: '',
         omitted: draft.omitted.filter((key) => key !== 'sandbox' && key !== 'sandboxE2BKey'),
       }

@@ -15,6 +15,7 @@ import ErrorAlert from '@/components/ui/ErrorAlert'
 import PerfChartGroup from '@/components/perf/PerfChartGroup'
 import PerfRunsTab from '@/components/perf/PerfRunsTab'
 import { LATENCY_CHARTS, THROUGHPUT_CHARTS, perfRunMode } from '@/domain/perf/charts'
+import { configValue, PERF_CONFIG_LABELS } from '@/components/tasks/taskConfig'
 import { summaryMetricLabel } from '@/domain/perf/summary'
 import { formatTimestamp } from '@/utils/formatUtils'
 import { resolveProvider } from '@/domain/perf/providerResolution'
@@ -36,12 +37,13 @@ function omitKeys(info: Record<string, string>, keys: string[]): Record<string, 
 type SummaryColumn = PerfDetailResponse['summary_columns'][number]
 type SummaryRow = PerfDetailResponse['summary_rows'][number]
 
-function formatSummaryCell(column: SummaryColumn, cell: number | null, t: (key: string) => string): string {
+function formatSummaryCell(column: SummaryColumn, row: SummaryRow, t: (key: string) => string): string {
+  const cell = row.values[column.key]
   if (cell === null) return '—'
   if (column.key === 'request_rate' && cell === -1) {
-    return t('perf.archive.closedLoop')
+    return (row.values.concurrency ?? 0) > 0 ? t('perf.archive.closedLoop') : t('perf.archive.unlimitedRate')
   }
-  if (column.key === 'concurrency') return cell === -1 ? 'INF' : String(cell)
+  if (column.key === 'concurrency') return cell === -1 ? t('perf.archive.unlimitedConcurrency') : String(cell)
   return formatMetric(cell, column.semantics).primary
 }
 
@@ -70,7 +72,7 @@ function SummaryTable({ columns, rows, t }: { columns: SummaryColumn[]; rows: Su
                   key={column.key}
                   className="type-body-sm tabular-nums px-3 py-2 text-right first:text-left whitespace-nowrap text-[var(--text)]"
                 >
-                  {formatSummaryCell(column, row.values[column.key], t)}
+                  {formatSummaryCell(column, row, t)}
                 </td>
               ))}
             </tr>
@@ -192,15 +194,19 @@ export default function PerfReportDetailPage() {
         layout="inline"
         items={Object.entries(
           omitKeys(data.basic_info, ['Provider', 'Protocol', 'API URL', 'API Host', 'Endpoint', 'URL', 'Alias', 'Model', 'API Type', 'Dataset'])
-        ).map(([label, value]) => ({ label, value }))}
+        ).map(([label, value]) => ({ label: summaryMetricLabel(label, label, t), value }))}
       />
       <Card title={singleRun ? t('perf.archive.runSummary') : t('perf.archive.summaryTable')}>
         <SummaryTable columns={data.summary_columns} rows={data.summary_rows} t={t} />
+        {!inputOnly && <p className="mt-2 text-sm text-[var(--text-muted)]">{t('perf.archive.outputHint')}</p>}
       </Card>
       {data.configuration && Object.keys(data.configuration).length > 0 && (
         <Card title={t('perf.archive.runConfig')}>
           <dl className="space-y-2 text-sm">{Object.entries(data.configuration).map(([key, value]) => (
-            <div key={key} className="flex flex-wrap justify-between gap-2"><dt>{key}</dt><dd className="break-all">{value}</dd></div>
+            <div key={key} className="flex flex-wrap justify-between gap-2">
+              <dt>{Object.hasOwn(PERF_CONFIG_LABELS, key) ? t(PERF_CONFIG_LABELS[key as keyof typeof PERF_CONFIG_LABELS]) : key}</dt>
+              <dd className="break-all">{configValue(key, value, t)}</dd>
+            </div>
           ))}</dl>
         </Card>
       )}

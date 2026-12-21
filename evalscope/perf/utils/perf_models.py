@@ -488,6 +488,9 @@ class RequestRecord(BaseModel):
     inter_token_latencies: List[float] = Field(default_factory=list)
     time_per_output_token: Optional[float] = None
     success: bool = False
+    finish_reason: Optional[str] = None
+    reasoning_tokens: Optional[int] = None
+    text_tokens: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------

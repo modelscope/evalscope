@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
+import { usePerfSelection } from '@/components/tasks/usePerfSelection'
 import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
@@ -51,6 +52,7 @@ export default function TasksPage() {
   const submission = taskId ? submissions[taskId] : undefined
   const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
   const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
+  const perfSelection = usePerfSelection(workspace.connection.api, workspace.perf, !taskId && tab === 'perf')
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
     if (previousTaskId.current && !taskId) {
@@ -68,8 +70,9 @@ export default function TasksPage() {
     if (clear()) setConnectionErrors({})
   }
 
-  function checkConnection() {
+  function checkConnection(skipModel = false) {
     const errors = validateConnection(workspace.connection)
+    if (skipModel) delete errors.model
     setConnectionErrors(errors)
     return Object.fromEntries(Object.entries(errors).map(([field, error]) => [`connection-${field}`, error]))
   }
@@ -133,7 +136,7 @@ export default function TasksPage() {
   }
 
   function savePerf(name: string, asNew: boolean): boolean {
-    if (Object.keys(validatePerfDraft(workspace.perf)).length) {
+    if (Object.keys(validatePerfDraft(workspace.perf, perfSelection.option)).length) {
       setMessage('invalidTemplate')
       return false
     }
@@ -314,6 +317,7 @@ export default function TasksPage() {
           <Tabs
             beforePanels={
               <ModelConnectionEditor
+                trace={tab === 'perf' && perfSelection.option?.trace}
                 connection={workspace.connection}
                 entries={workspace.connections}
                 selectedId={workspace.selectedConnection}
@@ -356,6 +360,7 @@ export default function TasksPage() {
               ),
               'tasks-perf-panel': (
                 <PerfConfigForm
+                  selection={perfSelection}
                   formId={taskFormId}
                   draft={workspace.perf}
                   connection={workspace.connection}

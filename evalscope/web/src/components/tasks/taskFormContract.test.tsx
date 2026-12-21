@@ -16,6 +16,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 
+vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(() => new Promise(() => {})) }))
+
 vi.mock('@/api/eval', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/eval')>()
   return { ...actual, evalOptions: vi.fn(() => new Promise(() => {})) }
