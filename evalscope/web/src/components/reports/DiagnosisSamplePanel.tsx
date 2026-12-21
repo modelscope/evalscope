@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { getPredictions, getSampleDiagnoses, type DiagnosisFilters } from '@/api/reports'
 import type { SampleKey } from '@/api/types'
 import type { ReportMetric } from '@/domain/report/primaryMetrics'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { useLocale } from '@/contexts/LocaleContext'
+import SampleNavigator from './SampleNavigator'
 import ChatView from '@/components/chat/ChatView'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import Skeleton from '@/components/ui/Skeleton'
@@ -64,43 +65,30 @@ export default function DiagnosisSamplePanel({
     prediction.data?.identity === identity
       ? prediction.data.response.predictions.find((row) => row.Index === String(key?.index))
       : undefined
+  const current = moved ? 1 : key ? position + 1 : 0
+  const total = moved ? 1 : data?.total || Number(Boolean(key))
   return (
     <aside
       aria-label={t('diagnosis.samplePanel')}
-      className="[--sample-reader-height:max(28rem,calc(100vh-330px))] min-w-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-card)]"
+      className="[--sample-reader-height:max(28rem,calc(100vh-330px))] min-w-0 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3 text-xs">
-        <span className="min-w-0 truncate text-sm">{key ? `${key.subset} · ${t('diagnosis.sampleLink', { index: key.index })}` : '—'}</span>
-        <div className="flex shrink-0 items-center gap-3">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[var(--border)] bg-[var(--bg-card2)] px-3 py-2 text-[13px]">
+        <span className="min-w-0 flex-1 basis-32 break-all text-sm font-semibold">{key ? `${key.subset} · ${t('diagnosis.sampleLink', { index: key.index })}` : '—'}</span>
+        <SampleNavigator page={current} total={total} disabled={!key || samples.loading || Boolean(moved)}
+          onPageChange={page => onPositionChange(page - 1)} className="gap-2">
+          <span className="tabular-nums">{data ? `${current} / ${total}` : '—'}</span>
+        </SampleNavigator>
+        {key && (
           <button
-            disabled={Boolean(moved) || position === 0 || samples.loading}
-            onClick={() => onPositionChange(position - 1)}
-            aria-label={t('prediction.previousSample')}
-            className="disabled:opacity-40"
+            type="button"
+            onClick={() => onSamples(moved ? {} : filters, key, focusStep, !moved && filters.index === undefined ? position : undefined)}
+            className="inline-flex items-center gap-1.5 py-1 font-medium text-[var(--accent)] hover:underline"
           >
-            <ChevronLeft size={16} />
+            {t('diagnosis.openSample')}<ExternalLink size={14} />
           </button>
-          <span>{data ? `${moved ? 1 : key ? position + 1 : 0} / ${moved ? 1 : data.total || Number(Boolean(key))}` : '—'}</span>
-          <button
-            disabled={Boolean(moved) || !data || position + 1 >= data.total || samples.loading}
-            onClick={() => onPositionChange(position + 1)}
-            aria-label={t('prediction.nextSample')}
-            className="disabled:opacity-40"
-          >
-            <ChevronRight size={16} />
-          </button>
-          {key && (
-            <button
-              onClick={() => onSamples(moved ? {} : filters, key, focusStep, !moved && filters.index === undefined ? position : undefined)}
-              className="diagnosis-link ml-3 flex items-center gap-1"
-            >
-              <ExternalLink size={13} />
-              {t('diagnosis.openSample')}
-            </button>
-          )}
-        </div>
+        )}
       </header>
-      <div className="p-3">
+      <div className="px-2 sm:px-3">
         {samples.error || prediction.error ? (
           <ErrorAlert>{samples.error || prediction.error}</ErrorAlert>
         ) : samples.loading ||

@@ -157,7 +157,7 @@ def _evaluate_call_based_in_sandbox(
     debug: bool,
 ) -> Tuple[bool, Dict]:
     """Evaluate call-based problems in sandbox."""
-    from .testing_util import call_based_output_matches
+    from .testing_util import SOLUTION_IMPORTS, call_based_output_matches
 
     try:
         all_passed = True
@@ -172,9 +172,7 @@ def _evaluate_call_based_in_sandbox(
             # Keep expected_output on the host and frame the return value with a
             # per-call sentinel so candidate code cannot spoof TEST_PASSED or __eq__.
             test_code = f"""
-import json
-import sys
-from typing import TYPE_CHECKING, Dict, List, Tuple, Set, Sequence, Mapping
+{SOLUTION_IMPORTS}
 import ast
 
 _lcb_stdout = sys.stdout

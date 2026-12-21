@@ -98,16 +98,20 @@ def tokenize_for_bleu(text: str) -> list[str]:
     return list(jieba.cut(text)) if any('\u4e00' <= char <= '\u9fa5' for char in text) else word_tokenize(text)
 
 
-def bleu_ngram_one_sample(predict: str, reference: str) -> dict[str, float]:
-    """Calculate cumulative sentence BLEU-1 through BLEU-4."""
-    return sentence_bleu_scores(tokenize_for_bleu(predict), tokenize_for_bleu(reference))
+def bleu_ngram_one_sample(predict: str, reference: Union[str, List[str]]) -> dict[str, float]:
+    """Calculate cumulative sentence BLEU-1 through BLEU-4 against one or more references."""
+    references = [reference] if isinstance(reference, str) else reference or ['']
+    return _sentence_bleu_scores(tokenize_for_bleu(predict), [tokenize_for_bleu(ref) for ref in references])
 
 
 def sentence_bleu_scores(predict: list[str], reference_tokens: list[str]) -> dict[str, float]:
     """Score a tokenized translation against a single tokenized reference."""
+    return _sentence_bleu_scores(predict, [reference_tokens])
+
+
+def _sentence_bleu_scores(predict: list[str], reference: list[list[str]]) -> dict[str, float]:
     from nltk.translate.bleu_score import sentence_bleu
 
-    reference = [reference_tokens]
     result = dict()
     result['bleu-1'] = sentence_bleu(reference, predict, weights=(1, 0, 0, 0))
     result['bleu-2'] = sentence_bleu(reference, predict, weights=(0.5, 0.5))

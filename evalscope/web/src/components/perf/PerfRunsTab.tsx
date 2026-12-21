@@ -171,7 +171,7 @@ export default function PerfRunsTab({ rootPath, path, mode }: Props) {
               className={cn(
                 'px-3 py-1.5 type-button-sm rounded-[var(--radius-sm)] border transition-colors',
                 r.dir_name === selected
-                  ? 'bg-[var(--accent)] text-[var(--text-on-filled)] border-[var(--accent)]'
+                  ? 'bg-[var(--accent-fill)] text-[var(--text-on-filled)] border-[var(--accent)]'
                   : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border)] hover:bg-[var(--bg-card2)]',
               )}
             >

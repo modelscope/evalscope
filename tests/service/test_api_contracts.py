@@ -210,6 +210,26 @@ def test_benchmark_route_accepts_missing_translation(client) -> None:
     assert response.get_json()['text'][0]['description']['en']['full'] == ''
 
 
+@pytest.mark.parametrize(
+    ('subset_stats', 'expected'),
+    [
+        ([{'sample_count': 2}, {'sample_count': 7}], [2, 7]),
+        ([{'sample_count': 2}, {'sample_count': None}], None),
+        (None, None),
+    ],
+)
+def test_benchmark_route_includes_subset_sizes(client, subset_stats, expected) -> None:
+    stats = {'total_samples': 9, 'subset_stats': subset_stats}
+    data = {'demo': {'statistics': stats}}
+    with mock.patch('evalscope.service.utils.benchmarks.load_benchmark_data', return_value=data):
+        client.application.config['SUPPORTED_BENCHMARKS'] = {'text': ['demo'], 'multimodal': []}
+        response = client.get('/api/v1/eval/benchmarks')
+    assert response.status_code == 200
+    entry = response.get_json()['text'][0]
+    assert entry['total_samples'] == 9
+    assert entry.get('subset_sizes') == expected
+
+
 def test_report_table_and_analysis_routes_validate_dynamic_data(client) -> None:
     import pandas as pd
 

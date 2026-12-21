@@ -78,6 +78,7 @@ class BenchmarkEntry(ApiResponseModel):
     category: Literal['llm', 'vlm', 'agent', 'aigc']
     subset_list: List[str]
     total_samples: int
+    subset_sizes: Optional[List[int]] = None
     few_shot_num: int
     dataset_id: str
     paper_url: Optional[str] = None

@@ -28,6 +28,26 @@ from zss import Node, simple_distance
 
 from .parallel import parallel_process
 
+try:
+    # Optional accelerator: the same TEDS scores from compiled code (pip install lynxteds)
+    from lynxteds import TEDS as _FastTEDS
+except ImportError:
+    _FastTEDS = None
+
+
+def _tables_without_cells(pred, true, ignore_nodes=None):
+    """True when both inputs hold a table with no elements, where `TEDS.evaluate` divides by zero."""
+    parser = html.HTMLParser(remove_comments=True, encoding='utf-8')
+    tables = []
+    for text in (pred, true):
+        found = html.fromstring(text, parser=parser).xpath('body/table')
+        if not found:
+            return False
+        if ignore_nodes:
+            etree.strip_tags(found[0], *ignore_nodes)
+        tables.append(found[0])
+    return not tables[0].xpath('.//*') and not tables[1].xpath('.//*')
+
 
 class TableTree(Tree):
     def __init__(self, tag, colspan=None, rowspan=None, content=None, *children):
@@ -124,6 +144,11 @@ class TEDS(object):
         """
         if (not pred) or (not true):
             return 0.0
+        if _FastTEDS is not None:
+            score = _FastTEDS(self.structure_only, ignore_nodes=self.ignore_nodes).evaluate(pred, true)
+            # lynxteds scores two tables without cells 1.0; the code below raises ZeroDivisionError there
+            if score != 1.0 or not _tables_without_cells(pred, true, self.ignore_nodes):
+                return score
         parser = html.HTMLParser(remove_comments=True, encoding='utf-8')
         pred = html.fromstring(pred, parser=parser)
         true = html.fromstring(true, parser=parser)

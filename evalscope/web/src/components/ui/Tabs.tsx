@@ -70,6 +70,8 @@ export interface TabsProps {
   orientation?: RovingOrientation
   /** Extra class names applied to the tablist container. */
   className?: string
+  /** Page title sharing the tab row when space allows. */
+  heading?: ReactNode
   /** Optional page-specific controls aligned with the tablist. */
   actions?: ReactNode
   /** Shared controls between the tablist and panels, mounted once. */
@@ -97,6 +99,7 @@ export default function Tabs({
   panels,
   orientation = 'horizontal',
   className,
+  heading,
   actions,
   beforePanels,
   keepMounted = false,
@@ -148,12 +151,13 @@ export default function Tabs({
 
   return (
     <>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        {heading}
         <div
           role="tablist"
           aria-orientation={orientation}
           className={cn(
-            'inline-flex self-start items-center gap-1 p-1 rounded-[var(--radius)] bg-[var(--bg-deep)] border border-[var(--border)]',
+            'inline-flex min-w-0 max-w-full overflow-x-auto items-center gap-0.5 p-0.5 rounded-[var(--radius-sm)] bg-[var(--bg-deep)] border border-[var(--border)]',
             className,
           )}
         >
@@ -179,10 +183,10 @@ export default function Tabs({
                 onFocus={() => setFocusKey(tab.key)}
                 onKeyDown={(event) => handleKeyDown(event, index, tab.key)}
                 className={cn(
-                  'px-4 py-1.5 text-sm font-medium rounded-[var(--radius-sm)] transition-all duration-[var(--transition)] cursor-pointer',
+                  'shrink-0 px-3.5 py-1.5 text-sm font-medium rounded-[var(--radius-sm)] transition-all duration-[var(--transition)] cursor-pointer',
                   isSelected
-                    ? 'bg-[var(--accent)] text-[var(--text-on-filled)] shadow-[var(--shadow-glow-soft)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)] bg-[var(--bg-card)] hover:bg-[var(--bg-card2)]',
+                    ? 'bg-[var(--bg-card)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]',
                 )}
               >
                 {resolveLabel(tab)}
@@ -190,7 +194,7 @@ export default function Tabs({
             )
           })}
         </div>
-        {actions && <div className="flex shrink-0 justify-end">{actions}</div>}
+        {actions && <div className="ml-auto flex min-w-0 max-w-full max-sm:w-full sm:justify-end">{actions}</div>}
       </div>
 
       {beforePanels}
@@ -200,6 +204,7 @@ export default function Tabs({
             <div
               key={tab.key}
               id={tab.panelId}
+              className="min-w-0"
               role="tabpanel"
               aria-labelledby={tabDomId(tab.key)}
               hidden={!isSelected}

@@ -83,7 +83,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
   }
   return (
     <div className="min-w-0 space-y-2 md:col-span-2">
-      <details ref={container} className="rounded border border-[var(--border)] p-3">
+      <details ref={container} className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card2)] px-3 py-2.5">
         <summary className="cursor-pointer text-sm">
           {t('eval.sandbox')}{' '}
           <span className="text-[var(--text-muted)]">

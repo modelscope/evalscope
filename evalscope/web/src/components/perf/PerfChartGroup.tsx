@@ -1,4 +1,3 @@
-import Card from '@/components/ui/Card'
 import Skeleton from '@/components/ui/Skeleton'
 import PlotlyChart from '@/components/charts/PlotlyChart'
 import type { DataTableModel } from '@/components/common/DataTableFallback'
@@ -20,11 +19,12 @@ export default function PerfChartGroup({
   loading = false,
 }: PerfChartGroupProps) {
   return (
-    <Card title={title}>
+    <section className="min-w-0 space-y-3">
+      <h2 className="type-title-md">{title}</h2>
       {loading ? (
-        <Skeleton width="100%" height={340} />
+        <Skeleton width="100%" height={300} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {charts.map((chart) => (
             <PlotlyChart
               key={chart}
@@ -36,6 +36,6 @@ export default function PerfChartGroup({
           ))}
         </div>
       )}
-    </Card>
+    </section>
   )
 }

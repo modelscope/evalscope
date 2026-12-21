@@ -176,6 +176,7 @@ export interface BenchmarkEntry {
   paper_url?: string | null;
   pretty_name: string;
   subset_list: string[];
+  subset_sizes?: number[] | null;
   tags: string[];
   total_samples: number;
 }

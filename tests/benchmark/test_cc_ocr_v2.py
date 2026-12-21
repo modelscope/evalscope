@@ -173,6 +173,32 @@ def test_malformed_table_prediction_scores_zero_instead_of_raising() -> None:
     assert score_parsing(prediction, reference, 'doc_parsing_table_table_photo_1') == 0.0
 
 
+class _ScoresEmptyTablesOne:
+    """Stands in for the optional lynxteds accelerator, which scores two tables without cells 1.0."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def evaluate(self, pred: str, true: str) -> float:
+        return 1.0
+
+
+@pytest.mark.parametrize('accelerator', ['none', 'stand-in', 'lynxteds'])
+def test_two_empty_tables_score_zero_with_or_without_the_accelerator(monkeypatch, accelerator) -> None:
+    """Two tables without cells make the TEDS formula divide by zero, which scores the table 0.
+    The optional lynxteds accelerator scores that pair 1.0, so TEDS hands it back to the code above."""
+    from evalscope.benchmarks.ocr_bench.ocr_bench_v2 import TEDS_metric
+
+    if accelerator == 'none':
+        monkeypatch.setattr(TEDS_metric, '_FastTEDS', None)
+    elif accelerator == 'stand-in':
+        monkeypatch.setattr(TEDS_metric, '_FastTEDS', _ScoresEmptyTablesOne)
+    else:
+        pytest.importorskip('lynxteds')
+    empty = '<table></table>'
+    assert score_parsing(empty, empty, 'doc_parsing_table_table_photo_1') == 0.0
+
+
 def test_score_sample_dispatches_on_metadata() -> None:
     metadata = {
         'task': 'recognition',

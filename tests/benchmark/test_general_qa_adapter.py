@@ -1,6 +1,7 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict
 
@@ -11,6 +12,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
+from evalscope.api.model import ModelOutput
 from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
 from evalscope.benchmarks.general_qa.general_qa_adapter import GeneralQAAdapter
 from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS
@@ -49,7 +51,43 @@ def _raise_metric_error(*args: Any, **kwargs: Any) -> Dict[str, float]:
     raise LookupError('metric exploded')
 
 
+@pytest.mark.parametrize('benchmark', ['general_qa', 'general_vqa'])
+@pytest.mark.parametrize(('answer', 'prediction', 'recall', 'bleu'), [
+    ([0, 'zero'], '0', 1.0, 1.0),
+    (['zero', 0, ' 0 '], '0', 1.0, 1.0),
+    (['北京', '北京市'], '北京', 1.0, 1.0),
+    (['one', 'two'], 'three', 0.0, 0.0),
+    ('a b\nc d', 'a b', 0.5, math.exp(-1)),
+])
+def test_general_qa_and_vqa_score_accepted_answers(
+    benchmark, answer, prediction, recall, bleu, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Avoid downloading NLTK sentence data for these whitespace-separated English tokens.
+    monkeypatch.setattr('nltk.word_tokenize', str.split)
+    adapter = get_benchmark(benchmark, TaskConfig(model='mock', datasets=[benchmark]))
+    sample = adapter.record_to_sample({'messages': [{'role': 'user', 'content': 'Question?'}], 'answer': answer})
+    sample.id = 0
+    state = TaskState(model='mock', sample=sample, output=ModelOutput.from_content('mock', prediction), completed=True)
+
+    score = adapter.calculate_metrics(state).score
+
+    assert not score.metadata.get('metric_errors')
+    assert score.value['Rouge-L-R'] == pytest.approx(recall)
+    assert score.value['bleu-1'] == pytest.approx(bleu)
+
+
 class TestGeneralQAAdapterMatchScore:
+
+    def test_incomplete_alternative_keeps_the_metric_error_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def partial_scores(predict, reference):
+            return _rouge_values(1.0) if reference == ['first'] else {'Rouge-L-F': 0.0}
+
+        monkeypatch.setattr('evalscope.metrics.utils.rouge.compute_rouge_score_one_sample_zh', partial_scores)
+        state = TaskState(model='mock', sample=Sample(input='question', target=['first', 'second']))
+        score = _adapter(['Rouge']).match_score('first', 'first', state.target, state)
+
+        assert score.value == dict.fromkeys(ROUGE_KEYS, 0.0)
+        assert 'MetricScoringError' in score.metadata['metric_errors']['Rouge']
 
     def test_rouge_error_returns_real_zero_score_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
         adapter = _adapter(['Rouge'])
@@ -130,7 +168,7 @@ class TestGeneralQAAdapterMatchScore:
 class TestGeneralQAAdapterMetadata:
 
     def test_evaluation_version(self) -> None:
-        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.3'
+        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.4'
 
 
 class TestGeneralQAAdapterRecordToSample:

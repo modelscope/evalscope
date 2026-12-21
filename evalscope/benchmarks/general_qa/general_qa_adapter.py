@@ -63,7 +63,7 @@ General-QA is a customizable question answering benchmark for evaluating languag
         train_split=None,
         eval_split='test',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
     )
 )
 class GeneralQAAdapter(DefaultDataAdapter):
@@ -113,12 +113,14 @@ class GeneralQAAdapter(DefaultDataAdapter):
             prediction=original_prediction,
         )
 
-        # Calculate scores for each configured metric
+        # The display string joins alternative answers with newlines.
+        targets = task_state.target_values
+        references = targets if len(targets) > 1 else reference
         for metric in self.metric_list:
             if metric not in METRIC_SCORE_KEYS:
                 continue
             try:
-                metric_score = calculate_metric_score(metric, filtered_prediction, reference)
+                metric_score = calculate_metric_score(metric, filtered_prediction, references)
             except (ImportError, LookupError, MetricScoringError) as e:
                 logger.error(f'Error calculating metric {metric}: {e}')
                 score.value.update(dict.fromkeys(METRIC_SCORE_KEYS[metric], 0.0))

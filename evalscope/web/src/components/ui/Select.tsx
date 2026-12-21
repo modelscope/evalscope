@@ -45,7 +45,7 @@ export default function Select({
           onChange={(e) => onChange?.(e.target.value)}
           className={cn(
             'w-full appearance-none px-3 py-2 pr-8 text-sm rounded-[var(--radius-sm)]',
-            'bg-[var(--bg-deep)] border border-[var(--border)] text-[var(--text)]',
+            'bg-[var(--field)] border border-[var(--border-md)] text-[var(--text)]',
             'focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent-dim)]',
             'transition-all duration-[var(--transition)]',
             disabled && 'cursor-not-allowed opacity-50',

@@ -12,6 +12,7 @@ import { formatDifference, formatMetric, type MetricSemantics } from '@/domain/m
 import Skeleton from '@/components/ui/Skeleton'
 import KpiStrip, { KPI_HERO_CONTAINER, KPI_HERO_CELL, type KpiItem } from '@/components/ui/KpiStrip'
 import Tabs from '@/components/ui/Tabs'
+import { inputClass } from '@/components/ui/formStyles'
 import SearchInput from '@/components/ui/SearchInput'
 import EmptyState from '@/components/common/EmptyState'
 import EmptyStateSystem from '@/components/common/EmptyStateSystem'
@@ -223,7 +224,7 @@ export default function DashboardPage() {
   const hasData = scanned && rows.length > 0
 
   const recentChangeStrip = recentChange ? (
-    <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--accent-dim)] px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <span className="mr-3 type-label-xs text-[var(--accent)]">{t('dashboard.recentChange')}</span>
         <span className="type-body-sm text-[var(--text-muted)]">
@@ -248,7 +249,7 @@ export default function DashboardPage() {
 
   // One node, handed to whichever panel is selected: the tab decides the rows, not the markup.
   const resultsPanel = visibleRows.length > 0 ? (
-    <div className="mt-3 flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       {recentChangeStrip}
       <AggregatedResults
         rows={visibleRows}
@@ -273,14 +274,13 @@ export default function DashboardPage() {
         <div className={KPI_HERO_CONTAINER}>
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className={KPI_HERO_CELL}>
-              <Skeleton width={32} height={32} className="mb-2" />
+              <Skeleton width={100} height={14} className="mb-2" />
               <Skeleton width={60} height={24} className="mb-1" />
-              <Skeleton width={100} height={14} />
             </div>
           ))}
         </div>
       ) : (
-        <KpiStrip items={kpiItems} />
+        <KpiStrip items={kpiItems} className="lg:grid-cols-[1fr_1fr_1fr_1.4fr]" />
       )}
 
       {loading && !scanned ? (
@@ -288,7 +288,7 @@ export default function DashboardPage() {
           <Skeleton lines={8} height={14} />
         </div>
       ) : hasData ? (
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4">
           <Tabs
             tabs={KIND_TABS}
             activeKey={kindFilter}
@@ -296,7 +296,7 @@ export default function DashboardPage() {
             panels={Object.fromEntries(KIND_TABS.map((tab) => [tab.panelId, resultsPanel]))}
             className="self-start"
             actions={
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 <SearchInput
                   value={query}
                   onChange={setQuery}
@@ -307,7 +307,7 @@ export default function DashboardPage() {
                   aria-label={t('dashboard.sortResults')}
                   value={`${sort.key}-${sort.descending ? 'desc' : 'asc'}`}
                   onChange={(event) => setSort(parseSort(event.target.value))}
-                  className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 type-body-sm text-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent-dim)]"
+                  className={inputClass(undefined, 'sm:w-auto')}
                 >
                   <option value="lastRun-desc">{t('dashboard.sortLastRunNewest')}</option>
                   <option value="lastRun-asc">{t('dashboard.sortLastRunOldest')}</option>
@@ -337,7 +337,7 @@ export default function DashboardPage() {
         </div>
       )}
       {selectedReports.length > 0 && (
-        <div className="sticky bottom-0 z-30 flex items-center gap-3 rounded-[var(--radius)] border border-[var(--accent-dim)] bg-[var(--bg-card)] px-4 py-3 shadow-[var(--shadow-lg)]">
+        <div className="sticky bottom-2 z-30 flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-[var(--accent-dim)] bg-[var(--bg-card)] px-4 py-3 shadow-[var(--shadow-lg)]">
           <span className="type-body-sm text-[var(--text)]" role="status">
             {selectedReports.length} {t('reports.selected')}
           </span>

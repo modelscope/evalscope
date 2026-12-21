@@ -17,6 +17,30 @@ export interface MergedPrediction {
 /** Per-model view filter, relative to the score threshold. */
 export type PerModelFilter = 'any' | 'above' | 'below'
 
+export type PredictionFilter = 'split' | Record<string, PerModelFilter>
+
+/** A split needs scored models on both sides. Missing scores never count as low. */
+export function matchesPrediction(
+  models: Record<string, Pick<PredictionRow, 'NScore'>>,
+  names: string[],
+  filter: PredictionFilter,
+  threshold: number,
+): boolean {
+  let above = false
+  let below = false
+  for (const name of names) {
+    const score = models[name]?.NScore
+    const side = score == null ? null : score >= threshold ? 'above' : 'below'
+    if (filter === 'split') {
+      above ||= side === 'above'
+      below ||= side === 'below'
+    } else if (filter[name] && filter[name] !== 'any' && filter[name] !== side) {
+      return false
+    }
+  }
+  return filter !== 'split' || (above && below)
+}
+
 /** Locale translate contract, re-exported so compare modules keep one import site. */
 export type { Translate } from '@/contexts/LocaleContext'
 

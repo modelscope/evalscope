@@ -18,12 +18,13 @@ export default function SearchInput({ value, onChange, placeholder, className }:
       />
       <input
         type="text"
+        aria-label={placeholder ?? 'Search'}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? 'Search...'}
         className={cn(
           'w-full pl-9 pr-8 py-2 text-sm rounded-[var(--radius-sm)]',
-          'bg-[var(--bg-deep)] border border-[var(--border)] text-[var(--text)]',
+          'bg-[var(--field)] border border-[var(--border-md)] text-[var(--text)]',
           'placeholder:text-[var(--text-dim)]',
           'focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent-dim)]',
           'transition-all duration-[var(--transition)]',
