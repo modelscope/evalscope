@@ -64,3 +64,147 @@ def test_jsonl_distinguishes_boolean_options_from_numbers(tmp_path: Path) -> Non
     with pytest.raises(ValidationError) as exc:
         _adapter(local_path=str(tmp_path), subset_list=['binary']).load_dataset()
     assert [error['loc'] for error in exc.value.errors()] == [('choices', 0), ('choices', 1)]
+
+
+def _score_general_mcq(
+    completion: str,
+    target: str | list[str],
+    *,
+    multiple_correct: bool = False,
+    prompt_template: str | None = None,
+) -> float:
+    from evalscope.api.evaluator import TaskState
+    from evalscope.api.model import ModelOutput
+
+    dataset_args: dict = {'extra_params': {'multiple_correct': multiple_correct}}
+    if prompt_template is not None:
+        dataset_args['prompt_template'] = prompt_template
+    adapter = _adapter(**dataset_args)
+    sample = adapter.record_to_sample(
+        {
+            'id': 1,
+            'question': 'Pick the right option.',
+            'A': 'one',
+            'B': 'two',
+            'C': 'three',
+            'D': 'four',
+            'answer': target,
+        }
+    )
+    state = TaskState(
+        model='mock',
+        sample=sample,
+        output=ModelOutput.from_content(model='mock', content=completion),
+    )
+    prediction = adapter.extract_answer(completion, state)
+    score = adapter.match_score(completion, prediction, sample.target, state)
+    return score.main_value
+
+
+@pytest.mark.parametrize(
+    ('completion', 'expected_score'),
+    [
+        # Uppercase controls
+        ('答案：B', 1.0),
+        ('答案：（B）', 1.0),
+        ('答案：B，D', 0.0),
+        # Unambiguous lowercase
+        ('答案：b', 1.0),
+        ('答案：b。', 1.0),
+        ('答案：**b**', 1.0),
+        ('答案：（b）', 1.0),
+        ('答案：（b）36 千克', 1.0),
+        ('b', 1.0),
+        # Red-line counterexamples
+        ('答案：b，D', 0.0),
+        ('答案：bad', 0.0),
+        ('答案：(bad)', 0.0),
+    ],
+)
+def test_general_mcq_single_choice_lowercase_and_controls(completion: str, expected_score: float) -> None:
+    assert _score_general_mcq(completion, 'B', multiple_correct=False) == expected_score
+
+
+@pytest.mark.parametrize(
+    ('completion', 'expected_score'),
+    [
+        # Uppercase controls
+        ('ANSWER: B', 1.0),
+        ('ANSWER: B, a valid option', 1.0),
+        ('ANSWER: B, D', 0.0),
+        # Unambiguous lowercase
+        ('ANSWER: b', 1.0),
+        ('ANSWER: (b)', 1.0),
+        ('ANSWER: $\\boxed{b}$', 1.0),
+        # Red-line counterexamples
+        ('ANSWER: b, D', 0.0),
+        ('ANSWER: b, a valid option', 0.0),
+        ('ANSWER: a dog', 0.0),
+        ('ANSWER: bad', 0.0),
+        ('ANSWER: (bad)', 0.0),
+    ],
+)
+def test_general_mcq_single_choice_english_template_controls(completion: str, expected_score: float) -> None:
+    from evalscope.utils.multi_choices import MultipleChoiceTemplate
+
+    assert (
+        _score_general_mcq(
+            completion,
+            'B',
+            multiple_correct=False,
+            prompt_template=MultipleChoiceTemplate.SINGLE_ANSWER,
+        )
+        == expected_score
+    )
+
+
+@pytest.mark.parametrize(
+    ('completion', 'target', 'expected_score'),
+    [
+        # Uppercase controls
+        ('答案：B，D', ['B', 'D'], 1.0),
+        ('答案：B，D', ['B'], 0.0),
+        # Unambiguous lowercase
+        ('答案：b，d', ['B', 'D'], 1.0),
+        ('答案：b、d', ['B', 'D'], 1.0),
+        ('答案：b 和 d', ['B', 'D'], 1.0),
+        ('答案：b，D', ['B', 'D'], 1.0),
+        # Red-line counterexample: b, D must not score 1.0 when only B is correct
+        ('答案：b，D', ['B'], 0.0),
+    ],
+)
+def test_general_mcq_multi_select_lowercase_and_controls(
+    completion: str, target: list[str], expected_score: float
+) -> None:
+    assert _score_general_mcq(completion, target, multiple_correct=True) == expected_score
+
+
+@pytest.mark.parametrize(
+    ('completion', 'target', 'expected_score'),
+    [
+        ('ANSWER: B, D', ['B', 'D'], 1.0),
+        ('ANSWER: b, d', ['B', 'D'], 1.0),
+        ('ANSWER: [b, d]', ['B', 'D'], 1.0),
+        ('ANSWER: b and d', ['B', 'D'], 1.0),
+        ('ANSWER: b, D', ['B', 'D'], 1.0),
+        ('ANSWER: b, D', ['B'], 0.0),
+        ('ANSWER: B, a valid option', ['B'], 1.0),
+        ('ANSWER: b, a valid option', ['A', 'B'], 0.0),
+        ('ANSWER: b, a valid option', ['B'], 0.0),
+        ('ANSWER: bad', ['A', 'B', 'D'], 0.0),
+    ],
+)
+def test_general_mcq_multi_select_english_template_controls(
+    completion: str, target: list[str], expected_score: float
+) -> None:
+    from evalscope.utils.multi_choices import MultipleChoiceTemplate
+
+    assert (
+        _score_general_mcq(
+            completion,
+            target,
+            multiple_correct=True,
+            prompt_template=MultipleChoiceTemplate.MULTIPLE_ANSWER,
+        )
+        == expected_score
+    )

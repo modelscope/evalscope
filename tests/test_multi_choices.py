@@ -587,3 +587,123 @@ def test_fallback_rejects_distractor_after_answer() -> None:
         'The key distinction is that C applies only in edge cases.'
     )
     assert parse_answers(_make_state(reasoning)) == set()
+
+
+def test_multi_choice_answer_parser_version_bumped() -> None:
+    assert MULTI_CHOICE_ANSWER_PARSER_VERSION == 'v1.3'
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'ANSWER: b',
+        'ANSWER: b.',
+        'ANSWER: **b**',
+        'ANSWER: **b.**',
+        '**ANSWER: b.**',
+        '**Answer**: b',
+        'ANSWER: [b]',
+        'ANSWER: (b)',
+        'ANSWER: (b) 300',
+        'ANSWER: $b$',
+        'ANSWER: \\boxed{b}',
+        'ANSWER: $\\boxed{b}$',
+        'ANSWER: \\(\\text{b}\\)',
+        'ANSWER: $\\boxed{\\text{b}}$',
+        'reasoning\nANSWER: b\n\nLet me know if you need more.',
+        'b',
+        ' b ',
+    ],
+)
+def test_parse_answers_unambiguous_lowercase_single_choice(completion: str) -> None:
+    assert parse_answers(_make_state(completion)) == {'B'}, completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        '答案：b',
+        '答案：b。',
+        '答案：**b**',
+        '答案：**b。**',
+        '**答案**：b',
+        '答案：（b）',
+        '答案：【b】',
+        '答案：（b）36 千克',
+        '答案：$b$',
+        '答案：\\boxed{b}',
+        '答案：$\\boxed{b}$',
+        'b',
+    ],
+)
+def test_parse_answers_zh_unambiguous_lowercase_single_choice(completion: str) -> None:
+    assert parse_answers_zh(_make_state(completion)) == {'B'}, completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'ANSWER: b, d',
+        'ANSWER: [b, d]',
+        'ANSWER: (b, d)',
+        'ANSWER: b and d',
+        'ANSWER: b/d',
+        'ANSWER: b, D',
+        'ANSWER: B, d',
+    ],
+)
+def test_parse_answers_unambiguous_lowercase_multiple_correct(completion: str) -> None:
+    assert parse_answers(_make_state(completion), multiple_correct=True) == {'B', 'D'}, completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        '答案：b、d',
+        '答案：b，d',
+        '答案：b 和 d',
+        '答案：b，D',
+        '答案：B，d',
+        '答案：（b，d）',
+        '答案：[b, d]',
+    ],
+)
+def test_parse_answers_zh_unambiguous_lowercase_multiple_correct(completion: str) -> None:
+    assert parse_answers_zh(_make_state(completion), multiple_correct=True) == {'B', 'D'}, completion
+
+
+def test_parse_answers_lowercase_revision_and_pseudo_marker_safety() -> None:
+    assert parse_answers(_make_state('ANSWER: A\nWait, actually...\nANSWER: b')) == {'B'}
+    assert parse_answers_zh(_make_state('答案：A\n重新计算后：\n答案：b')) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B\nNote: answer: a simple rule')) == {'B'}
+
+
+def test_parse_answers_mixed_case_multi_label_does_not_drop_uppercase_in_single_choice() -> None:
+    assert parse_answers(_make_state('ANSWER: b, D'), multiple_correct=False) == set()
+    assert parse_answers(_make_state('ANSWER: b, D'), multiple_correct=True) == {'B', 'D'}
+    assert parse_answers_zh(_make_state('答案：b，D'), multiple_correct=False) == set()
+    assert parse_answers_zh(_make_state('答案：b，D'), multiple_correct=True) == {'B', 'D'}
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'ANSWER: b, a valid option',
+        'ANSWER: a dog',
+        'ANSWER: a valid option',
+        'ANSWER: bad',
+        'ANSWER: cab',
+        'ANSWER: (bad)',
+        'ANSWER: (a dog)',
+    ],
+)
+def test_parse_answers_rejects_lowercase_prose_and_words(completion: str) -> None:
+    assert parse_answers(_make_state(completion), multiple_correct=False) == set(), completion
+    assert parse_answers(_make_state(completion), multiple_correct=True) == set(), completion
+
+
+def test_parse_answers_uppercase_prose_article_control_unchanged() -> None:
+    assert parse_answers(_make_state('ANSWER: B, a valid option'), multiple_correct=False) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B, a valid option'), multiple_correct=True) == {'B'}
+    assert parse_answers(_make_state('ANSWER: B\nNote: answer: (B and D)'), multiple_correct=False) == {'B'}
+    assert parse_answers_zh(_make_state('答案：b，c 和 d'), multiple_correct=True) == {'B', 'C', 'D'}

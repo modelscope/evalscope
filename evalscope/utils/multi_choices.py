@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.3'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -214,6 +214,8 @@ def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Option
     stripped = completion.strip()
     if stripped in allowed_options:
         return {stripped}
+    if len(stripped) == 1 and stripped.islower() and stripped.upper() in allowed_options:
+        return {stripped.upper()}
     return None
 
 
@@ -247,6 +249,35 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
     return capture[:end]
 
 
+_EXPLICIT_LIST_SEP = r'(?:\s*[,，/、]\s*|\s+(?:and|or|和)\s+)'
+_CLOSED_LIST_BODY = rf'{_OPTION_LABEL}(?:{_EXPLICIT_LIST_SEP}{_OPTION_LABEL})*'
+_CLOSED_BRACKETED_LIST_RE = re.compile(rf'[\(\[（【]\s*({_CLOSED_LIST_BODY})\s*[\)\]）】]', re.IGNORECASE)
+_CLOSED_LINE_LIST_RE = re.compile(
+    rf'({_CLOSED_LIST_BODY})' r'(?:\s*(?:\}+|\$+|\\\)|\*{1,2}))*\s*[.。]?(?:\s*\*{1,2})?\s*$',
+    re.IGNORECASE,
+)
+
+
+def _unambiguous_lowercase_labels(tail: str, allowed_options: set[str]) -> str:
+    """Match a complete, closed lowercase/mixed-case label form without altering prose parsing."""
+    line = tail.split('\n', 1)[0]
+    for pattern in (_CLOSED_BRACKETED_LIST_RE, _CLOSED_LINE_LIST_RE):
+        match = pattern.match(line)
+        if match is None:
+            continue
+        raw = match.group(1)
+        tokens = [
+            tok.group(0) for tok in _LABEL_TOKEN_RE.finditer(raw) if tok.group(0).lower() not in _LABEL_CONNECTORS
+        ]
+        if (
+            tokens
+            and any(ch.islower() for tok in tokens for ch in tok)
+            and all(tok.upper() in allowed_options for tok in tokens)
+        ):
+            return ','.join(tok.upper() for tok in tokens)
+    return ''
+
+
 def _labels_after_marker(
     tail: str,
     plain_label_re: re.Pattern,
@@ -255,6 +286,9 @@ def _labels_after_marker(
 ) -> str:
     """Labels the text after one answer marker starts with, past any math wrapper; '' without one."""
     tail = tail[_LATEX_LABEL_PREFIX_RE.match(tail).end() :]
+    closed_lower = _unambiguous_lowercase_labels(tail, allowed_options)
+    if closed_lower:
+        return closed_lower
     for label_re in (bracketed_label_re, plain_label_re):
         label = label_re.match(tail)
         if label is None:
