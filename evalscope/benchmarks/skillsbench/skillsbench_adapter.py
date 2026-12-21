@@ -17,6 +17,7 @@ from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentAdapter
 from evalscope.api.dataset import DatasetDict, MemoryDataset, Sample
+from evalscope.api.dataset.dataset import resolve_dataset_limit
 from evalscope.api.evaluator import InferenceResult, TaskState
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageUser
 from evalscope.api.metric import Score
@@ -136,6 +137,7 @@ task Docker image, runs the selected agent or oracle in that image, then execute
 @register_benchmark(
     BenchmarkMeta(
         name='skillsbench',
+        evaluation_version='v1.1',
         execution_environments=('docker',),
         pretty_name='SkillsBench',
         tags=[Tags.AGENT, Tags.MULTI_TURN],
@@ -185,12 +187,8 @@ class SkillsBenchAdapter(AgentAdapter):
         missing = [str(path) for path in dirs if not path.is_dir()]
         if missing:
             raise FileNotFoundError(f'SkillsBench task directories not found: {missing}')
-        limit = self.limit
-        if isinstance(limit, int):
-            dirs = dirs[:limit]
-        elif isinstance(limit, float) and 0 < limit < 1:
-            dirs = dirs[: max(1, int(len(dirs) * limit))]
-        return dirs
+        limit = resolve_dataset_limit(self.limit, len(dirs))
+        return dirs[:limit]
 
     def _task_to_sample(self, task_dir: Path, index: int) -> Sample:
         frontmatter, prompt = read_task_md(task_dir / 'task.md')

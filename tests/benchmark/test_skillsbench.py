@@ -6,7 +6,8 @@ import shlex
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -95,6 +96,143 @@ def test_select_task_dirs_ignores_hidden_directories(tmp_path: Path) -> None:
     adapter.tasks_dir = tmp_path
 
     assert adapter._select_task_dirs() == [visible]
+
+
+@pytest.mark.parametrize(
+    ('limit', 'expected_ids'),
+    [
+        (None, ['alpha', 'bravo', 'charlie', 'delta']),
+        (0, []),
+        (0.0, []),
+        (0.001, []),
+        (0.1, []),
+        (0.24, []),
+        (0.25, ['alpha']),
+        (0.5, ['alpha', 'bravo']),
+        (0.75, ['alpha', 'bravo', 'charlie']),
+        (1, ['alpha']),
+        (1.0, ['alpha', 'bravo', 'charlie', 'delta']),
+        (2, ['alpha', 'bravo']),
+        (10, ['alpha', 'bravo', 'charlie', 'delta']),
+    ],
+)
+def test_load_honors_dataset_limit_without_preparing_extra_images(
+    tmp_path: Path, limit: int | float | None, expected_ids: list[str]
+) -> None:
+    _make_minimal_tasks(tmp_path, ('delta', 'bravo', 'alpha', 'charlie'))
+    config = TaskConfig(
+        datasets=['skillsbench'],
+        limit=limit,
+        dataset_args={'skillsbench': {'extra_params': {'tasks_dir': str(tmp_path)}}},
+    )
+    fake_image = SimpleNamespace(image_tag='offline', reused=True, context_hash='test')
+
+    with (
+        patch('evalscope.benchmarks.skillsbench.skillsbench_adapter.require_docker_engine'),
+        patch.object(SkillsBenchAdapter, '_prepare_image', return_value=fake_image) as prepare_image,
+    ):
+        datasets, _ = get_benchmark('skillsbench', config).load()
+
+    samples = list(datasets['default'])
+    assert [sample.metadata['task_id'] for sample in samples] == expected_ids
+    assert prepare_image.call_count == len(expected_ids)
+
+
+def test_load_honors_raw_float_zero_limit_without_preparing_images(tmp_path: Path) -> None:
+    _make_minimal_tasks(tmp_path, ('alpha', 'bravo'))
+    config = TaskConfig(
+        datasets=['skillsbench'],
+        dataset_args={'skillsbench': {'extra_params': {'tasks_dir': str(tmp_path)}}},
+    )
+    object.__setattr__(config, 'limit', 0.0)
+    adapter = get_benchmark('skillsbench', config)
+    assert adapter.limit == 0.0 and isinstance(adapter.limit, float)
+    fake_image = SimpleNamespace(image_tag='offline', reused=True, context_hash='test')
+
+    with (
+        patch('evalscope.benchmarks.skillsbench.skillsbench_adapter.require_docker_engine'),
+        patch.object(SkillsBenchAdapter, '_prepare_image', return_value=fake_image) as prepare_image,
+    ):
+        datasets, _ = adapter.load()
+
+    assert list(datasets['default']) == []
+    prepare_image.assert_not_called()
+
+
+def test_load_applies_fractional_limit_after_filtering_and_preserves_order(tmp_path: Path) -> None:
+    _make_minimal_tasks(tmp_path, ('alpha', 'bravo', 'charlie', 'delta'))
+    task_ids = ['delta', 'bravo']
+    original_task_ids = list(task_ids)
+    config = TaskConfig(
+        datasets=['skillsbench'],
+        limit=0.5,
+        dataset_args={'skillsbench': {'extra_params': {'tasks_dir': str(tmp_path), 'task_ids': task_ids}}},
+    )
+    fake_image = SimpleNamespace(image_tag='offline', reused=True, context_hash='test')
+
+    with (
+        patch('evalscope.benchmarks.skillsbench.skillsbench_adapter.require_docker_engine'),
+        patch.object(SkillsBenchAdapter, '_prepare_image', return_value=fake_image) as prepare_image,
+    ):
+        datasets, _ = get_benchmark('skillsbench', config).load()
+
+    assert [sample.metadata['task_id'] for sample in datasets['default']] == ['delta']
+    assert task_ids == original_task_ids
+    assert prepare_image.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ('task_names', 'task_ids', 'limit', 'expected_ids'),
+    [
+        (('alpha',), [], 0.5, []),
+        (('alpha', 'bravo'), [], 0.5, ['alpha']),
+        (('alpha', 'bravo', 'charlie', 'delta'), ['charlie'], 0.1, []),
+        ((), [], 0.5, []),
+    ],
+)
+def test_load_fractional_limit_edge_cases(
+    tmp_path: Path,
+    task_names: tuple[str, ...],
+    task_ids: list[str],
+    limit: float,
+    expected_ids: list[str],
+) -> None:
+    _make_minimal_tasks(tmp_path, task_names)
+    (tmp_path / '.hidden').mkdir()
+    (tmp_path / 'notes.txt').write_text('ignored', encoding='utf-8')
+    config = TaskConfig(
+        datasets=['skillsbench'],
+        limit=limit,
+        dataset_args={'skillsbench': {'extra_params': {'tasks_dir': str(tmp_path), 'task_ids': task_ids}}},
+    )
+    fake_image = SimpleNamespace(image_tag='offline', reused=True, context_hash='test')
+
+    with (
+        patch('evalscope.benchmarks.skillsbench.skillsbench_adapter.require_docker_engine'),
+        patch.object(SkillsBenchAdapter, '_prepare_image', return_value=fake_image) as prepare_image,
+    ):
+        datasets, _ = get_benchmark('skillsbench', config).load()
+
+    assert [sample.metadata['task_id'] for sample in datasets['default']] == expected_ids
+    assert prepare_image.call_count == len(expected_ids)
+
+
+def test_load_raises_for_missing_task_id_before_image_preparation(tmp_path: Path) -> None:
+    _make_minimal_tasks(tmp_path, ('alpha',))
+    config = TaskConfig(
+        datasets=['skillsbench'],
+        limit=0.1,
+        dataset_args={'skillsbench': {'extra_params': {'tasks_dir': str(tmp_path), 'task_ids': ['missing']}}},
+    )
+
+    with (
+        patch('evalscope.benchmarks.skillsbench.skillsbench_adapter.require_docker_engine'),
+        patch.object(SkillsBenchAdapter, '_prepare_image') as prepare_image,
+    ):
+        with pytest.raises(FileNotFoundError, match='SkillsBench task directories not found'):
+            get_benchmark('skillsbench', config).load()
+
+    prepare_image.assert_not_called()
 
 
 def test_run_verifier_records_timeout_before_reward_parsing(tmp_path: Path, monkeypatch) -> None:
@@ -369,6 +507,14 @@ RUN echo ready
         encoding='utf-8',
     )
     return task
+
+
+def _make_minimal_tasks(tmp_path: Path, names: tuple[str, ...]) -> None:
+    for name in names:
+        task = tmp_path / name
+        (task / 'environment').mkdir(parents=True)
+        (task / 'environment' / 'Dockerfile').write_text('FROM scratch\nWORKDIR /app\n', encoding='utf-8')
+        (task / 'task.md').write_text(f'Task {name}', encoding='utf-8')
 
 
 def _cleanup(path: Path) -> None:
