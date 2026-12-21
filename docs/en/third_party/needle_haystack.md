@@ -8,7 +8,7 @@ Method [LLMTest_NeedleInAHaystack](https://github.com/gkamradt/LLMTest_NeedleInA
 
 ## Dataset
 
-Dataset [link](https://modelscope.cn/datasets/AI-ModelScope/Needle-in-a-Haystack-Corpus/summary), contains texts in both Chinese and English:
+Dataset [link](https://modelscope.cn/datasets/evalscope/Needle-in-a-Haystack-Corpus/summary), contains texts in both Chinese and English:
 - **Chinese Text**: Extracted from "Journey to the West"
 - **English Text**: Extracted from articles by Paul Graham
 

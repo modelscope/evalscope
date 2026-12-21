@@ -27,7 +27,7 @@ pip install git+https://github.com/huggingface/diffusers
 
 ## 运行评测任务
 
-接下来我们将通过EvalMuse评测基准对文生图模型进行全面测试。EvalMuse是一个聚焦“文本-图像”对齐能力的细粒度评测基准，包含近200条多样化Prompt，覆盖物体、颜色、数量、动作等语义标签，并通过结构化标注实现多维度性能分析。您可以通过ModelScope社区的数据集页面查看prompt样例：[EvalMuse数据集样例](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary)。
+接下来我们将通过EvalMuse评测基准对文生图模型进行全面测试。EvalMuse是一个聚焦“文本-图像”对齐能力的细粒度评测基准，包含近200条多样化Prompt，覆盖物体、颜色、数量、动作等语义标签，并通过结构化标注实现多维度性能分析。您可以通过ModelScope社区的数据集页面查看prompt样例：[EvalMuse数据集样例](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary)。
 
 本次评测采用FGA-BLIP2作为自动化评分模型，替代传统人工标注，大幅提升效率。评分体系分为两部分：整体得分 （0-5分）用于评估生成图像的综合质量与文本匹配度，而子类别得分 （0-1分）则细化到物体、颜色、数量等维度，量化模型在具体语义标签上的表现。这一方法既避免了主观偏差，又确保结果可复现，尤其适用于大规模的模型对比测试。
 

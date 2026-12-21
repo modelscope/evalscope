@@ -8,7 +8,7 @@
 
 ## 数据集
 
-数据集[链接](https://modelscope.cn/datasets/AI-ModelScope/Needle-in-a-Haystack-Corpus/summary)，数据包含中文和英文两种语言的文本：
+数据集[链接](https://modelscope.cn/datasets/evalscope/Needle-in-a-Haystack-Corpus/summary)，数据包含中文和英文两种语言的文本：
 - **中文文本**：来自《西游记》
 - **英文文本**：来自保罗·格雷厄姆的文章
 

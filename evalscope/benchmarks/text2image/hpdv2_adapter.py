@@ -16,7 +16,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='hpdv2',
         pretty_name='HPD-v2',
-        dataset_id='AI-ModelScope/T2V-Eval-Prompts',
+        dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
 ## Overview
 

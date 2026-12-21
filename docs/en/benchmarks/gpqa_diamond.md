@@ -34,7 +34,7 @@ GPQA (Graduate-Level Google-Proof Q&A) Diamond is a challenging benchmark of 198
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `gpqa_diamond` |
-| **Dataset ID** | [AI-ModelScope/gpqa_diamond](https://modelscope.cn/datasets/AI-ModelScope/gpqa_diamond/summary) |
+| **Dataset ID** | [evalscope/gpqa_diamond](https://modelscope.cn/datasets/evalscope/gpqa_diamond/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `MCQ` |
 | **Metrics** | `accuracy` |

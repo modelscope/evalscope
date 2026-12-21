@@ -5,7 +5,7 @@
 Berkeley Function Calling Leaderboard (BFCL) 专门用于评估大型语言模型（LLM）**调用函数的能力**。与之前的评估不同，BFCL 考虑了各种形式的函数调用、多样化的场景以及可执行性。该评测基准被多个研究团队广泛使用（Llama, Qwen等），并且在多个大型语言模型上进行了测试。
 
 - 具体介绍可以参考相关：[Blog](https://gorilla.cs.berkeley.edu/blogs/13_bfcl_v3_multi_turn.html)
-- 数据集链接和预览：[AI-ModelScope/bfcl_v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3/summary)
+- 数据集链接和预览：[evalscope/bfcl_v3](https://modelscope.cn/datasets/evalscope/bfcl_v3/summary)
 
 该评测基准由17个任务组成，涵盖了多种函数调用场景，组成和功能如下图所示：
 
@@ -158,4 +158,4 @@ run_task(task_cfg=task_cfg)
 
 **终止条件**：  
 - 模型未输出有效函数调用时，结束当前轮次。  
-- 单轮内超过20步则强制终止，标记为失败。  
+- 单轮内超过20步则强制终止，标记为失败。

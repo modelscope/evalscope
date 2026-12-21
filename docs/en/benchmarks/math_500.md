@@ -34,7 +34,7 @@ MATH-500 is a curated subset of 500 problems from the MATH benchmark, designed t
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `math_500` |
-| **Dataset ID** | [AI-ModelScope/MATH-500](https://modelscope.cn/datasets/AI-ModelScope/MATH-500/summary) |
+| **Dataset ID** | [evalscope/MATH-500](https://modelscope.cn/datasets/evalscope/MATH-500/summary) |
 | **Paper** | N/A |
 | **Tags** | `Math`, `Reasoning` |
 | **Metrics** | `accuracy` |

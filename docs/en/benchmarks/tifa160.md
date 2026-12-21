@@ -33,7 +33,7 @@ TIFA-160 is a text-to-image benchmark with 160 carefully curated prompts designe
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `tifa160` |
-| **Dataset ID** | [AI-ModelScope/T2V-Eval-Prompts](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary) |
+| **Dataset ID** | [evalscope/T2V-Eval-Prompts](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary) |
 | **Paper** | N/A |
 | **Tags** | `TextToImage` |
 | **Metrics** | `PickScore` |

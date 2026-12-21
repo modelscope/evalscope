@@ -77,7 +77,7 @@ Needle in a Haystack is a benchmark focused on evaluating information retrieval 
 - Configurable via extra_params: needles, context lengths, depth intervals, tokenizer
 - [Usage Example](https://evalscope.readthedocs.io/en/latest/third_party/needle_haystack.html)
 """,  # noqa: E501
-        dataset_id='AI-ModelScope/Needle-in-a-Haystack-Corpus',
+        dataset_id='evalscope/Needle-in-a-Haystack-Corpus',
         metric_list=['acc'],
         primary_metric=MetricSelector(name='accuracy', aggregation='mean', dimensions={'scope': 'overall'}),
         evaluation_version='v1.3',

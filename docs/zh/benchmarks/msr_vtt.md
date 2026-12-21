@@ -3,34 +3,38 @@
 
 ## 概述
 
-MSR-VTT 是一个大规模开放域视频描述（video captioning）基准测试，用于评估视频到文本的生成能力。
-原生适配器按 `video_id` 对记录进行分组，因此同一视频的多条标注行会被合并为一个样本，并包含多个参考描述。
+MSR-VTT 是一个大规模开放域视频描述基准测试，用于评估视频到文本的生成能力。
 
 ## 任务描述
 
-- **任务类型**：视频描述（Video captioning）
-- **输入**：视频片段或 URL
-- **输出**：一条简洁的自然语言描述
-- **领域**：开放域视频理解与描述
+- **任务类型**: 视频描述
+- **输入**: 视频片段或 URL
+- **输出**: 一个简洁的自然语言描述
+- **领域**: 开放域视频理解与描述
+
+## 主要特点
+
+- 适配器通过 `video_id` 对注释进行分组，使每个视频拥有多个参考描述。
+- 默认数据源：ModelScope 上的 `evalscope/msr-vtt`，使用 `validation` 划分
+- 通过在 TaskConfig 中设置 `dataset_hub="huggingface"`，仍可使用 Hugging Face 的 `VLM2Vec/MSR-VTT`
 
 ## 评估说明
 
-- 默认数据源：ModelScope 上的 `AI-ModelScope/msr-vtt`，使用 `validation` 划分
-- 通过在 TaskConfig 中设置 `dataset_hub="huggingface"`，仍可使用 Hugging Face 上的 `VLM2Vec/MSR-VTT`
 - 主要指标：**CIDEr**
-- 其他指标：BLEU-1/2/3/4、METEOR、ROUGE-L
-- 设置 `extra_params.video_dir` 可优先使用本地媒体文件而非 URL 元数据
+- 附加指标：BLEU-1/2/3/4, METEOR, ROUGE-L
+- 设置 `extra_params.video_dir` 以优先使用本地媒体文件而非 URL 元数据
+
 
 ## 属性
 
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `msr_vtt` |
-| **数据集ID** | [AI-ModelScope/msr-vtt](https://modelscope.cn/datasets/AI-ModelScope/msr-vtt/summary) |
+| **数据集ID** | [evalscope/msr-vtt](https://modelscope.cn/datasets/evalscope/msr-vtt/summary) |
 | **论文** | [Paper](https://www.microsoft.com/en-us/research/publication/msr-vtt-a-large-video-description-dataset-for-bridging-video-and-language/) |
 | **标签** | `ImageCaptioning`, `MultiModal`, `Video` |
 | **指标** | `Bleu_1`, `Bleu_2`, `Bleu_3`, `Bleu_4`, `METEOR`, `ROUGE_L`, `CIDEr` |
-| **默认示例数量** | 0-shot |
+| **默认示例数** | 0-shot |
 | **评估划分** | `validation` |
 
 
@@ -39,10 +43,10 @@ MSR-VTT 是一个大规模开放域视频描述（video captioning）基准测�
 | 指标 | 值 |
 |--------|-------|
 | 总样本数 | 497 |
-| 提示词长度（平均） | 43 字符 |
-| 提示词长度（最小/最大） | 43 / 43 字符 |
+| 提示词长度 (平均) | 43 字符 |
+| 提示词长度 (最小/最大) | 43 / 43 字符 |
 
-**视频统计信息：**
+**视频统计:**
 
 | 指标 | 值 |
 |--------|-------|
@@ -53,13 +57,13 @@ MSR-VTT 是一个大规模开放域视频描述（video captioning）基准测�
 
 ## 样例示例
 
-**子集**：`default`
+**子集**: `default`
 
 ```json
 {
   "input": [
     {
-      "id": "36044e4b",
+      "id": "28f537f3",
       "content": [
         {
           "text": "Describe the video in one concise sentence."
@@ -81,7 +85,7 @@ MSR-VTT 是一个大规模开放域视频描述（video captioning）基准测�
       "a family is having coversation"
     ],
     "subset": "default",
-    "dataset_id": "AI-ModelScope/msr-vtt",
+    "dataset_id": "evalscope/msr-vtt",
     "dataset_hub": "modelscope",
     "video": "https://www.youtube.com/watch?v=A9pM9iOuAzM",
     "start": 116.03,
@@ -95,7 +99,7 @@ MSR-VTT 是一个大规模开放域视频描述（video captioning）基准测�
 
 ## 提示模板
 
-**提示模板：**
+**提示模板:**
 ```text
 Describe the video in one concise sentence.
 ```
@@ -104,8 +108,8 @@ Describe the video in one concise sentence.
 
 | 参数 | 类型 | 默认值 | 描述 |
 |-----------|------|---------|-------------|
-| `video_dir` | `str` | `` | 可选的本地目录，包含 MSR-VTT 视频文件。 |
-| `video_extension` | `str` | `` | 可选的本地视频扩展名覆盖，例如 "mp4"。 |
+| `video_dir` | `str` | `` | 包含 MSR-VTT 视频文件的可选本地目录。 |
+| `video_extension` | `str` | `` | 本地视频的可选扩展名覆盖，例如 "mp4"。 |
 
 ## 使用方法
 

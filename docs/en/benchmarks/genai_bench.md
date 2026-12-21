@@ -34,7 +34,7 @@ GenAI-Bench is a comprehensive text-to-image benchmark featuring 1600 prompts de
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `genai_bench` |
-| **Dataset ID** | [AI-ModelScope/T2V-Eval-Prompts](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary) |
+| **Dataset ID** | [evalscope/T2V-Eval-Prompts](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary) |
 | **Paper** | N/A |
 | **Tags** | `TextToImage` |
 | **Metrics** | `VQAScore` |

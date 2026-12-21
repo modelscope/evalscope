@@ -33,7 +33,7 @@ DROP (Discrete Reasoning Over Paragraphs) is a challenging reading comprehension
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `drop` |
-| **Dataset ID** | [AI-ModelScope/DROP](https://modelscope.cn/datasets/AI-ModelScope/DROP/summary) |
+| **Dataset ID** | [evalscope/DROP](https://modelscope.cn/datasets/evalscope/DROP/summary) |
 | **Paper** | N/A |
 | **Tags** | `Reasoning` |
 | **Metrics** | `exact_match`, `f1` |

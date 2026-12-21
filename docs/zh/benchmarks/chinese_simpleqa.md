@@ -32,7 +32,7 @@ Chinese SimpleQA 是一个中文问答数据集，旨在评估语言模型在简
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `chinese_simpleqa` |
-| **数据集ID** | [AI-ModelScope/Chinese-SimpleQA](https://modelscope.cn/datasets/AI-ModelScope/Chinese-SimpleQA/summary) |
+| **数据集ID** | [evalscope/Chinese-SimpleQA](https://modelscope.cn/datasets/evalscope/Chinese-SimpleQA/summary) |
 | **论文** | N/A |
 | **标签** | `Chinese`, `Knowledge`, `QA` |
 | **指标** | `is_correct`, `is_incorrect`, `is_not_attempted` |

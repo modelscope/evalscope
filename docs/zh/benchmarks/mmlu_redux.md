@@ -35,7 +35,7 @@ MMLU-Redux 是 MMLU 基准测试的改进版本，修正了答案中的错误。
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `mmlu_redux` |
-| **数据集ID** | [AI-ModelScope/mmlu-redux-2.0](https://modelscope.cn/datasets/AI-ModelScope/mmlu-redux-2.0/summary) |
+| **数据集ID** | [evalscope/mmlu-redux-2.0](https://modelscope.cn/datasets/evalscope/mmlu-redux-2.0/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `MCQ` |
 | **指标** | `accuracy` |

@@ -34,7 +34,7 @@ MMMU-PRO 是一个增强版的多模态基准测试，旨在严格评估先进 A
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `mmmu_pro` |
-| **数据集 ID** | [AI-ModelScope/MMMU_Pro](https://modelscope.cn/datasets/AI-ModelScope/MMMU_Pro/summary) |
+| **数据集 ID** | [evalscope/MMMU_Pro](https://modelscope.cn/datasets/evalscope/MMMU_Pro/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `MCQ`, `MultiModal` |
 | **指标** | `accuracy` |

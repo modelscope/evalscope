@@ -36,7 +36,7 @@ MMMU-PRO is an enhanced multimodal benchmark designed to rigorously assess the g
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `mmmu_pro` |
-| **Dataset ID** | [AI-ModelScope/MMMU_Pro](https://modelscope.cn/datasets/AI-ModelScope/MMMU_Pro/summary) |
+| **Dataset ID** | [evalscope/MMMU_Pro](https://modelscope.cn/datasets/evalscope/MMMU_Pro/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `MCQ`, `MultiModal` |
 | **Metrics** | `accuracy` |

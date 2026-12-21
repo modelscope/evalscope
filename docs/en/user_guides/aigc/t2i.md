@@ -278,7 +278,7 @@ For the two example rows, check that the `general_t2i` report has two scored sam
 
 ### Custom Benchmark Evaluation
 
-To evaluate your own images on EvalMuse, download `eval_muse_format.jsonl` from [ModelScope](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/files). Keep each `id`, `prompt` and `tags` and set `image_path` to the image generated for that prompt. Save the updated manifest in your working directory and check the first record against this example.
+To evaluate your own images on EvalMuse, download `eval_muse_format.jsonl` from [ModelScope](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/files). Keep each `id`, `prompt` and `tags` and set `image_path` to the image generated for that prompt. Save the updated manifest in your working directory and check the first record against this example.
 
 ```json
 {"id":"EvalMuse_1","prompt":"cartoon die cut sticker of hotdog with white border on gray background","tags":["cartoon (attribute)","die cut sticker (object)","hotdog (food)","white (object)","border (object)","gray (color)","background (attribute)"], "image_path":"/path/to/generated/image1.jpg"}

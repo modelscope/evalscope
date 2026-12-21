@@ -16,7 +16,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='genai_bench',
         pretty_name='GenAI-Bench',
-        dataset_id='AI-ModelScope/T2V-Eval-Prompts',
+        dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
 ## Overview
 

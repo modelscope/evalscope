@@ -36,7 +36,7 @@ ScienceQA is a multimodal benchmark consisting of multiple-choice science questi
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `science_qa` |
-| **Dataset ID** | [AI-ModelScope/ScienceQA](https://modelscope.cn/datasets/AI-ModelScope/ScienceQA/summary) |
+| **Dataset ID** | [evalscope/ScienceQA](https://modelscope.cn/datasets/evalscope/ScienceQA/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `MCQ`, `MultiModal` |
 | **Metrics** | `accuracy` |

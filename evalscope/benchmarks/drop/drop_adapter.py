@@ -64,7 +64,7 @@ DROP (Discrete Reasoning Over Paragraphs) is a challenging reading comprehension
 - Exact Match (EM) compares normalized spans regardless of order. Token-level F1 aligns predicted and reference spans to maximize overlap
 - Each metric takes the highest score across the available reference answers. F1 is the primary metric
 """,
-        dataset_id='AI-ModelScope/DROP',
+        dataset_id='evalscope/DROP',
         metric_list=['em', 'f1'],
         primary_metric='f1',
         few_shot_num=3,

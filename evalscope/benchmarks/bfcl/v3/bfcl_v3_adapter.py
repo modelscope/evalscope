@@ -77,7 +77,7 @@ BFCL (Berkeley Function Calling Leaderboard) v3 is the first comprehensive and e
 - See the [usage documentation](https://evalscope.readthedocs.io/en/latest/third_party/bfcl_v3.html) for detailed setup
 - Results broken down by category (AST, Relevance, Multi-turn)
 """,
-        dataset_id='AI-ModelScope/bfcl_v3',
+        dataset_id='evalscope/bfcl_v3',
         subset_list=list(SUBJECT_MAPPING.keys()),
         metric_list=['acc'],
         evaluation_version='v1.2',

@@ -47,7 +47,7 @@ ToolBench-Static is a benchmark for evaluating AI models' ability to use tools a
 - HalluRate measures tool hallucination frequency
 - See the [usage documentation](https://evalscope.readthedocs.io/en/latest/third_party/toolbench.html) for detailed setup
 """,
-        dataset_id='AI-ModelScope/ToolBench-Static',
+        dataset_id='evalscope/ToolBench-Static',
         subset_list=['in_domain', 'out_of_domain'],
         metric_list=['Act.EM', 'Plan.EM', 'F1', 'HalluRate', 'Rouge-L'],
         primary_metric=MetricSelector(name='f1', aggregation='mean'),
