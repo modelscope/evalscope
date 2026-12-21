@@ -56,6 +56,8 @@ def test_dyck_correct_answer_matches_target() -> None:
         ('So the answer is cat dog.\nThe answer is ant cat dog.', 'ant cat dog'),
         ('So the answer is ant cat dog.\nThe answer is shown in the sorted list.', 'ant cat dog'),
         ('ant cat dog\nThe answer is supported by the passage.', 'ant cat dog'),
+        ('ant cat dog\nThe answer is ant cat dog, which matches the sorted order.', 'ant cat dog'),
+        ('So the answer is ant cat dog.\nThe answer is ant cat dog, as shown above.', 'ant cat dog'),
         ('So the answer is ant cat dog.\nSo the answer is explained by the ordering.', 'ant cat dog'),
         ('So the answer is 42.\nSo the answer is obtained by subtraction.', '42'),
         ('I sorted the words.\nThe answer is shown sky tower.', 'shown sky tower'),
@@ -99,6 +101,12 @@ def test_multiple_choice_uses_last_answer_marker() -> None:
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is (B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is option (B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nThe answer is [B].') == 'B'
+    assert BBHAdapter._extract_mc_answer("The answer is: I'm not sure, but (C) looks correct.") == 'C'
+    assert BBHAdapter._extract_mc_answer('The answer is: I think (D) fits.') == 'D'
+    assert BBHAdapter._extract_mc_answer('The answer is I would choose C because (D) is wrong.') == 'C'
+    assert BBHAdapter._extract_mc_answer('The answer is I pick [B] because (A) is false.') == 'B'
+    assert BBHAdapter._extract_mc_answer('The answer is I.') == 'I'
+    assert BBHAdapter._extract_mc_answer('The answer is (I) because (C) is wrong.') == 'I'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nSo the answer is option (B).') == 'B'
     assert BBHAdapter._extract_mc_answer('I considered (A).\nSo the answer is [B].') == 'B'
     assert BBHAdapter._extract_mc_answer('So the answer is (B).\nThe answer is correct because (A) is false.') == 'B'

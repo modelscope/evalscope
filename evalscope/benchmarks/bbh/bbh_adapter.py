@@ -169,11 +169,20 @@ class BBHAdapter(DefaultDataAdapter):
             if not line:
                 continue
             if multiple_choice:
-                choice = re.match(r'(?:\*\*)?(?:(?i:option)\s+)?(?:\(([A-Z])\)|\[([A-Z])\]|([A-Z])\b)', line)
+                # Match the choice after a first-person lead-in, before any rejected alternatives.
+                selection = re.sub(
+                    r"^I(?:(?:['’]m| am) not sure,? but| (?:think|believe)| (?:would )?(?:choose|pick))\s+",
+                    '',
+                    line,
+                )
+                choice = re.match(r'(?:\*\*)?(?:(?i:option)\s+)?(?:\(([A-Z])\)|\[([A-Z])\]|([A-Z])\b)', selection)
                 if choice:
                     answer = choice.group(1) or choice.group(2) or choice.group(3)
                 elif marker.group(1):
                     answer = line
+            elif line.startswith(answer + ', '):
+                # A restatement followed by an explanation is not a correction.
+                continue
             # A repeated marker can explain an answer ("shown in ...", "supported by ...")
             # even with the canonical "So" prefix. Preserve plain word-list corrections.
             elif ans[: marker.start()].strip() and re.match(
