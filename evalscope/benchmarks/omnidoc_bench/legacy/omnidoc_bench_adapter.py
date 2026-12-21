@@ -98,6 +98,7 @@ This adapter preserves EvalScope's original 981-page OmniDocBench TSV integratio
         ],
         primary_metric=MetricSelector(name='normalized_score', aggregation='macro_mean'),
         eval_split='train',
+        evaluation_version='v1.1',
         prompt_template=PROMPT_TEMPLATE,
         extra_params={
             'match_method': {
@@ -151,7 +152,11 @@ class OmniDocBenchAdapter(VisionLanguageAdapter):
         if not sample_scores:
             return []
 
-        predictions = [s.score.prediction for s in sample_scores]
+        # Older reviews can lack extracted_prediction. An empty filtered page is intentional.
+        predictions = [
+            s.score.extracted_prediction if s.score.extracted_prediction is not None else s.score.prediction
+            for s in sample_scores
+        ]
         references = [(s.score.metadata or {}).get('reference', s.sample_metadata) for s in sample_scores]
 
         metric_dict = {
