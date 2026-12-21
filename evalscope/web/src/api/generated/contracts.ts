@@ -470,6 +470,8 @@ export interface EvalOptionsResponse {
   tools?: string[] | null;
 }
 export interface BenchmarkOptions {
+  e2b_official_only?: boolean;
+  fixed_agent_fields: string[];
   fixed_tools: boolean;
   inference: string;
   judge_requirements: {
@@ -478,6 +480,7 @@ export interface BenchmarkOptions {
   modes: string[];
   owns_environment: boolean;
   position_swap: boolean;
+  sandbox_default_fields?: string[] | null;
   scoring: string;
   single_judge: boolean;
   steps: number | null;

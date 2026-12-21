@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from evalscope.agent.strategies.function_calling import FunctionCallingStrategy
-from evalscope.api.agent import AgentContext, NativeAgentConfig, ParsedAction, ToolExecutionOutput, run_agent_loop
+from evalscope.api.agent import AgentContext, ParsedAction, ToolExecutionOutput, run_agent_loop
 from evalscope.api.benchmark import AgentLoopAdapter, BenchmarkMeta
 from evalscope.api.dataset import Sample, build_dataset_from_records
 from evalscope.api.dataset.dataset import Dataset
@@ -96,6 +96,7 @@ class _DesktopStrategy(FunctionCallingStrategy):
 @register_benchmark(
     BenchmarkMeta(
         name='osworld_verified',
+        execution_environments=('e2b',),
         pretty_name='OSWorld-Verified',
         evaluation_version='v1.0',
         tags=[Tags.AGENT, Tags.FUNCTION_CALLING, Tags.MULTI_MODAL, Tags.MULTI_TURN],
@@ -119,6 +120,9 @@ class _DesktopStrategy(FunctionCallingStrategy):
 class OSWorldVerifiedAdapter(AgentLoopAdapter):
     """Evaluate a native desktop agent without exposing the evaluator to the model."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS + ('environment', 'environment_extra')
+    e2b_official_only = True
+    sandbox_default_fields = ('template', 'sandbox_timeout')
     max_steps_default = 50
 
     def validate_judge_strategy(self) -> None:
@@ -176,15 +180,7 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
 
     def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
         agent = self._task_config.agent_config if self._task_config else None
-        if agent and (
-            not isinstance(agent, NativeAgentConfig)
-            or agent.strategy != 'function_calling'
-            or agent.tools
-            or agent.mcp_servers
-            or agent.environment
-            or agent.environment_extra
-            or agent.kwargs
-        ):
+        if not self.accepts_agent_config(agent):
             raise ValueError('OSWorld supports only native function calling with the built-in desktop tool.')
         sandbox = self._task_config.sandbox if self._task_config else None
         if sandbox and sandbox.enabled and sandbox.engine != 'e2b':

@@ -430,6 +430,10 @@ export default function EvalConfigForm({
             {fixedConflict ? t('eval.fixedConflict') : t('eval.externalE2B')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>
           </p>}
+          {errors.sandbox === 'eval.incompatibleSandbox' && <p role="alert" className="text-[var(--danger)]">
+            {t('eval.incompatibleSandbox')}{' '}
+            <button type="button" className="underline" onClick={() => update('sandbox', {})}>{t('eval.resetSandbox')}</button>
+          </p>}
           {invalidJudge && <p role="alert" className="text-[var(--danger)]">
             {single.map(item => item.name).join(', ')} · {t('eval.singleJudge')}
           </p>}
@@ -448,7 +452,7 @@ export default function EvalConfigForm({
             <p className="break-all">{result.model} · {t('eval.model_id')} reports/{result.model_id}/ · {t('eval.limit')}{' '}
               {result.limit === null ? t('eval.all') : draft.limitMode === 'percent' ? draft.limit + '%' : result.limit}
               {useSandbox && ' · ' + (result.environment === 'host' ? t('eval.host') : result.environment ?? t('eval.sandboxOff'))}
-              {draft.e2bProvider && result.environment === 'e2b' && ' · ' + (draft.e2bProvider === 'aliyun' ? 'Agent Sandbox' : t(draft.customE2B ? 'eval.customConnection' : 'eval.official'))}
+              {draft.e2bProvider && result.environment === 'e2b' && ' · ' + (draft.e2bProvider === 'aliyun' ? 'Agent Sandbox' : t(draft.e2bProvider === 'custom' ? 'eval.customConnection' : 'eval.official'))}
             </p>
             <p>{t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats}</p>
             {activeMode === 'external' && <p>{t('eval.framework')} · {String(agent.framework)} · {String(active.agent_config.environment ?? t('eval.managedEnvironment'))}</p>}

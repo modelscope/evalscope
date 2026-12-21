@@ -25,7 +25,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
   const { draft, options, lookupFailed, execution } = selection
   const { sandbox } = draft
   const selected = environment(sandbox)
-  const { choices, required, unknown } = execution
+  const { choices, required, unknown, officialOnly, allowsDefault } = execution
   const e2b = selected === 'e2b'
   const manager = objectField(sandbox.manager_config)
   const provider = draft.e2bProvider
@@ -34,7 +34,6 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
     const fields = patchField(patchField(manager, 'domain', domain), 'api_url', domain ? 'https://api.' + domain : '')
     onChange({
       ...updateGroup(draft, 'sandbox', patchField(sandbox, 'manager_config', fields)),
-      customE2B: value === 'custom',
       e2bProvider: value,
       sandboxE2BKey: '',
     })
@@ -46,7 +45,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
     ? 'eval.splitTasks'
     : choices.length === 1 && choices[0] === 'host'
       ? 'eval.hostOnly'
-      : 'eval.executionRequired'
+      : officialOnly ? 'eval.officialOnly' : 'eval.executionRequired'
   const error = errorFor('eval-sandboxEngine')
   const advancedInvalid = ['sandboxPool', 'sandboxE2BTimeout', 'sandboxE2BMax'].some((key) => errorFor('eval-' + key))
   const invalid =
@@ -141,19 +140,19 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
                       onChange={({ target }) => connect(target.value)}>
                       <option value="" disabled>{t('eval.chooseProvider')}</option>
                       <option value="official">{t('eval.official')}</option>
-                      <option value="aliyun">Agent Sandbox</option>
-                      <option value="custom">{t('eval.customConnection')}</option>
+                      {(!officialOnly || provider === 'aliyun') && <option disabled={officialOnly} value="aliyun">Agent Sandbox</option>}
+                      {(!officialOnly || provider === 'custom') && <option disabled={officialOnly} value="custom">{t('eval.customConnection')}</option>}
                     </select>
                     <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-[var(--accent)]">
                       <a href="https://e2b.dev/" target="_blank" rel="noopener noreferrer">{t('eval.official')} ↗</a>
-                      <a href="https://help.aliyun.com/zh/functioncompute/product-overview-of-fc-agent-sandbox"
-                        target="_blank" rel="noopener noreferrer">Agent Sandbox ↗</a>
+                      {!officialOnly && <a href="https://help.aliyun.com/zh/functioncompute/product-overview-of-fc-agent-sandbox"
+                        target="_blank" rel="noopener noreferrer">Agent Sandbox ↗</a>}
                     </div>
                   </>
                 )}
               </Field>
               {provider === 'official' && <p className="text-xs text-[var(--text-muted)]">https://api.e2b.app · e2b.app</p>}
-              {provider === 'aliyun' && (
+              {!officialOnly && provider === 'aliyun' && (
                 <Field id="eval-region" name="region" labelKey="eval.region" required error={errorFor('eval-region')}>
                   {(aria) => (
                     <>
@@ -166,13 +165,13 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
                   )}
                 </Field>
               )}
-              {provider === 'custom' && (
+              {!officialOnly && provider === 'custom' && (
                 <>
                   {input('sandboxE2BUrl', 'manager_config', 'api_url', false, 'eval.sandboxE2BUrlHint')}
                   {input('sandboxE2BDomain', 'manager_config', 'domain', false, 'eval.domainHint')}
                 </>
               )}
-              {provider && <Field
+              {provider && (!officialOnly || provider === 'official') && <Field
                 id="eval-sandboxE2BKey"
                 name="sandboxE2BKey"
                 labelKey="eval.sandboxE2BKey"
@@ -196,19 +195,19 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
                   />
                 )}
               </Field>}
-              {provider && input('sandboxE2BTemplate', 'default_config', 'template', false, 'eval.sandboxE2BTemplateHint')}
+              {provider && allowsDefault('template') && input('sandboxE2BTemplate', 'default_config', 'template', false, 'eval.sandboxE2BTemplateHint')}
             </>
           )}
           {sandbox.enabled === true && (
             <details ref={advanced} className="md:col-span-2">
               <summary className="cursor-pointer text-sm text-[var(--accent)]">{t('eval.sandboxAdvanced')}</summary>
               <div className="mt-2 grid gap-3 md:grid-cols-2">
-                {input('sandboxPool', '', 'pool_size', true, 'eval.sandboxPoolHint')}
+                {!officialOnly && input('sandboxPool', '', 'pool_size', true, 'eval.sandboxPoolHint')}
                 {e2b && (
                   <>
-                    {input('sandboxE2BImage', 'default_config', 'image', false, 'eval.imageHint')}
+                    {allowsDefault('image') && input('sandboxE2BImage', 'default_config', 'image', false, 'eval.imageHint')}
                     {input('sandboxE2BTimeout', 'default_config', 'sandbox_timeout', true)}
-                    {input('sandboxE2BMax', 'manager_config', 'max_sandboxes', true)}
+                    {!officialOnly && input('sandboxE2BMax', 'manager_config', 'max_sandboxes', true)}
                   </>
                 )}
               </div>

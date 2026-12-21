@@ -19,13 +19,13 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
   // Keep suggestions visible, but never submit with the previous selection's rules.
   const pending = Boolean(names && data?.names !== names)
   const execution = requirements(datasets, options)
-  if (draft.agent_config.mode && !execution.environments.length) execution.useSandbox = true
+  if (draft.agent_config.mode === 'native' && datasets.some(name => options?.benchmarks?.[name]?.inference === 'single'))
+    execution.useSandbox = true
   const effective = execution.useSandbox
     ? draft
     : {
         ...draft,
         sandbox: {},
-        customE2B: false,
         e2bProvider: '',
         sandboxE2BKey: '',
         omitted: draft.omitted.filter((key) => key !== 'sandbox' && key !== 'sandboxE2BKey'),

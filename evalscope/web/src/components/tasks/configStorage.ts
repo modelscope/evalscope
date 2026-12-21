@@ -101,7 +101,8 @@ function parseConnection(value: unknown): ModelConnection {
 }
 
 function parseEval(value: unknown): EvalDraft {
-  const draft = parseDraft(value, DEFAULT_EVAL)
+  const { customE2B, ...fields } = object(value)
+  const draft = parseDraft(fields, DEFAULT_EVAL)
   if (
     !['count', 'percent', 'all'].includes(draft.limitMode) ||
     !GROUPS.every((group) => isObject(draft[group])) ||
@@ -112,8 +113,7 @@ function parseEval(value: unknown): EvalDraft {
   }
   const manager = objectField(draft.sandbox.manager_config)
   if (draft.sandbox.engine === 'e2b') {
-    draft.e2bProvider = draft.customE2B ? 'custom' : e2bProvider(manager)
-    draft.customE2B = draft.e2bProvider === 'custom'
+    draft.e2bProvider = customE2B === true || draft.e2bProvider === 'custom' ? 'custom' : e2bProvider(manager)
   }
   return persistableEvalDraft(draft)
 }

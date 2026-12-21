@@ -269,6 +269,10 @@ describe('Shared connection and template semantics', () => {
     delete old.evalTemplates[0].value.e2bProvider
     const imported = parseImport(JSON.stringify(old)).evalTemplates[0].value
     expect(validateEvalDraft(imported, undefined, true)).toHaveProperty('e2bConnection')
+    old.evalTemplates[0].value.customE2B = true
+    const migrated = parseImport(JSON.stringify(old)).evalTemplates[0].value
+    expect(migrated.e2bProvider).toBe('custom')
+    expect(migrated).not.toHaveProperty('customE2B')
     state.eval.sandbox.manager_config = { domain: 'e2b.app', api_url: 'https://api.e2b.app' }
     expect(parseImport(exportLibrary(state, false)).evalTemplates[0].value.e2bProvider).toBe('official')
   })

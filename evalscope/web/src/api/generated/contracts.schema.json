@@ -391,6 +391,16 @@
     "BenchmarkOptions": {
       "additionalProperties": false,
       "properties": {
+        "e2b_official_only": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fixed_agent_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "fixed_tools": {
           "type": "boolean"
         },
@@ -419,6 +429,20 @@
         },
         "position_swap": {
           "type": "boolean"
+        },
+        "sandbox_default_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "scoring": {
           "type": "string"
@@ -459,6 +483,7 @@
         "scoring",
         "judge_requirements",
         "fixed_tools",
+        "fixed_agent_fields",
         "single_judge",
         "position_swap",
         "swap_default"

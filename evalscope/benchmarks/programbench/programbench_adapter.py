@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
-from evalscope.api.agent import NativeAgentConfig, prepare_environment, run_agent_loop
+from evalscope.api.agent import prepare_environment, run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
@@ -114,18 +114,12 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
 class ProgramBenchAdapter(AgentLoopAdapter):
     """Run an offline native agent and score its workspace with the official evaluator."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS
     max_steps_default = 200
 
     def _validate_runtime(self) -> None:
         require_e2b_engine(self._task_config)
-        config = self._task_config.agent_config
-        if config is not None and (
-            not isinstance(config, NativeAgentConfig)
-            or config.tools
-            or config.mcp_servers
-            or config.strategy != self.strategy_name
-            or config.kwargs
-        ):
+        if not self.accepts_agent_config(self._task_config.agent_config):
             raise ValueError('ProgramBench requires the native function-calling agent with only the sandbox Bash tool.')
         if not self.extra_params['grader_template']:
             raise ValueError('ProgramBench requires extra_params.grader_template with the official grader and Docker.')

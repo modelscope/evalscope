@@ -240,18 +240,19 @@ def _benchmark_options(name: str) -> BenchmarkOptions:
     adapter = BENCHMARK_REGISTRY[name].data_adapter
     loop = issubclass(adapter, AgentLoopAdapter)
     hook = getattr(adapter, '_on_inference', None)
-    # Overridden inference hooks own their execution flow. Only the standard
-    # hooks route through the external runner bridge.
+    # Only the standard inference paths route through the external runner bridge.
     standard = hook in (DefaultDataAdapter._on_inference, AgentLoopAdapter._on_inference)
-    restricted = name in ('agentharm', 'agentharm_benign', 'agentdojo', 'programbench', 'cybench', 'miniwob')
-    modes = ['native', 'external'] if standard and not restricted else (['native'] if loop else [])
+    fixed = adapter.fixed_agent_fields if loop else ()
+    modes = ['native', 'external'] if standard and not fixed else (['native'] if loop else [])
     policy = getattr(adapter, 'scoring_policy', ScoringPolicy.RULE_DEFAULT)
     return BenchmarkOptions(
         inference='loop' if loop else ('single' if standard else 'managed'),
         modes=modes,
-        strategy=getattr(adapter, 'strategy_name', None) if loop else None,
-        steps=getattr(adapter, 'max_steps_default', None) if loop else None,
-        owns_environment=loop and adapter.build_environment is not AgentLoopAdapter.build_environment,
+        strategy=adapter.strategy_name if loop else None,
+        steps=adapter.max_steps_default if loop else None,
+        owns_environment=loop and adapter.provides_agent_environment,
+        e2b_official_only=loop and adapter.e2b_official_only,
+        sandbox_default_fields=adapter.sandbox_default_fields if loop else None,
         scoring=policy.value,
         judge_requirements={
             'auto': 'required' if policy.judge_by_default else 'inactive',
@@ -259,37 +260,45 @@ def _benchmark_options(name: str) -> BenchmarkOptions:
             'llm': 'required',
             'llm_recall': 'required' if policy.rule_supported else 'conflict',
         },
-        fixed_tools=restricted,
+        fixed_tools=bool(fixed),
+        fixed_agent_fields=fixed,
         position_swap=bool(getattr(adapter, 'supports_position_swap', False)),
         swap_default=bool(getattr(adapter, 'official_position_swap', False)),
-        single_judge=name in ('agentharm', 'agentharm_benign'),
+        single_judge=loop and adapter.single_judge,
     )
 
 
 def _validate_benchmark_settings(config: TaskConfig) -> None:
     agent = config.agent_config
+    sandbox = config.sandbox
     judge = config.judge
     for name in config.datasets or []:
         if not BENCHMARK_REGISTRY.is_registered(name):
             continue
         rules = _benchmark_options(name)
+        if rules.sandbox_default_fields is not None:
+            unsupported = sandbox.default_config.keys() - rules.sandbox_default_fields
+            if unsupported:
+                raise RequestValidationError(
+                    f'{name}: unsupported sandbox defaults: {", ".join(sorted(unsupported))}', field='sandbox'
+                )
+        if rules.e2b_official_only:
+            manager = sandbox.manager_config
+            if (
+                manager.get('domain', 'e2b.app') != 'e2b.app'
+                or manager.get('api_url', 'https://api.e2b.app') != 'https://api.e2b.app'
+                or manager.keys() - {'domain', 'api_url', 'api_key'}
+                or sandbox.pool_size is not None
+            ):
+                raise RequestValidationError(f'{name}: use the official E2B connection', field='sandbox')
         if agent and agent.mode not in rules.modes:
             raise RequestValidationError(f'{name}: unsupported agent mode {agent.mode}', field='agent_config')
         if isinstance(agent, ExternalAgentConfig):
-            if agent.environment == 'e2b' or (config.sandbox.enabled and config.sandbox.engine == 'e2b'):
+            if agent.environment == 'e2b' or (sandbox.enabled and sandbox.engine == 'e2b'):
                 raise RequestValidationError(f'{name}: external agents cannot use E2B', field='agent_config')
-            if not rules.owns_environment and not agent.environment:
+            if not rules.owns_environment and agent.environment not in list_environments():
                 raise RequestValidationError(f'{name}: select an external agent environment', field='agent_config')
-        if (
-            isinstance(agent, NativeAgentConfig)
-            and rules.fixed_tools
-            and (
-                agent.tools
-                or agent.mcp_servers
-                or agent.kwargs
-                or ('strategy' in agent.model_fields_set and agent.strategy != rules.strategy)
-            )
-        ):
+        if rules.fixed_tools and not BENCHMARK_REGISTRY[name].data_adapter.accepts_agent_config(agent):
             raise RequestValidationError(f'{name}: use the benchmark strategy and tools', field='agent_config')
         requirement = rules.judge_requirements[judge.strategy]
         if requirement == 'conflict':
@@ -386,6 +395,11 @@ def _validate_web_fields(data: dict) -> None:
             raise RequestValidationError(
                 f'Select an execution environment for {name} ({", ".join(choices)})', field='sandbox'
             )
+    # TaskConfig wraps missing manager credentials in a model-level validation error.
+    if selected == 'e2b' and 'sandbox' in data and not os.getenv('E2B_API_KEY'):
+        manager = sandbox.get('manager_config', {})
+        if isinstance(manager, dict) and not manager.get('api_key'):
+            raise RequestValidationError('E2B API key required', field='sandboxE2BKey')
 
 
 def _build_task_config(data: dict) -> TaskConfig:

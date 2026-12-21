@@ -516,7 +516,7 @@ describe('Task workspace', () => {
       benchmarks: { gsm8k: {
         inference: 'single', modes: ['native', 'external'], steps: null, strategy: null,
         owns_environment: false, scoring: 'rule_default', judge_requirements: { auto: 'inactive' },
-        fixed_tools: false, single_judge: false, position_swap: false, swap_default: false,
+        fixed_tools: false, fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
       } },
     }))
     expect(start).toBeEnabled()
@@ -525,6 +525,72 @@ describe('Task workspace', () => {
     expect(payload).toMatchObject({ datasets: ['gsm8k'] })
     expect(payload).not.toHaveProperty('sandbox')
     expect(payload).not.toHaveProperty('judge')
+  })
+
+  it('preserves a conflicting strategy and only offers the supported desktop connection', async () => {
+    mount()
+    fillConnection()
+    const options = {
+      datasets: ['gsm8k', 'osworld_verified'], environments: { gsm8k: [], osworld_verified: ['e2b'] },
+      group_fields: {}, dataset_environments: {}, strategies: ['function_calling', 'react'], tools: ['bash'],
+      benchmarks: {
+        osworld_verified: {
+          inference: 'loop', modes: ['native'], steps: 50, strategy: 'function_calling',
+          owns_environment: false, scoring: 'rule_default', judge_requirements: { auto: 'inactive' as const },
+          fixed_tools: true, fixed_agent_fields: ['tools', 'kwargs'], single_judge: false,
+          position_swap: false, swap_default: false, e2b_official_only: true,
+          sandbox_default_fields: ['template', 'sandbox_timeout'],
+        },
+      },
+    }
+    vi.mocked(evalOptions).mockResolvedValueOnce(options)
+    await selectDataset('gsm8k')
+    fireEvent.click(screen.getByText('More Parameters'))
+    change('eval-agentMode', 'native')
+    change('eval-agentStrategy', 'react')
+    vi.mocked(evalOptions).mockResolvedValueOnce(options)
+    await selectDataset('osworld_verified')
+    expect(document.getElementById('eval-agentStrategy')).toBeNull()
+    expect(screen.queryByText('bash')).toBeNull()
+    expect(screen.getByText(/provides its own strategy/)).toBeVisible()
+    change('eval-sandboxEngine', 'e2b')
+    const connection = document.getElementById('eval-e2bConnection') as HTMLSelectElement
+    expect(Array.from(connection.options, o => o.value)).toEqual(['', 'official'])
+    expect(connection.value).toBe('')
+    change('eval-e2bConnection', 'official')
+    expect(document.getElementById('eval-sandboxE2BImage')).toBeNull()
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    vi.mocked(evalOptions).mockResolvedValueOnce(options)
+    await selectDataset('gsm8k')
+    expect(document.getElementById('eval-agentStrategy')).toHaveValue('react')
+  })
+
+  it('requires a runner environment when an external agent has no benchmark environment', async () => {
+    mount()
+    fillConnection()
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: ['mcp_atlas'], environments: { mcp_atlas: [] }, group_fields: {}, dataset_environments: {},
+      runners: ['codex'], agent_environments: ['local', 'docker'],
+      benchmarks: { mcp_atlas: {
+        inference: 'loop', modes: ['native', 'external'], steps: 100, strategy: 'function_calling',
+        owns_environment: false, scoring: 'judge_only', judge_requirements: { auto: 'required' },
+        fixed_tools: false, fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
+      } },
+    })
+    await selectDataset('mcp_atlas')
+    fireEvent.click(screen.getByText('More Parameters'))
+    change('eval-judgeModel', 'judge')
+    change('eval-agentMode', 'external')
+    change('eval-framework', 'codex')
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    expect(document.getElementById('eval-sandboxEngine')).toBeNull()
+    change('eval-environment', 'docker')
+    fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].agent_config).toEqual({
+      mode: 'external', framework: 'codex', environment: 'docker',
+    })
   })
 
   it('retries a failed lookup before allowing a custom benchmark', async () => {

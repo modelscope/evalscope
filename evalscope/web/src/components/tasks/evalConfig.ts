@@ -19,7 +19,6 @@ export interface EvalDraft extends Record<Group, Fields> {
   datasets: string
   limitMode: 'count' | 'percent' | 'all'
   limit: string
-  customE2B: boolean
   e2bProvider: string
   sandboxE2BKey: string
   judgeKey: string
@@ -31,7 +30,6 @@ export const DEFAULT_EVAL: EvalDraft = {
   datasets: '',
   limitMode: 'count',
   limit: '5',
-  customE2B: false,
   e2bProvider: '',
   sandboxE2BKey: '',
   judgeKey: '',
@@ -92,7 +90,10 @@ export function requirements(names: string[], options?: EvalOptionsResponse) {
   const unknown = names.filter((name) => !Object.hasOwn(known, name))
   const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => names.includes(name))
   const useSandbox = required.length > 0 || unknown.length > 0 || (!environments.length && !options?.benchmarks)
-  return { required, choices, unknown, environments, useSandbox }
+  const rules = names.map(name => options?.benchmarks?.[name])
+  const officialOnly = rules.some(rule => rule?.e2b_official_only)
+  const allowsDefault = (key: string) => rules.every(rule => rule?.sandbox_default_fields?.includes(key) ?? true)
+  return { required, choices, unknown, environments, useSandbox, officialOnly, allowsDefault }
 }
 
 export const settingsKeys = [
@@ -187,8 +188,7 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
     }
     if (fields.engine !== 'e2b') next.e2bProvider = ''
     else if (before.api_url !== after.api_url || before.domain !== after.domain)
-      next.e2bProvider = draft.customE2B ? 'custom' : e2bProvider(after)
-    next.customE2B = next.e2bProvider === 'custom'
+      next.e2bProvider = draft.e2bProvider === 'custom' ? 'custom' : e2bProvider(after)
   }
   if (group === 'judge' && draft.judgeKey) {
     const before = singleJudge(draft.judge)
@@ -231,7 +231,7 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const invalidJudge = single.length > 0 && (models.length > 1 || Number(judge.repeats ?? 1) !== 1 ||
     Number(judge.min_valid_judges ?? 1) !== 1 || judge.position_swap === 'on')
   const fixedConflict = activeMode === 'native' && benchmarks.some(item => item.fixed_tools &&
-    ([agent.tools, agent.mcp_servers, agent.kwargs].some(value => value && Object.keys(value).length) ||
+    (item.fixed_agent_fields.some(key => agent[key] && Object.keys(agent[key]).length) ||
       (agent.strategy && agent.strategy !== item.strategy)))
   const allowed = options?.generation_fields?.[api]
   const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
@@ -305,7 +305,7 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     errors.limit = 'eval.invalidLimit'
   if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
-  const { environments, choices, required } = requirements(names, options)
+  const { environments, choices, required, officialOnly, allowsDefault } = requirements(names, options)
   for (const [name, allowed] of environments) {
     if (!allowed.includes(datasetEnvironment(draft.dataset_args, name))) {
       errors['environment-' + name] = 'eval.chooseEnvironment'
@@ -318,6 +318,9 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
   }
   if (sandbox.engine === 'e2b') {
     const url = String(manager.api_url ?? '').trim()
+    if (Object.keys(defaults).some(key => !allowsDefault(key)) ||
+      (officialOnly && (sandbox.pool_size != null || manager.max_sandboxes != null ||
+        (draft.e2bProvider && draft.e2bProvider !== 'official')))) errors.sandbox = 'eval.incompatibleSandbox'
     if (submitting && !draft.e2bProvider) errors.e2bConnection = 'eval.chooseProvider'
     if (submitting && draft.e2bProvider === 'custom' && !url) errors.sandboxE2BUrl = FORM_MESSAGE_KEYS.required
     if (submitting && draft.e2bProvider === 'custom' && !manager.domain) errors.sandboxE2BDomain = FORM_MESSAGE_KEYS.required

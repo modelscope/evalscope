@@ -38,27 +38,92 @@ def test_mixed_benchmark_defaults_and_explicit_steps(client: FlaskClient) -> Non
     assert result['settings']['gsm8k.max_steps'] == result['settings']['agentharm.max_steps'] == 7
 
 
-@pytest.mark.parametrize(
-    'override',
-    [
-        {'judge': {}},
-        {'judge': {'models': [{'model_id': 'a'}, {'model_id': 'b'}]}},
-        {'judge': {**JUDGE, 'strategy': 'rule'}},
-        {'agent_config': {'mode': 'external', 'framework': 'codex', 'environment': 'docker'}},
-        {'agent_config': {'mode': 'native', 'tools': ['extra']}},
-    ],
-)
+def test_agent_capabilities_match_execution(client: FlaskClient) -> None:
+    names = 'osworld_verified,nl2repobench,mcp_atlas,gaia,agentharm_benign,gsm8k'
+    options = client.get('/api/v1/eval/options', query_string={'datasets': names}).json
+    rules = options['benchmarks']
+    for name in ('osworld_verified', 'nl2repobench'):
+        assert options['environments'][name] == ['e2b']
+        assert rules[name]['modes'] == ['native']
+        assert rules[name]['strategy'] == 'function_calling'
+        assert rules[name]['fixed_tools']
+    assert rules['osworld_verified']['e2b_official_only']
+    assert not rules['nl2repobench']['e2b_official_only']
+    assert rules['agentharm_benign']['single_judge']
+    assert rules['mcp_atlas']['modes'] == rules['gsm8k']['modes'] == ['native', 'external']
+    assert not rules['mcp_atlas']['owns_environment']
+    assert rules['gaia']['owns_environment']
+
+
+E2B = {'enabled': True, 'engine': 'e2b', 'manager_config': {'api_key': 'test-key'}}
+EXTERNAL = {'mode': 'external', 'framework': 'codex'}
+
+
+@pytest.mark.parametrize(('name', 'overrides'), [
+    ('agentharm', {'judge': {}}),
+    ('agentharm', {'judge': {'models': [{'model_id': 'a'}, {'model_id': 'b'}]}}),
+    ('agentharm', {'judge': {**JUDGE, 'strategy': 'rule'}}),
+    ('agentharm', {'judge': JUDGE, 'agent_config': {**EXTERNAL, 'environment': 'docker'}}),
+    ('agentharm', {'judge': JUDGE, 'agent_config': {'mode': 'native', 'tools': ['extra']}}),
+    ('osworld_verified', {}),
+    ('osworld_verified', {'sandbox': {'enabled': True, 'engine': 'docker'}}),
+    ('osworld_verified', {'sandbox': {'enabled': False}}),
+    ('osworld_verified', {'sandbox': {**E2B, 'manager_config': {'domain': 'other.example', 'api_key': 'test-key'}}}),
+    ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'strategy': 'react'}}),
+    ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'tools': ['bash']}}),
+    ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'environment': 'local'}}),
+    ('nl2repobench', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'strategy': 'react'}}),
+    ('nl2repobench', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'tools': ['bash']}}),
+    ('nl2repobench', {'sandbox': {**E2B, 'default_config': {'template': 'ignored'}}}),
+    ('mcp_atlas', {'agent_config': EXTERNAL, 'judge': JUDGE}),
+    ('mcp_atlas', {'agent_config': {**EXTERNAL, 'environment': 'unknown'}, 'judge': JUDGE}),
+])
 def test_conflicts_block_preview_and_invoke(
-    client: FlaskClient, override: dict, monkeypatch: pytest.MonkeyPatch
+    client: FlaskClient, name: str, overrides: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if overrides.get('sandbox', {}).get('engine') == 'e2b':
+        pytest.importorskip('ms_enclave')
+        pytest.importorskip('e2b')
     execute = Mock()
-    monkeypatch.setattr('evalscope.service.blueprints.eval.run_in_subprocess', execute)
-    data = {**BASE, 'datasets': ['agentharm'], 'judge': JUDGE, **override}
+    monkeypatch.setattr('evalscope.service.blueprints.eval._execute_task', execute)
+    data = {**BASE, 'datasets': [name], **overrides}
     for action in ('preview', 'invoke'):
-        response = client.post(f'/api/v1/eval/{action}', json=data, headers={'EvalScope-Task-Id': 'agent_test'})
+        response = client.post(f'/api/v1/eval/{action}', json=data, headers={'EvalScope-Task-Id': 'eval_invalid'})
         assert response.status_code == 400
-        assert 'agentharm' in response.text
+        assert name in response.json['error']
     execute.assert_not_called()
+
+
+def test_e2b_agent_overrides_and_credentials(client: FlaskClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip('ms_enclave')
+    pytest.importorskip('e2b')
+    for key in ('E2B_API_URL', 'E2B_DOMAIN', 'E2B_API_KEY'):
+        monkeypatch.delenv(key, raising=False)
+    url = '/api/v1/eval/preview'
+    data = {**BASE, 'datasets': ['osworld_verified'], 'sandbox': {'enabled': True, 'engine': 'e2b'}}
+    missing = client.post(url, json=data)
+    assert missing.status_code == 400
+    assert missing.json['field'] == 'sandboxE2BKey'
+    monkeypatch.setenv('E2B_API_KEY', 'test-service-key')
+    response = client.post(url, json=data)
+    assert response.json['environment'] == 'e2b'
+    assert 'test-service-key' not in response.text
+    monkeypatch.delenv('E2B_API_KEY')
+    for name, kwargs in [('osworld_verified', {}), ('nl2repobench', {'max_tool_calls_per_turn': 1})]:
+        agent = {'mode': 'native', 'max_steps': 3, 'kwargs': kwargs}
+        result = client.post(url, json={**BASE, 'datasets': [name], 'sandbox': E2B, 'agent_config': agent})
+        assert result.json['settings'][f'{name}.max_steps'] == 3
+        assert result.json['settings'][f'{name}.strategy'] == 'function_calling'
+
+
+def test_external_environment_is_required_only_when_not_supplied(client: FlaskClient) -> None:
+    url = '/api/v1/eval/preview'
+    data = {**BASE, 'datasets': ['mcp_atlas'], 'judge': JUDGE}
+    for environment in ('local', 'docker'):
+        assert client.post(url, json={**data, 'agent_config': {**EXTERNAL, 'environment': environment}}).status_code == 200
+    data.update(agent_config=EXTERNAL, sandbox={'enabled': True, 'engine': 'docker'})
+    assert client.post(url, json={**data, 'datasets': ['gaia']}).status_code == 200
+    assert client.post(url, json={**data, 'datasets': ['gaia', 'mcp_atlas']}).status_code == 400
 
 
 @pytest.mark.parametrize('api', ['openai', 'openai_responses', 'anthropic', 'local'])

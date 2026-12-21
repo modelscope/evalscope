@@ -12,7 +12,10 @@ class BenchmarkOptions(ApiResponseModel):
     scoring: str
     judge_requirements: Dict[str, Literal['required', 'inactive', 'conflict']]
     fixed_tools: bool
+    fixed_agent_fields: List[str]
     single_judge: bool
+    e2b_official_only: bool = False
+    sandbox_default_fields: List[str] | None = None
     position_swap: bool
     swap_default: bool
 

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
-from evalscope.api.agent import NativeAgentConfig, run_agent_loop
+from evalscope.api.agent import run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
@@ -172,6 +172,8 @@ run_task(TaskConfig(
 class NL2RepoBenchAdapter(AgentLoopAdapter):
     """Evaluate a native agent's submitted Python workspace with hidden tests."""
 
+    fixed_agent_fields = ('tools', 'mcp_servers')
+    sandbox_default_fields = ('sandbox_timeout', 'env_vars')
     max_steps_default = 300
 
     def __init__(self, **kwargs: Any) -> None:
@@ -227,14 +229,9 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
     def _validate_runtime(self) -> None:
         require_e2b_engine(self._task_config)
         agent = self._task_config.agent_config
-        if agent is not None and (
-            not isinstance(agent, NativeAgentConfig)
-            or agent.tools
-            or agent.mcp_servers
-            or agent.strategy != self.strategy_name
-        ):
+        if not self.accepts_agent_config(agent):
             raise ValueError('NL2RepoBench requires the native function-calling agent with only Bash.')
-        unsupported = self._task_sandbox_config().keys() - {'sandbox_timeout', 'env_vars'}
+        unsupported = self._task_sandbox_config().keys() - self.sandbox_default_fields
         if unsupported:
             raise ValueError(
                 f'NL2RepoBench does not support sandbox.default_config fields: {", ".join(sorted(unsupported))}. '
