@@ -37,6 +37,7 @@ class DatabaseColumns:
     MAX_GPU_MEMORY_COST = 'max_gpu_memory_cost'
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
+    API = 'api'
     IS_STREAM = 'is_stream'
     CACHED_TOKENS = 'cached_tokens'
     FINISH_REASON = 'finish_reason'
@@ -83,7 +84,8 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.CACHED_TOKENS} INTEGER,
                       {DatabaseColumns.FINISH_REASON} TEXT,
                       {DatabaseColumns.REASONING_TOKENS} INTEGER,
-                      {DatabaseColumns.TEXT_TOKENS} INTEGER
+                      {DatabaseColumns.TEXT_TOKENS} INTEGER,
+                      {DatabaseColumns.API} TEXT
                    )"""
     )
 
@@ -101,6 +103,7 @@ def insert_benchmark_data(
         DatabaseColumns.RESPONSE_MESSAGES: encode_data(benchmark_data.response_messages),
         DatabaseColumns.COMPLETED_TIME: benchmark_data.completed_time,
         DatabaseColumns.REQUEST_ID: benchmark_data.request_id,
+        DatabaseColumns.API: benchmark_data.api,
         DatabaseColumns.IS_STREAM: int(benchmark_data.is_stream),
         **response_details(benchmark_data.response_messages),
     }

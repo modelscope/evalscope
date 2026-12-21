@@ -20,10 +20,15 @@ class FakeClient:
         return SimpleNamespace(is_warmup=False)
 
 
-@pytest.mark.parametrize('use_trace_offsets', [True, False], ids=['trace', 'poisson'])
+@pytest.mark.parametrize(
+    ('use_trace_offsets', 'early_wake'),
+    [(True, 0.0), (True, 0.0005), (False, 0.0)],
+    ids=['trace', 'trace-early-wake', 'poisson'],
+)
 def test_schedule_stops_dispatching_at_duration_deadline(
     monkeypatch: pytest.MonkeyPatch,
     use_trace_offsets: bool,
+    early_wake: float,
 ) -> None:
     current_time = 0.0
 
@@ -32,7 +37,7 @@ def test_schedule_stops_dispatching_at_duration_deadline(
 
     async def sleep(seconds: float) -> None:
         nonlocal current_time
-        current_time += seconds
+        current_time += max(0, seconds - early_wake)
 
     async def request_generator(requests: List[dict]) -> AsyncIterator[Tuple[dict, bool]]:
         for request in requests:

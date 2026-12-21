@@ -352,7 +352,7 @@ evalscope perf \
 
 ### 生产流量回放
 
-`workload_trace` 数据集把录制的生产流量按**原始到达节奏**逐字回放，贴近真实负载——突发到达、异构请求形状、多模型混合路由，这些是合成数据集（`random`、`openqa` 等）难以复现的。它基于 open-loop 调度，但到达时刻由 trace 里的 `timestamp` 决定，**无需 `--rate`**。
+`workload_trace` 数据集把录制的生产流量按**原始到达节奏**回放，贴近真实负载——突发到达、异构请求形状、多模型混合路由，这些是合成数据集（`random`、`openqa` 等）难以复现的。它基于 open-loop 调度，但到达时刻由 trace 里的 `timestamp` 决定，**无需 `--rate`**。
 
 准备一个 JSONL trace 文件（每行一条请求），字段说明见[参数说明 · 生产流量回放](./parameters.md#生产流量回放)：
 
@@ -363,7 +363,7 @@ evalscope perf \
 
 以下命令用 `--no-test-connection` 跳过额外的探测请求，直接使用文件里指定的模型。请先确认服务支持这些模型名，或使用下方的模型映射。
 
-**基础回放**：按原始时间戳逐字重放整个 trace。
+**基础回放**：按原始时间戳重放整个 trace。
 
 ```bash
 evalscope perf \
@@ -373,6 +373,22 @@ evalscope perf \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop
 ```
+
+**混合协议回放**
+
+将以下两行保存为 `mixed.jsonl`。第一行继承全局 Chat 协议，第二行在 0.25 秒后发往 Responses 接口。
+
+```jsonl
+{"timestamp":0,"request_id":"c1","body":{"model":"demo","messages":[{"role":"user","content":"Hi"}],"stream":true}}
+{"timestamp":0.25,"api":"openai_responses","request_id":"r1","body":{"model":"demo","input":"Hi","stream":false}}
+```
+
+```bash
+evalscope perf --dataset workload_trace --dataset-path mixed.jsonl \
+  --api openai --url http://127.0.0.1:8000/v1 --open-loop --no-test-connection
+```
+
+将 `demo` 改成服务端模型名。两种协议共享到达时间线、连接池和配置的 Tokenizer。插件仍会按各自规则补齐缺失的生成参数。顶层 `api` 不进入请求正文。可在 `benchmark_data.db` 的 `result` 表按 `api` 分组，汇总报表仍合并两种协议。
 
 **倍速 + 模型映射**：2× 速率回放，把 trace 里的 `qwen-plus` 映射到本地 `qwen-max`，并按记录的输出长度对齐（需 vLLM 等支持 `ignore_eos`）。
 

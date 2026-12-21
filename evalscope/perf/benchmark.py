@@ -8,7 +8,8 @@ from evalscope.perf.core.http_client import AioHttpClient
 from evalscope.perf.core.metrics_consumer import connect_test
 from evalscope.perf.core.pipeline import run_benchmark_pipeline
 from evalscope.perf.core.strategies import ClosedLoopStrategy, OpenLoopStrategy
-from evalscope.perf.plugin import ApiRegistry, DatasetRegistry
+from evalscope.perf.core.trace_router import TraceRouter
+from evalscope.perf.plugin import ApiRegistry, DatasetRegistry, WorkloadTraceDatasetPlugin
 from evalscope.perf.utils.db_util import load_prompt, summary_result
 from evalscope.perf.utils.handler import exception_handler
 from evalscope.perf.utils.worker_util import resolve_dataset_generation_workers
@@ -17,7 +18,7 @@ from evalscope.utils.tqdm_utils import ProgressTracker
 from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
 
 if TYPE_CHECKING:
-    from evalscope.perf.plugin import ApiPluginBase
+    from evalscope.perf.plugin import ApiPluginBase, DatasetPluginBase
     from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult
     from evalscope.perf.utils.trace_metrics import TraceLevelSummary
     from evalscope.perf.utils.workload_timeline import WorkloadThroughput
@@ -25,8 +26,20 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 
+def _load_dataset(args: Arguments) -> 'DatasetPluginBase':
+    requested = args._current_number()
+    dataset = DatasetRegistry.get_class(args.dataset)(args)
+    delta = args._current_number() - requested
+    tracker = ProgressTracker.get_current() if args.enable_progress_tracker else None
+    if tracker and delta:
+        tracker.adjust_total(delta)
+    return dataset
+
+
 @exception_handler
-async def get_requests(args: Arguments, api_plugin: 'ApiPluginBase') -> AsyncGenerator[Tuple[dict, bool], None]:
+async def get_requests(
+    args: Arguments, api_plugin: 'ApiPluginBase | TraceRouter', *, trace: Optional[WorkloadTraceDatasetPlugin] = None
+) -> AsyncGenerator[Tuple[dict, bool], None]:
     """Generate requests with warmup marking.
 
     Yields ``(request_dict, is_warmup)`` tuples.  The first ``warmup_count``
@@ -52,13 +65,13 @@ async def get_requests(args: Arguments, api_plugin: 'ApiPluginBase') -> AsyncGen
 
     async def _generate_from_dataset():
         """Generate requests by cycling through a dataset."""
-        requested = args._current_number()
-        message_generator = DatasetRegistry.get_class(args.dataset)(args)
-        # Adjust only this run's contribution to the sweep after loading the trace.
-        delta = args._current_number() - requested
-        tracker = ProgressTracker.get_current() if args.enable_progress_tracker else None
-        if tracker and delta:
-            tracker.adjust_total(delta)
+        message_generator = trace if trace is not None else _load_dataset(args)
+        if (
+            isinstance(message_generator, WorkloadTraceDatasetPlugin)
+            and message_generator.apis
+            and not isinstance(api_plugin, TraceRouter)
+        ):
+            raise ValueError('Per-record api requires a TraceRouter. Use run_benchmark to prepare trace routing.')
         # Re-read: dataset plugins may adjust args.number / args.warmup_num.
         total_count = args.total_count
         warmup_count = args.warmup_count
@@ -194,10 +207,16 @@ async def run_benchmark(
     Returns:
         4-tuple of ``(summary, percentiles, trace_summary, workload_throughput)``.
     """
-    api_plugin_class = ApiRegistry.get_class(args.api)
-    api_plugin = api_plugin_class(args)
-
-    await connect_test(args, api_plugin)
+    # Validate the complete trace before probing either endpoint. Loading it
+    # twice would also reset its warmup count and apply the record cap twice.
+    trace = _load_dataset(args) if args.dataset == 'workload_trace' and not args.prompt else None
+    if trace is not None and trace.apis:
+        api_plugin = TraceRouter(args, trace)
+        for plugin in api_plugin.plugins.values():
+            await connect_test(plugin.param, plugin)
+    else:
+        api_plugin = ApiRegistry.get_class(args.api)(args)
+        await connect_test(args, api_plugin)
 
     if not args.open_loop:
         _log_warmup_handoff(args)
@@ -209,7 +228,9 @@ async def run_benchmark(
 
     client = AioHttpClient(args, api_plugin)
     async with client:
-        request_gen = get_requests(args, api_plugin)
+        request_gen = get_requests(args, api_plugin, trace=trace)
+        # Let the exhausted generator release the source records before dispatch.
+        del trace
         if args.open_loop:
             strategy = OpenLoopStrategy(args, api_plugin, client, queue, request_gen)
         else:

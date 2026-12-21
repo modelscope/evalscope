@@ -11,6 +11,7 @@ from evalscope.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from evalscope.perf.core.http_client import AioHttpClient
+    from evalscope.perf.core.trace_router import TraceRouter
     from evalscope.perf.plugin.api.base import ApiPluginBase
 
 logger = get_logger()
@@ -43,7 +44,7 @@ class OpenLoopStrategy(BenchmarkStrategy):
     def __init__(
         self,
         args: Arguments,
-        api_plugin: 'ApiPluginBase',
+        api_plugin: 'ApiPluginBase | TraceRouter',
         client: 'AioHttpClient',
         queue: asyncio.Queue,
         request_generator,
@@ -116,7 +117,13 @@ class OpenLoopStrategy(BenchmarkStrategy):
                     # Otherwise a gap after warmup can consume the entire duration.
                     if not is_warmup_req and actual_deadline is None:
                         actual_deadline = self._compute_deadline(self.args.duration)
-                    if not is_warmup_req and actual_deadline is not None and time.perf_counter() >= actual_deadline:
+                    # Timers can wake slightly early when sleep is clipped to the deadline.
+                    # Never dispatch an arrival scheduled outside the measured window.
+                    if (
+                        not is_warmup_req
+                        and actual_deadline is not None
+                        and (target_times[i] >= actual_deadline or time.perf_counter() >= actual_deadline)
+                    ):
                         logger.info(
                             f'Duration deadline reached after dispatching {i}/{n} requests; '
                             'stopping further dispatches.'
