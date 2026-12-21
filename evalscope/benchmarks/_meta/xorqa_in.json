@@ -1,0 +1,657 @@
+{
+  "meta": {
+    "pretty_name": "XorQA-IN",
+    "dataset_id": "google/IndicGenBench_xorqa_in",
+    "paper_url": "https://aclanthology.org/2024.acl-long.595/",
+    "tags": [
+      "MultiLingual",
+      "ReadingComprehension"
+    ],
+    "metrics": [
+      "f1"
+    ],
+    "few_shot_num": 1,
+    "eval_split": "test",
+    "train_split": "train",
+    "subset_list": [
+      "as",
+      "awa",
+      "bgc",
+      "bho",
+      "bn",
+      "bo",
+      "brx",
+      "gbm",
+      "gom",
+      "gu",
+      "hi",
+      "hne",
+      "hoj",
+      "kn",
+      "mai",
+      "ml",
+      "mni",
+      "mr",
+      "mup",
+      "mwr",
+      "or",
+      "pa",
+      "ps",
+      "sa",
+      "sat",
+      "ta",
+      "te",
+      "ur",
+      "as-en",
+      "awa-en",
+      "bgc-en",
+      "bho-en",
+      "bn-en",
+      "bo-en",
+      "brx-en",
+      "gbm-en",
+      "gom-en",
+      "gu-en",
+      "hi-en",
+      "hne-en",
+      "hoj-en",
+      "kn-en",
+      "mai-en",
+      "ml-en",
+      "mni-en",
+      "mr-en",
+      "mup-en",
+      "mwr-en",
+      "or-en",
+      "pa-en",
+      "ps-en",
+      "sa-en",
+      "sat-en",
+      "ta-en",
+      "te-en",
+      "ur-en",
+      "en"
+    ],
+    "description": "\n## Overview\n\nXorQA-IN evaluates question answering over English passages, with questions in 28 languages from India and nearby\nregions.\n\n## Task Description\n\n- **Task Type**: Cross-lingual Question Answering\n- **Input**: A passage in English and a question in the subset's language\n- **Output**: A short answer in the question's language (`hi`) or in English (`hi-en`)\n- **Domain**: Wikipedia passages\n\n## Key Features\n\n- 57 subsets: 28 with answers in the question's language, 28 with English answers to the same questions, and `en` with\n  English questions. Each has 520 to 539 test questions.\n- Uses the paper's prompt and one example from the same language's `train` split by default.\n\n## Evaluation Notes\n\n- Scores the first non-empty line using SQuAD-style Token-F1, taking the best match over the reference answers.\n- Answers are normalized as in SQuAD v1.1: lowercase, no ASCII punctuation, no English articles. The paper leaves the\n  normalization open, so this is EvalScope's reproducible default.\n- SQuAD v1.1 keeps script-specific marks, so `दिल्ली` does not match a reference `दिल्ली।` that ends in a danda. Over\n  half of the Haryanvi, Garhwali and Malvi references do. Set `normalization` to `mlqa` in `extra_params` to remove all\n  Unicode punctuation instead. Those scores are not comparable with the paper.\n- `xorqa_in_xx` (answers in the question's language), `xorqa_in_en` (English answers) and `english` are separate\n  categories, each scored against its own references. `macro_score` gives equal weight to each language.\n- The released Malvi `test` file has one empty question, which is skipped.\n- Licensed under [MIT](https://opensource.org/license/mit/).\n",
+    "prompt_template": "Generate an answer in {language} for the question based on the given passage:\n\n{context}\n\nQ: {question}\nA:",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "normalization": {
+        "type": "str",
+        "description": "Answer normalization of Token-F1. `squad` removes ASCII punctuation (SQuAD v1.1). `mlqa` removes all Unicode punctuation, such as a trailing danda; its scores are not comparable with the paper.",
+        "value": "squad",
+        "choices": [
+          "squad",
+          "mlqa"
+        ]
+      }
+    },
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "f1",
+      "aggregation": "mean",
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 30535,
+    "subset_stats": [
+      {
+        "name": "as",
+        "sample_count": 539,
+        "prompt_length_mean": 1448.75,
+        "prompt_length_min": 877,
+        "prompt_length_max": 4228,
+        "prompt_length_std": 371.03,
+        "target_length_mean": 15.52
+      },
+      {
+        "name": "awa",
+        "sample_count": 533,
+        "prompt_length_mean": 1450.53,
+        "prompt_length_min": 887,
+        "prompt_length_max": 4232,
+        "prompt_length_std": 371.3,
+        "target_length_mean": 16.26
+      },
+      {
+        "name": "bgc",
+        "sample_count": 520,
+        "prompt_length_mean": 1434.97,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4227,
+        "prompt_length_std": 368.23,
+        "target_length_mean": 15.17
+      },
+      {
+        "name": "bho",
+        "sample_count": 536,
+        "prompt_length_mean": 1444.82,
+        "prompt_length_min": 881,
+        "prompt_length_max": 4225,
+        "prompt_length_std": 371.16,
+        "target_length_mean": 15.99
+      },
+      {
+        "name": "bn",
+        "sample_count": 539,
+        "prompt_length_mean": 1447.77,
+        "prompt_length_min": 879,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 371.19,
+        "target_length_mean": 9.0
+      },
+      {
+        "name": "bo",
+        "sample_count": 530,
+        "prompt_length_mean": 1526.18,
+        "prompt_length_min": 951,
+        "prompt_length_max": 4326,
+        "prompt_length_std": 372.71,
+        "target_length_mean": 27.5
+      },
+      {
+        "name": "brx",
+        "sample_count": 539,
+        "prompt_length_mean": 1437.95,
+        "prompt_length_min": 868,
+        "prompt_length_max": 4223,
+        "prompt_length_std": 371.01,
+        "target_length_mean": 15.78
+      },
+      {
+        "name": "gbm",
+        "sample_count": 539,
+        "prompt_length_mean": 1444.69,
+        "prompt_length_min": 881,
+        "prompt_length_max": 4241,
+        "prompt_length_std": 370.69,
+        "target_length_mean": 16.14
+      },
+      {
+        "name": "gom",
+        "sample_count": 538,
+        "prompt_length_mean": 1449.53,
+        "prompt_length_min": 887,
+        "prompt_length_max": 4237,
+        "prompt_length_std": 370.93,
+        "target_length_mean": 17.07
+      },
+      {
+        "name": "gu",
+        "sample_count": 535,
+        "prompt_length_mean": 1448.16,
+        "prompt_length_min": 885,
+        "prompt_length_max": 4252,
+        "prompt_length_std": 370.76,
+        "target_length_mean": 14.73
+      },
+      {
+        "name": "hi",
+        "sample_count": 539,
+        "prompt_length_mean": 1446.81,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4237,
+        "prompt_length_std": 370.87,
+        "target_length_mean": 15.29
+      },
+      {
+        "name": "hne",
+        "sample_count": 536,
+        "prompt_length_mean": 1456.88,
+        "prompt_length_min": 892,
+        "prompt_length_max": 4246,
+        "prompt_length_std": 371.58,
+        "target_length_mean": 14.71
+      },
+      {
+        "name": "hoj",
+        "sample_count": 523,
+        "prompt_length_mean": 1439.67,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4232,
+        "prompt_length_std": 371.93,
+        "target_length_mean": 15.11
+      },
+      {
+        "name": "kn",
+        "sample_count": 536,
+        "prompt_length_mean": 1446.89,
+        "prompt_length_min": 880,
+        "prompt_length_max": 4247,
+        "prompt_length_std": 370.72,
+        "target_length_mean": 16.31
+      },
+      {
+        "name": "mai",
+        "sample_count": 539,
+        "prompt_length_mean": 1446.56,
+        "prompt_length_min": 884,
+        "prompt_length_max": 4234,
+        "prompt_length_std": 370.65,
+        "target_length_mean": 15.02
+      },
+      {
+        "name": "ml",
+        "sample_count": 537,
+        "prompt_length_mean": 1461.33,
+        "prompt_length_min": 890,
+        "prompt_length_max": 4246,
+        "prompt_length_std": 371.31,
+        "target_length_mean": 16.69
+      },
+      {
+        "name": "mni",
+        "sample_count": 532,
+        "prompt_length_mean": 1472.38,
+        "prompt_length_min": 907,
+        "prompt_length_max": 4258,
+        "prompt_length_std": 367.9,
+        "target_length_mean": 16.55
+      },
+      {
+        "name": "mr",
+        "sample_count": 538,
+        "prompt_length_mean": 1454.0,
+        "prompt_length_min": 892,
+        "prompt_length_max": 4244,
+        "prompt_length_std": 370.81,
+        "target_length_mean": 14.8
+      },
+      {
+        "name": "mup",
+        "sample_count": 537,
+        "prompt_length_mean": 1440.92,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4224,
+        "prompt_length_std": 370.26,
+        "target_length_mean": 18.23
+      },
+      {
+        "name": "mwr",
+        "sample_count": 536,
+        "prompt_length_mean": 1444.73,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 371.47,
+        "target_length_mean": 14.48
+      },
+      {
+        "name": "or",
+        "sample_count": 537,
+        "prompt_length_mean": 1433.53,
+        "prompt_length_min": 862,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 369.86,
+        "target_length_mean": 16.52
+      },
+      {
+        "name": "pa",
+        "sample_count": 532,
+        "prompt_length_mean": 1435.19,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4218,
+        "prompt_length_std": 368.81,
+        "target_length_mean": 14.74
+      },
+      {
+        "name": "ps",
+        "sample_count": 537,
+        "prompt_length_mean": 1378.85,
+        "prompt_length_min": 816,
+        "prompt_length_max": 4168,
+        "prompt_length_std": 370.05,
+        "target_length_mean": 14.12
+      },
+      {
+        "name": "sa",
+        "sample_count": 537,
+        "prompt_length_mean": 1451.12,
+        "prompt_length_min": 879,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 369.99,
+        "target_length_mean": 15.66
+      },
+      {
+        "name": "sat",
+        "sample_count": 538,
+        "prompt_length_mean": 1454.14,
+        "prompt_length_min": 892,
+        "prompt_length_max": 4224,
+        "prompt_length_std": 370.63,
+        "target_length_mean": 15.64
+      },
+      {
+        "name": "ta",
+        "sample_count": 538,
+        "prompt_length_mean": 1452.44,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4239,
+        "prompt_length_std": 371.26,
+        "target_length_mean": 19.36
+      },
+      {
+        "name": "te",
+        "sample_count": 539,
+        "prompt_length_mean": 1445.32,
+        "prompt_length_min": 878,
+        "prompt_length_max": 4232,
+        "prompt_length_std": 370.5,
+        "target_length_mean": 9.55
+      },
+      {
+        "name": "ur",
+        "sample_count": 539,
+        "prompt_length_mean": 1434.79,
+        "prompt_length_min": 877,
+        "prompt_length_max": 4215,
+        "prompt_length_std": 370.49,
+        "target_length_mean": 14.1
+      },
+      {
+        "name": "as-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1445.75,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4225,
+        "prompt_length_std": 371.03,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "awa-en",
+        "sample_count": 533,
+        "prompt_length_mean": 1453.53,
+        "prompt_length_min": 890,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 371.3,
+        "target_length_mean": 15.75
+      },
+      {
+        "name": "bgc-en",
+        "sample_count": 520,
+        "prompt_length_mean": 1434.97,
+        "prompt_length_min": 874,
+        "prompt_length_max": 4227,
+        "prompt_length_std": 368.23,
+        "target_length_mean": 15.95
+      },
+      {
+        "name": "bho-en",
+        "sample_count": 536,
+        "prompt_length_mean": 1445.82,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4226,
+        "prompt_length_std": 371.16,
+        "target_length_mean": 15.95
+      },
+      {
+        "name": "bn-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1446.77,
+        "prompt_length_min": 878,
+        "prompt_length_max": 4234,
+        "prompt_length_std": 371.19,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "bo-en",
+        "sample_count": 530,
+        "prompt_length_mean": 1503.18,
+        "prompt_length_min": 928,
+        "prompt_length_max": 4303,
+        "prompt_length_std": 372.71,
+        "target_length_mean": 15.83
+      },
+      {
+        "name": "brx-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1442.95,
+        "prompt_length_min": 873,
+        "prompt_length_max": 4228,
+        "prompt_length_std": 371.01,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "gbm-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1445.69,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4242,
+        "prompt_length_std": 370.69,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "gom-en",
+        "sample_count": 538,
+        "prompt_length_mean": 1449.53,
+        "prompt_length_min": 887,
+        "prompt_length_max": 4237,
+        "prompt_length_std": 370.93,
+        "target_length_mean": 15.96
+      },
+      {
+        "name": "gu-en",
+        "sample_count": 535,
+        "prompt_length_mean": 1446.16,
+        "prompt_length_min": 883,
+        "prompt_length_max": 4250,
+        "prompt_length_std": 370.76,
+        "target_length_mean": 15.87
+      },
+      {
+        "name": "hi-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1450.81,
+        "prompt_length_min": 886,
+        "prompt_length_max": 4241,
+        "prompt_length_std": 370.87,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "hne-en",
+        "sample_count": 536,
+        "prompt_length_mean": 1445.88,
+        "prompt_length_min": 881,
+        "prompt_length_max": 4235,
+        "prompt_length_std": 371.58,
+        "target_length_mean": 15.84
+      },
+      {
+        "name": "hoj-en",
+        "sample_count": 523,
+        "prompt_length_mean": 1433.67,
+        "prompt_length_min": 868,
+        "prompt_length_max": 4226,
+        "prompt_length_std": 371.93,
+        "target_length_mean": 15.91
+      },
+      {
+        "name": "kn-en",
+        "sample_count": 536,
+        "prompt_length_mean": 1448.89,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4249,
+        "prompt_length_std": 370.72,
+        "target_length_mean": 15.89
+      },
+      {
+        "name": "mai-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1444.56,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4232,
+        "prompt_length_std": 370.65,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "ml-en",
+        "sample_count": 537,
+        "prompt_length_mean": 1458.33,
+        "prompt_length_min": 887,
+        "prompt_length_max": 4243,
+        "prompt_length_std": 371.31,
+        "target_length_mean": 15.98
+      },
+      {
+        "name": "mni-en",
+        "sample_count": 532,
+        "prompt_length_mean": 1469.38,
+        "prompt_length_min": 904,
+        "prompt_length_max": 4255,
+        "prompt_length_std": 367.9,
+        "target_length_mean": 15.85
+      },
+      {
+        "name": "mr-en",
+        "sample_count": 538,
+        "prompt_length_mean": 1454.0,
+        "prompt_length_min": 892,
+        "prompt_length_max": 4244,
+        "prompt_length_std": 370.81,
+        "target_length_mean": 15.96
+      },
+      {
+        "name": "mup-en",
+        "sample_count": 537,
+        "prompt_length_mean": 1446.92,
+        "prompt_length_min": 880,
+        "prompt_length_max": 4230,
+        "prompt_length_std": 370.26,
+        "target_length_mean": 15.98
+      },
+      {
+        "name": "mwr-en",
+        "sample_count": 536,
+        "prompt_length_mean": 1447.73,
+        "prompt_length_min": 885,
+        "prompt_length_max": 4238,
+        "prompt_length_std": 371.47,
+        "target_length_mean": 15.97
+      },
+      {
+        "name": "or-en",
+        "sample_count": 537,
+        "prompt_length_mean": 1441.53,
+        "prompt_length_min": 870,
+        "prompt_length_max": 4243,
+        "prompt_length_std": 369.86,
+        "target_length_mean": 15.82
+      },
+      {
+        "name": "pa-en",
+        "sample_count": 532,
+        "prompt_length_mean": 1437.19,
+        "prompt_length_min": 876,
+        "prompt_length_max": 4220,
+        "prompt_length_std": 368.81,
+        "target_length_mean": 16.05
+      },
+      {
+        "name": "ps-en",
+        "sample_count": 537,
+        "prompt_length_mean": 1382.85,
+        "prompt_length_min": 820,
+        "prompt_length_max": 4172,
+        "prompt_length_std": 370.05,
+        "target_length_mean": 15.93
+      },
+      {
+        "name": "sa-en",
+        "sample_count": 537,
+        "prompt_length_mean": 1450.12,
+        "prompt_length_min": 878,
+        "prompt_length_max": 4234,
+        "prompt_length_std": 369.99,
+        "target_length_mean": 15.96
+      },
+      {
+        "name": "sat-en",
+        "sample_count": 538,
+        "prompt_length_mean": 1456.14,
+        "prompt_length_min": 894,
+        "prompt_length_max": 4226,
+        "prompt_length_std": 370.63,
+        "target_length_mean": 15.79
+      },
+      {
+        "name": "ta-en",
+        "sample_count": 538,
+        "prompt_length_mean": 1459.44,
+        "prompt_length_min": 889,
+        "prompt_length_max": 4246,
+        "prompt_length_std": 371.26,
+        "target_length_mean": 15.95
+      },
+      {
+        "name": "te-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1449.32,
+        "prompt_length_min": 882,
+        "prompt_length_max": 4236,
+        "prompt_length_std": 370.5,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "ur-en",
+        "sample_count": 539,
+        "prompt_length_mean": 1441.79,
+        "prompt_length_min": 884,
+        "prompt_length_max": 4222,
+        "prompt_length_std": 370.49,
+        "target_length_mean": 15.94
+      },
+      {
+        "name": "en",
+        "sample_count": 539,
+        "prompt_length_mean": 1472.62,
+        "prompt_length_min": 915,
+        "prompt_length_max": 4260,
+        "prompt_length_std": 370.9,
+        "target_length_mean": 15.94
+      }
+    ],
+    "prompt_length": {
+      "mean": 1447.96,
+      "min": 816,
+      "max": 4326,
+      "std": 370.84
+    },
+    "target_length_mean": 15.82,
+    "computed_at": "2026-12-21T19:40:23.454327"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "861b5224",
+          "content": "Generate an answer in Assamese for the question based on the given passage:\n\nAl-Mansur was born at the home of the Abbasid family in Humeima (modern-day Jordan) after their emigration from the Hejaz in 95 AH (714 CE). His father, Muhammad, wa ... [TRUNCATED 1095 chars] ... United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.\n\nQ: অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?\nA:"
+        }
+      ],
+      "target": [
+        "পৰ্টলেণ্ড"
+      ],
+      "id": 0,
+      "group_id": 0,
+      "metadata": {
+        "context": "Portland is the largest city in the U.S. state of Oregon and the seat of Multnomah County. It is a major port in the Willamette Valley region of the Pacific Northwest, at the confluence of the Willamette and Columbia rivers. As of 2017, Portl ... [TRUNCATED 260 chars] ... making it the 25th most populous MSA in the United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.",
+        "question": "অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?",
+        "question_language": "as",
+        "answer_language": "as",
+        "title": "title:Portland, Oregon_parentSection:Introduction_sectionName:Introduction_sectionIndex:0"
+      }
+    },
+    "subset": "as",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# XorQA-IN\n\n\n## Overview\n\nXorQA-IN evaluates question answering over English passages, with questions in 28 languages from India and nearby\nregions.\n\n## Task Description\n\n- **Task Type**: Cross-lingual Question Answering\n- **Input**: A passage in English and a question in the subset's language\n- **Output**: A short answer in the question's language (`hi`) or in English (`hi-en`)\n- **Domain**: Wikipedia passages\n\n## Key Features\n\n- 57 subsets: 28 with answers in the question's language, 28 with English answers to the same questions, and `en` with\n  English questions. Each has 520 to 539 test questions.\n- Uses the paper's prompt and one example from the same language's `train` split by default.\n\n## Evaluation Notes\n\n- Scores the first non-empty line using SQuAD-style Token-F1, taking the best match over the reference answers.\n- Answers are normalized as in SQuAD v1.1: lowercase, no ASCII punctuation, no English articles. The paper leaves the\n  normalization open, so this is EvalScope's reproducible default.\n- SQuAD v1.1 keeps script-specific marks, so `दिल्ली` does not match a reference `दिल्ली।` that ends in a danda. Over\n  half of the Haryanvi, Garhwali and Malvi references do. Set `normalization` to `mlqa` in `extra_params` to remove all\n  Unicode punctuation instead. Those scores are not comparable with the paper.\n- `xorqa_in_xx` (answers in the question's language), `xorqa_in_en` (English answers) and `english` are separate\n  categories, each scored against its own references. `macro_score` gives equal weight to each language.\n- The released Malvi `test` file has one empty question, which is skipped.\n- Licensed under [MIT](https://opensource.org/license/mit/).\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `xorqa_in` |\n| **Dataset ID** | [google/IndicGenBench_xorqa_in](https://modelscope.cn/datasets/google/IndicGenBench_xorqa_in/summary) |\n| **Paper** | [Paper](https://aclanthology.org/2024.acl-long.595/) |\n| **Tags** | `MultiLingual`, `ReadingComprehension` |\n| **Metrics** | `f1` |\n| **Default Shots** | 1-shot |\n| **Evaluation Split** | `test` |\n| **Train Split** | `train` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 30,535 |\n| Prompt Length (Mean) | 1447.96 chars |\n| Prompt Length (Min/Max) | 816 / 4326 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `as` | 539 | 1448.75 | 877 | 4228 |\n| `awa` | 533 | 1450.53 | 887 | 4232 |\n| `bgc` | 520 | 1434.97 | 874 | 4227 |\n| `bho` | 536 | 1444.82 | 881 | 4225 |\n| `bn` | 539 | 1447.77 | 879 | 4235 |\n| `bo` | 530 | 1526.18 | 951 | 4326 |\n| `brx` | 539 | 1437.95 | 868 | 4223 |\n| `gbm` | 539 | 1444.69 | 881 | 4241 |\n| `gom` | 538 | 1449.53 | 887 | 4237 |\n| `gu` | 535 | 1448.16 | 885 | 4252 |\n| `hi` | 539 | 1446.81 | 882 | 4237 |\n| `hne` | 536 | 1456.88 | 892 | 4246 |\n| `hoj` | 523 | 1439.67 | 874 | 4232 |\n| `kn` | 536 | 1446.89 | 880 | 4247 |\n| `mai` | 539 | 1446.56 | 884 | 4234 |\n| `ml` | 537 | 1461.33 | 890 | 4246 |\n| `mni` | 532 | 1472.38 | 907 | 4258 |\n| `mr` | 538 | 1454.0 | 892 | 4244 |\n| `mup` | 537 | 1440.92 | 874 | 4224 |\n| `mwr` | 536 | 1444.73 | 882 | 4235 |\n| `or` | 537 | 1433.53 | 862 | 4235 |\n| `pa` | 532 | 1435.19 | 874 | 4218 |\n| `ps` | 537 | 1378.85 | 816 | 4168 |\n| `sa` | 537 | 1451.12 | 879 | 4235 |\n| `sat` | 538 | 1454.14 | 892 | 4224 |\n| `ta` | 538 | 1452.44 | 882 | 4239 |\n| `te` | 539 | 1445.32 | 878 | 4232 |\n| `ur` | 539 | 1434.79 | 877 | 4215 |\n| `as-en` | 539 | 1445.75 | 874 | 4225 |\n| `awa-en` | 533 | 1453.53 | 890 | 4235 |\n| `bgc-en` | 520 | 1434.97 | 874 | 4227 |\n| `bho-en` | 536 | 1445.82 | 882 | 4226 |\n| `bn-en` | 539 | 1446.77 | 878 | 4234 |\n| `bo-en` | 530 | 1503.18 | 928 | 4303 |\n| `brx-en` | 539 | 1442.95 | 873 | 4228 |\n| `gbm-en` | 539 | 1445.69 | 882 | 4242 |\n| `gom-en` | 538 | 1449.53 | 887 | 4237 |\n| `gu-en` | 535 | 1446.16 | 883 | 4250 |\n| `hi-en` | 539 | 1450.81 | 886 | 4241 |\n| `hne-en` | 536 | 1445.88 | 881 | 4235 |\n| `hoj-en` | 523 | 1433.67 | 868 | 4226 |\n| `kn-en` | 536 | 1448.89 | 882 | 4249 |\n| `mai-en` | 539 | 1444.56 | 882 | 4232 |\n| `ml-en` | 537 | 1458.33 | 887 | 4243 |\n| `mni-en` | 532 | 1469.38 | 904 | 4255 |\n| `mr-en` | 538 | 1454.0 | 892 | 4244 |\n| `mup-en` | 537 | 1446.92 | 880 | 4230 |\n| `mwr-en` | 536 | 1447.73 | 885 | 4238 |\n| `or-en` | 537 | 1441.53 | 870 | 4243 |\n| `pa-en` | 532 | 1437.19 | 876 | 4220 |\n| `ps-en` | 537 | 1382.85 | 820 | 4172 |\n| `sa-en` | 537 | 1450.12 | 878 | 4234 |\n| `sat-en` | 538 | 1456.14 | 894 | 4226 |\n| `ta-en` | 538 | 1459.44 | 889 | 4246 |\n| `te-en` | 539 | 1449.32 | 882 | 4236 |\n| `ur-en` | 539 | 1441.79 | 884 | 4222 |\n| `en` | 539 | 1472.62 | 915 | 4260 |\n\n## Sample Example\n\n**Subset**: `as`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"861b5224\",\n      \"content\": \"Generate an answer in Assamese for the question based on the given passage:\\n\\nAl-Mansur was born at the home of the Abbasid family in Humeima (modern-day Jordan) after their emigration from the Hejaz in 95 AH (714 CE). His father, Muhammad, wa ... [TRUNCATED 1095 chars] ... United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.\\n\\nQ: অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?\\nA:\"\n    }\n  ],\n  \"target\": [\n    \"পৰ্টলেণ্ড\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"Portland is the largest city in the U.S. state of Oregon and the seat of Multnomah County. It is a major port in the Willamette Valley region of the Pacific Northwest, at the confluence of the Willamette and Columbia rivers. As of 2017, Portl ... [TRUNCATED 260 chars] ... making it the 25th most populous MSA in the United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.\",\n    \"question\": \"অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?\",\n    \"question_language\": \"as\",\n    \"answer_language\": \"as\",\n    \"title\": \"title:Portland, Oregon_parentSection:Introduction_sectionName:Introduction_sectionIndex:0\"\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\nGenerate an answer in {language} for the question based on the given passage:\n\n{context}\n\nQ: {question}\nA:\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `normalization` | `str` | `squad` | Answer normalization of Token-F1. `squad` removes ASCII punctuation (SQuAD v1.1). `mlqa` removes all Unicode punctuation, such as a trailing danda; its scores are not comparable with the paper. Choices: ['squad', 'mlqa'] |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets xorqa_in \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['xorqa_in'],\n    dataset_args={\n        'xorqa_in': {\n            # subset_list: ['as', 'awa', 'bgc']  # optional, evaluate specific subsets\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# XorQA-IN\n\n## 概述\n\nXorQA-IN 评估基于英语文章段落的问答能力，问题使用来自印度及周边地区的 28 种语言。\n\n## 任务描述\n\n- **任务类型**: 跨语言问答\n- **输入**: 一段英语文章和一个使用子集对应语言的问题\n- **输出**: 使用问题语言（`hi`）或英语（`hi-en`）的简短答案\n- **领域**: 维基百科文章段落\n\n## 主要特点\n\n- 包含 57 个子集：28 个使用问题语言作答，28 个使用英语回答相同的问题，另有使用英语问题的 `en`。每个子集包含 520 至 539 道测试题。\n- 默认使用论文中的提示词以及同一语言 `train` 划分中的一个示例。\n\n## 评估说明\n\n- 使用 SQuAD 风格的 Token-F1 对第一个非空行进行评分，取与各参考答案匹配的最高分。\n- 答案按 SQuAD v1.1 的方式归一化：转为小写，去除 ASCII 标点和英语冠词。论文未明确说明归一化方式，因此这是 EvalScope 采用的可复现默认设置。\n- SQuAD v1.1 会保留各文字特有的标点，因此 `दिल्ली` 与以 danda 结尾的参考答案 `दिल्ली।` 不匹配。哈里亚纳语、加尔瓦尔语和马尔维语中超过一半的参考答案以 danda 结尾。将 `extra_params` 中的 `normalization` 设为 `mlqa` 可改为去除所有 Unicode 标点，但所得分数与论文不可比。\n- `xorqa_in_xx`（使用问题语言作答）、`xorqa_in_en`（英语答案）和 `english` 是相互独立的类别，各自使用对应的参考答案评分。`macro_score` 对每种语言赋予相等的权重。\n- 已发布的马尔维语 `test` 文件中有一道空白问题，评估时会跳过。\n- 采用 [MIT](https://opensource.org/license/mit/) 许可。\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `xorqa_in` |\n| **数据集ID** | [google/IndicGenBench_xorqa_in](https://modelscope.cn/datasets/google/IndicGenBench_xorqa_in/summary) |\n| **论文** | [Paper](https://aclanthology.org/2024.acl-long.595/) |\n| **标签** | `MultiLingual`, `ReadingComprehension` |\n| **指标** | `f1` |\n| **默认示例数** | 1-shot |\n| **评估划分** | `test` |\n| **训练划分** | `train` |\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 30,535 |\n| 提示词长度 (平均值) | 1447.96 字符 |\n| 提示词长度 (最小/最大值) | 816 / 4326 字符 |\n\n**各子集统计信息：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `as` | 539 | 1448.75 | 877 | 4228 |\n| `awa` | 533 | 1450.53 | 887 | 4232 |\n| `bgc` | 520 | 1434.97 | 874 | 4227 |\n| `bho` | 536 | 1444.82 | 881 | 4225 |\n| `bn` | 539 | 1447.77 | 879 | 4235 |\n| `bo` | 530 | 1526.18 | 951 | 4326 |\n| `brx` | 539 | 1437.95 | 868 | 4223 |\n| `gbm` | 539 | 1444.69 | 881 | 4241 |\n| `gom` | 538 | 1449.53 | 887 | 4237 |\n| `gu` | 535 | 1448.16 | 885 | 4252 |\n| `hi` | 539 | 1446.81 | 882 | 4237 |\n| `hne` | 536 | 1456.88 | 892 | 4246 |\n| `hoj` | 523 | 1439.67 | 874 | 4232 |\n| `kn` | 536 | 1446.89 | 880 | 4247 |\n| `mai` | 539 | 1446.56 | 884 | 4234 |\n| `ml` | 537 | 1461.33 | 890 | 4246 |\n| `mni` | 532 | 1472.38 | 907 | 4258 |\n| `mr` | 538 | 1454.0 | 892 | 4244 |\n| `mup` | 537 | 1440.92 | 874 | 4224 |\n| `mwr` | 536 | 1444.73 | 882 | 4235 |\n| `or` | 537 | 1433.53 | 862 | 4235 |\n| `pa` | 532 | 1435.19 | 874 | 4218 |\n| `ps` | 537 | 1378.85 | 816 | 4168 |\n| `sa` | 537 | 1451.12 | 879 | 4235 |\n| `sat` | 538 | 1454.14 | 892 | 4224 |\n| `ta` | 538 | 1452.44 | 882 | 4239 |\n| `te` | 539 | 1445.32 | 878 | 4232 |\n| `ur` | 539 | 1434.79 | 877 | 4215 |\n| `as-en` | 539 | 1445.75 | 874 | 4225 |\n| `awa-en` | 533 | 1453.53 | 890 | 4235 |\n| `bgc-en` | 520 | 1434.97 | 874 | 4227 |\n| `bho-en` | 536 | 1445.82 | 882 | 4226 |\n| `bn-en` | 539 | 1446.77 | 878 | 4234 |\n| `bo-en` | 530 | 1503.18 | 928 | 4303 |\n| `brx-en` | 539 | 1442.95 | 873 | 4228 |\n| `gbm-en` | 539 | 1445.69 | 882 | 4242 |\n| `gom-en` | 538 | 1449.53 | 887 | 4237 |\n| `gu-en` | 535 | 1446.16 | 883 | 4250 |\n| `hi-en` | 539 | 1450.81 | 886 | 4241 |\n| `hne-en` | 536 | 1445.88 | 881 | 4235 |\n| `hoj-en` | 523 | 1433.67 | 868 | 4226 |\n| `kn-en` | 536 | 1448.89 | 882 | 4249 |\n| `mai-en` | 539 | 1444.56 | 882 | 4232 |\n| `ml-en` | 537 | 1458.33 | 887 | 4243 |\n| `mni-en` | 532 | 1469.38 | 904 | 4255 |\n| `mr-en` | 538 | 1454.0 | 892 | 4244 |\n| `mup-en` | 537 | 1446.92 | 880 | 4230 |\n| `mwr-en` | 536 | 1447.73 | 885 | 4238 |\n| `or-en` | 537 | 1441.53 | 870 | 4243 |\n| `pa-en` | 532 | 1437.19 | 876 | 4220 |\n| `ps-en` | 537 | 1382.85 | 820 | 4172 |\n| `sa-en` | 537 | 1450.12 | 878 | 4234 |\n| `sat-en` | 538 | 1456.14 | 894 | 4226 |\n| `ta-en` | 538 | 1459.44 | 889 | 4246 |\n| `te-en` | 539 | 1449.32 | 882 | 4236 |\n| `ur-en` | 539 | 1441.79 | 884 | 4222 |\n| `en` | 539 | 1472.62 | 915 | 4260 |\n\n## 样例示例\n\n**子集**: `as`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"861b5224\",\n      \"content\": \"Generate an answer in Assamese for the question based on the given passage:\\n\\nAl-Mansur was born at the home of the Abbasid family in Humeima (modern-day Jordan) after their emigration from the Hejaz in 95 AH (714 CE). His father, Muhammad, wa ... [TRUNCATED 1095 chars] ... United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.\\n\\nQ: অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?\\nA:\"\n    }\n  ],\n  \"target\": [\n    \"পৰ্টলেণ্ড\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"Portland is the largest city in the U.S. state of Oregon and the seat of Multnomah County. It is a major port in the Willamette Valley region of the Pacific Northwest, at the confluence of the Willamette and Columbia rivers. As of 2017, Portl ... [TRUNCATED 260 chars] ... making it the 25th most populous MSA in the United States. Its Combined Statistical Area (CSA) ranks 18th-largest with a population of around 3.2 million. Approximately 60% of Oregon's population resides within the Portland metropolitan area.\",\n    \"question\": \"অৰেগন ৰাজ্যৰ আটাইতকৈ ডাঙৰ চহৰ কোনখন?\",\n    \"question_language\": \"as\",\n    \"answer_language\": \"as\",\n    \"title\": \"title:Portland, Oregon_parentSection:Introduction_sectionName:Introduction_sectionIndex:0\"\n  }\n}\n```\n\n*注：部分内容为显示目的已被截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\nGenerate an answer in {language} for the question based on the given passage:\n\n{context}\n\nQ: {question}\nA:\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `normalization` | `str` | `squad` | Token-F1 的答案归一化方式。`squad` 去除 ASCII 标点（SQuAD v1.1）。`mlqa` 去除所有 Unicode 标点，例如末尾的 danda；其分数与论文不可比。可选值：['squad', 'mlqa'] |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets xorqa_in \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['xorqa_in'],\n    dataset_args={\n        'xorqa_in': {\n            # subset_list: ['as', 'awa', 'bgc']  # 可选，用于评估特定子集\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "fc74391ca61ead4e48baf7f8ffb26713",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-21T19:40:24.451697",
+  "translation_updated_at": "2026-12-21T19:40:48"
+}
