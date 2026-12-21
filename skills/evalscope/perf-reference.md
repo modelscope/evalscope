@@ -1,169 +1,79 @@
-# Perf Parameter Reference
+# Load testing with EvalScope
 
-Complete parameter reference for `evalscope perf`. All parameters can also be discovered via `evalscope perf --help`.
+Use `evalscope perf` to measure a service. For answer quality, use [evaluation](eval-reference.md).
+Install `'evalscope[perf]'` and check `evalscope perf --help` for the installed options.
 
-## Model and API
+## Match the service
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--model` | str | (required) | Model name or path |
-| `--api` | str | `openai` | API protocol: `openai`, `openai_responses` / `responses`, `openai_embedding` / `embedding`, `openai_rerank` / `rerank`, `local`, or `local_vllm` |
-| `--url` | str | `http://127.0.0.1:8877/v1/chat/completions` | API endpoint URL |
-| `--port` | int | 8877 | Port for local inference server |
-| `--api-key` | str | None | API authentication key |
-| `--tokenizer-path` | str | None | Tokenizer path for accurate token counting |
-| `--attn-implementation` | str | None | Attention implementation (local inference only) |
+Pass the request model name via `--model`, the server URL via `--url` and the protocol via `--api`.
+The client adds the protocol’s endpoint path when given a compatible base URL.
+For a custom gateway, check the final URL against its routing rules.
 
-### API Types
+| Service | `--api` | Workload |
+| --- | --- | --- |
+| Chat Completions | `openai` | `--prompt`, `openqa` or `random` |
+| Responses | `openai_responses` or `responses` | Text generation |
+| Anthropic Messages | `anthropic` | Text generation |
+| Embeddings | `openai_embedding` or `embedding` | `embedding` or `random_embedding` |
+| Reranking | `openai_rerank` or `rerank` | `rerank` or `random_rerank` |
+| Local inference | `local` or `local_vllm` | Check device capacity and dependencies first |
 
-| Value | Use Case |
-|-------|----------|
-| `openai` | OpenAI-compatible chat-completions endpoint (default) |
-| `openai_responses` / `responses` | OpenAI Responses API endpoint |
-| `openai_embedding` / `embedding` | OpenAI-compatible embedding endpoint |
-| `openai_rerank` / `rerank` | OpenAI-compatible reranking endpoint |
-| `local` / `local_vllm` | Auto-started local inference server |
+Start with a bounded request if the endpoint is unfamiliar. For a local chat service without authentication:
 
-## Connection Settings
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--headers` | key=value pairs | None | Extra HTTP headers (e.g. `--headers key1=val1 key2=val2`) |
-| `--connect-timeout` | int | None | Network connection timeout (seconds) |
-| `--read-timeout` | int | None | Network read timeout (seconds) |
-| `--total-timeout` | int | 21600 | Total request timeout in seconds (default: 6 hours) |
-| `--no-test-connection` | flag | false | Skip connection test before starting benchmark |
-
-## Concurrency and Load
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--parallel` | int (multiple) | 1 | Number of concurrent requests. Supports multiple values for gradient tests |
-| `-n, --number` | int (multiple) | 1000 | Total number of requests. Must match `--parallel` count |
-| `--rate` | float | -1 | Requests-per-second limit (`-1` keeps the default closed-loop pacing without a rate cap) |
-| `--sleep-interval` | int | 5 | Sleep seconds between consecutive perf runs |
-
-**Important**: When providing multiple values for `--parallel` and `--number`, they are paired positionally:
 ```bash
-# Run 3 tests: (parallel=1, n=100), (parallel=5, n=500), (parallel=10, n=1000)
---parallel 1 5 10 --number 100 500 1000
+evalscope perf --model model-A --url http://127.0.0.1:8000/v1 --api openai \
+  --prompt 'What is the capital of France?' --parallel 1 --number 1 --max-tokens 32 --stream
 ```
 
-## SLA Auto-Tuning
+This sends test traffic. A connection check runs by default and can incur an additional charge.
+For authenticated endpoints supply `--api-key "$MODEL_API_KEY"`. The perf CLI has no eval-style `--dry-run`.
 
-Automatically find the maximum concurrency or rate that satisfies SLA constraints.
+## Choose a load pattern
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--sla-auto-tune` | flag | false | Enable SLA auto-tuning |
-| `--sla-variable` | str | `parallel` | Variable to tune: `parallel` or `rate` |
-| `--sla-params` | JSON str | None | SLA constraints as JSON array |
-| `--sla-num-runs` | int | 3 | Runs to average per configuration |
-| `--sla-upper-bound` | int | 65536 | Upper bound for binary search |
-| `--sla-lower-bound` | int | 1 | Lower bound for binary search |
-| `--sla-number-multiplier` | float | None | Multiplier: `number = round(variable * N)`. Default: 2 |
+| Question | Settings | Interpretation |
+| --- | --- | --- |
+| What happens as concurrency grows? | `--parallel 1 4 8 --number 10 40 80` | Three closed-loop runs, 130 measured requests planned |
+| Can the service sustain a target arrival rate? | `--open-loop --rate 2 5 --number 20 50` | Two runs with scheduled arrivals at 2 and 5 requests/s |
+| How does a conversation behave? | `--multi-turn --dataset custom_multi_turn --dataset-path chats.jsonl --parallel 2 --number 10` | Ten conversations, two in flight at a time |
 
-### SLA Params Format
+- Pair each `--number` with one `--parallel` in closed loop or one `--rate` in open loop.
+  In closed loop, `--rate` can cap dispatch while concurrency stays bounded.
+  Open loop has no concurrency cap. Outstanding requests can grow if the service falls behind.
+- Multi-turn uses closed loop. Count conversations separately from requests. For synthetic turns use
+  `random_multi_turn` with the model tokenizer and explicit turn and length limits.
+  Pass plugin-specific options through `--dataset-args`. See [multi-turn datasets](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/multi_turn.html) for formats and replay.
+- `--duration` applies per run. Dispatch stops at the first count or time limit. In-flight requests and claimed conversations finish.
+  Budget extra time for warmup (`--warmup-num`) and connection checks.
+- A repeated `--prompt` can benefit from prefix caching. For comparable input lengths, use `--dataset random`,
+  a matching `--tokenizer-path` and explicit `--min-prompt-length` and `--max-prompt-length`.
+  For vision workloads, `random_vl` also supports image size and count. Keep generation settings consistent.
 
-`--sla-params` accepts a JSON array of constraint objects:
+## SLA tuning
 
-```json
-[
-  {"name": "latency", "operator": "<=", "value": 5.0},
-  {"name": "ttft", "operator": "<=", "value": 0.5},
-  {"name": "output_token_throughput", "operator": ">=", "value": 100}
-]
+Use a bounded search only when the service can accept the planned load. This example varies concurrency from 1 to 8:
+
+```bash
+evalscope perf --model model-A --url http://127.0.0.1:8000/v1 --api openai \
+  --prompt 'Explain how a heat pump works.' --max-tokens 128 --stream \
+  --sla-auto-tune --sla-variable parallel --sla-lower-bound 1 --sla-upper-bound 8 \
+  --sla-params '[{"p95_latency":"<=2s","p95_ttft":"<=500ms"}]'
 ```
 
-Available constraint names: `latency`, `ttft`, `tpot`, `request_throughput`, `output_token_throughput`, `total_token_throughput`.
+Metrics in one object must all pass. Separate objects define independent targets. Use explicit time units.
+A failed request fails a group by default. Include a `success_rate` target such as `">=99%"` to set a different tolerance.
+For embeddings and reranking, use latency, `rps` and success rate. For an extremum such as `[{"tps":"max"}]`, supply one metric alone.
 
-Operators: `<=`, `>=`, `<`, `>`, `==`.
+`--sla-variable rate` tunes request rate. Use `--sla-fixed-parallel` to bound workers.
+Account for repeated probes (`--sla-num-runs`) and per-probe volume (`--sla-number-multiplier`).
+Report the highest **tested** value that passed, the search bounds and any failed probes.
+See [SLA tuning](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/sla_auto_tune.html) for the search rules.
 
-## Dataset / Prompt Settings
+## Read the report
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--dataset` | str | `openqa` | Dataset type (see below) |
-| `--dataset-path` | str | None | Path to custom dataset file |
-| `--prompt` | str | None | Use a fixed prompt text for all requests |
-| `--query-template` | str | None | Jinja2 template for request formatting |
-| `--apply-chat-template` | flag | auto | Apply chat template to prompts (auto-detected from URL) |
+Use the printed output path under `--outputs-dir`. Look for `performance_summary.txt` and `perf_report.html`.
+In the WebUI, open **Performance → Runs → Requests** to check status, finish reason and token usage.
 
-### Dataset Types
-
-| Type | Description |
-|------|-------------|
-| `openqa` | Open-ended QA prompts (default, good for general testing) |
-| `random` | Random token sequences (for precise input length control) |
-| `speed_benchmark` | Speed benchmark with fixed prompts |
-| `random_vl` | Random vision-language data (for multimodal models) |
-| `line_by_line` | Read prompts from a file, one per line |
-| `flickr8k` | Flickr8K vision-language dataset |
-| `longalpaca` | Long-context prompts |
-| `embedding_dataset` | For embedding model benchmarks |
-| `rerank_dataset` | For reranking model benchmarks |
-| `custom` | Custom dataset plugin |
-
-### Prompt Length Control (for `random` dataset)
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--min-prompt-length` | int | 0 | Minimum input prompt length. Unit is **tokens** when `--tokenizer-path` is provided, otherwise **characters** (`len(prompt)`) |
-| `--max-prompt-length` | int | 131072 (no cap) | Maximum input prompt length. Unit is **tokens** when `--tokenizer-path` is provided, otherwise **characters** (`len(prompt)`) |
-| `--prefix-length` | int | 0 | Fixed prefix length for random prompts |
-
-## Vision-Language Settings (for `random_vl` dataset)
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--image-width` | int | 224 | Image width in pixels |
-| `--image-height` | int | 224 | Image height in pixels |
-| `--image-format` | str | `RGB` | Image format |
-| `--image-num` | int | 1 | Number of images per request |
-| `--image-patch-size` | int | 28 | Patch size for image tokenizer (local token calculation) |
-
-## Response Settings
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--max-tokens` | int | 2048 | Maximum output tokens |
-| `--min-tokens` | int | None | Minimum output tokens (forces model to generate at least N tokens) |
-| `--temperature` | float | 0.0 | Sampling temperature |
-| `--top-p` | float | None | Top-p (nucleus) sampling |
-| `--top-k` | int | None | Top-k sampling |
-| `--stream` / `--no-stream` | flag | stream | Enable/disable streaming (default: enabled) |
-| `--frequency-penalty` | float | None | Frequency penalty |
-| `--repetition-penalty` | float | None | Repetition penalty |
-| `--n-choices` | int | None | Number of response choices |
-| `--seed` | int | None | Random seed |
-| `--stop` | str (multiple) | None | Stop sequences |
-| `--stop-token-ids` | str (multiple) | None | Stop token IDs |
-| `--logprobs` | flag | None | Return log probabilities |
-| `--extra-args` | JSON str | `{}` | Additional API-specific arguments |
-
-## Output and Logging
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--outputs-dir` | str | `outputs` | Output directory |
-| `--no-timestamp` | flag | false | Don't add timestamp to output directory |
-| `--name` | str | None | Custom name for the run (used in DB and visualizer) |
-| `--debug` | flag | false | Enable debug logging |
-| `--log-every-n-query` | int | 10 | Log progress every N queries |
-| `--enable-progress-tracker` | flag | false | Write progress.json for tracking |
-
-## Visualization Integration
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--visualizer` | str | None | Visualizer: `wandb`, `swanlab`, `clearml` |
-| `--wandb-api-key` | str | None | W&B API key |
-| `--swanlab-api-key` | str | None | SwanLab API key |
-
-## Performance Tuning Knobs
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--db-commit-interval` | int | 1000 | Rows buffered before SQLite commit |
-| `--queue-size-multiplier` | int | 5 | Request queue maxsize = parallel * multiplier |
-| `--in-flight-task-multiplier` | int | 2 | Max scheduled tasks = parallel * multiplier |
+- Report successful and failed requests alongside achieved requests/s. Scheduled rate and achieved rate can differ.
+- Compare latency percentiles at the same workload. Use streaming for time to first token (TTFT) and time per output token after the first (TPOT).
+- Check output tokens/s alongside response length and truncations. A successful HTTP request can end at the output limit.
+- For multi-turn results, separate per-request latency from end-to-end conversation time. Inspect `trace_summary.json` when available.

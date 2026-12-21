@@ -14,26 +14,13 @@
 
 ## Trace 可视化
 
-评测完成后，可以逐题查看模型调用了哪些工具，以及每次调用返回了什么。
+[启动 WebUI](../../get_started/visualization.md#安装与启动)，在**评估**中打开报告，选择数据集和**样本详情**。选择一条带轨迹的样本，展开 **Agent Trace**。
 
-1. [安装仪表盘依赖](../../get_started/visualization.md)后，在包含 `outputs` 的目录运行 `evalscope service --host 127.0.0.1 --outputs ./outputs`。
-2. 在仪表盘打开报告，选择数据集，进入**样本详情**。
-3. 选择带有轨迹的样本，在 Agent Trace 中按步骤查看模型回复、工具调用和返回结果。
+时间线按步骤列出模型回复、工具调用和返回值。同一步的多次调用会归在一起。轨迹中记录的推理过程、延迟、Token 用量、沙箱命令、系统提醒和错误也会一并显示。
 
-回放时，仪表盘按时间顺序展示轨迹中已记录的内容。
+例如，用户问订单 `A4217` 能否在 18 点前送到。`get_order` 返回运单号 `PKG-7391`，Agent 用这个号码调用 `track_package`。工具返回的预计送达时间为 16:30–17:30，与回答一致。
 
-- 每一步的**模型回复**(含推理过程、延迟与 token 用量)
-- **工具调用与观察结果**(聚合显示同一步内的多次调用)
-- **沙箱内执行的命令**(bash、python_exec 或外部 CLI 实际下发的命令行)
-- **系统提醒与异常**(模型未调用工具时的 nudge、解析或工具执行错误)
-
-下图用模拟行程展示一次完整调用。展开 `get_weather`，对照城市、日期和天气结果，检查最终回答中带伞的建议是否有依据。
-
-![Agent 查询车次、规划路线并根据天气结果给出建议](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-zh.webp)
-
-```{seealso}
-Web 仪表盘的整体使用说明(报告对比、样本详情等)请参考 [可视化](../../get_started/visualization.md)。
-```
+![Agent 用订单号查询运单，再用运单号查询预计送达时间](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/trace-zh.webp)
 
 ## 常见问题
 
