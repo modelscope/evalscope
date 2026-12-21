@@ -14,7 +14,11 @@ from evalscope.api.messages.perf_metrics import PerformanceMetrics
 from evalscope.api.metric import Score
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.terminal_bench import terminal_bench_adapter
-from evalscope.benchmarks.terminal_bench.terminal_bench_adapter import _phase_timeout_options, _TerminalBenchBase
+from evalscope.benchmarks.terminal_bench.terminal_bench_adapter import (
+    TerminalBenchScienceV0_1Adapter,
+    _phase_timeout_options,
+    _TerminalBenchBase,
+)
 from evalscope.config import TaskConfig
 from evalscope.constants import Tags
 
@@ -1063,3 +1067,369 @@ def test_terminal_bench_existing_variants_keep_unchanged_defaults_and_bounds(
         assert adapter.environment_type == env_type
         assert adapter.agent_name == agent_name
         assert adapter.benchmark_meta.tags == [Tags.CODING]
+
+
+def _score_science(result: dict[str, Any]) -> Score:
+    adapter = object.__new__(TerminalBenchScienceV0_1Adapter)
+    task_state = SimpleNamespace(metadata={'result': result})
+    return adapter.match_score('raw', 'filtered', 'target', task_state)
+
+
+@pytest.mark.parametrize(
+    ('exception_type', 'reward'),
+    [
+        ('AgentTimeoutError', 0),
+        ('AgentTimeoutError', 1),
+        ('NonZeroAgentExitCodeError', 0),
+    ],
+)
+def test_terminal_bench_science_v0_1_honors_explicit_reward_valid_true(
+    exception_type: str, reward: int
+) -> None:
+    result = {
+        'trial_uri': TRIAL_URI,
+        'reward_valid': True,
+        'exception_info': {
+            'exception_type': exception_type,
+            'exception_message': f'{exception_type} occurred',
+        },
+        'verifier_result': {'rewards': {'reward': reward}},
+    }
+
+    score = _score_science(result)
+
+    assert score.value == {'acc': float(reward)}
+    assert score.metadata == result
+
+    # Existing Terminal-Bench adapters keep their legacy behavior unchanged.
+    with pytest.raises(RuntimeError, match=exception_type):
+        _score(result)
+
+
+@pytest.mark.parametrize(
+    'verifier_result',
+    [
+        pytest.param(None, id='missing-verifier-result'),
+        pytest.param({}, id='missing-rewards'),
+        pytest.param({'rewards': None}, id='null-rewards'),
+        pytest.param({'rewards': {}}, id='missing-reward-key'),
+        pytest.param({'rewards': {'reward': None}}, id='null-reward'),
+        pytest.param({'rewards': {'reward': '0'}}, id='string-reward'),
+        pytest.param({'rewards': {'reward': True}}, id='bool-reward'),
+        pytest.param({'rewards': {'reward': math.nan}}, id='nan-reward'),
+        pytest.param({'rewards': {'reward': math.inf}}, id='inf-reward'),
+        pytest.param({'rewards': {'reward': -0.1}}, id='below-range'),
+        pytest.param({'rewards': {'reward': 1.1}}, id='above-range'),
+    ],
+)
+def test_terminal_bench_science_v0_1_enforces_reward_validation_when_reward_valid_true(
+    verifier_result: Any,
+) -> None:
+    result = {
+        'trial_uri': TRIAL_URI,
+        'reward_valid': True,
+        'exception_info': {
+            'exception_type': 'AgentTimeoutError',
+            'exception_message': 'agent timed out',
+        },
+        'verifier_result': verifier_result,
+    }
+
+    with pytest.raises(RuntimeError) as exc_info:
+        _score_science(result)
+
+    assert TRIAL_URI in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ('result', 'expected_substring'),
+    [
+        pytest.param(
+            {
+                'trial_uri': TRIAL_URI,
+                'reward_valid': False,
+                'exception_info': {
+                    'exception_type': 'EnvironmentStartTimeoutError',
+                    'exception_message': 'sandbox start timed out',
+                },
+                'verifier_result': {'rewards': {'reward': 0}},
+            },
+            'EnvironmentStartTimeoutError',
+            id='infra-error-with-reward',
+        ),
+        pytest.param(
+            {
+                'trial_uri': TRIAL_URI,
+                'reward_valid': False,
+                'exception_info': {
+                    'exception_type': 'VerifierTimeoutError',
+                    'exception_message': 'verifier timed out',
+                },
+                'verifier_result': None,
+            },
+            'VerifierTimeoutError',
+            id='verifier-timeout',
+        ),
+        pytest.param(
+            {
+                'trial_uri': TRIAL_URI,
+                'reward_valid': False,
+                'exception_info': None,
+                'verifier_result': {'rewards': {'reward': 1}},
+            },
+            'reward_valid is false',
+            id='false-flag-without-top-level-exception',
+        ),
+        pytest.param(
+            {
+                'trial_uri': TRIAL_URI,
+                'reward_valid': 'true',
+                'verifier_result': {'rewards': {'reward': 1}},
+            },
+            'reward_valid must be a boolean',
+            id='non-bool-string',
+        ),
+        pytest.param(
+            {
+                'trial_uri': TRIAL_URI,
+                'reward_valid': 1,
+                'verifier_result': {'rewards': {'reward': 1}},
+            },
+            'reward_valid must be a boolean',
+            id='non-bool-int',
+        ),
+    ],
+)
+def test_terminal_bench_science_v0_1_rejects_false_or_invalid_reward_valid(
+    result: dict[str, Any], expected_substring: str
+) -> None:
+    with pytest.raises(RuntimeError) as exc_info:
+        _score_science(result)
+
+    error = str(exc_info.value)
+    assert TRIAL_URI in error
+    assert expected_substring in error
+
+
+@pytest.mark.parametrize('legacy_flag', [None, 'omit'])
+def test_terminal_bench_science_v0_1_preserves_legacy_fallback_without_reward_valid(
+    legacy_flag: Any,
+) -> None:
+    ok_result: dict[str, Any] = {
+        'trial_uri': TRIAL_URI,
+        'verifier_result': {'rewards': {'reward': 1}},
+    }
+    exc_result: dict[str, Any] = {
+        'trial_uri': TRIAL_URI,
+        'exception_info': {
+            'exception_type': 'AgentTimeoutError',
+            'exception_message': 'timed out',
+        },
+        'verifier_result': {'rewards': {'reward': 0}},
+    }
+    if legacy_flag is None:
+        ok_result['reward_valid'] = None
+        exc_result['reward_valid'] = None
+
+    assert _score_science(ok_result).value == {'acc': 1.0}
+    with pytest.raises(RuntimeError, match='AgentTimeoutError'):
+        _score_science(exc_result)
+
+
+def test_terminal_bench_science_v0_1_scores_real_harbor_trial_result_reward_valid() -> None:
+    pytest.importorskip('harbor', minversion='0.30.0')
+    from datetime import UTC, datetime
+
+    from harbor.models.task.id import PackageTaskId
+    from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TrialConfig
+    from harbor.models.trial.config import TaskConfig as HarborTaskConfig
+    from harbor.models.trial.result import AgentInfo, ExceptionInfo, TrialResult
+    from harbor.models.verifier.result import VerifierResult
+
+    trial_config = TrialConfig(
+        task=HarborTaskConfig(name='terminal-bench-science/symbolic-regression'),
+        agent=AgentConfig(name='oracle'),
+        environment=EnvironmentConfig(type='docker'),
+    )
+    common = dict(
+        task_name='terminal-bench-science/symbolic-regression',
+        trial_name='symbolic-regression__test',
+        trial_uri=TRIAL_URI,
+        task_id=PackageTaskId(org='terminal-bench-science', name='symbolic-regression', ref='sha256:abc'),
+        task_checksum='deadbeef',
+        config=trial_config,
+        agent_info=AgentInfo(name='oracle', version='0.1.0'),
+    )
+    now = datetime.now(UTC)
+
+    ok_result = TrialResult(
+        **common,
+        verifier_result=VerifierResult(rewards={'reward': 1.0}),
+    ).model_dump(mode='json')
+    timeout_result = TrialResult(
+        **common,
+        verifier_result=VerifierResult(rewards={'reward': 0.0}),
+        exception_info=ExceptionInfo(
+            exception_type='AgentTimeoutError',
+            exception_message='Agent timed out after 0.01s',
+            exception_traceback='traceback',
+            occurred_at=now,
+        ),
+    ).model_dump(mode='json')
+    infra_result = TrialResult(
+        **common,
+        verifier_result=VerifierResult(rewards={'reward': 0.0}),
+        exception_info=ExceptionInfo(
+            exception_type='EnvironmentStartTimeoutError',
+            exception_message='Environment start timed out',
+            exception_traceback='traceback',
+            occurred_at=now,
+        ),
+    ).model_dump(mode='json')
+
+    assert ok_result['reward_valid'] is True
+    assert timeout_result['reward_valid'] is True
+    assert infra_result['reward_valid'] is False
+
+    assert _score_science(ok_result).value == {'acc': 1.0}
+    assert _score_science(timeout_result).value == {'acc': 0.0}
+    with pytest.raises(RuntimeError, match='EnvironmentStartTimeoutError'):
+        _score_science(infra_result)
+
+
+def test_terminal_bench_science_v0_1_mixed_success_and_timeout_through_report(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from evalscope.run import run_task
+
+    class ConfigDouble(BaseModel):
+        pass
+
+    class TaskConfigDouble(BaseModel):
+        name: str
+        ref: str
+
+    class TrialConfigDouble(BaseModel):
+        task: BaseModel
+        trials_dir: Path
+        agent: BaseModel
+        verifier: BaseModel
+        environment: BaseModel
+
+    trial_results_by_task = {
+        'terminal-bench-science/cpu-task': {
+            'trial_uri': f'{TRIAL_URI}-success',
+            'reward_valid': True,
+            'exception_info': None,
+            'verifier_result': {'rewards': {'reward': 1}},
+        },
+        'terminal-bench-science/sidecar-task': {
+            'trial_uri': f'{TRIAL_URI}-timeout',
+            'reward_valid': True,
+            'exception_info': {
+                'exception_type': 'AgentTimeoutError',
+                'exception_message': 'Agent execution timed out after 0.01 seconds',
+            },
+            'verifier_result': {'rewards': {'reward': 0}},
+        },
+    }
+
+    class TrialDouble:
+
+        def __init__(self, task_name: str) -> None:
+            self._task_name = task_name
+            self.agent = SimpleNamespace(_llm=None)
+
+        @classmethod
+        async def create(cls, config: TrialConfigDouble) -> 'TrialDouble':
+            return cls(config.task.name)
+
+        async def run(self) -> Any:
+            payload = trial_results_by_task[self._task_name]
+            return SimpleNamespace(model_dump=lambda **kwargs: payload)
+
+    class HarborLLMDouble:
+
+        def __init__(self, model: Any) -> None:
+            self.perf_metrics = []
+
+    config_module = ModuleType('harbor.models.trial.config')
+    for attr in ('AgentConfig', 'EnvironmentConfig', 'VerifierConfig'):
+        setattr(config_module, attr, ConfigDouble)
+    config_module.TaskConfig = TaskConfigDouble
+    config_module.TrialConfig = TrialConfigDouble
+    trial_module = ModuleType('harbor.trial.trial')
+    trial_module.Trial = TrialDouble
+    utils_module = ModuleType('evalscope.benchmarks.terminal_bench.utils')
+    utils_module.HarborLLM = HarborLLMDouble
+    for module in (config_module, trial_module, utils_module):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    reports = run_task(
+        TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['terminal_bench_science_v0_1'],
+            eval_batch_size=1,
+            work_dir=str(tmp_path / 'default_error_policy'),
+            no_timestamp=True,
+            collect_perf=False,
+            ignore_errors=False,
+        )
+    )
+    report = reports['terminal_bench_science_v0_1']
+
+    assert report.dataset_pretty_name == 'Terminal-Bench-Science-0.1'
+    assert report.execution_summary.requested == 2
+    assert report.execution_summary.errored == 0
+    assert report.num == 2
+    assert report.score == pytest.approx(0.5)
+
+    # Also verify an infrastructure failure (reward_valid=False) stays excluded
+    # alongside a valid success and a graded timeout when ignore_errors=True.
+    queued_results = iter([
+        trial_results_by_task['terminal-bench-science/cpu-task'],
+        trial_results_by_task['terminal-bench-science/sidecar-task'],
+        {
+            'trial_uri': f'{TRIAL_URI}-infra',
+            'reward_valid': False,
+            'exception_info': {
+                'exception_type': 'EnvironmentStartTimeoutError',
+                'exception_message': 'sandbox start timed out',
+            },
+            'verifier_result': {'rewards': {'reward': 0}},
+        },
+    ])
+
+    class QueuedTrialDouble(TrialDouble):
+
+        async def run(self) -> Any:
+            payload = next(queued_results)
+            return SimpleNamespace(model_dump=lambda **kwargs: payload)
+
+    trial_module.Trial = QueuedTrialDouble
+
+    reports_with_infra = run_task(
+        TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['terminal_bench_science_v0_1'],
+            dataset_args={
+                'terminal_bench_science_v0_1': {
+                    'extra_params': {'task_names': ['terminal-bench-science/cpu-task']},
+                }
+            },
+            repeats=3,
+            eval_batch_size=1,
+            work_dir=str(tmp_path / 'with_infra_error'),
+            no_timestamp=True,
+            collect_perf=False,
+            ignore_errors=True,
+        )
+    )
+    report_with_infra = reports_with_infra['terminal_bench_science_v0_1']
+
+    assert report_with_infra.execution_summary.requested == 3
+    assert report_with_infra.execution_summary.errored == 1
+    assert report_with_infra.num == 2
+    assert report_with_infra.score == pytest.approx(0.5)

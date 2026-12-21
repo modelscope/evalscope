@@ -152,9 +152,8 @@ All 70 tasks run with separate verifier environments and build from task Dockerf
 prebuilt images:
 
 - **Compose**: 5 tasks use Docker Compose multi-container setups (requiring Docker Compose on Docker hosts; on E2B,
-  Harbor automatically runs Compose tasks inside the sandbox via Docker-in-Docker, while
-  `environment_kwargs.kwargs.docker_host=True` is an optional E2B setting for single-container Dockerfile tasks that
-  need full Docker build semantics such as multi-stage builds).
+  Harbor auto-detects Compose for the agent sandbox via Docker-in-Docker, but this auto-detection does not carry over
+  to a separately built verifier).
 - **Compute & storage limits**: 0 GPU tasks, 1–4 CPUs, 2–16 GB RAM, and **2–50 GB storage** (median **10 GB**; the
   largest task is `terminal-bench-science/onsager-ising-lean` at **50 GB**). On smaller-storage hosts or cloud
   sandboxes with tight disk limits, use `exclude_task_names` to skip large tasks.
@@ -201,6 +200,28 @@ dataset_args = {
 For `e2b`, leave `environment_kwargs.kwargs.prebuilt_template_id` unset. EvalScope rejects it for Science 0.1 for the
 same reason as 4.1: Harbor can otherwise reuse the agent template for the separate verifier, replacing the official
 verifier environment.
+
+In addition, E2B's default Dockerfile parser rejects multi-stage builds with multiple `FROM` stages (6 agent builds and
+3 separate verifier builds in release 0.1.0, for example `terminal-bench-science/ont-tn-qc` on the agent side and
+`terminal-bench-science/masked-spherical-remap` on the verifier side; Compose auto-detection on an agent does not cover
+a separately built verifier). Set `environment_kwargs={'kwargs': {'docker_host': True}}` to build both the agent and
+separate verifier with Docker inside the E2B sandbox, or exclude those tasks with `exclude_task_names`:
+
+```python
+dataset_args = {
+    'terminal_bench_science_v0_1': {
+        'extra_params': {
+            'environment_type': 'e2b',
+            'environment_kwargs': {'kwargs': {'docker_host': True}},
+            # Or omit docker_host and exclude multi-stage tasks, e.g.:
+            # 'exclude_task_names': [
+            #     'terminal-bench-science/ont-tn-qc',
+            #     'terminal-bench-science/masked-spherical-remap',
+            # ],
+        },
+    },
+}
+```
 
 ## Parameter Description
 

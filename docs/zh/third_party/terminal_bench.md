@@ -147,8 +147,8 @@ Harbor 默认回合上限（`max_turns=None`）。
 
 全部 70 个任务均使用独立 verifier 环境，且通过任务 Dockerfile 或 Compose 定义构建而非预构建镜像：
 
-- **Compose**：其中 5 个任务包含 Docker Compose 多容器服务（Docker 宿主需支持 Docker Compose；在 E2B 上 Harbor 会自动在沙箱内通过
-  Docker-in-Docker 运行 Compose 任务，而 `environment_kwargs.kwargs.docker_host=True` 是 E2B 的可选参数，用于需要完整 Docker 构建语义（如多阶段构建）的单容器 Dockerfile 任务）。
+- **Compose**：其中 5 个任务包含 Docker Compose 多容器服务（Docker 宿主需支持 Docker Compose；在 E2B 上 Harbor 会为 agent
+  沙箱自动启用沙箱内 Docker-in-Docker，但该自动检测不会覆盖单独构建的 verifier 环境）。
 - **算力与存储限制**：0 个 GPU 任务，1–4 个 CPU，2–16 GB 内存，以及 **2–50 GB 存储空间**（中位数 **10 GB**，最大为
   `terminal-bench-science/onsager-ising-lean` 的 **50 GB**）。在磁盘容量受限的主机或云沙箱上，可使用 `exclude_task_names`
   排除高存储任务。
@@ -193,6 +193,28 @@ dataset_args = {
 
 使用 `e2b` 时，请保持 `environment_kwargs.kwargs.prebuilt_template_id` 未设置。与 4.1 相同，EvalScope 在 Science 0.1
 拒绝此选项，防止 Harbor 将 agent 模板复用于独立 verifier 而替换官方验证环境。
+
+此外，E2B 默认的 Dockerfile 解析器不支持包含多个 `FROM` 阶段的多阶段构建（0.1.0 版本中有 6 个 agent 构建和 3 个独立
+verifier 构建包含多阶段 `FROM`，例如 agent 侧的 `terminal-bench-science/ont-tn-qc` 和 verifier 侧的
+`terminal-bench-science/masked-spherical-remap`；agent 侧的 Compose 自动检测也不会覆盖单独构建的 verifier）。对这些任务请设置
+`environment_kwargs={'kwargs': {'docker_host': True}}`，让 agent 与独立 verifier 都在 E2B 沙箱内通过 Docker 构建，或使用
+`exclude_task_names` 排除它们：
+
+```python
+dataset_args = {
+    'terminal_bench_science_v0_1': {
+        'extra_params': {
+            'environment_type': 'e2b',
+            'environment_kwargs': {'kwargs': {'docker_host': True}},
+            # 或者不开启 docker_host，改用 exclude_task_names 排除多阶段构建任务，例如：
+            # 'exclude_task_names': [
+            #     'terminal-bench-science/ont-tn-qc',
+            #     'terminal-bench-science/masked-spherical-remap',
+            # ],
+        },
+    },
+}
+```
 
 ## 参数说明
 

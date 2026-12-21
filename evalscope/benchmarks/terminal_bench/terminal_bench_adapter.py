@@ -491,22 +491,18 @@ class _TerminalBenchBase(AgentAdapter):
         return trace, messages
 
     @staticmethod
-    def _extract_valid_reward(result: Any) -> float:
-        if not isinstance(result, dict):
-            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+    def _format_exception_error(trial_uri: str, exception_info: Any) -> str:
+        if isinstance(exception_info, dict):
+            exc_type = exception_info.get('exception_type') or exception_info.get('type') or 'UnknownHarborError'
+            exc_msg = exception_info.get('message') or exception_info.get('exception_message')
+            exc_msg = exc_msg or 'no message provided'
+        else:
+            exc_type = type(exception_info).__name__
+            exc_msg = str(exception_info)
+        return f'Terminal-Bench trial {trial_uri} failed with {exc_type}: {exc_msg}'
 
-        trial_uri = result.get('trial_uri') or '<unknown>'
-        exception_info = result.get('exception_info')
-        if exception_info:
-            if isinstance(exception_info, dict):
-                exc_type = exception_info.get('exception_type') or exception_info.get('type') or 'UnknownHarborError'
-                exc_msg = exception_info.get('message') or exception_info.get('exception_message')
-                exc_msg = exc_msg or 'no message provided'
-            else:
-                exc_type = type(exception_info).__name__
-                exc_msg = str(exception_info)
-            raise RuntimeError(f'Terminal-Bench trial {trial_uri} failed with {exc_type}: {exc_msg}')
-
+    @staticmethod
+    def _extract_reward_value(result: dict[str, Any], trial_uri: str) -> float:
         verifier_result = result.get('verifier_result')
         if verifier_result is None:
             raise RuntimeError(
@@ -537,6 +533,18 @@ class _TerminalBenchBase(AgentAdapter):
         if not math.isfinite(reward) or not 0.0 <= reward <= 1.0:
             raise RuntimeError(f'Terminal-Bench trial {trial_uri} returned an invalid reward: {reward!r}.')
         return reward
+
+    @classmethod
+    def _extract_valid_reward(cls, result: Any) -> float:
+        if not isinstance(result, dict):
+            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+
+        trial_uri = result.get('trial_uri') or '<unknown>'
+        exception_info = result.get('exception_info')
+        if exception_info:
+            raise RuntimeError(cls._format_exception_error(trial_uri, exception_info))
+
+        return cls._extract_reward_value(result, trial_uri)
 
     def match_score(
         self,
@@ -846,3 +854,25 @@ class TerminalBenchScienceV0_1Adapter(_TerminalBenchBase):
             overwrite=self.force_redownload,
             download_dir=Path(os.path.join(DEFAULT_EVALSCOPE_CACHE_DIR, self.name)),
         )
+
+    @classmethod
+    def _extract_valid_reward(cls, result: Any) -> float:
+        if not isinstance(result, dict):
+            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+
+        reward_valid = result.get('reward_valid')
+        if reward_valid is None:
+            return super()._extract_valid_reward(result)
+
+        trial_uri = result.get('trial_uri') or '<unknown>'
+        if not isinstance(reward_valid, bool):
+            raise RuntimeError(
+                f'Terminal-Bench trial {trial_uri} returned an invalid result: reward_valid must be a boolean.'
+            )
+        if not reward_valid:
+            exception_info = result.get('exception_info')
+            if exception_info:
+                raise RuntimeError(cls._format_exception_error(trial_uri, exception_info))
+            raise RuntimeError(f'Terminal-Bench trial {trial_uri} returned an invalid result: reward_valid is false.')
+
+        return cls._extract_reward_value(result, trial_uri)
