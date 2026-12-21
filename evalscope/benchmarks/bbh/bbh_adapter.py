@@ -174,16 +174,20 @@ class BBHAdapter(DefaultDataAdapter):
                     answer = choice.group(1) or choice.group(2) or choice.group(3)
                 elif marker.group(1):
                     answer = line
-            elif marker.group(1) or short_answer.fullmatch(line.strip('*')):
-                answer = line
-            elif not short_answer.fullmatch(answer.strip('*')):
-                # A plain word list can correct an earlier list. Ignore explanations of that list.
-                if ans[: marker.start()].strip() and re.match(
-                    r'(?i)(?:(?:in)?correct(?:$| because\b)|based on\b|'
-                    r'(?:given|obtained|determined|calculated|found|produced|derived) (?:by|from|in|using|via)\b)',
-                    line.strip('*'),
-                ):
-                    continue
+            # A repeated marker can explain an answer ("shown in ...", "supported by ...")
+            # even with the canonical "So" prefix. Preserve plain word-list corrections.
+            elif ans[: marker.start()].strip() and re.match(
+                r'(?i)(?:(?:in)?correct(?:$| because\b)|based on\b|'
+                r'(?:given|obtained|determined|calculated|found|produced|derived|shown|supported|explained) '
+                r'(?:by|from|in|using|via)\b)',
+                line.strip('*'),
+            ):
+                continue
+            elif (
+                marker.group(1)
+                or short_answer.fullmatch(line.strip('*'))
+                or not short_answer.fullmatch(answer.strip('*'))
+            ):
                 answer = line
         return answer
 
