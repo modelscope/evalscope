@@ -166,6 +166,42 @@ async def _finish_generation_task(task: 'asyncio.Task[Any]', *, failure_handled:
             raise
 
 
+def _completed_output_error(task: 'asyncio.Task[Any]') -> Optional[str]:
+    """Return a non-empty ``ModelOutput.error`` if ``task`` resolved to one."""
+    if not task.done() or task.cancelled() or task.exception() is not None:
+        return None
+    output = task.result()
+    error = getattr(output, 'error', None)
+    return error if error else None
+
+
+async def _record_stream_completion(
+    session: 'TrialSession',
+    generate_task: 'asyncio.Task[Any]',
+    *,
+    started: float,
+    client_disconnected: bool,
+    record_turn,
+) -> bool:
+    """Record a completed streaming turn or a returned ``ModelOutput.error``."""
+    latency_ms = (time.monotonic() - started) * 1000
+    if client_disconnected:
+        output_error = _completed_output_error(generate_task)
+        if not output_error:
+            return False
+        _handle_upstream_failure(session, RuntimeError(output_error), mode='stream', latency_ms=latency_ms)
+        return True
+
+    output = await generate_task
+    if output.error:
+        _handle_upstream_failure(session, RuntimeError(output.error), mode='stream', latency_ms=latency_ms)
+        return True
+
+    record_turn(output, latency_ms)
+    _log_turn(session, output, latency_ms, mode='stream')
+    return False
+
+
 class ModelProxyServer:
     """Per-loop aiohttp server that routes ``trial_id`` → :class:`Model`.
 
@@ -545,11 +581,15 @@ class ModelProxyServer:
                 except ConnectionResetError:
                     client_disconnected = True
                     break
-            if not client_disconnected:
-                output = await generate_task
-                latency_ms = (time.monotonic() - started) * 1000
-                session.recorder.record_openai_turn(body, output, latency_ms=latency_ms)
-                _log_turn(session, output, latency_ms, mode='stream')
+            failure_handled = await _record_stream_completion(
+                session,
+                generate_task,
+                started=started,
+                client_disconnected=client_disconnected,
+                record_turn=lambda output, latency_ms: session.recorder.record_openai_turn(
+                    body, output, latency_ms=latency_ms
+                ),
+            )
         except Exception as exc:  # pragma: no cover - upstream-dependent
             failure_handled = True
             _handle_upstream_failure(session, exc, mode='stream', latency_ms=(time.monotonic() - started) * 1000)
@@ -655,6 +695,8 @@ class ModelProxyServer:
                 tool_choice=tool_choice,
                 config=gen_config,
             )
+            if output.error:
+                raise RuntimeError(output.error)
             latency_ms = (time.monotonic() - started) * 1000
             session.recorder.record_responses_turn(body, output, latency_ms=latency_ms)
             _log_turn(session, output, latency_ms, mode='stream')
@@ -793,11 +835,15 @@ class ModelProxyServer:
                 except ConnectionResetError:
                     client_disconnected = True
                     break
-            if not client_disconnected:
-                output = await generate_task
-                latency_ms = (time.monotonic() - started) * 1000
-                session.recorder.record_gemini_turn(body, output, latency_ms=latency_ms)
-                _log_turn(session, output, latency_ms, mode='stream')
+            failure_handled = await _record_stream_completion(
+                session,
+                generate_task,
+                started=started,
+                client_disconnected=client_disconnected,
+                record_turn=lambda output, latency_ms: session.recorder.record_gemini_turn(
+                    body, output, latency_ms=latency_ms
+                ),
+            )
         except Exception as exc:
             failure_handled = True
             _handle_upstream_failure(session, exc, mode='stream', latency_ms=(time.monotonic() - started) * 1000)
@@ -879,13 +925,15 @@ class ModelProxyServer:
                 except ConnectionResetError:
                     client_disconnected = True
                     break
-            if not client_disconnected:
-                # Recorder needs the resolved output; awaiting the task is a no-op
-                # because the streamer already drained it.
-                output = await generate_task
-                latency_ms = (time.monotonic() - started) * 1000
-                session.recorder.record_anthropic_turn(body, output, latency_ms=latency_ms)
-                _log_turn(session, output, latency_ms, mode='stream')
+            failure_handled = await _record_stream_completion(
+                session,
+                generate_task,
+                started=started,
+                client_disconnected=client_disconnected,
+                record_turn=lambda output, latency_ms: session.recorder.record_anthropic_turn(
+                    body, output, latency_ms=latency_ms
+                ),
+            )
         except Exception as exc:  # pragma: no cover - upstream-dependent
             failure_handled = True
             _handle_upstream_failure(session, exc, mode='stream', latency_ms=(time.monotonic() - started) * 1000)
