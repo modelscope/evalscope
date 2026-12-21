@@ -201,12 +201,12 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
     { value: 'Below', label: t('prediction.belowFilter'), icon: <ArrowDown size={13} />, count: belowCount },
   ]
 
-  const searchInputBase = 'pl-7 pr-2 py-[0.3rem] text-[0.8rem] w-[120px] bg-[var(--bg-deep)] rounded-[var(--radius-sm)] text-[var(--text)] outline-none transition-colors'
+  const searchInputBase = 'pl-7 pr-2 py-[0.3rem] text-[0.8rem] w-full sm:w-[120px] bg-[var(--field)] rounded-[var(--radius-sm)] text-[var(--text)] outline-none transition-colors'
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <strong className="text-sm">{report?.dataset_pretty_name || datasetName}</strong>
+      <div className="relative flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <strong className="min-w-0 break-words text-sm">{report?.dataset_pretty_name || datasetName}</strong>
         <div className="w-36 shrink-0 [&_label]:sr-only">
           <Select
             label={t('reportDetail.selectSubset')}
@@ -220,7 +220,12 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
           />
         </div>
 
-        <SampleNavigator page={page} total={totalPages} onPageChange={goToSample}>
+        <SampleNavigator
+          className="mx-auto max-w-full max-sm:w-full max-sm:justify-between max-sm:gap-1"
+          page={page}
+          total={totalPages}
+          onPageChange={goToSample}
+        >
           <span className="flex items-center gap-[0.3rem] text-sm tabular-nums text-[var(--text-muted)]">
             <Hash size={13} className="opacity-50" />
             {t('reportDetail.samplePosition', { page, total: totalPages })}
@@ -230,8 +235,8 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
           </span>
         </SampleNavigator>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex items-center">
+        <div className="grid min-w-0 grid-cols-2 gap-2 max-sm:w-full">
+          <div className="relative flex min-w-0 items-center">
             <Search size={12} className="absolute left-2 text-[var(--text-dim)] pointer-events-none" />
             <input
               ref={indexInputRef}
@@ -254,7 +259,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
             )}
           </div>
 
-          <div className="relative flex items-center">
+          <div className="relative flex min-w-0 items-center">
             <MessageSquare size={12} className="absolute left-2 text-[var(--text-dim)] pointer-events-none" />
             <input
               ref={msgIdInputRef}
@@ -277,13 +282,13 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
             )}
           </div>
         </div>
-        <details className="relative shrink-0">
+        <details className="ml-auto">
           <summary className="cursor-pointer rounded-md border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-muted)]">
             {t('diagnosis.filters')}
             {diagnosticFilterActive && <span className="ml-2 text-[var(--accent)]">{t('diagnosis.filterActive')}</span>}
           </summary>
-          <div className="absolute right-0 top-full z-20 mt-2 flex max-h-[65vh] w-[700px] flex-wrap items-end gap-3 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-lg">
-            <div className="flex shrink-0 items-end gap-[0.4rem] pb-[2px]">
+          <div className="absolute right-0 top-full z-20 mt-2 flex max-h-[65vh] w-full max-w-[700px] flex-wrap items-end gap-3 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-lg">
+            <div className="flex max-w-full flex-wrap items-end gap-2 pb-[2px]">
               <ScoreThresholdInput
                 id="prediction-score-threshold"
                 value={threshold}

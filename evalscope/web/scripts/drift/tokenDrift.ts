@@ -23,6 +23,10 @@ const TOKEN_LINKS: readonly TokenLink[] = [
   ].map(([css, markdown]) => ({ css, markdown, scope: 'shared' as const })),
   ...[
     ['--accent', 'colors.accent', 'colors.accent-light'],
+    ['--accent-dark', 'colors.accent-dark', 'colors.accent-dark-light'],
+    ['--accent-fill', 'colors.accent-fill', 'colors.accent-fill-light'],
+    ['--accent-fill-hover', 'colors.accent-fill-hover', 'colors.accent-fill-hover-light'],
+    ['--field', 'colors.field', 'colors.field-light'],
     ['--accent-dim', 'colors.accent-dim', 'colors.accent-dim-light'],
     ['--bg', 'colors.bg', 'colors.bg-light'],
     ['--bg-deep', 'colors.bg-deep', 'colors.bg-deep-light'],

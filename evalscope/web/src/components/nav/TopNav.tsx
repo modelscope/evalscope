@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import Badge from '@/components/ui/Badge'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useAppConfig } from '@/contexts/ReportsContext'
@@ -7,24 +7,17 @@ import LocaleToggle from './LocaleToggle'
 import ThemeToggle from './ThemeToggle'
 import { BarChart3, Gauge, FlaskConical, BookOpen, FileText, Menu, X } from 'lucide-react'
 
-const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `coarse-target flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+const linkClass = (isActive: boolean) =>
+  `coarse-target flex h-full items-center justify-center gap-2 border-b-2 px-2 pt-0.5 text-sm font-medium transition-colors ${
     isActive
-      ? 'bg-[var(--accent)] text-[var(--text-on-filled)] shadow-[var(--shadow-glow-soft)]'
-      : 'text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)]'
+      ? 'border-[var(--accent)] text-[var(--accent)]'
+      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'
   }`
 
-const iconLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `coarse-target flex items-center justify-center w-8 h-8 rounded-lg transition-all duration-200 ${
-    isActive
-      ? 'bg-[var(--accent)] text-[var(--text-on-filled)] shadow-[var(--shadow-glow-soft)]'
-      : 'text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)]'
-  }`
-
-const mobileLinkClass = ({ isActive }: { isActive: boolean }) =>
+const mobileLinkClass = (isActive: boolean) =>
   `coarse-target flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
     isActive
-      ? 'bg-[var(--accent)] text-white'
+      ? 'bg-[var(--accent-dim)] text-[var(--accent)]'
       : 'text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)]'
   }`
 
@@ -32,6 +25,18 @@ export default function TopNav() {
   const { t } = useLocale()
   const { config } = useAppConfig()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const { pathname } = useLocation()
+  const section = pathname === '/compare' || pathname.startsWith('/reports/') ? '/reports'
+    : pathname === '/perf-report' || pathname === '/perf-compare' ? '/performance' : pathname
+
+  function sectionLink(to: string, mobile = false) {
+    const isActive = section === to
+    const current: 'page' | 'location' = pathname === to ? 'page' : 'location'
+    return {
+      className: (mobile ? mobileLinkClass : linkClass)(isActive),
+      'aria-current': isActive ? current : undefined,
+    }
+  }
 
   const navItems = [
     { to: '/dashboard', icon: <BarChart3 size={15} />, label: t('nav.dashboard') },
@@ -43,11 +48,9 @@ export default function TopNav() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-xl">
-      {/* Subtle gradient line at top */}
-      <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-40" />
-      <div className="flex items-center justify-between px-4 max-w-[1600px] mx-auto" style={{ height: '52px' }}>
+      <div className="console-width flex h-[58px] items-center justify-between">
         {/* Brand */}
-        <div className="flex items-center gap-3 lg:gap-5 min-w-0">
+        <div className="flex h-full items-center gap-4 xl:gap-6 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             <div className="w-7 h-7 flex items-center justify-center">
               {/* EvalScope icon - original artwork */}
@@ -58,29 +61,29 @@ export default function TopNav() {
                 <path d="M1769.96 1005 1810.7 964.212 1823.63 1000.15C1824.27 1002 1826.28 1002.98 1828.12 1002.35 1829.15 1001.99 1829.96 1001.18 1830.31 1000.15L1864.82 896.589C1864.94 896.218 1865 895.829 1865 895.438 1864.96 893.498 1863.35 891.959 1861.41 892.001 1861.05 892.008 1860.7 892.071 1860.36 892.187L1756.76 926.635C1754.92 927.285 1753.96 929.304 1754.61 931.144 1754.97 932.151 1755.76 932.942 1756.76 933.298L1792.72 946.262 1752 987.009Z" fill="#EAB762"/>
               </svg>
             </div>
-            <span className="font-bold text-base tracking-tight text-[var(--text)]">
+            <span className="font-bold text-lg tracking-tight text-[var(--text)]">
               Eval<span className="text-[var(--accent)]">Scope</span>
             </span>
             {config?.version && (
-              <Badge title={t('common.evalScopeVersion', { version: config.version })}>
+              <Badge className="bg-[var(--bg-card2)] text-[var(--text-muted)] max-sm:hidden" title={t('common.evalScopeVersion', { version: config.version })}>
                 v{config.version}
               </Badge>
             )}
           </div>
           {/* Desktop nav — full text, lg+ */}
-          <nav className="hidden lg:flex items-center gap-0.5">
+          <nav className="hidden h-full lg:flex items-center gap-1 xl:gap-2">
             {navItems.map((item) => (
-              <NavLink key={item.to} to={item.to} className={linkClass}>
+              <Link key={item.to} to={item.to} {...sectionLink(item.to)}>
                 {item.icon} {item.label}
-              </NavLink>
+              </Link>
             ))}
           </nav>
           {/* Tablet nav — icon only, md to lg */}
-          <nav className="hidden md:flex lg:hidden items-center gap-0.5">
+          <nav className="hidden h-full md:flex lg:hidden items-center gap-1">
             {navItems.map((item) => (
-              <NavLink key={item.to} to={item.to} className={iconLinkClass} title={item.label}>
+              <Link key={item.to} to={item.to} {...sectionLink(item.to)} aria-label={item.label} title={item.label}>
                 {item.icon}
-              </NavLink>
+              </Link>
             ))}
           </nav>
         </div>
@@ -103,6 +106,7 @@ export default function TopNav() {
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
             className="coarse-target md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)] transition-all duration-200"
+            aria-expanded={mobileOpen}
             aria-label="Toggle menu"
           >
             {mobileOpen ? <X size={18} /> : <Menu size={18} />}
@@ -111,20 +115,21 @@ export default function TopNav() {
       </div>
       {/* Mobile nav dropdown — animated */}
       <div
+        inert={!mobileOpen}
         className={`md:hidden overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${
           mobileOpen ? 'max-h-80 opacity-100' : 'max-h-0 opacity-0'
         }`}
       >
         <nav className="border-t border-[var(--border)] bg-[var(--bg-card)] px-3 py-2 flex flex-col gap-0.5">
           {navItems.map((item) => (
-            <NavLink
+            <Link
               key={item.to}
               to={item.to}
-              className={mobileLinkClass}
+              {...sectionLink(item.to, true)}
               onClick={() => setMobileOpen(false)}
             >
               {item.icon} {item.label}
-            </NavLink>
+            </Link>
           ))}
         </nav>
       </div>

@@ -159,13 +159,13 @@ export default function ChatView({
   return (
     <EvidenceByMessage.Provider value={evidenceByMessage}>
       <div data-sample-scroll
-        className={`grid max-h-[var(--sample-reader-height,calc(100vh-360px))] ${toolbar ? 'grid-cols-1 gap-3' : 'grid-cols-[150px_minmax(0,1fr)] gap-4'} items-start overflow-auto ${toolbar ? 'pb-2' : 'py-2'}`} ref={readerRef}>
+        className={`grid max-h-[var(--sample-reader-height,calc(100vh-360px))] ${toolbar ? 'grid-cols-1 gap-3' : 'grid-cols-1 gap-2 md:grid-cols-[150px_minmax(0,1fr)] md:gap-4'} items-start overflow-auto ${toolbar ? 'pb-2' : 'py-2'}`} ref={readerRef}>
         <nav
           aria-label={t('trace.readingOutline')}
           data-reader-toolbar={toolbar || undefined}
           className={toolbar
-            ? 'sticky top-0 z-10 flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-card)] py-2 text-xs'
-            : 'sticky top-0 max-h-[var(--sample-reader-height,calc(100vh-380px))] space-y-1 overflow-auto border-r border-[var(--border)] pr-3 text-xs'}
+            ? 'sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] bg-[var(--bg-card)] py-2 text-xs'
+            : 'sticky top-0 z-10 flex max-h-[var(--sample-reader-height,calc(100vh-380px))] overflow-auto border-[var(--border)] bg-[var(--bg-card)] text-xs max-md:border-b max-md:[&>button]:w-auto max-md:[&>button]:max-w-36 max-md:[&>button]:shrink-0 md:block md:space-y-1 md:border-r md:pr-3'}
         >
           {diagnosis && (diagnosis.task_success !== null || !isUsableStatus(diagnosis.score_status)) && (
             <div
@@ -189,7 +189,7 @@ export default function ChatView({
           </button>
           {toolbar && steps.length > 0 && <select
             aria-label={t('trace.locateStep')}
-            className="ml-auto max-w-64 rounded border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-sm"
+            className="ml-auto min-w-0 max-w-64 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm"
             value={highlightedStep == null ? '' : String(highlightedStep)}
             onChange={event => {
               const step = Number(event.target.value)

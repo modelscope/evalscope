@@ -59,9 +59,9 @@ export default function ModelConnectionEditor({
   }
 
   return (
-    <Card className="max-sm:[&>div]:p-4">
+    <Card className="[&>div]:p-4 sm:[&>div]:px-5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 className="text-base font-semibold">
+        <h2 className="type-title-md">
           <button
             type="button"
             disabled={hasErrors}
@@ -91,7 +91,7 @@ export default function ModelConnectionEditor({
         {showFields ? t('tasks.library.sharedHint') : [selected?.name, connection.model, connection.api === 'local' ? 'Local Transformers' : displayEndpoint(connection.url)].filter(Boolean).join(' · ')}
       </p>
       <div id="model-connection-fields" hidden={!showFields} onChangeCapture={() => setExpanded(true)}>
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:gap-x-5 sm:gap-y-3 md:grid-cols-2 lg:grid-cols-3">
           <Field id="connection-api" name="api" labelKey="perf.task.apiType" hintKey="perf.task.apiHint">
             {(aria) => (
               <select

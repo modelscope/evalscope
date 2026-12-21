@@ -118,6 +118,7 @@ export default function PredictionCompareTab({
     else setAllFilters(next)
     setPage(1)
   }
+  const modelColumns = reportNames.length === 2 ? 'md:grid-cols-2' : 'lg:grid-cols-3'
   const modelFilterOptions: SegmentedOption<PerModelFilter>[] = [
     { value: 'any', label: t('compare.any') },
     {
@@ -185,7 +186,7 @@ export default function PredictionCompareTab({
         {/* Per-model tri-state filters */}
         <div
           data-testid="prediction-model-filters"
-          className="grid gap-2 md:grid-cols-2 xl:grid-cols-3"
+          className={`grid grid-cols-1 gap-2 ${modelColumns}`}
         >
           {reportNames.map((name, idx) => {
             const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
@@ -197,7 +198,7 @@ export default function PredictionCompareTab({
             return (
               <div
                 key={name}
-                className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] p-3"
+                className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card2)] p-3"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span
@@ -269,10 +270,7 @@ export default function PredictionCompareTab({
       {/* ── ChatView Columns ── */}
       {!predictionsLoading && currentRow && (
         <div
-          className="grid gap-4"
-          style={{
-            gridTemplateColumns: `repeat(${reportNames.length}, minmax(0, 1fr))`,
-          }}
+          className={`grid min-w-0 grid-cols-1 gap-4 ${modelColumns}`}
         >
           {reportNames.map((name, idx) => {
             const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
@@ -295,7 +293,7 @@ export default function PredictionCompareTab({
                       style={{ backgroundColor: palette.dot }}
                     />
                     <span
-                      className="text-xs font-semibold truncate"
+                      className="text-sm font-semibold truncate"
                       style={{ color: palette.dot }}
                       title={displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
                     >
@@ -325,7 +323,7 @@ export default function PredictionCompareTab({
                   className="overflow-y-auto p-3"
                   style={{ maxHeight: 'calc(100vh - 380px)', minHeight: '280px' }}
                 >
-                  <ChatView prediction={modelRow} threshold={threshold} metrics={metricsByReport?.[name]} />
+                  <ChatView navigation="toolbar" prediction={modelRow} threshold={threshold} metrics={metricsByReport?.[name]} />
                 </div>
               </div>
             )

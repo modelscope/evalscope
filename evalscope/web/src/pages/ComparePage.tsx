@@ -382,10 +382,10 @@ export default function ComparePage() {
   }
 
   return (
-    <div className="page-enter mx-auto flex w-full max-w-[1600px] flex-col gap-5">
+    <div className="page-enter flex min-w-0 flex-col gap-4">
       <Breadcrumb items={[{ label: t('reports.title'), href: '/reports' }, { label: t('compare.title') }]} />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <CompareReportRail
           activeTab={activeTab}
           reportNames={reportNames}
@@ -408,7 +408,7 @@ export default function ComparePage() {
           {incompatibilityReason && (
             <Callout
               variant="warning"
-              icon={<AlertCircle size={18} className="text-[var(--warning-color)]" />}
+              icon={<AlertCircle size={18} className="text-[var(--warning-text)]" />}
               className="gap-3"
             >
               <div className="flex flex-col gap-0.5">
@@ -430,7 +430,7 @@ export default function ComparePage() {
           )}
 
           <Tabs
-            className="mb-4 w-fit"
+            className="w-fit max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs"
             tabs={[
               {
                 key: 'score',

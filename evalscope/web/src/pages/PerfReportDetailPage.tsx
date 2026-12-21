@@ -50,12 +50,12 @@ function SummaryTable({ columns, rows, t }: { columns: SummaryColumn[]; rows: Su
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse">
-        <thead>
+        <thead className="bg-[var(--bg-card2)]">
           <tr>
             {columns.map((c) => (
               <th
                 key={c.key}
-                className="type-table-xs px-3 py-2 text-right first:text-left whitespace-nowrap border-b border-[var(--border)]"
+                className="type-table-xs first:sticky first:left-0 first:bg-[var(--bg-card2)] px-3 py-2 text-right first:text-left whitespace-nowrap border-b border-[var(--border)]"
               >
                 {summaryMetricLabel(c.key, c.label, t)}
               </th>
@@ -68,7 +68,7 @@ function SummaryTable({ columns, rows, t }: { columns: SummaryColumn[]; rows: Su
               {columns.map((column) => (
                 <td
                   key={column.key}
-                  className="type-body-sm tabular-nums px-3 py-2 text-right first:text-left whitespace-nowrap text-[var(--text)]"
+                  className="type-body-sm tabular-nums px-3 first:sticky first:left-0 first:bg-[var(--bg-card)] py-2 text-right first:text-left whitespace-nowrap text-[var(--text)]"
                 >
                   {formatSummaryCell(column, row.values[column.key], t)}
                 </td>
@@ -189,7 +189,6 @@ export default function PerfReportDetailPage() {
         </div>
       )}
       <KpiStrip
-        layout="inline"
         items={Object.entries(
           omitKeys(data.basic_info, ['Provider', 'Protocol', 'API URL', 'API Host', 'Endpoint', 'URL', 'Alias', 'Model', 'API Type', 'Dataset'])
         ).map(([label, value]) => ({ label, value }))}
@@ -199,8 +198,11 @@ export default function PerfReportDetailPage() {
       </Card>
       {data.configuration && Object.keys(data.configuration).length > 0 && (
         <Card title={t('perf.archive.runConfig')}>
-          <dl className="space-y-2 text-sm">{Object.entries(data.configuration).map(([key, value]) => (
-            <div key={key} className="flex flex-wrap justify-between gap-2"><dt>{key}</dt><dd className="break-all">{value}</dd></div>
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-3 text-sm md:grid-cols-2 xl:grid-cols-3">{Object.entries(data.configuration).map(([key, value]) => (
+            <div key={key} className="min-w-0">
+              <dt className="break-words text-xs text-[var(--text-muted)]">{key}</dt>
+              <dd className="mt-1 break-words font-medium tabular-nums">{value}</dd>
+            </div>
           ))}</dl>
         </Card>
       )}
@@ -262,11 +264,11 @@ export default function PerfReportDetailPage() {
       )}
 
       {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-5">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex flex-col gap-1.5 min-w-0">
           {/* Model alias is the primary identity; fall back to dataset, never
               the raw path/timestamp, when the alias is absent. */}
-          <h1 className="type-title-md text-[var(--text)] break-words">{data.alias || data.model || data.dataset || '—'}</h1>
+          <h1 className="type-display-xl break-words max-sm:text-xl">{data.alias || data.model || data.dataset || '—'}</h1>
           {/* Provider and Protocol as two independent, individually-labelled fields. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <LabelledField label={t('eval.modelName')} value={data.model} />
@@ -274,7 +276,7 @@ export default function PerfReportDetailPage() {
             <LabelledField label={t('perf.archive.protocol')} value={identity.protocol} />
             {endpoint && <LabelledField label={t('perf.archive.endpoint')} value={endpoint} />}
           </div>
-          <div className="type-caption-mono text-[var(--text-muted)]">
+          <div className="type-body-xs break-words text-[var(--text-muted)]">
             {data.dataset} · {data.num_runs}{' '}
             {t(data.num_runs === 1 ? 'perf.archive.runSingular' : 'perf.archive.runs')} ·{' '}
             {formatTimestamp(data.generated_at, 'seconds')}

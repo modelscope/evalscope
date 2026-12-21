@@ -7,7 +7,12 @@ from evalscope.perf.utils.report.perf_charts import ChartBuilder
 from evalscope.report import Category, Metric, Report, ReportRef, Subset
 from evalscope.report.data_frames import get_comparison_quality_report_df, get_quality_report_df
 from evalscope.report.visualization import plot_multi_report_radar, plot_single_report_scores
-from evalscope.service.blueprints.reports import _apply_chart_theme, _build_report_meta, _report_to_service_dict
+from evalscope.service.blueprints.reports import (
+    _apply_chart_theme,
+    _build_report_meta,
+    _match_radar_slots,
+    _report_to_service_dict,
+)
 
 
 def test_apply_chart_theme_uses_light_template_for_light_console() -> None:
@@ -17,6 +22,29 @@ def test_apply_chart_theme_uses_light_template_for_light_console() -> None:
 
     assert fig.layout.template.layout.plot_bgcolor == 'white'
     assert fig.layout.template.layout.paper_bgcolor == 'white'
+
+
+def test_console_radar_moves_legend_below_plot_without_changing_score_scale() -> None:
+    fig = go.Figure(go.Scatterpolar(r=[0.2, 0.8], theta=['a', 'b']))
+    fig.update_layout(polar_radialaxis_range=[0, 1])
+
+    _apply_chart_theme(fig, 'light')
+
+    assert fig.layout.legend.orientation == 'h'
+    assert fig.layout.legend.y < 0
+    assert fig.layout.polar.radialaxis.range == (0, 1)
+    assert tuple(fig.data[0].r) == (0.2, 0.8)
+
+
+def test_radar_preserves_model_slots_for_reordered_runs_and_missing_scores() -> None:
+    refs = [ReportRef(run_id=name, model_id='model') for name in ('last', 'missing', 'first')]
+    fig = go.Figure([go.Scatterpolar(name='model (first)'), go.Scatterpolar(name='model (last)')])
+
+    _match_radar_slots(fig, refs, 'light')
+
+    assert [trace.legendrank for trace in fig.data] == [2, 0]
+    assert fig.data[0].line.color != fig.data[1].line.color
+    assert all(trace.line.color == trace.marker.color for trace in fig.data)
 
 
 def test_apply_chart_theme_keeps_dark_template_as_safe_default() -> None:

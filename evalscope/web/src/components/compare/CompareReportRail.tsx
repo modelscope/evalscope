@@ -48,7 +48,7 @@ export default function CompareReportRail({
     <aside className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] lg:sticky lg:top-20">
       <div className="border-b border-[var(--border)] px-4 py-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="type-label-xs">{t('compare.selectedReports')}</h2>
+          <h2 className="type-title-md">{t('compare.selectedReports')}</h2>
           <span className="text-xs font-semibold tabular-nums text-[var(--accent)]">
             {isPrediction
               ? `${predictionReportNames.length} / ${MAX_COMPARE_SLOTS}`
@@ -68,7 +68,7 @@ export default function CompareReportRail({
         />
       </div>
 
-      <div className="max-h-[360px] overflow-y-auto border-y border-[var(--border)] lg:max-h-[calc(100vh-360px)] lg:min-h-[280px]">
+      <div className="max-h-[360px] overflow-y-auto border-y border-[var(--border)] lg:max-h-[max(8rem,calc(100vh-360px))]">
         {visibleReports.map((name) => {
           const checked = isPrediction ? predictionReportNames.includes(name) : true
           const disabled = isPrediction
@@ -90,7 +90,7 @@ export default function CompareReportRail({
                 if (isPrediction) onTogglePredictionReport(name)
                 else onRemoveReport(name)
               }}
-              className="w-full justify-start gap-2.5 border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--bg-card2)]"
+              className="w-full justify-start gap-2.5 disabled:opacity-100 disabled:[&>span:first-child]:opacity-50 border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--bg-card2)]"
             >
               <span className="flex min-w-0 items-start gap-2">
                 {palette ? (
@@ -105,11 +105,11 @@ export default function CompareReportRail({
                     className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full border border-[var(--border-strong)]"
                   />
                 ) : (
-                  <span className="mt-0.5 min-w-5 shrink-0 rounded-[var(--radius-xs)] bg-[var(--bg-deep)] px-1 py-0.5 text-center text-[10px] tabular-nums text-[var(--text-dim)]">
+                  <span className="mt-0.5 min-w-5 shrink-0 rounded-[var(--radius-xs)] bg-[var(--bg-deep)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--text-muted)]">
                     {reportIndex + 1}
                   </span>
                 )}
-                <span className="min-w-0 break-words text-xs font-medium leading-5 text-[var(--text)]" title={label}>
+                <span className="min-w-0 [overflow-wrap:anywhere] text-[13px] font-medium leading-5 text-[var(--text)]" title={label}>
                   {label}
                 </span>
               </span>
@@ -131,7 +131,7 @@ export default function CompareReportRail({
               }}
               placeholder={t('compare.reportNamePlaceholder')}
               autoFocus
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
+              className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--field)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
             />
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={onAddReport}>{t('compare.addModel')}</Button>

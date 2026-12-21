@@ -118,13 +118,13 @@ function AnalysisInformation({ report }: { report: DiagnosisReport }) {
   ]
   const statuses = Object.entries(coverage.diagnosis_statuses).filter(([status, count]) => status !== 'ok' && count > 0)
   return (
-    <details id="diagnosis-analysis-info" className="group rounded-lg border border-[var(--border)] bg-[var(--bg-card)]">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+    <details id="diagnosis-analysis-info" className="group rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2 font-medium"><FileText size={15} />{t('diagnosis.analysisInformation')}</span>
         <span className="flex items-center gap-3"><Badge>{mode}</Badge>{report.level === 'diagnose' && <span className={summaryFailed ? 'text-[var(--warning-text)]' : 'text-[var(--text-muted)]'}>{t(`diagnosis.summaryState.${summaryStatus}`)}</span>}<ChevronDown size={15} className="transition-transform group-open:rotate-180" /></span>
       </summary>
       <div className="space-y-4 border-t border-[var(--border)] p-4">
-        <dl className="grid grid-cols-3 gap-x-8 gap-y-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 sm:gap-x-8">
           {fields.map(field => <div key={field.label} className="min-w-0">
             <dt className="text-xs text-[var(--text-muted)]">{field.label}</dt>
             <dd title={field.title} className="mt-1 break-words text-sm font-medium tabular-nums">{field.value}</dd>

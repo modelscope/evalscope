@@ -112,7 +112,7 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }:
   const taskNotFound = isDomainError(task.failure) && task.failure.status === 404
   return (
     <div className="min-w-0 space-y-4">
-      <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-5">
+      <div className="space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-5">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 ref={title} tabIndex={-1} className="min-w-0 break-words text-lg font-semibold">{displayName}</h2>
           {displayName !== taskId && <span className="type-caption-mono text-[var(--text-muted)]">{formatTaskId(taskId)}</span>}
@@ -153,24 +153,24 @@ export default function TaskRunMonitor({ taskId, stopTask, getLog, submission }:
         )}
         {snapshot?.report_url && (
           <Link
-            className="inline-block rounded bg-[var(--accent)] px-4 py-2 text-[var(--text-on-filled)]"
+            className="inline-block rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-4 py-2 text-[var(--text-on-filled)]"
             to={snapshot.report_url}
           >
             {t('tasks.viewReport')}
           </Link>
         )}
         {!snapshot?.report_url && snapshot?.html_report_url && (
-          <a className="inline-block rounded bg-[var(--accent)] px-4 py-2 text-[var(--text-on-filled)]" href={snapshot.html_report_url} target="_blank" rel="noreferrer">
+          <a className="inline-block rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-4 py-2 text-[var(--text-on-filled)]" href={snapshot.html_report_url} target="_blank" rel="noreferrer">
             {t('tasks.viewReport')}
           </a>
         )}
       </div>
-      <details className="rounded border border-[var(--border)] p-3">
-        <summary className="cursor-pointer">{t('tasks.logs')}</summary>
+      <details className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] px-5 py-3">
+        <summary className="cursor-pointer text-sm font-semibold">{t('tasks.logs')}</summary>
         {logText ? <LogViewer content={logText} /> : <p className="mt-2 text-sm text-[var(--text-muted)]">{t('tasks.noLogs')}</p>}
       </details>
-      <details className="rounded border border-[var(--border)] p-3">
-        <summary className="cursor-pointer">{t('tasks.actualConfig')}</summary>
+      <details className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] px-5 py-3">
+        <summary className="cursor-pointer text-sm font-semibold">{t('tasks.actualConfig')}</summary>
         <div className="mt-2 space-y-2 text-sm text-[var(--text-muted)]">
           {snapshot?.model && <p className="break-all">{t('eval.modelName')}: {snapshot.model}</p>}
           <p className="flex flex-wrap items-center gap-2 break-all">

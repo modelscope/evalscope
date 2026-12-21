@@ -151,10 +151,27 @@ def _root_path() -> str:
     return request.args.get('root_path', current_app.config.get('OUTPUTS_ROOT') or _DEFAULT_ROOT)
 
 
+def _match_radar_slots(fig: go.Figure, refs: List[ReportRef], theme: str) -> None:
+    """Keep the first three comparison colours tied to selection order, even when a model has no plotted score."""
+    colors = ('#6c57e8', '#0a8a6e', '#d97706') if theme == 'light' else ('#818cf8', '#34d399', '#fbbf24')
+    for rank, (ref, color) in enumerate(zip(refs, colors)):
+        for trace in fig.data:
+            if trace.name in (ref.model_id, f'{ref.model_id} ({ref.run_id})'):
+                trace.update(legendrank=rank, line_color=color, marker_color=color)
+
+
 def _apply_chart_theme(fig: go.Figure, theme: str) -> None:
     """Apply the Web console theme to a generated Plotly figure."""
     template = 'plotly_white' if theme == 'light' else PLOTLY_THEME
-    fig.update_layout(template=template)
+    fig.update_layout(template=template, paper_bgcolor='rgba(0,0,0,0)', font_family='system-ui, sans-serif')
+    if any(trace.type == 'scatterpolar' for trace in fig.data):
+        # A side legend takes the space needed by the angular labels in narrow frames.
+        fig.update_layout(
+            polar_bgcolor='rgba(0,0,0,0)',
+            polar_radialaxis_angle=45,
+            legend=dict(orientation='h', x=0.5, xanchor='center', y=-0.13, yanchor='top'),
+            margin=dict(l=88, r=88, t=24, b=54),
+        )
 
 
 # ------------------------------------------------------------------
@@ -939,16 +956,16 @@ def _render_chart_html(fig: Optional[go.Figure]) -> Tuple[str, int, dict]:
     """Turn a figure into standalone Plotly HTML, or an empty-state page when there is nothing to plot."""
     if fig is None:
         return (
-            '<html><body style="background:#0f172a;color:#94a3b8;display:flex;align-items:center;'
+            '<html><body style="margin:0;color:#78849a;display:flex;align-items:center;'
             'justify-content:center;height:100vh;font-family:sans-serif;">No data to plot</body></html>',
             200,
             {'Content-Type': 'text/html'},
         )
 
     _apply_chart_theme(fig, request.args.get('theme', 'dark'))
-    html = fig.to_html(full_html=True, include_plotlyjs=False, config={'responsive': True})
+    html = fig.to_html(full_html=True, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
     plotly_script = f'<script src="{PLOTLY_CDN_URL}" charset="utf-8"></script>'
-    html = html.replace('</head>', f'  {plotly_script}\n</head>')
+    html = html.replace('</head>', f'<style>body{{margin:0}}</style>{plotly_script}\n</head>')
     return html, 200, {'Content-Type': 'text/html'}
 
 
@@ -976,6 +993,8 @@ def get_compare_chart(chart_type: str) -> ResponseReturnValue:
         fig = None
         if chart_type == 'radar':
             fig = plot_multi_report_radar(quality_df)
+            if fig is not None:
+                _match_radar_slots(fig, refs, request.args.get('theme', 'dark'))
         elif not quality_df.empty:
             color_seq = ['#816DF8', '#0F9C7E', '#fbbf24', '#a78bfa', '#63b3ed']
             fig = px.bar(

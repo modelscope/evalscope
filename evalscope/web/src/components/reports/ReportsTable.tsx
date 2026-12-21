@@ -43,35 +43,40 @@ export default function ReportsTable({
   return (
     <div className="overflow-x-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]">
       <table className="w-full border-collapse text-sm">
-        <thead>
+        <thead className="bg-[var(--bg-card2)]">
           <tr className="border-b border-[var(--border)] text-left">
-            <th scope="col" className="w-10 px-4 py-3">
-              <SelectionCheckbox checked={allSelected} label={t('reports.selectAll')} onClick={onToggleSelectAll} />
+            <th scope="col" className="w-12 px-1">
+              <SelectionCheckbox
+                checked={allSelected}
+                mixed={!allSelected && reports.some((report) => selectedSet.has(formatReportRef(reportRefFromSummary(report))))}
+                label={t('reports.selectAll')}
+                onClick={onToggleSelectAll}
+              />
             </th>
             {/* Fixed, ordered columns: model, dataset, metric, score, samples, status, time.
                 The result reads left to right as "what was measured, then how it did"; the
                 timestamp is bookkeeping and sits last. Metric is a column of its own at every
                 width -- naming it in the Score header instead only worked while every row shared
                 one metric, and made the header change as the list was filtered or paged. */}
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)]">
               {t('reports.columns.run')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)]">
               {t('reports.columns.dataset')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)]">
               {t('reportDetail.metric')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)] text-right whitespace-nowrap">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)] text-right whitespace-nowrap">
               {t('reports.columns.score')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)] text-right">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)] text-right">
               {t('reports.columns.samples')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)]">
               {t('reports.columns.status')}
             </th>
-            <th scope="col" className="px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
+            <th scope="col" className="px-3 py-2.5 text-xs font-semibold text-[var(--text-muted)]">
               {t('reports.columns.time')}
             </th>
           </tr>
@@ -92,7 +97,7 @@ export default function ReportsTable({
                   isSelected ? 'bg-[var(--accent-dim)]' : 'hover:bg-[var(--bg-card2)]',
                 )}
               >
-                <td className="px-4 py-3">
+                <td className="px-1">
                   <SelectionCheckbox
                     checked={isSelected}
                     label={`${t('reports.selectReport')}: ${report.alias || model}`}
@@ -102,34 +107,44 @@ export default function ReportsTable({
                     }}
                   />
                 </td>
-                <td className="px-4 py-3 font-semibold text-[var(--text)] break-words min-w-0">
-                  <span className="line-clamp-2 min-w-0 max-w-64 break-words" title={report.alias || model}>{report.alias || model}</span>
+                <td className="px-3 py-2.5 font-semibold text-[var(--text)] break-words min-w-0">
+                  <button
+                    type="button"
+                    className="line-clamp-2 min-w-0 max-w-64 cursor-pointer text-left break-words hover:text-[var(--accent)]"
+                    title={report.alias || model}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onRowClick(ref)
+                    }}
+                  >
+                    {report.alias || model}
+                  </button>
                   {(report.alias || report.api_host) && (
                     <span className="mt-0.5 block truncate font-mono text-xs font-normal text-[var(--text-muted)]">
                       {[report.alias ? model : null, report.api_host].filter(Boolean).join(' · ')}
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-[var(--text-muted)] min-w-0">
+                <td className="px-3 py-2.5 text-[var(--text-muted)] min-w-0">
                   <DatasetLines refs={metricRefs} fallback={dataset} />
                 </td>
-                <td className="px-4 py-3 text-[var(--text-muted)] text-xs min-w-0">
+                <td className="px-3 py-2.5 text-[var(--text-muted)] text-xs min-w-0">
                   <MetricLines refs={metricRefs} />
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-3 py-2.5 text-right">
                   {metricRefs.length > 0 ? (
                     <ScoreLines refs={metricRefs} emptyLabel={t('metrics.noPrimaryMetric')} />
                   ) : <span className="text-sm text-[var(--text-muted)]">{t('metrics.noPrimaryMetric')}</span>}
                 </td>
-                <td className="px-4 py-3 text-[var(--text-muted)] text-right tabular-nums">
+                <td className="px-3 py-2.5 text-[var(--text-muted)] text-right tabular-nums">
                   {report.num_samples}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-2.5">
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--success-bg)] text-[var(--success)]">
                     {t('reports.status.completed')}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-[var(--text-muted)] font-mono text-xs whitespace-nowrap">
+                <td className="px-3 py-2.5 text-[var(--text-muted)] font-mono text-xs whitespace-nowrap">
                   {formatTimestamp(report.timestamp) || '—'}
                 </td>
               </tr>

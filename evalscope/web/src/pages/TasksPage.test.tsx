@@ -32,7 +32,8 @@ vi.mock('@/components/tasks/TaskRunMonitor', () => ({
 }))
 
 function Address() {
-  return <output data-testid="address">{useLocation().search}</output>
+  const { search, state } = useLocation()
+  return <output data-testid="address" data-budget={Boolean(state?.budget)}>{search}</output>
 }
 
 function renderAt(search = '') {
@@ -52,6 +53,22 @@ afterEach(() => {
 })
 
 describe('TasksPage', () => {
+  it('prefills a selection from the cost estimator without starting a task', () => {
+    const budget = { datasets: 'arc,gsm8k', limitMode: 'count', limit: '10', repeats: 2 }
+    render(
+      <LocaleProvider>
+        <MemoryRouter initialEntries={[{ pathname: '/tasks', search: '?tab=eval', state: { budget } }]}>
+          <TasksPage /><Address />
+        </MemoryRouter>
+      </LocaleProvider>,
+    )
+    expect(screen.getByLabelText('Eval draft')).toHaveValue('arc,gsm8k,')
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    expect(screen.getByTestId('address')).toHaveAttribute('data-budget', 'true')
+    fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'gsm8k,' } })
+    expect(screen.getByTestId('address')).toHaveAttribute('data-budget', 'false')
+  })
+
   it('opens the active task directly and keeps the draft on return', () => {
     renderAt()
     fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'draft' } })
