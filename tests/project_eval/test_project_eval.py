@@ -636,6 +636,41 @@ def test_e2e_detail_view_shows_only_the_active_revision_after_resume(tmp_path: P
     assert frame['NScore'].tolist() == [0.0]
 
 
+def test_e2e_detail_view_drops_samples_removed_from_the_eval_set(tmp_path: Path) -> None:
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text('\n'.join(json.dumps(e2e_task(name)) for name in ['A', 'B']), encoding='utf-8')
+
+    def respond(request: dict[str, Any]) -> dict[str, Any]:
+        passed = request['session_id'] == 'B' or request['checks'][0]['expect'] == 1
+        return {
+            'reply': '已处理',
+            'run_id': request['run_id'],
+            'checks': [{'check_id': 'order-created', 'status': 'passed' if passed else 'failed'}],
+        }
+
+    with harness(respond) as port:
+        run_eval(tmp_path, eval_set, port)
+        assert scores(tmp_path)['task_pass'] == (1.0, 2)
+
+        # Drop B and change A's expectation so A is re-reviewed as a failure.
+        eval_set.write_text(json.dumps(e2e_task('A', expect=2)), encoding='utf-8')
+        run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'))
+        assert scores(tmp_path)['task_pass'] == (0.0, 1)
+
+    model_name = next((tmp_path / 'outputs' / 'reviews').iterdir()).name
+    frame = get_model_prediction(str(tmp_path / 'outputs'), model_name, 'project_eval', 'default')
+    assert frame['Index'].tolist() == ['0']
+    assert frame['NScore'].tolist() == [0.0]
+
+    # Reports written before completeness metadata existed keep showing their cached rows.
+    report_file = next((tmp_path / 'outputs' / 'reports').glob('*/*.json'))
+    report = json.loads(report_file.read_text(encoding='utf-8'))
+    report.pop('execution_summary', None)
+    report_file.write_text(json.dumps(report), encoding='utf-8')
+    legacy = get_model_prediction(str(tmp_path / 'outputs'), model_name, 'project_eval', 'default')
+    assert legacy['Index'].tolist() == ['0', '1']
+
+
 def test_e2e_saved_transcript_keeps_system_and_turn_order(tmp_path: Path) -> None:
     eval_set = tmp_path / 'eval_set.v1.jsonl'
     task = {

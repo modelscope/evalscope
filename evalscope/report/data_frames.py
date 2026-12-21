@@ -7,6 +7,7 @@ which is the opposite end of the stack from ``evalscope.utils``.
 """
 
 import glob
+import json
 import os
 from typing import Any, Dict, List
 
@@ -459,6 +460,24 @@ def get_prediction_source_paths(work_dir: str, model_name: str, dataset_name: st
     return review_cache_path, prediction_cache_path
 
 
+def _active_sample_count(work_dir: str, model_name: str, dataset_name: str, subset_name: str) -> int | None:
+    """Return the sample count recorded by the latest report, or None for historical reports."""
+    outputs = OutputsStructure(work_dir, is_make=False)
+    report_path = os.path.join(outputs.reports_dir, model_name, f'{dataset_name}.json')
+    try:
+        with open(report_path, encoding='utf-8') as file:
+            report = json.load(file)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    summary = report.get('execution_summary')
+    subsets = summary.get('subsets') if isinstance(summary, dict) else None
+    subset = subsets.get(subset_name) if isinstance(subsets, dict) else None
+    requested = subset.get('requested') if isinstance(subset, dict) else None
+    return requested if isinstance(requested, int) and not isinstance(requested, bool) else None
+
+
 def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subset_name: str):
     """Load all prediction / review rows for a given model + dataset subset.
 
@@ -475,6 +494,7 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
 
     # Build index -> perf_metrics fallback map from the prediction cache
     perf_map = _load_perf_map(prediction_cache_path)
+    active_sample_count = _active_sample_count(work_dir, model_name, dataset_name, subset_name)
 
     rows_by_index = {}
     for cache in review_caches:
@@ -488,6 +508,11 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
             sample_subset_name = collection_info.get('subset_name', 'default')
             if f'{sample_dataset_name}/{sample_subset_name}' != subset_name:
                 continue
+        # A shrinking eval set leaves rows for removed samples in the append-only cache.
+        # Keep only samples the latest report evaluated; historical reports without
+        # completeness metadata retain every row.
+        if active_sample_count is not None and review_result.index >= active_sample_count:
+            continue
 
         # Serialise messages to frontend-compatible dicts
         messages_data = _serialize_messages(review_result)
