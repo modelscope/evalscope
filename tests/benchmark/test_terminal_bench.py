@@ -16,6 +16,7 @@ from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.terminal_bench import terminal_bench_adapter
 from evalscope.benchmarks.terminal_bench.terminal_bench_adapter import _phase_timeout_options, _TerminalBenchBase
 from evalscope.config import TaskConfig
+from evalscope.constants import Tags
 
 TRIAL_URI = 'file:///tmp/terminal-bench-trial'
 
@@ -49,9 +50,10 @@ def harbor_dataset(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
             else:
                 source = self.options['name']
                 revision = self.options.get('ref') or 'latest'
+                prefix = source.split('/', 1)[0]
                 tasks = [
                     TaskConfigDouble(
-                        name=f'terminal-bench/{name}',
+                        name=f'{prefix}/{name}',
                         ref=f'sha256:{revision}-{name}',
                         source=source,
                     ) for name in ('cpu-task', 'sidecar-task')
@@ -102,6 +104,7 @@ def modelscope_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tupl
         ('terminal_bench_v4', 'terminal-bench/terminal-bench', '4.0.0', None),
         ('terminal_bench_v2', 'terminal-bench/terminal-bench-2', None, 200),
         ('terminal_bench_v2_1', 'terminal-bench/terminal-bench-2-1', None, 200),
+        ('terminal_bench_science_v0_1', 'terminal-bench-science/terminal-bench-science', '0.1.0', None),
     ],
 )
 def test_terminal_bench_load_preserves_revision_and_task_digests(
@@ -117,6 +120,11 @@ def test_terminal_bench_load_preserves_revision_and_task_digests(
     assert dataset[0].metadata['ref'] == f'sha256:{revision or "latest"}-cpu-task'
     assert dataset[0].metadata['source'] == source
     assert adapter.max_turns == max_turns
+    assert adapter.benchmark_meta.tags == [Tags.CODING]
+    if name == 'terminal_bench_science_v0_1':
+        assert 'exclude_task_names' in harbor_dataset[0]
+    else:
+        assert 'exclude_task_names' not in harbor_dataset[0]
 
 
 def test_terminal_bench_v4_task_filter_precedes_limit_and_repeats(
@@ -638,3 +646,420 @@ def test_terminal_bench_trace_preserves_request_perf_metrics(tmp_path) -> None:
 
     assert messages[0].perf_metrics.latency == 1.0
     assert messages[0].perf_metrics.input_tokens == 3
+
+
+def test_terminal_bench_science_v0_1_metadata_and_task_filters(
+    harbor_dataset: list[dict[str, Any]],
+) -> None:
+    config = TaskConfig(
+        datasets=['terminal_bench_science_v0_1'],
+        model='mock',
+        eval_type='mock_llm',
+        dataset_args={
+            'terminal_bench_science_v0_1': {
+                'extra_params': {
+                    'task_names': ['terminal-bench-science/*'],
+                    'exclude_task_names': ['terminal-bench-science/sidecar-*'],
+                }
+            }
+        },
+        limit=1,
+        repeats=2,
+    )
+    adapter = get_benchmark('terminal_bench_science_v0_1', config=config)
+
+    assert adapter.benchmark_meta.pretty_name == 'Terminal-Bench-Science-0.1'
+    assert adapter.benchmark_meta.tags == [Tags.CODING]
+    assert adapter.benchmark_meta.dataset_id == (
+        'https://hub.harborframework.com/datasets/terminal-bench-science/terminal-bench-science/0.1.0'
+    )
+    assert adapter.benchmark_meta.dataset_revision == '0.1.0'
+    assert adapter.hub_dataset_name == 'terminal-bench-science/terminal-bench-science'
+    assert adapter.environment_type == 'docker'
+    assert adapter.agent_name == 'terminus-2'
+    assert adapter.max_turns is None
+
+    dataset = adapter.load_dataset()['test']
+
+    assert harbor_dataset[0]['name'] == 'terminal-bench-science/terminal-bench-science'
+    assert harbor_dataset[0]['ref'] == '0.1.0'
+    assert harbor_dataset[0]['task_names'] == ['terminal-bench-science/*']
+    assert harbor_dataset[0]['exclude_task_names'] == ['terminal-bench-science/sidecar-*']
+    assert len(dataset) == 2
+    assert {sample.metadata['name'] for sample in dataset} == {'terminal-bench-science/cpu-task'}
+    assert dataset[0].group_id == dataset[1].group_id
+
+
+def test_terminal_bench_science_v0_1_unmatched_task_filter_fails(
+    harbor_dataset: list[dict[str, Any]],
+) -> None:
+    config = TaskConfig(
+        datasets=['terminal_bench_science_v0_1'],
+        model='mock',
+        eval_type='mock_llm',
+        dataset_args={
+            'terminal_bench_science_v0_1': {
+                'extra_params': {'task_names': ['terminal-bench-science/does-not-exist']}
+            }
+        },
+    )
+    adapter = get_benchmark('terminal_bench_science_v0_1', config=config)
+
+    with pytest.raises(ValueError, match='No tasks matched'):
+        adapter.load_dataset()
+
+
+@pytest.mark.parametrize('harbor_version', ['0.14.0', '0.27.1', '1.0.0', '1.1.0'])
+def test_terminal_bench_science_v0_1_rejects_unsupported_harbor_before_dataset_io(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, harbor_version: str
+) -> None:
+    monkeypatch.setattr(terminal_bench_adapter, 'version', lambda package: harbor_version)
+
+    with pytest.raises(ImportError, match=r'Harbor>=0\.28\.0,<1\.0\.0') as error:
+        get_benchmark('terminal_bench_science_v0_1')
+
+    assert f'found {harbor_version}' in str(error.value)
+    assert "pip install --upgrade 'evalscope[terminal_bench]'" in str(error.value)
+    assert harbor_dataset == []
+
+
+@pytest.mark.parametrize('harbor_version', ['0.28.0', '0.30.0'])
+def test_terminal_bench_science_v0_1_accepts_supported_harbor(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, harbor_version: str
+) -> None:
+    monkeypatch.setattr(terminal_bench_adapter, 'version', lambda package: harbor_version)
+
+    adapter = get_benchmark('terminal_bench_science_v0_1')
+
+    assert adapter.name == 'terminal_bench_science_v0_1'
+    assert harbor_dataset == []
+
+
+def test_terminal_bench_science_v0_1_rejects_e2b_prebuilt_template_before_dataset_io(
+    harbor_dataset: list[dict[str, Any]],
+) -> None:
+    name = 'terminal_bench_science_v0_1'
+    config = TaskConfig(
+        datasets=[name],
+        dataset_args={
+            name: {
+                'extra_params': {
+                    'environment_type': 'e2b',
+                    'environment_kwargs': {'kwargs': {'prebuilt_template_id': 'agent-template'}},
+                },
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match=r'environment_kwargs\.kwargs\.prebuilt_template_id'):
+        get_benchmark(name, config=config)
+
+    assert harbor_dataset == []
+
+
+@pytest.mark.parametrize(
+    ('environment_type', 'environment_kwargs'),
+    [
+        ('e2b', {'kwargs': {'docker_host': True}}),
+        ('e2b', {'kwargs': {'prebuilt_template_id': None}}),
+        ('docker', {'kwargs': {'prebuilt_template_id': 'ignored'}}),
+        ('modal', {'kwargs': {'prebuilt_template_id': 'ignored'}}),
+        ('daytona', {'kwargs': {'prebuilt_template_id': 'ignored'}}),
+    ],
+)
+def test_terminal_bench_science_v0_1_allows_e2b_without_prebuilt_template_and_other_backends(
+    harbor_dataset: list[dict[str, Any]], environment_type: str, environment_kwargs: dict[str, Any]
+) -> None:
+    name = 'terminal_bench_science_v0_1'
+    config = TaskConfig(
+        datasets=[name],
+        dataset_args={
+            name: {
+                'extra_params': {
+                    'environment_type': environment_type,
+                    'environment_kwargs': environment_kwargs,
+                },
+            },
+        },
+    )
+
+    adapter = get_benchmark(name, config=config)
+
+    assert adapter.environment_type == environment_type
+    assert harbor_dataset == []
+
+
+def test_terminal_bench_science_v0_1_preserves_separate_e2b_verifier_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip('harbor', minversion='0.28.0')
+    pytest.importorskip('e2b')
+    from harbor.environments.e2b import E2BEnvironment
+    from harbor.models.task.verifier_mode import resolve_verifier_environment_definition
+    from harbor.models.trial.config import TaskConfig as HarborTaskConfig
+    from harbor.trial.trial import Trial
+
+    task = tmp_path / 'science-probe'
+    (task / 'environment').mkdir(parents=True)
+    (task / 'tests').mkdir(parents=True)
+    (task / 'environment' / 'Dockerfile').write_text('FROM python:3.12-slim\n')
+    (task / 'tests' / 'Dockerfile').write_text('FROM python:3.12-slim\nRUN echo verifier\n')
+    (task / 'tests' / 'test.sh').write_text('#!/bin/sh\n')
+    (task / 'instruction.md').write_text('Check separate verifier environment on E2B.\n')
+    (task / 'task.toml').write_text(
+        '[environment]\ncpus = 1\nmemory_mb = 2048\nstorage_mb = 10240\n'
+        '[verifier]\nenvironment_mode = "separate"\n'
+    )
+
+    class DatasetConfigDouble:
+
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def get_task_configs(self) -> list[HarborTaskConfig]:
+            return [HarborTaskConfig(path=task, source='terminal-bench-science/terminal-bench-science')]
+
+    async def check_verifier(trial: Trial) -> SimpleNamespace:
+        definition = resolve_verifier_environment_definition(trial.task.config, trial.task.paths)
+        assert definition is not None
+        plan = trial._network_plan(env_config=definition.config)
+        async with trial._separate_verifier_env(definition, key='trial', plan=plan) as verifier:
+            agent = trial.agent_environment
+            assert isinstance(agent, E2BEnvironment)
+            assert isinstance(verifier, E2BEnvironment)
+            assert verifier.options.prebuilt_template_id is None
+            assert verifier.environment_dir == task / 'tests'
+            assert verifier.template_ref != agent.template_ref
+        return SimpleNamespace(model_dump=lambda **kwargs: {'trial_uri': TRIAL_URI})
+
+    monkeypatch.setattr('harbor.models.job.config.DatasetConfig', DatasetConfigDouble)
+    monkeypatch.setattr(E2BEnvironment, 'start', AsyncMock())
+    monkeypatch.setattr(E2BEnvironment, 'stop', AsyncMock())
+    monkeypatch.setattr(Trial, 'run', check_verifier)
+
+    name = 'terminal_bench_science_v0_1'
+    config = TaskConfig(
+        datasets=[name],
+        model='mock',
+        eval_type='mock_llm',
+        work_dir=str(tmp_path / 'output'),
+        dataset_args={
+            name: {
+                'extra_params': {'agent_name': 'oracle', 'environment_type': 'e2b'},
+            },
+        },
+    )
+    adapter = get_benchmark(name, config=config)
+    sample = adapter.load_dataset()['test'][0]
+
+    adapter._on_inference(SimpleNamespace(name='mock'), sample)
+
+
+@pytest.mark.parametrize(
+    ('environment_type', 'environment_kwargs'),
+    [
+        ('docker', {'override_cpus': 2}),
+        ('e2b', {'kwargs': {'docker_host': True}}),
+        ('modal', {'override_memory_mb': 4096}),
+        ('daytona', {'delete': True}),
+    ],
+)
+def test_terminal_bench_science_v0_1_forwards_backends_and_environment_kwargs(
+    harbor_dataset: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    environment_type: str,
+    environment_kwargs: dict[str, Any],
+) -> None:
+    captured: list[dict[str, Any]] = []
+
+    class ConfigDouble(BaseModel):
+        pass
+
+    class EnvironmentConfigDouble(BaseModel):
+        type: str
+        kwargs: dict = {}
+        override_cpus: int | None = None
+        override_memory_mb: int | None = None
+        delete: bool | None = None
+
+    class TaskConfigDouble(BaseModel):
+        name: str
+        ref: str
+
+    class TrialConfigDouble(BaseModel):
+        task: BaseModel
+        trials_dir: Path
+        agent: BaseModel
+        verifier: BaseModel
+        environment: BaseModel
+
+    class TrialDouble:
+
+        @classmethod
+        async def create(cls, config: TrialConfigDouble) -> 'TrialDouble':
+            captured.append(config.environment.model_dump(exclude_none=True))
+            trial = cls()
+            trial.agent = SimpleNamespace(_llm=None)
+            return trial
+
+        async def run(self) -> Any:
+            return SimpleNamespace(
+                model_dump=lambda **kwargs: {
+                    'trial_uri': TRIAL_URI,
+                    'verifier_result': {'rewards': {'reward': 1}},
+                }
+            )
+
+    config_module = ModuleType('harbor.models.trial.config')
+    config_module.AgentConfig = ConfigDouble
+    config_module.EnvironmentConfig = EnvironmentConfigDouble
+    config_module.VerifierConfig = ConfigDouble
+    config_module.TaskConfig = TaskConfigDouble
+    config_module.TrialConfig = TrialConfigDouble
+    trial_module = ModuleType('harbor.trial.trial')
+    trial_module.Trial = TrialDouble
+    utils_module = ModuleType('evalscope.benchmarks.terminal_bench.utils')
+    utils_module.HarborLLM = ConfigDouble
+    for module in (config_module, trial_module, utils_module):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    name = 'terminal_bench_science_v0_1'
+    config = TaskConfig(
+        datasets=[name],
+        model='mock',
+        eval_type='mock_llm',
+        dataset_args={
+            name: {
+                'extra_params': {
+                    'agent_name': 'oracle',
+                    'environment_type': environment_type,
+                    'environment_kwargs': environment_kwargs,
+                }
+            }
+        },
+    )
+    adapter = get_benchmark(name, config=config)
+    sample = adapter.load_dataset()['test'][0]
+
+    adapter._on_inference(SimpleNamespace(name='mock'), sample)
+
+    assert captured[0]['type'] == environment_type
+    for key, value in environment_kwargs.items():
+        assert captured[0][key] == value
+
+
+@pytest.mark.parametrize('failed_trial', [False, True])
+def test_terminal_bench_science_v0_1_mock_trial_runs_through_scoring_trace_and_report(
+    harbor_dataset: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failed_trial: bool
+) -> None:
+    from evalscope.run import run_task
+
+    trial_dir = tmp_path / 'mock-trial'
+    trajectory_dir = trial_dir / 'agent'
+    trajectory_dir.mkdir(parents=True)
+    (trajectory_dir / 'trajectory.json').write_text(
+        json.dumps({
+            'agent': {'name': 'terminus-2', 'model_name': 'mock'},
+            'steps': [{'source': 'agent', 'message': 'solved', 'step_id': 1}],
+            'final_metrics': {'total_prompt_tokens': 10, 'total_completion_tokens': 5},
+        })
+    )
+
+    class ConfigDouble(BaseModel):
+        pass
+
+    class TaskConfigDouble(BaseModel):
+        name: str
+        ref: str
+
+    class TrialConfigDouble(BaseModel):
+        task: BaseModel
+        trials_dir: Path
+        agent: BaseModel
+        verifier: BaseModel
+        environment: BaseModel
+
+    class TrialDouble:
+
+        @classmethod
+        async def create(cls, config: TrialConfigDouble) -> 'TrialDouble':
+            trial = cls()
+            trial.agent = SimpleNamespace(_llm=None)
+            return trial
+
+        async def run(self) -> Any:
+            result: dict[str, Any] = {
+                'trial_uri': f'file://{trial_dir}',
+                'verifier_result': {'rewards': {'reward': 1}},
+            }
+            if failed_trial:
+                result['exception_info'] = {'exception_type': 'EnvironmentStartTimeoutError', 'message': 'timeout'}
+            return SimpleNamespace(model_dump=lambda **kwargs: result)
+
+    class HarborLLMDouble:
+
+        def __init__(self, model: Any) -> None:
+            self.perf_metrics = [PerformanceMetrics(latency=0.5, input_tokens=10, output_tokens=5)]
+
+    config_module = ModuleType('harbor.models.trial.config')
+    for attr in ('AgentConfig', 'EnvironmentConfig', 'VerifierConfig'):
+        setattr(config_module, attr, ConfigDouble)
+    config_module.TaskConfig = TaskConfigDouble
+    config_module.TrialConfig = TrialConfigDouble
+    trial_module = ModuleType('harbor.trial.trial')
+    trial_module.Trial = TrialDouble
+    utils_module = ModuleType('evalscope.benchmarks.terminal_bench.utils')
+    utils_module.HarborLLM = HarborLLMDouble
+    for module in (config_module, trial_module, utils_module):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    reports = run_task(
+        TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['terminal_bench_science_v0_1'],
+            limit=1,
+            eval_batch_size=1,
+            work_dir=str(tmp_path),
+            no_timestamp=True,
+            collect_perf=False,
+            ignore_errors=failed_trial,
+        )
+    )
+    report = reports['terminal_bench_science_v0_1']
+
+    assert report.dataset_pretty_name == 'Terminal-Bench-Science-0.1'
+    assert report.execution_summary.requested == 1
+    assert report.execution_summary.errored == int(failed_trial)
+    assert report.num == (0 if failed_trial else 1)
+    assert report.score == (None if failed_trial else 1.0)
+    snapshots = list(tmp_path.glob('configs/*.yaml'))
+    assert snapshots
+    snapshot = snapshots[0].read_text()
+    assert 'dataset_revision: 0.1.0' in snapshot
+    assert 'evaluation_version: v1.0' in snapshot
+    predictions = list(tmp_path.glob('predictions/**/*.jsonl'))
+    assert predictions
+    prediction_record = json.loads(predictions[0].read_text().splitlines()[0])
+    assert prediction_record['agent_trace']['framework'] == 'terminus-2'
+    assert prediction_record['agent_trace']['environment'] == 'docker'
+    assert len(prediction_record['agent_trace']['events']) == 2
+
+
+def test_terminal_bench_existing_variants_keep_unchanged_defaults_and_bounds(
+    harbor_dataset: list[dict[str, Any]],
+) -> None:
+    expected = {
+        'terminal_bench_v2': (None, None, 200, 'docker', 'terminus-2'),
+        'terminal_bench_v2_1': (None, None, 200, 'docker', 'terminus-2'),
+        'terminal_bench_v4': ('0.14.0', '1.0.0', None, 'docker', 'terminus-2'),
+        'terminal_bench_v4_1': ('0.28.0', '1.0.0', None, 'docker', 'terminus-2'),
+    }
+    for name, (min_ver, max_ver, max_turns, env_type, agent_name) in expected.items():
+        adapter = get_benchmark(name)
+        assert adapter.min_harbor_version == min_ver
+        assert adapter.max_harbor_version == max_ver
+        assert adapter.max_turns == max_turns
+        assert adapter.environment_type == env_type
+        assert adapter.agent_name == agent_name
+        assert adapter.benchmark_meta.tags == [Tags.CODING]
