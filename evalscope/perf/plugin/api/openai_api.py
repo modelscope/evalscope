@@ -205,11 +205,6 @@ class OpenaiPlugin(DefaultApiPlugin):
             _set('stop', param.stop)
         if param.stream is not None:
             _set('stream', param.stream)
-        if payload.get('stream') is True:
-            if not preserve_existing or 'stream_options' not in payload:
-                payload['stream_options'] = {'include_usage': True}
-        else:
-            payload.pop('stream_options', None)
         if param.stop_token_ids is not None:
             _set('stop_token_ids', param.stop_token_ids)
         if param.temperature is not None:
@@ -224,6 +219,12 @@ class OpenaiPlugin(DefaultApiPlugin):
                     payload.setdefault(k, v)
             else:
                 payload.update(param.extra_args)
+
+        # extra_args can supply both stream and stream_options.
+        if payload.get('stream') is True:
+            payload.setdefault('stream_options', {'include_usage': True})
+        else:
+            payload.pop('stream_options', None)
         return payload
 
     def parse_responses(self, responses: List[Dict], request: str = None, **kwargs) -> tuple[int, int]:

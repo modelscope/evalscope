@@ -95,11 +95,36 @@ class TestStreamOptions:
         assert result['stream'] is True
         assert result['stream_options'] == {'include_usage': True}
 
-    def test_preserves_existing_stream_options(self):
-        plugin = _make_plugin()
+    def test_preserves_existing_stream_options(self) -> None:
+        plugin = _make_plugin(extra_args={'stream_options': {'include_usage': True}})
         body = {'messages': _messages(), 'stream': True, 'stream_options': {'include_usage': False}}
         result = plugin.build_request(body)
         assert result['stream_options'] == {'include_usage': False}
+
+    def test_extra_stream_options_follow_each_body(self) -> None:
+        options = {'include_usage': True, 'continuous_usage_stats': True}
+        plugin = _make_plugin(extra_args={'stream_options': options.copy()})
+        for stream in (True, False, True):
+            body = {'messages': _messages(), 'stream': stream}
+            result = plugin.build_request(body)
+            assert result['stream'] is stream
+            if stream:
+                assert result['stream_options'] == options
+            else:
+                assert 'stream_options' not in result
+            assert body == {'messages': _messages(), 'stream': stream}
+            assert plugin.param.extra_args == {'stream_options': options}
+
+    def test_non_streaming_body_drops_extra_stream_options(self) -> None:
+        plugin = _make_plugin(extra_args={'stream_options': {'include_usage': True}})
+        result = plugin.build_request({'messages': _messages(), 'stream': False})
+        assert 'stream_options' not in result
+
+    def test_messages_use_final_stream_from_extra_args(self) -> None:
+        plugin = _make_plugin(extra_args={'stream': False})
+        result = plugin.build_request(_messages())
+        assert result['stream'] is False
+        assert 'stream_options' not in result
 
 
 # ---------------------------------------------------------------------------
