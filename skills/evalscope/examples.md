@@ -1,140 +1,92 @@
-# Examples
+# EvalScope examples
 
-End-to-end examples showing natural language → evalscope commands.
+Replace the example model names and endpoints with those configured by the user.
+The loopback examples assume a local service without authentication.
 
-## Example 1: Evaluate Local Checkpoint on Math
+## Find a benchmark
 
-**User**: "Evaluate Qwen2.5-7B's math reasoning ability"
-
-**Command**:
-```bash
-evalscope eval \
-  --model Qwen/Qwen2.5-7B-Instruct \
-  --datasets gsm8k math_500 \
-  --limit 10 \
-  --seed 42
-```
-
----
-
-## Example 2: Benchmark an API Model (General)
-
-**User**: "I deployed qwen2.5-72b at localhost:8000, run a general eval"
-
-**Command**:
-```bash
-evalscope eval \
-  --model qwen2.5-72b \
-  --datasets mmlu gsm8k bbh humaneval ifeval \
-  --api-url http://localhost:8000/v1/chat/completions \
-  --api-key EMPTY \
-  --limit 50
-```
-
----
-
-## Example 3: Concurrency Gradient Perf Test
-
-**User**: "Run a concurrency gradient test from 1 to 32 on qwen2.5-14b at localhost:8000"
-
-**Command**:
-```bash
-evalscope perf \
-  --model qwen2.5-14b \
-  --url http://localhost:8000/v1/chat/completions \
-  --api openai \
-  --dataset openqa \
-  --parallel 1 2 4 8 16 32 \
-  --number 50 100 200 400 800 1600 \
-  --stream
-```
-
----
-
-## Example 4: Discover Chinese Benchmarks
-
-**User**: "What Chinese evaluation benchmarks are available?"
-
-**Command**:
 ```bash
 evalscope benchmark-info --list --tag Chinese
-```
-
-**Follow-up** (details on one):
-```bash
 evalscope benchmark-info ceval --format markdown
 ```
 
----
+Check the benchmark’s subsets before setting a sample budget. A limit of five per subject can exceed five questions in total.
 
-## Example 5: RAG Evaluation with MTEB
-
-**User**: "Evaluate my embedding model bge-large-zh on retrieval tasks"
-
-**Command** (Python config):
-```python
-from evalscope import run_task
-run_task({
-    'eval_backend': 'RAGEval',
-    'eval_config': {
-        'tool': 'MTEB',
-        'model': [{
-            'model_name_or_path': 'AI-ModelScope/bge-large-zh',
-            'pooling_mode': 'cls',
-            'max_seq_length': 512,
-            'encode_kwargs': {'batch_size': 256},
-        }],
-        'eval': {
-            'tasks': ['T2Retrieval', 'MedicalRetrieval'],
-            'overwrite_results': True,
-            'top_k': 10,
-        },
-    },
-})
-```
-
----
-
-## Example 6: Resume Failed Evaluation
-
-**User**: "My eval on MMLU crashed halfway, can I continue from where it stopped?"
-
-**Steps**:
-1. Find the incomplete output directory: `ls -lt outputs/ | head -5`
-2. Resume with `--use-cache`:
+## Check a model evaluation
 
 ```bash
-evalscope eval \
-  --model qwen-plus \
-  --datasets mmlu \
-  --api-url http://localhost:8000/v1/chat/completions \
-  --use-cache outputs/20250601_120000
+evalscope eval --model qwen3.8-flash --api-url http://127.0.0.1:8000/v1 \
+  --datasets gsm8k --limit 5 --analysis-report --dry-run
 ```
 
-Cached predictions are reused; only missing samples are re-evaluated.
+Remove `--dry-run` to run the five questions and generate basic analysis.
+For a local checkpoint, replace the model and API arguments with `--model "$CHECKPOINT" --eval-type llm_ckpt`.
+Use the checkpoint environment only if the required weights and compute are available.
 
----
+## Compare saved reports
 
-## Example 7: Debug Connection Issue
+From the repository root:
 
-**User**: "Perf test just says connection failed, what do I do?"
-
-**Steps**:
-1. Verify endpoint manually:
 ```bash
-curl -s http://localhost:8000/v1/models
-curl -X POST http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{"model": "qwen-plus", "messages": [{"role": "user", "content": "hi"}]}'
+evalscope service --host 127.0.0.1 --outputs examples/viz
 ```
 
-2. If the server returns 200 but perf still fails, check model name matches exactly.
+In **Evaluations**, select both reports. Compare IFEval on the `default` subset.
+At a threshold of 0.99, sample 8 is the only disagreement. The signature `[Your Name]` violates the lowercase requirement.
+This example needs the repository’s sample files and no inference endpoint.
 
-3. Run with `--debug` for verbose output:
+## Resume or rescore
+
+Set `RUN_DIR` to the original run directory. For the GSM8K example above:
+
 ```bash
-evalscope perf --model qwen-plus \
-  --url http://localhost:8000/v1/chat/completions \
-  --api openai --dataset openqa --parallel 1 --number 1 --debug
+evalscope eval --model qwen3.8-flash --api-url http://127.0.0.1:8000/v1 \
+  --datasets gsm8k --limit 5 --analysis-report --use-cache "$RUN_DIR"
 ```
 
-4. If server is slow to start, skip pre-flight: add `--no-test-connection`.
+Missing samples can trigger new requests. To replace reviews after a scoring change, verify prediction coverage
+and add `--rerun-review`. See [cache reuse](eval-reference.md#saved-runs-and-agent-traces).
+
+## Inspect a recorded agent
+
+From a repository checkout:
+
+```bash
+python examples/agent/otel_trace_import.py
+```
+
+Set `RUN_DIR` to the printed `outputs/recorded-...` path. Inspect the two reviews without calling a model:
+
+```bash
+evalscope analyze --run-dir "$RUN_DIR" --level facts
+```
+
+After editing the example’s scoring rule, reuse the saved responses and observations:
+
+```bash
+python examples/agent/otel_trace_import.py --rerun-review "$RUN_DIR"
+```
+
+## Test concurrency or arrival rate
+
+Choose the run that matches the question. Both examples send real requests.
+
+```bash
+evalscope perf --model model-A --url http://127.0.0.1:8000/v1 --api openai \
+  --prompt 'Summarize the water cycle.' --max-tokens 128 --stream \
+  --parallel 1 4 --number 10 20
+```
+
+This schedules 10 measured requests at concurrency 1, then 20 at concurrency 4.
+To send requests at fixed rates instead, use open loop:
+
+```bash
+evalscope perf --model model-A --url http://127.0.0.1:8000/v1 --api openai \
+  --prompt 'Summarize the water cycle.' --max-tokens 128 --stream \
+  --open-loop --rate 2 5 --number 20 50 --duration 10
+```
+
+The time budget applies separately to each rate. Check the actual counts, success rate and latency percentiles.
+For a realistic workload, replace the repeated prompt with a representative [dataset](perf-reference.md#choose-a-load-pattern).
+
+For embedding quality, use the [MTEB configuration](rag-reference.md#mteb). The embedding perf API measures serving performance.

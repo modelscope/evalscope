@@ -27,11 +27,11 @@
 
 ## 📝 Introduction
 
-**EvalScope** is an open-source framework from [ModelScope](https://modelscope.cn/) for evaluating language and multimodal models, agents, embedding models, rerankers and image generators.
+**EvalScope** is an open-source framework from [ModelScope](https://modelscope.cn/) for model evaluation and load testing. It supports language and multimodal models, agents, embedding models, rerankers and image generators.
 
-Compare models on public benchmarks or your own data, inspect which answers changed after training, and measure serving latency and throughput under load. The web dashboard shows individual responses, scores and agent tool calls.
+[Quick start](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html) · [Benchmarks](https://evalscope.readthedocs.io/en/latest/get_started/supported_dataset/index.html) · [Custom datasets](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/index.html) · [Load testing](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/index.html) · [Agent evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/agent/index.html) · [WebUI](https://evalscope.readthedocs.io/en/latest/get_started/visualization.html)
 
-[Quick start](https://evalscope.readthedocs.io/en/latest/get_started/basic_usage.html) · [Benchmarks](https://evalscope.readthedocs.io/en/latest/get_started/supported_dataset/index.html) · [Custom datasets](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/index.html) · [Load testing](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/index.html) · [Agent evaluation](https://evalscope.readthedocs.io/en/latest/user_guides/agent/index.html)
+<a href="https://evalscope.readthedocs.io/en/latest/get_started/visualization.html#multi-model-comparison"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/scores-en.webp" alt="Scores and differences from the baseline for three models across eight benchmarks" width="100%"></a>
 
 ## ✨ Key Features
 
@@ -40,44 +40,28 @@ Compare models on public benchmarks or your own data, inspect which answers chan
 - **🤖 Agent evaluation** lets you give a model tools or evaluate agents such as Claude Code and Codex. Run code in Docker or [E2B sandboxes](https://evalscope.readthedocs.io/en/latest/user_guides/sandbox.html#e2b) and replay tool calls and results.
 - **📝 Custom evaluations** let you supply your own data, prompts, answer extraction rules and metrics. Use a judge model to assess open-ended answers.
 - **⚡ Load testing** measures latency and throughput for multi-turn conversations or replayed traffic and finds concurrency levels that meet your service targets.
-- **📊 Result analysis** lets you compare scores and inspect failed samples alongside the original responses, reference answers and scoring records.
+- **📊 Result analysis** lets you compare scores, [diagnose failures](https://evalscope.readthedocs.io/en/latest/user_guides/diagnosis.html) and inspect the original responses, reference answers and scoring records.
 - **⚔️ Arena** compares each candidate’s answer with a baseline on the same question and reports win rates and Elo rankings.
 - **🔧 Extensions and integrations** support custom models, benchmarks and metrics, as well as OpenCompass, VLMEvalKit and RAGEval backends.
 
-## 📊 Visualization Preview
-
-The screenshots use simulated data. Click any image to enlarge it.
+## 📊 WebUI
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-en.webp" alt="Compare three models across six benchmarks" width="100%"></a>
-      <br>Compare three models across six benchmarks
-    </td>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-en.webp" alt="Track ARC accuracy over 16 runs" width="100%"></a>
-      <br>Track ARC accuracy over 16 runs
-    </td>
+    <th width="50%">Side-by-side responses</th>
+    <th width="50%">Agent tool calls</th>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-en.webp" alt="Find a missing tool argument in a failed sample" width="100%"></a>
-      <br>Find a missing tool argument in a failed sample
+    <td align="center">
+      <a href="https://evalscope.readthedocs.io/en/latest/get_started/visualization.html#prediction-comparison"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/predictions-en.webp" alt="Three responses with different JSON types for the amount and shipping status" width="100%"></a>
     </td>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp" alt="Inspect tool calls, results and the final answer" width="100%"></a>
-      <br>Inspect tool calls, results and the final answer
-    </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp" alt="Compare request latency and time to first token at different concurrency levels" width="100%"></a>
-      <br>Compare request latency and time to first token at different concurrency levels
+    <td align="center">
+      <a href="https://evalscope.readthedocs.io/en/latest/user_guides/agent/index.html#trace-visualization"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/trace-en.webp" alt="An agent looks up an order and uses its tracking ID to check the delivery window" width="100%"></a>
     </td>
   </tr>
 </table>
 
-Follow the [dashboard guide](https://evalscope.readthedocs.io/en/latest/get_started/visualization.html) to load the [sample reports](examples/viz). Select IFEval to compare how `qwen-plus` and `qwen3-max` responded to the same instruction without calling either model. To inspect tool calls, run the [agent trace example](examples/agent/otel_trace_import.py).
+[Open the bundled IFEval reports](https://evalscope.readthedocs.io/en/latest/get_started/visualization.html#quick-experience) without an API key, or [import an OpenTelemetry trace](examples/agent/otel_trace_import.py) to inspect an agent’s tool calls.
 
 ## 🎉 What's New
 
@@ -265,7 +249,7 @@ pip install 'evalscope[service]'
 evalscope service --host 127.0.0.1 --outputs outputs
 ```
 
-Open the URL printed in the terminal. The default is [http://127.0.0.1:9000/dashboard](http://127.0.0.1:9000/dashboard).
+Open the URL printed in the terminal. The default is [http://127.0.0.1:9000/dashboard](http://127.0.0.1:9000/dashboard). You can also [estimate costs and start a task](https://evalscope.readthedocs.io/en/latest/user_guides/web_tasks.html) in the dashboard.
 
 ## 📈 Advanced Usage
 
@@ -329,15 +313,11 @@ evalscope perf \
 
 The first round sends 10 requests at concurrency 1. The second sends 20 at concurrency 4. Each round also sends a connection check by default. This example repeats one prompt to check the service and explore the report. API charges may apply.
 
-Check the success rate first, then compare time to first token (TTFT), time per output token after the first (TPOT), inter-token latency (ITL) and throughput. Look for `performance_summary.txt` and `perf_report.html` in the run directory.
+Check the success rate first, then compare time to first token (TTFT), time per output token after the first (TPOT), inter-token latency (ITL) and throughput. Each run saves `performance_summary.txt` and `perf_report.html`. The [WebUI](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/quick_start.html#web-dashboard) also shows individual requests.
 
 For a representative workload, [vary input and output lengths, replay requests](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/examples.html) or [simulate multi-turn conversations](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/multi_turn.html). Use [SLA auto-tuning](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/sla_auto_tune.html) to find the highest concurrency that meets latency and success-rate targets.
 
-In this simulated example, doubling concurrency from 8 to 16 barely changes the number of requests completed per second. See the [load testing guide](https://evalscope.readthedocs.io/en/latest/user_guides/stress_test/quick_start.html) to compare multiple concurrency levels.
-
-<p align="center">
-    <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp" alt="Request and token throughput by concurrency level" width="100%"></a>
-</p>
+<a href="https://evalscope.readthedocs.io/en/latest/get_started/visualization.html#compare-performance-runs"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/perf-en.webp" alt="Latency, throughput and success rates for three services across 12 concurrency levels" width="100%"></a>
 
 ## 🧪 Other Evaluation Backends
 EvalScope uses the Native backend by default. You can also reuse an existing evaluation workflow with one of the following backends.

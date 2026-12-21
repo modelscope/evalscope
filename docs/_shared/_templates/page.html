@@ -9,3 +9,16 @@
     </details>
   {% endif %}
 {% endblock %}
+
+{% block body_after %}
+  {{ super() }}
+  {% if '/doc/webui/' in body %}
+    <dialog class="evalscope-screenshot" aria-label="{{ '查看截图' if language.startswith('zh') else 'View screenshot' }}">
+      <form method="dialog">
+        <button autofocus aria-label="{{ '关闭' if language.startswith('zh') else 'Close' }}">×</button>
+      </form>
+      <img alt="">
+    </dialog>
+    <script src="{{ pathto('_static/webui-screenshots.js', 1) }}" defer></script>
+  {% endif %}
+{% endblock %}
