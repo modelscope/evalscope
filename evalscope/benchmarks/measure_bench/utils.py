@@ -94,10 +94,12 @@ def _interval_matching(
         pred_lower,
     )
 
-    for unit_lower in unit_labels:
-        if unit_lower in pred_lower:
-            eval_result['unit_correct'] = 1
-    if len(units) == 0:
+    if units:
+        # Digits may touch the unit (9.6A), but a prefix such as m in mA changes it.
+        eval_result['unit_correct'] = int(
+            any(re.search(rf'(?<![^\W\d]){re.escape(label)}(?!\w)', pred_lower) for label in unit_labels)
+        )
+    else:
         eval_result['unit_correct'] = None
 
     # Time interval — values are strings like "11:15:59"
