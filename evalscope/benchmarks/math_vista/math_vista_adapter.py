@@ -30,7 +30,7 @@ OPEN_TYPE = 'free_form'
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='math_vista',
         pretty_name='MathVista',
         dataset_id='evalscope/MathVista',

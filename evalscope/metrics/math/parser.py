@@ -2,6 +2,7 @@
 
 import math
 import re
+import unicodedata
 import warnings
 from decimal import Decimal, InvalidOperation, localcontext
 from functools import wraps
@@ -19,6 +20,23 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 # Currency symbols other than \$ yield no number, so drop one that directly precedes a number.
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
+# Math-Verify reads ASCII digits only, so a number written in full-width digits (１８) or in the digits of another
+# script (Devanagari १८, Bengali ১৮, Arabic-Indic ١٨) yields no answer. \d matches every Unicode decimal digit.
+# Digits joined by a single space or bracket, or by punctuation and symbols with at most one letter among them, form
+# one number token (١٨٫٥, １，８８８, １／２, ١ ٨٨٨, ١e+٥, ٢x٣). Words, line breaks and bracket pairs separate tokens,
+# so \frac{١}{٢} holds two.
+_JOINER = r'(?:[^\w\s(){}\[\]]|_)'
+_NUMBER_TOKEN_RE = re.compile(
+    rf'\d+(?:(?:{_JOINER}+(?:[^\W\d_]{_JOINER}*)?|[^\W\d_]{_JOINER}*|[(){{}}\[\]]|[^\S\n])\d+)*'
+)
+# A token is written in ASCII only as a whole, and only when it is a plain decimal number: the ASCII point and comma
+# or the Arabic decimal and thousands separators between its digits, grouped as Math-Verify reads one number.
+# Rewriting only the digits of any other token would end the number at its first separator (１，８８８ read as 1).
+_NUMBER_SEPARATORS = {'.': '.', ',': ',', '٫': '.', '٬': ','}
+_PLAIN_NUMBER_RE = re.compile(r'[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?')
+# A minus sign, dash or decimal separator directly before a token is part of its value (−٥ is -5, ٫٥ is 0.5), and so
+# is a digit-like character next to it (٥², ١٨½, １８万). Math-Verify would drop them, so the token is left as written.
+_LEADING_SIGNS_AND_SEPARATORS = frozenset('−∓±٫٬．')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -61,9 +79,34 @@ def _math_call(function: Callable[_P, _R]) -> Callable[_P, _R]:
     return wrapped
 
 
+def _ascii_number(match: re.Match[str]) -> str:
+    token = match.group()
+    if token.isascii():
+        return token
+    text, start, end = match.string, match.start(), match.end()
+    before = text[start - 1] if start else ''
+    after = text[end] if end < len(text) else ''
+    if before.isnumeric() or after.isnumeric():
+        return token
+    if not before.isascii() and (before in _LEADING_SIGNS_AND_SEPARATORS or unicodedata.category(before) == 'Pd'):
+        return token
+    characters = []
+    for char in token:
+        if char.isdecimal():
+            characters.append(str(unicodedata.decimal(char)))
+        elif char in _NUMBER_SEPARATORS:
+            characters.append(_NUMBER_SEPARATORS[char])
+        else:
+            return token
+    number = ''.join(characters)
+    return number if _PLAIN_NUMBER_RE.fullmatch(number) else token
+
+
 def _normalize_number_formatting(text: str) -> str:
-    """Join LaTeX-spaced thousands groups and drop a currency prefix so Math-Verify reads one number."""
-    return _CURRENCY_PREFIX_RE.sub('', _DIGIT_GROUP_SPACING_RE.sub('', text))
+    """Join LaTeX-spaced thousands groups, write numbers in ASCII and drop a currency prefix so Math-Verify reads one
+    number."""
+    text = _NUMBER_TOKEN_RE.sub(_ascii_number, _DIGIT_GROUP_SPACING_RE.sub('', text))
+    return _CURRENCY_PREFIX_RE.sub('', text)
 
 
 def _parse(text: str, mode: str) -> tuple[list[Any], str]:

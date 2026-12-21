@@ -117,7 +117,7 @@ range from text-only problems to diagram-based problems.
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='hipho',
         pretty_name='HiPhO',
         dataset_id='evalscope/HiPhO',

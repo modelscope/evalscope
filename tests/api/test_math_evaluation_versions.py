@@ -45,13 +45,14 @@ AFFECTED_BENCHMARKS = (
 @pytest.mark.parametrize('benchmark', AFFECTED_BENCHMARKS)
 def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str) -> None:
     expected_version = {
-        'olympiad_bench': 'v1.4',
-        'docmath': 'v1.3',
+        'olympiad_bench': 'v1.5',
+        'docmath': 'v1.4',
         'chartqa': 'v1.5',
-        'tir_bench': 'v1.3',
-        'math_verse': 'v1.3',
-        'poly_math': 'v1.3',
-    }.get(benchmark, 'v1.2')
+        'tir_bench': 'v1.4',
+        'math_verse': 'v1.4',
+        'math_vista': 'v1.4',
+        'poly_math': 'v1.4',
+    }.get(benchmark, 'v1.3')
     assert get_benchmark(benchmark).benchmark_meta.evaluation_version == expected_version
 
 
