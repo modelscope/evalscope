@@ -72,9 +72,7 @@ DEFAULT_TEXT_GEN_CHECKPOINT_CONFIG = {
     'n': 1,
 }
 
-DEFAULT_TEXT_GEN_SERVICE_CONFIG = {
-    'temperature': 0.0,
-}
+DEFAULT_TEXT_GEN_SERVICE_CONFIG: Dict[str, Any] = {}
 
 DEFAULT_MODEL_ARGS_CHECKPOINT = {
     'revision': 'master',
