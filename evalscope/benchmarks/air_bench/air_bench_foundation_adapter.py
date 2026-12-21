@@ -286,7 +286,7 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         line = explicit if explicit is not None else prediction.strip()
         # Exclude rejected labels both before and after the answer. Keep the
         # surrounding prose so the parser still sees where a list ends.
-        rejection = r'(?:wrong|incorrect|not\s+(?:correct|right))\b'
+        rejection = r'(?:wrong|incorrect|not\s+(?:correct|right|the\s+answer))\b'
         line = re.sub(rf'(?i)\b[a-d](?=\s+is\s+{rejection})', '', line.strip('_'))
         # Only consume a complete leading list. Dropping its last two labels
         # could turn an ambiguous or rejected list into a single answer.
@@ -308,7 +308,7 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             r'(?:\s+(?i:is|seems|looks|sounds)\s+(?i:plausible|possible|likely|reasonable))?'
             r',\s*(?:(?i:but|yet|whereas|while|though|although)|[a-z]{2,}(?: [a-z]+)*,)\s+[A-D]\b'
             r'(?=\s*[.!]?$|\s+(?i:fits (?:better|best)|and|or|'
-            r'is (?:(?:clearly|definitely|obviously|certainly) )?(?:the )?(?:correct|right|best|answer))\b)'
+            r'is (?:(?:clearly|definitely|obviously|certainly) )?(?:the )?(?:correct|right|better|best|answer))\b)'
         )
         # Apply the same contrast guard at a line start as after "option".
         lower_label = rf"\b[b-d]\b(?![-']|{contrast})"
@@ -323,7 +323,8 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
         suffix = re.sub(r"\b[b-d]\b(?![-'])", lambda m: m[0].upper(), line[label.start() :])
         # A comma can introduce a sentence ("B, A large dog is barking.") or another label ("B, A").
         if re.match(
-            r'[A-D]\s*,\s+A\s+(?!(?:and|or|if|both|is|are)\b)(?:[a-z]{2,}[ \t]+){1,3}is\b',
+            r'[A-D]\s*,\s+A\s+(?!(?:and|or|if|both|is|are)\b)'
+            r'(?:[a-z]{2,}[ \t]+){1,3}(?:is|barked|rang|chirped|meowed|honked)\b',
             suffix,
         ):
             suffix = suffix[0]
