@@ -211,6 +211,140 @@ class TestLoopIntegration(unittest.TestCase):
                     self.assertEqual([event.payload['error'] for event in tool_results], ['parsing'])
                     self.assertEqual(result.final_output.message.tool_calls[0].function.arguments, {'answer': 'done'})
 
+    def test_invalid_submit_keeps_sibling_calls_of_the_turn(self):
+        for strategy_name in ('function_calling', 'react'):
+            with self.subTest(strategy=strategy_name):
+                seen: List[Dict[str, Any]] = []
+
+                async def lookup(call: ToolCall, env: Any) -> str:
+                    seen.append(call.function.arguments)
+                    return 'found'
+
+                model = MagicMock()
+                model.generate_async = AsyncMock(
+                    side_effect=[
+                        _output(
+                            [
+                                _call({'query': 'x'}, call_id='lookup_1'),
+                                _submit_with({'answer': 1}),
+                            ]
+                        ),
+                        _output([_submit('42')]),
+                    ]
+                )
+                strategy = get_strategy(strategy_name)()
+                result = run_agent_loop(
+                    model=model,
+                    strategy=strategy,
+                    handlers={'lookup': lookup},
+                    environment=None,
+                    initial_messages=[ChatMessageUser(content='go')],
+                    all_tools=[LOOKUP],
+                    max_steps=3,
+                    sample_id='s',
+                    trace_strategy_name=strategy_name,
+                    trace_env_name=None,
+                    validate_tool_arguments=True,
+                )
+
+                answered = {m.tool_call_id: m for m in result.messages if isinstance(m, ChatMessageTool)}
+                self.assertEqual(set(answered), {'lookup_1', 'submit'})
+                self.assertIsNone(answered['lookup_1'].error)
+                self.assertEqual(answered['lookup_1'].text, 'found')
+                self.assertEqual(answered['submit'].error.type, 'parsing')
+                self.assertEqual(seen, [{'query': 'x'}])
+                self.assertEqual(strategy.extract_final_answer(result), '42')
+
+    def test_rejected_submit_does_not_leak_into_final_answer_when_episode_ends_without_valid_submit(self):
+        cases = [
+            {'answer': 1},
+            {'answer': 'draft', 'extra': True},
+        ]
+        for strategy_name in ('function_calling', 'react'):
+            for bad_args in cases:
+                with self.subTest(strategy=strategy_name, arguments=bad_args):
+                    async def lookup(call: ToolCall, env: Any) -> str:
+                        return 'found'
+
+                    model = MagicMock()
+                    model.generate_async = AsyncMock(
+                        side_effect=[
+                            _output([ToolCall(id='s1', function=ToolFunction(name='submit', arguments=bad_args))]),
+                            _output([_call({'query': 'x'}, call_id='c1')], content='fallback text'),
+                        ]
+                    )
+                    strategy = get_strategy(strategy_name)()
+                    result = run_agent_loop(
+                        model=model,
+                        strategy=strategy,
+                        handlers={'lookup': lookup},
+                        environment=None,
+                        initial_messages=[ChatMessageUser(content='go')],
+                        all_tools=[LOOKUP],
+                        max_steps=2,
+                        sample_id='s',
+                        trace_strategy_name=strategy_name,
+                        trace_env_name=None,
+                        validate_tool_arguments=True,
+                    )
+
+                    self.assertEqual(strategy.extract_final_answer(result), 'fallback text')
+
+    def test_reused_submit_call_id_after_rejection_still_extracts_accepted_submit(self):
+        for strategy_name in ('function_calling', 'react'):
+            with self.subTest(strategy=strategy_name):
+                model = MagicMock()
+                model.generate_async = AsyncMock(
+                    side_effect=[
+                        _output([ToolCall(id='dup', function=ToolFunction(name='submit', arguments={'answer': 1}))]),
+                        _output(
+                            [ToolCall(id='dup', function=ToolFunction(name='submit', arguments={'answer': 'final'}))]
+                        ),
+                    ]
+                )
+                strategy = get_strategy(strategy_name)()
+                result = run_agent_loop(
+                    model=model,
+                    strategy=strategy,
+                    handlers={},
+                    environment=None,
+                    initial_messages=[ChatMessageUser(content='go')],
+                    all_tools=[],
+                    max_steps=3,
+                    sample_id='s',
+                    trace_strategy_name=strategy_name,
+                    trace_env_name=None,
+                    validate_tool_arguments=True,
+                )
+
+                self.assertEqual(strategy.extract_final_answer(result), 'final')
+
+    def test_disabled_submit_tool_is_not_extracted_as_final_answer(self):
+        strategy = get_strategy('function_calling')(include_submit_tool=False)
+        model = MagicMock()
+        model.generate_async = AsyncMock(
+            side_effect=[
+                _output([_submit('not_a_submission')]),
+                _output(content='plain fallback'),
+                _output(content='plain fallback'),
+                _output(content='plain fallback'),
+            ]
+        )
+        result = run_agent_loop(
+            model=model,
+            strategy=strategy,
+            handlers={},
+            environment=None,
+            initial_messages=[ChatMessageUser(content='go')],
+            all_tools=[],
+            max_steps=5,
+            sample_id='s',
+            trace_strategy_name='function_calling',
+            trace_env_name=None,
+        )
+
+        self.assertEqual(strategy.extract_final_answer(result), 'plain fallback')
+
 
 CLEAR_CACHE = ToolInfo(
     name='clear_cache',

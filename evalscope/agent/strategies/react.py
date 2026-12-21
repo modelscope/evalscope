@@ -23,7 +23,7 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import register_strategy
 from evalscope.api.tool import ToolCall, ToolCallError, ToolInfo
 
-from ._submit import extract_submit_answer, parse_submit_action
+from ._submit import extract_final_submit_answer, parse_submit_action
 
 # ---------------------------------------------------------------------------
 # Prompt helpers
@@ -138,18 +138,13 @@ class ReactStrategy(AgentStrategy):
     def extract_final_answer(self, result: AgentLoopResult) -> str:
         """Extract the final answer from the loop result.
 
-        Prioritises the ``submit`` tool call's ``answer`` argument
+        Prioritises an accepted ``submit`` tool call's ``answer`` argument
         (the authoritative answer source), then falls back to the
         last assistant message's plain text content.
         """
-        # Scan messages in reverse for a submit tool call.
-        for msg in reversed(result.messages):
-            if msg.role == 'assistant' and msg.tool_calls:
-                for tc in msg.tool_calls:
-                    if tc.function.name == 'submit':
-                        answer = extract_submit_answer(tc)
-                        if answer is not None:
-                            return answer
+        answer = extract_final_submit_answer(result.messages)
+        if answer is not None:
+            return answer
         # Fallback: text-only content of the last model output. Using
         # ``.text`` (not ``str(content)``) so multimodal/reasoning
         # content parts don't leak their Python repr into the answer.

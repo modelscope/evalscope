@@ -17,7 +17,7 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import register_strategy
 from evalscope.api.tool import ToolCall, ToolCallError, ToolInfo
 
-from ._submit import extract_submit_answer, parse_submit_action
+from ._submit import extract_final_submit_answer, parse_submit_action
 
 # Reminder used when this strategy is configured without the ``submit`` tool
 # (e.g. BrowserGym single-action mode); the default prompt would otherwise tell
@@ -128,18 +128,16 @@ class FunctionCallingStrategy(AgentStrategy):
     def extract_final_answer(self, result: AgentLoopResult) -> str:
         """Extract the final answer from the loop result.
 
-        Prioritises the ``submit`` tool call's ``answer`` argument
+        Prioritises an accepted ``submit`` tool call's ``answer`` argument
         (the authoritative answer source), then falls back to the
         plain text content.
         """
-        # Scan messages in reverse for a submit tool call.
-        for msg in reversed(result.messages):
-            if msg.role == 'assistant' and msg.tool_calls:
-                for tc in msg.tool_calls:
-                    if tc.function.name == 'submit':
-                        answer = extract_submit_answer(tc)
-                        if answer is not None:
-                            return answer
+        answer = extract_final_submit_answer(
+            result.messages,
+            enabled=self._include_submit_tool,
+        )
+        if answer is not None:
+            return answer
         # Fallback: last model output's plain text content.
         return result.final_output.message.text or ''
 
