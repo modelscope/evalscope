@@ -30,11 +30,11 @@ Event sequence (mirrors inspect_ai's agent bridge):
                 response.reasoning_summary_text.done
                 response.reasoning_summary_part.done
         response.output_item.done
-    response.completed                        (response payload, status='completed')
+    response.completed or response.incomplete (response payload with final status)
 
 Notes:
 
-* No ``data: [DONE]`` sentinel — ``response.completed`` is the terminator.
+* No ``data: [DONE]`` sentinel — the final response event terminates the stream.
 * Every event payload carries a strictly-monotonic ``sequence_number``
   (codex deduplicates by it and aborts on out-of-order).
 * ``function_call_arguments`` chunks are 32 chars (inspect's empirical
@@ -59,9 +59,7 @@ async def stream_responses_payload(payload: Dict[str, Any]) -> AsyncIterator[byt
 
     ``payload`` is the dict from
     :func:`translate_responses.model_output_to_responses_payload`. The
-    synthesizer mutates only local copies (``status`` field is overridden
-    on the ``in_progress`` / ``completed`` frames); the caller's payload
-    is not modified.
+    synthesizer only builds local copies of the payload.
     """
     seq = [0]
 
@@ -71,6 +69,7 @@ async def stream_responses_payload(payload: Dict[str, Any]) -> AsyncIterator[byt
         return f'event: {event}\ndata: {json.dumps(body, ensure_ascii=False)}\n\n'.encode('utf-8')
 
     in_progress_resp = {**payload, 'status': 'in_progress'}
+    in_progress_resp.pop('incomplete_details', None)
     yield _frame('response.created', {'response': in_progress_resp})
     yield _frame('response.in_progress', {'response': in_progress_resp})
 
@@ -78,8 +77,8 @@ async def stream_responses_payload(payload: Dict[str, Any]) -> AsyncIterator[byt
         async for frame in _emit_output_item(item, output_index, _frame):
             yield frame
 
-    completed_resp = {**payload, 'status': 'completed'}
-    yield _frame('response.completed', {'response': completed_resp})
+    final_status = 'incomplete' if payload.get('status') == 'incomplete' else 'completed'
+    yield _frame(f'response.{final_status}', {'response': {**payload, 'status': final_status}})
 
 
 async def _emit_output_item(

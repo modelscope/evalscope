@@ -16,6 +16,10 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from evalscope.agent.external.bridge.sse_responses import stream_responses_payload
+from evalscope.agent.external.bridge.translate_responses import model_output_to_responses_payload
+from evalscope.api.messages import ChatMessageAssistant
+from evalscope.api.model import ModelOutput
+from evalscope.api.model.model_output import ChatCompletionChoice, ModelUsage
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
 
@@ -66,6 +70,34 @@ def _assert_sequence_numbers_strictly_monotonic(frames):
     assert seqs == list(range(1, len(seqs) + 1)), (
         f'sequence_numbers not strictly monotonic from 1: {seqs}'
     )
+
+
+@pytest.mark.parametrize('text', ['Partial answer', ''])
+def test_output_token_limit_is_preserved_in_payload_and_final_event(text):
+    output = ModelOutput(
+        model='mock-responses',
+        choices=[ChatCompletionChoice(message=ChatMessageAssistant(content=text), stop_reason='max_tokens')],
+        usage=ModelUsage(input_tokens=7, output_tokens=11, total_tokens=18),
+    )
+
+    payload = model_output_to_responses_payload(output)
+    assert payload['status'] == 'incomplete'
+    assert payload['incomplete_details'] == {'reason': 'max_output_tokens'}
+    assert payload['usage']['output_tokens'] == 11
+    if text:
+        assert payload['output'][0]['status'] == 'incomplete'
+        assert payload['output'][0]['content'][0]['text'] == text
+    else:
+        assert payload['output'] == []
+
+    frames = _drain(payload)
+    _assert_sequence_numbers_strictly_monotonic(frames)
+    assert frames[0][1]['response']['status'] == 'in_progress'
+    assert frames[0][1]['response'].get('incomplete_details') is None
+    assert frames[-1][0] == 'response.incomplete'
+    assert frames[-1][1]['response'] == payload
+    assert all(event != 'response.completed' for event, _ in frames)
+    assert ''.join(data['delta'] for event, data in frames if event == 'response.output_text.delta') == text
 
 
 def test_message_only_payload_emits_expected_event_sequence():
