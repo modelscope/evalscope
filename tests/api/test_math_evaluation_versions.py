@@ -50,6 +50,7 @@ def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str
         'chartqa': 'v1.5',
         'tir_bench': 'v1.3',
         'math_verse': 'v1.3',
+        'measure_bench': 'v1.3',
         'poly_math': 'v1.3',
     }.get(benchmark, 'v1.2')
     assert get_benchmark(benchmark).benchmark_meta.evaluation_version == expected_version
