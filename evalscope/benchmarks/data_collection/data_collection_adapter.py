@@ -242,7 +242,7 @@ class DataCollectionAdapter(DefaultDataAdapter):
                     'categories': tuple(collection_info['categories']),
                     'dataset_name': collection_info['dataset_name'],
                     'subset_name': collection_info['subset_name'],
-                    'tags': collection_info['tags'],
+                    'tags': list(dict.fromkeys(collection_info['tags'])),
                     'sample_id': sample_score.sample_id,
                     'metric': main_metric,
                     'score': main_score,

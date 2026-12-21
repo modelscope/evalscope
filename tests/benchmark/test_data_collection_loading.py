@@ -158,3 +158,38 @@ def test_documented_jsonl_path_completes_evaluation_and_cache_reuse(
     cached = run_task(TaskConfig(**config, use_cache=str(work_dir)))['data_collection']
     assert (cached.metrics[0].score, cached.metrics[0].num) == (1.0, 6)
     assert (predictions.read_bytes(), reviews.read_bytes()) == before
+
+
+def test_collection_counts_each_sample_once_per_tag(
+    collection_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    records = [json.loads(line) for line in collection_file.read_text(encoding='utf-8').splitlines()[:2]]
+    records[1]['prompt']['target'] = 'B'
+    records[1]['tags'] = ['en', 'en', 'calibration']
+    collection_file.write_text(''.join(json.dumps(record) + '\n' for record in records), encoding='utf-8')
+    monkeypatch.setattr(MockLLM, 'default_output', 'A')
+    work_dir = tmp_path / 'run'
+    report = run_task(
+        TaskConfig(
+            model='collection-tags-mock',
+            eval_type='mock_llm',
+            datasets=['data_collection'],
+            dataset_args={'data_collection': {'local_path': str(collection_file)}},
+            no_timestamp=True,
+            work_dir=str(work_dir),
+        )
+    )['data_collection']
+
+    (report_file,) = (work_dir / 'reports').rglob(DataCollection.REPORT_NAME)
+    by_tag = {row['tags']: row for row in json.loads(report_file.read_text(encoding='utf-8'))['tag_level']}
+    assert by_tag['en'] == {
+        'tags': 'en',
+        'micro_avg.': 0.5,
+        'macro_avg.': 0.5,
+        'weighted_avg.': 0.5,
+        'count': 2,
+    }
+    assert (by_tag['calibration']['micro_avg.'], by_tag['calibration']['count']) == (0.0, 1)
+    assert (report.metrics[0].score, report.metrics[0].num) == (0.5, 2)
