@@ -81,7 +81,7 @@ export function datasetEnvironment(args: Fields, name: string): string {
   return typeof value === 'string' ? value : ''
 }
 
-export function requirements(names: string[], options?: EvalOptionsResponse) {
+export function requirements(names: string[], args: Fields, options?: EvalOptionsResponse) {
   const known = options?.environments ?? {}
   const required = names.filter((name) => Object.hasOwn(known, name) && known[name].length)
   const choices = [...Object.keys(SANDBOX_ENGINES), 'host'].filter((key) =>
@@ -91,9 +91,16 @@ export function requirements(names: string[], options?: EvalOptionsResponse) {
   const environments = Object.entries(options?.dataset_environments ?? {}).filter(([name]) => names.includes(name))
   const useSandbox = required.length > 0 || unknown.length > 0 || (!environments.length && !options?.benchmarks)
   const rules = names.map(name => options?.benchmarks?.[name])
+  const graders = names.flatMap(name => {
+    const defaults = options?.benchmarks?.[name]?.grader_defaults
+    if (!defaults) return []
+    const extra = objectField(objectField(args[name]).extra_params)
+    return [{ name, template: String(extra.grader_template ?? ''), agent: extra.agent_template ?? defaults.agent_template }]
+  })
+  const templatePattern = rules.find(rule => rule?.sandbox_template_pattern)?.sandbox_template_pattern
   const officialOnly = rules.some(rule => rule?.e2b_official_only)
   const allowsDefault = (key: string) => rules.every(rule => rule?.sandbox_default_fields?.includes(key) ?? true)
-  return { required, choices, unknown, environments, useSandbox, officialOnly, allowsDefault }
+  return { required, choices, unknown, environments, useSandbox, officialOnly, allowsDefault, graders, templatePattern }
 }
 
 export const settingsKeys = [
@@ -218,7 +225,7 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const modes = (benchmarks[0]?.modes ?? ['native', 'external']).filter(mode => benchmarks.every(item => item.modes.includes(mode)))
   const activeMode = Object.keys(agent).length ? String(agent.mode ?? 'native') : ''
   const incompatible = benchmarks.filter(item => activeMode && !item.modes.includes(activeMode))
-  const fixed = benchmarks.some(item => item.fixed_tools)
+  const fixedBenchmarks = benchmarks.filter(item => item.fixed_agent_fields.length > 0)
   const agentEnvironment = !benchmarks.length || benchmarks.some(item => !item.owns_environment)
   const models = Array.isArray(judge.models) ? judge.models : []
   const strategy = String(judge.strategy ?? 'auto')
@@ -230,9 +237,9 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const single = benchmarks.filter(item => item.single_judge)
   const invalidJudge = single.length > 0 && (models.length > 1 || Number(judge.repeats ?? 1) !== 1 ||
     Number(judge.min_valid_judges ?? 1) !== 1 || judge.position_swap === 'on')
-  const fixedConflict = activeMode === 'native' && benchmarks.some(item => item.fixed_tools &&
-    (item.fixed_agent_fields.some(key => agent[key] && Object.keys(agent[key]).length) ||
-      (agent.strategy && agent.strategy !== item.strategy)))
+  const fixedConflict = activeMode === 'native' && fixedBenchmarks.some(item =>
+    item.fixed_agent_fields.some(key => agent[key] && Object.keys(agent[key]).length) ||
+    (agent.strategy && agent.strategy !== item.strategy))
   const allowed = options?.generation_fields?.[api]
   const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
   const supports = (field: string) => !(thinking && ['temperature', 'top_k'].includes(field)) &&
@@ -260,7 +267,7 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   if (needsJudge && !models.length) errors.judgeModel = 'eval.needJudge'
   if (agent.mode === 'external' && agentEnvironment && !agent.environment) errors.environment = 'eval.needEnvironment'
   return {
-    names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
+    names, benchmarks, modes, activeMode, incompatible, fixed: fixedBenchmarks.length > 0, fixedConflict, agentEnvironment,
     models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
   }
 }
@@ -305,11 +312,15 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     errors.limit = 'eval.invalidLimit'
   if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
-  const { environments, choices, required, officialOnly, allowsDefault } = requirements(names, options)
+  const { environments, choices, required, officialOnly, allowsDefault, graders, templatePattern } = requirements(names, draft.dataset_args, options)
   for (const [name, allowed] of environments) {
     if (!allowed.includes(datasetEnvironment(draft.dataset_args, name))) {
       errors['environment-' + name] = 'eval.chooseEnvironment'
     }
+  }
+  for (const { name, template, agent } of graders) {
+    if (!template.trim()) errors['grader-' + name] = 'eval.needGrader'
+    else if (template.trim() === agent) errors['grader-' + name] = 'eval.distinctGrader'
   }
   if (required.length && !choices.includes(environment(sandbox))) errors.sandboxEngine = 'eval.chooseEnvironment'
   if (sandbox.engine === 'docker' && manager.base_url) {
@@ -317,6 +328,9 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     if (error) errors.sandboxUrl = error
   }
   if (sandbox.engine === 'e2b') {
+    const template = String(defaults.template ?? '')
+    if (template && templatePattern && !new RegExp('^(?:' + templatePattern + ')$').test(template))
+      errors.sandboxE2BTemplate = 'eval.invalidDesktopTemplate'
     const url = String(manager.api_url ?? '').trim()
     if (Object.keys(defaults).some(key => !allowsDefault(key)) ||
       (officialOnly && (sandbox.pool_size != null || manager.max_sandboxes != null ||

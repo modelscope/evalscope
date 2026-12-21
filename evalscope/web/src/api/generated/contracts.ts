@@ -451,7 +451,7 @@ export interface EvalOptionsResponse {
   agent_environments?: string[] | null;
   benchmarks?: {
     [k: string]: BenchmarkOptions;
-  } | null;
+  };
   dataset_environments: {
     [k: string]: string[];
   };
@@ -472,7 +472,9 @@ export interface EvalOptionsResponse {
 export interface BenchmarkOptions {
   e2b_official_only?: boolean;
   fixed_agent_fields: string[];
-  fixed_tools: boolean;
+  grader_defaults?: {
+    [k: string]: string | number;
+  } | null;
   inference: string;
   judge_requirements: {
     [k: string]: "required" | "inactive" | "conflict";
@@ -481,6 +483,7 @@ export interface BenchmarkOptions {
   owns_environment: boolean;
   position_swap: boolean;
   sandbox_default_fields?: string[] | null;
+  sandbox_template_pattern?: string | null;
   scoring: string;
   single_judge: boolean;
   steps: number | null;

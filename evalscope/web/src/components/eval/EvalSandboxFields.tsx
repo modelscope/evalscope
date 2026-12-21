@@ -25,7 +25,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
   const { draft, options, lookupFailed, execution } = selection
   const { sandbox } = draft
   const selected = environment(sandbox)
-  const { choices, required, unknown, officialOnly, allowsDefault } = execution
+  const { choices, required, unknown, officialOnly, allowsDefault, templatePattern } = execution
   const e2b = selected === 'e2b'
   const manager = objectField(sandbox.manager_config)
   const provider = draft.e2bProvider
@@ -51,7 +51,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
   const invalid =
     error ||
     advancedInvalid ||
-    ['e2bConnection', 'region', 'sandboxUrl', 'sandboxE2BUrl', 'sandboxE2BDomain', 'sandboxE2BKey'].some((key) => errorFor('eval-' + key))
+    ['e2bConnection', 'region', 'sandboxUrl', 'sandboxE2BUrl', 'sandboxE2BDomain', 'sandboxE2BKey', 'sandboxE2BTemplate'].some((key) => errorFor('eval-' + key))
   useLayoutEffect(() => {
     if ((invalid || missing || draft.editor?.group === 'sandbox') && container.current) container.current.open = true
     if (advancedInvalid && advanced.current) advanced.current.open = true
@@ -195,7 +195,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
                   />
                 )}
               </Field>}
-              {provider && allowsDefault('template') && input('sandboxE2BTemplate', 'default_config', 'template', false, 'eval.sandboxE2BTemplateHint')}
+              {provider && allowsDefault('template') && input('sandboxE2BTemplate', 'default_config', 'template', false, templatePattern ? 'eval.desktopTemplateHint' : 'eval.sandboxE2BTemplateHint')}
             </>
           )}
           {sandbox.enabled === true && (

@@ -92,7 +92,7 @@ export type PerfField = keyof typeof PERF_FIELDS
 export type PerfDraft = Record<PerfField, string> & { extra: Record<string, string> }
 
 export function usesOpenLoop(draft: PerfDraft, option?: PerfDatasetOption) {
-  return Boolean(option?.trace || (!option && draft.dataset.trim() === 'workload_trace') ||
+  return Boolean(option?.trace ||
     (option?.fields.includes('open_loop') !== false && draft.extra.open_loop === 'true'))
 }
 
@@ -108,7 +108,7 @@ export function activePerfOption(option: PerfDatasetOption, draft: PerfDraft): P
 
 export function perfRequires(option: PerfDatasetOption | undefined, draft: PerfDraft, field: string) {
   if (field === 'tokenizer_path' && (draft.extra.target_input_len?.trim() ||
-    (option?.tokenizer_without_file && !draft.extra.dataset_path?.trim()) || (!option && draft.dataset.trim() === 'random'))) return true
+    (option?.tokenizer_without_file && !draft.extra.dataset_path?.trim()))) return true
   return Boolean(option?.required.includes(field))
 }
 
@@ -152,7 +152,9 @@ export function validateConnection(connection: ModelConnection): FieldErrors {
 
 export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption): FieldErrors {
   const open = usesOpenLoop(draft, option)
-  const trace = option?.trace ?? (draft.dataset.trim() === 'workload_trace')
+  const trace = option?.trace
+  // Imports have no server rules yet. Defer dataset-specific count checks until selection.
+  const unresolved = !option && Boolean(draft.dataset.trim())
   const enabled = (key: PerfField) => !option || option.fields.includes(PERF_FIELDS[key])
   const errors = collectNumericErrors([
     { id: 'maxTokens', value: draft.maxTokens, min: 1, step: 1 },
@@ -161,11 +163,11 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
     { id: 'minPromptLen', value: draft.minPromptLen, min: 0, step: 1 },
   ])
   for (const field of ['parallel', 'number'] as const) {
-    if ((field === 'parallel' && open) || (field === 'number' && trace && !draft.number.trim())) continue
+    if ((field === 'parallel' && open) || (field === 'number' && (trace || unresolved) && !draft.number.trim())) continue
     const error = validatePositiveIntegerList(draft[field])
     if (error) errors[field] = error
   }
-  if (!trace) {
+  if (!trace && !unresolved) {
     if (open) {
       if (draft.rate.split(',').some(rate => !(Number(rate) > 0 && Number.isFinite(Number(rate)))) ||
         parseNumericList(draft.rate).length !== parseNumericList(draft.number).length) errors.rate = 'perf.openRate'
@@ -176,7 +178,6 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
         errors.number = 'perf.task.sweepLengthMismatch'
     }
   }
-  // Leave unknown limits to the server when the options request is still pending.
   const resolved = (key: string, input?: string) => input?.trim() ? Number(input) : option?.defaults[key]
   const exceeds = (min: string, max: unknown) => min.trim() && typeof max === 'number' && Number(min) > max
   if (exceeds(draft.minTokens, resolved('max_tokens', draft.maxTokens))) errors.minTokens = 'perf.task.invalidTokenRange'
@@ -242,22 +243,21 @@ export function connectionPayload(connection: ModelConnection, kind: 'eval' | 'p
   return payload
 }
 
-export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection, option?: PerfDatasetOption): Record<string, unknown> {
+export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection, option: PerfDatasetOption): Record<string, unknown> {
   const payload = connectionPayload(connection, 'perf')
   const open = usesOpenLoop(draft, option)
   if (open) payload.open_loop = true
   else payload.parallel = parseNumericList(draft.parallel)
   if (draft.number.trim()) payload.number = parseNumericList(draft.number)
-  if (option?.multi_turn) payload.multi_turn = true
+  if (option.multi_turn) payload.multi_turn = true
   for (const field of Object.keys(NUMERIC_FIELDS) as (keyof typeof NUMERIC_FIELDS)[]) {
     const key = NUMERIC_FIELDS[field]
-    if (!draft[field].trim() || (option && !option.fields.includes(key))) continue
+    if (!draft[field].trim() || !option.fields.includes(key)) continue
     payload[key] = field === 'rate' && open ? parseNumericList(draft.rate) : Number(draft[field])
   }
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
-  if (draft.tokenizerPath.trim() && !option?.trace) payload.tokenizer_path = draft.tokenizerPath.trim()
-  if (option?.trace) delete payload.model
-  if (!option) return payload
+  if (draft.tokenizerPath.trim() && !option.trace) payload.tokenizer_path = draft.tokenizerPath.trim()
+  if (option.trace) delete payload.model
   const nested: Record<string, unknown> = {}
   for (const key of extraPerfFields(option)) {
     const raw = draft.extra[key]?.trim()

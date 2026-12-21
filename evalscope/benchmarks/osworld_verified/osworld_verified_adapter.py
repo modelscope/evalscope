@@ -28,6 +28,7 @@ from .runtime import (
     DEFAULT_TEMPLATE,
     OSWORLD_COMMIT,
     TASKS_HASH,
+    TEMPLATE_PATTERN,
     TEMPLATE_VERSIONS,
     checkout,
     desktop_session,
@@ -122,6 +123,7 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
 
     fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS + ('environment', 'environment_extra')
     e2b_official_only = True
+    sandbox_template_pattern = TEMPLATE_PATTERN
     sandbox_default_fields = ('template', 'sandbox_timeout')
     max_steps_default = 50
 

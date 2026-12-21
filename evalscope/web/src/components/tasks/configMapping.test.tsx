@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { perfOptions } from '@/api/perf'
+import { perfOptionsFixture } from '@/test/perfOptions'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { EvalFormHarness as EvalConfigForm, PerfFormHarness as PerfConfigForm } from '@/test/TaskFormHarness'
 
 vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(() => new Promise(() => {})) }))
 
-vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(() => new Promise(() => {})), previewPerf: vi.fn() }))
+vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(async () => perfOptionsFixture), previewPerf: vi.fn() }))
 
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -26,11 +27,12 @@ function evalForm() {
   return submit
 }
 
-function perfForm() {
+async function perfForm() {
   const submit = vi.fn()
   render(<LocaleProvider><PerfConfigForm onSubmit={submit} /></LocaleProvider>)
   change('connection-model', ' same-model ')
   change('connection-url', ' http://localhost:18101/v1 ')
+  await act(async () => {})
   return submit
 }
 
@@ -207,8 +209,8 @@ describe('Evaluation form → TaskConfig payload', () => {
 })
 
 describe('Performance form → Arguments payload', () => {
-  it('maps every remote field and trims optional text', () => {
-    const submit = perfForm()
+  it('maps every remote field and trims optional text', async () => {
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('connection-apiKey', 'fake-key')
     change('connection-alias', ' server-A ')
@@ -229,11 +231,12 @@ describe('Performance form → Arguments payload', () => {
       max_prompt_length: 100, min_prompt_length: 0, tokenizer_path: '/tmp/tokenizer',
     })
   })
-  it('offers every protocol and omits unused local connection fields', () => {
-    const submit = perfForm()
+  it('offers every protocol and omits unused local connection fields', async () => {
+    const submit = await perfForm()
     expect([...document.querySelectorAll('#connection-api option')].map((item) => (item as HTMLOptionElement).value)).toEqual(['openai', 'openai_responses', 'anthropic', 'local'])
     change('connection-apiKey', 'must-not-leak')
     change('connection-api', 'local')
+    await act(async () => {})
     expect(screen.queryByRole('textbox', { name: /Model API URL/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Model API Key')).not.toBeInTheDocument()
     submitPerf()
@@ -241,9 +244,10 @@ describe('Performance form → Arguments payload', () => {
     expect(submit.mock.calls[0][0]).not.toHaveProperty('url')
     expect(submit.mock.calls[0][0]).not.toHaveProperty('api_key')
   })
-  it('maps Anthropic and OpenAI Responses performance connections', () => {
-    const submit = perfForm()
+  it('maps Anthropic and OpenAI Responses performance connections', async () => {
+    const submit = await perfForm()
     change('connection-api', 'anthropic')
+    await act(async () => {})
     change('connection-apiKey', 'anthropic-key')
     expect(screen.getByRole('button', { name: 'Start Performance Test' })).toBeEnabled()
     submitPerf()
@@ -253,6 +257,7 @@ describe('Performance form → Arguments payload', () => {
       api_key: 'anthropic-key',
     }))
     change('connection-api', 'openai_responses')
+    await act(async () => {})
     change('connection-apiKey', 'responses-key')
     submitPerf()
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
@@ -261,35 +266,35 @@ describe('Performance form → Arguments payload', () => {
       api_key: 'responses-key',
     }))
   })
-  it.each(['', '-1', '.1', '2.5'])('accepts supported rate %j', (value) => {
-    const submit = perfForm()
+  it.each(['', '-1', '.1', '2.5'])('accepts supported rate %j', async (value) => {
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-rate', value)
     submitPerf()
     expect(submit).toHaveBeenCalledOnce()
   })
-  it.each(['0', '-2'])('rejects unsafe rate %j', (value) => {
-    const submit = perfForm()
+  it.each(['0', '-2'])('rejects unsafe rate %j', async (value) => {
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-rate', value)
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
-  it('rejects unequal sweep lengths', () => {
-    const submit = perfForm()
+  it('rejects unequal sweep lengths', async () => {
+    const submit = await perfForm()
     change('perf-parallel', '1, 2')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
-  it.each(['perf-maxTokens', 'perf-minTokens', 'perf-maxPromptLen', 'perf-minPromptLen'])('rejects fractional integer %s', (id) => {
-    const submit = perfForm()
+  it.each(['perf-maxTokens', 'perf-minTokens', 'perf-maxPromptLen', 'perf-minPromptLen'])('rejects fractional integer %s', async (id) => {
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change(id, '1.5')
     submitPerf()
     expect(submit).not.toHaveBeenCalled()
   })
-  it('rejects inverted token and prompt-length ranges', () => {
-    const submit = perfForm()
+  it('rejects inverted token and prompt-length ranges', async () => {
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-maxTokens', '8'); change('perf-minTokens', '10')
     submitPerf()
@@ -309,8 +314,7 @@ describe('Performance form → Arguments payload', () => {
         trace: false, vision: false, multi_turn: false, tokenizer_without_file: false,
       } },
     })
-    const submit = perfForm()
-    await act(async () => {})
+    const submit = await perfForm()
     fireEvent.click(screen.getByRole('button', { name: 'More Parameters' }))
     change('perf-maxTokens', '')
     change('perf-minTokens', '65')
@@ -328,8 +332,8 @@ describe('Performance form → Arguments payload', () => {
     expect(submit.mock.calls[0][0]).not.toHaveProperty('max_tokens')
     expect(submit.mock.calls[0][0]).not.toHaveProperty('max_prompt_length')
   })
-  it('requires and reveals tokenizer_path for the random dataset', () => {
-    const submit = perfForm()
+  it('requires and reveals tokenizer_path for the random dataset', async () => {
+    const submit = await perfForm()
     change('perf-dataset', 'random')
     fireEvent.keyDown(document.getElementById('perf-dataset')!, { key: 'Enter' })
     submitPerf()

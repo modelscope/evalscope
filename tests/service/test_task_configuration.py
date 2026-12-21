@@ -11,7 +11,7 @@ from evalscope.perf.main import run_multi_benchmark
 from evalscope.perf.plugin.datasets.workload_trace import WorkloadTraceDatasetPlugin
 from evalscope.perf.plugin.registry import DatasetRegistry
 from evalscope.service.app import create_app
-from evalscope.service.blueprints.eval import _eval_task_info
+from evalscope.service.blueprints.eval import _eval_task_info, _resolve_benchmarks
 from evalscope.service.utils.log import build_task_info, write_task_manifest
 
 
@@ -46,7 +46,9 @@ def test_agent_capabilities_match_execution(client: FlaskClient) -> None:
         assert options['environments'][name] == ['e2b']
         assert rules[name]['modes'] == ['native']
         assert rules[name]['strategy'] == 'function_calling'
-        assert rules[name]['fixed_tools']
+        assert 'tools' in rules[name]['fixed_agent_fields']
+    assert rules['nl2repobench']['grader_defaults']['agent_template'] == 'base'
+    assert rules['osworld_verified']['sandbox_template_pattern']
     assert rules['osworld_verified']['e2b_official_only']
     assert not rules['nl2repobench']['e2b_official_only']
     assert rules['agentharm_benign']['single_judge']
@@ -57,6 +59,7 @@ def test_agent_capabilities_match_execution(client: FlaskClient) -> None:
 
 E2B = {'enabled': True, 'engine': 'e2b', 'manager_config': {'api_key': 'test-key'}}
 EXTERNAL = {'mode': 'external', 'framework': 'codex'}
+NL2_ARGS = {'dataset_args': {'nl2repobench': {'extra_params': {'grader_template': 'docker-grader'}}}}
 
 
 @pytest.mark.parametrize(('name', 'overrides'), [
@@ -66,15 +69,25 @@ EXTERNAL = {'mode': 'external', 'framework': 'codex'}
     ('agentharm', {'judge': JUDGE, 'agent_config': {**EXTERNAL, 'environment': 'docker'}}),
     ('agentharm', {'judge': JUDGE, 'agent_config': {'mode': 'native', 'tools': ['extra']}}),
     ('osworld_verified', {}),
+    ('osworld_verified', {'sandbox': {**E2B, 'default_config': {'template': 'base'}}}),
+    ('osworld_verified', {'sandbox': {**E2B, 'default_config': {'template': 'desktop:latest'}}}),
+    ('nl2repobench', {'sandbox': E2B}),
+    ('programbench', {'sandbox': E2B}),
+    ('nl2repobench', {'sandbox': E2B, 'dataset_args': {'nl2repobench': {'extra_params': {'grader_template': 'base'}}}}),
+    ('programbench', {'sandbox': E2B, 'dataset_args': {'programbench': {'extra_params': {'grader_template': '  '}}}}),
     ('osworld_verified', {'sandbox': {'enabled': True, 'engine': 'docker'}}),
     ('osworld_verified', {'sandbox': {'enabled': False}}),
     ('osworld_verified', {'sandbox': {**E2B, 'manager_config': {'domain': 'other.example', 'api_key': 'test-key'}}}),
     ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'strategy': 'react'}}),
     ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'tools': ['bash']}}),
     ('osworld_verified', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'environment': 'local'}}),
-    ('nl2repobench', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'strategy': 'react'}}),
-    ('nl2repobench', {'sandbox': E2B, 'agent_config': {'mode': 'native', 'tools': ['bash']}}),
-    ('nl2repobench', {'sandbox': {**E2B, 'default_config': {'template': 'ignored'}}}),
+    ('nl2repobench', {**NL2_ARGS, 'sandbox': E2B, 'agent_config': {'mode': 'native', 'strategy': 'react'}}),
+    ('nl2repobench', {**NL2_ARGS, 'sandbox': E2B, 'agent_config': {'mode': 'native', 'tools': ['bash']}}),
+    ('nl2repobench', {**NL2_ARGS, 'sandbox': {**E2B, 'default_config': {'template': 'ignored'}}}),
+    ('programbench', {
+        'sandbox': E2B,
+        'dataset_args': {'programbench': {'extra_params': {'grader_template': 'docker', 'grader_timeout': 0}}},
+    }),
     ('mcp_atlas', {'agent_config': EXTERNAL, 'judge': JUDGE}),
     ('mcp_atlas', {'agent_config': {**EXTERNAL, 'environment': 'unknown'}, 'judge': JUDGE}),
 ])
@@ -109,11 +122,48 @@ def test_e2b_agent_overrides_and_credentials(client: FlaskClient, monkeypatch: p
     assert response.json['environment'] == 'e2b'
     assert 'test-service-key' not in response.text
     monkeypatch.delenv('E2B_API_KEY')
-    for name, kwargs in [('osworld_verified', {}), ('nl2repobench', {'max_tool_calls_per_turn': 1})]:
-        agent = {'mode': 'native', 'max_steps': 3, 'kwargs': kwargs}
-        result = client.post(url, json={**BASE, 'datasets': [name], 'sandbox': E2B, 'agent_config': agent})
+    invalid = {**BASE, 'datasets': ['osworld_verified'], 'sandbox': {**E2B, 'default_config': {'template': 123}}}
+    assert client.post(url, json=invalid).status_code == 400
+    from evalscope.api.registry import get_benchmark
+    from evalscope.benchmarks.osworld_verified.runtime import DEFAULT_TEMPLATE
+    from evalscope.service.blueprints.eval import _build_task_config
+
+    for name in ('osworld_verified', 'nl2repobench', 'programbench'):
+        agent = {'mode': 'native', 'max_steps': 3}
+        data = {**BASE, 'datasets': [name], 'sandbox': dict(E2B), 'agent_config': agent}
+        if name == 'osworld_verified':
+            data['sandbox']['default_config'] = {'template': DEFAULT_TEMPLATE}
+        else:
+            if name == 'nl2repobench':
+                agent['kwargs'] = {'max_tool_calls_per_turn': 1}
+            data['dataset_args'] = {name: {'extra_params': {'grader_template': 'docker-grader'}}}
+            get_benchmark(name, _build_task_config(data))._validate_runtime()
+        result = client.post(url, json=data)
+        assert result.status_code == 200, result.text
+        if name != 'osworld_verified':
+            assert result.json['settings'][f'{name}.grader_template'] == 'docker-grader'
         assert result.json['settings'][f'{name}.max_steps'] == 3
         assert result.json['settings'][f'{name}.strategy'] == 'function_calling'
+
+
+@pytest.mark.parametrize('api', ['openai', 'openai_responses', 'anthropic'])
+def test_replay_length_matching_follows_protocol(client: FlaskClient, api: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    options = client.get('/api/v1/perf/options', query_string={'api': api}).json['datasets']['workload_trace']
+    assert ('match_output_length' in options['arguments']) == (api == 'openai')
+    data = {'api': api, 'dataset': 'workload_trace', 'url': 'http://localhost/v1', 'dataset_path': 'trace.jsonl',
+            'open_loop': True, 'dataset_args': {'match_output_length': True}}
+    preview = client.post('/api/v1/perf/preview', json=data)
+    if api == 'openai':
+        assert preview.json['values']['match_output_length'] is True
+        return
+    execute = Mock()
+    monkeypatch.setattr('evalscope.service.blueprints.perf.run_in_subprocess', execute)
+    invoke = client.post('/api/v1/perf/invoke', json=data, headers={'EvalScope-Task-Id': 'perf_replay'})
+    assert preview.status_code == invoke.status_code == 400
+    assert 'match_output_length' in invoke.json['error']
+    execute.assert_not_called()
+    data['dataset_args']['match_output_length'] = False
+    assert client.post('/api/v1/perf/preview', json=data).status_code == 200
 
 
 def test_external_environment_is_required_only_when_not_supplied(client: FlaskClient) -> None:
@@ -225,7 +275,7 @@ def test_eval_details_preserve_identity_and_hide_credentials(
         agent_config={'mode': 'native', 'max_steps': 8},
         judge={'models': [{'model_id': 'judge-a', 'api_key': 'secret'}]},
     )
-    _eval_task_info('eval_new', config, None)
+    _eval_task_info('eval_new', config, None, _resolve_benchmarks(config.datasets))
     body = client.get('/api/v1/tasks/eval_new').get_json()
     assert 'secret' not in json.dumps(body)
     assert body['config']['model_id'] == 'my-results'
@@ -236,7 +286,7 @@ def test_eval_details_preserve_identity_and_hide_credentials(
     assert body['config']['sandbox_engine'] is None
 
     mixed = TaskConfig(**{**BASE, 'datasets': ['gsm8k', 'agentharm'], 'judge': JUDGE})
-    _eval_task_info('eval_mixed', mixed, None)
+    _eval_task_info('eval_mixed', mixed, None, _resolve_benchmarks(mixed.datasets))
     saved = client.get('/api/v1/tasks/eval_mixed').get_json()['config']
     assert saved['agent_mode'] == 'native'
     assert saved['agent_max_steps'] == {'agentharm': 20}

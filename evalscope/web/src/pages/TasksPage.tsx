@@ -54,6 +54,7 @@ export default function TasksPage() {
   const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
   const evalDisabled = selection.pending || workspace.connection.api === 'local'
   const perfSelection = usePerfSelection(workspace.connection.api, workspace.perf, !taskId && tab === 'perf')
+  const submitDisabled = tab === 'eval' ? evalDisabled : !perfSelection.option
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
     if (previousTaskId.current && !taskId) {
@@ -137,7 +138,7 @@ export default function TasksPage() {
   }
 
   function savePerf(name: string, asNew: boolean): boolean {
-    if (Object.keys(validatePerfDraft(workspace.perf, perfSelection.option)).length) {
+    if (!perfSelection.option || Object.keys(validatePerfDraft(workspace.perf, perfSelection.option)).length) {
       setMessage('invalidTemplate')
       return false
     }
@@ -234,7 +235,7 @@ export default function TasksPage() {
   }
 
   async function submit(payload: Record<string, unknown>) {
-    if (tab === 'eval' && evalDisabled) return
+    if (submitDisabled) return
     const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
     const id = `${tab}_${Date.now()}_${suffix}`
     const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
@@ -379,7 +380,7 @@ export default function TasksPage() {
               type="submit"
               form={taskFormId}
               variant="primary"
-              disabled={tab === 'eval' && evalDisabled}
+              disabled={submitDisabled}
               className="btn-glow flex-1 sm:flex-none"
             >
               {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}

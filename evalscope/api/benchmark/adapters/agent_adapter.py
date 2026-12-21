@@ -59,6 +59,7 @@ class AgentLoopAdapter(AgentAdapter):
     provides_agent_environment: bool = False
     single_judge: bool = False
     e2b_official_only: bool = False
+    sandbox_template_pattern: str | None = None
     sandbox_default_fields: tuple[str, ...] | None = None
 
     #: Default strategy name used when :meth:`build_strategy` is not

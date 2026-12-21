@@ -1,5 +1,7 @@
 from typing import Any, Dict, List, Literal, Optional
 
+from pydantic import Field
+
 from .common import ApiResponseModel
 
 
@@ -11,7 +13,8 @@ class BenchmarkOptions(ApiResponseModel):
     owns_environment: bool
     scoring: str
     judge_requirements: Dict[str, Literal['required', 'inactive', 'conflict']]
-    fixed_tools: bool
+    grader_defaults: Dict[str, str | int] | None = None
+    sandbox_template_pattern: str | None = None
     fixed_agent_fields: List[str]
     single_judge: bool
     e2b_official_only: bool = False
@@ -20,12 +23,15 @@ class BenchmarkOptions(ApiResponseModel):
     swap_default: bool
 
 
-class EvalOptionsResponse(ApiResponseModel):
-    datasets: List[str]
+class BenchmarkSelection(ApiResponseModel):
     environments: Dict[str, List[str]]
     dataset_environments: Dict[str, List[str]]
+    benchmarks: Dict[str, BenchmarkOptions] = Field(default_factory=dict)
+
+
+class EvalOptionsResponse(BenchmarkSelection):
+    datasets: List[str]
     group_fields: Dict[str, List[str]]
-    benchmarks: Dict[str, BenchmarkOptions] | None = None
     generation_fields: Dict[str, List[str]] | None = None
     runners: List[str] | None = None
     strategies: List[str] | None = None

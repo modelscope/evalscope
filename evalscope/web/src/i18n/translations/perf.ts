@@ -98,6 +98,7 @@ export const en: Dict = {
   speed: 'Replay speed multiplier',
   model_mapping: 'Model mapping (JSON)',
   model_override: 'Override all recorded models',
+  matchLengthHint: 'Requires an OpenAI-compatible chat server that supports ignore_eos.',
   match_output_length: 'Match recorded output lengths',
   task: {
     config: 'Performance Config',
@@ -345,6 +346,7 @@ export const zh: Dict = {
   speed: '回放速度倍数',
   model_mapping: '模型名称映射（JSON）',
   model_override: '统一替换轨迹中的模型名',
+  matchLengthHint: '需要兼容 OpenAI Chat 且支持 ignore_eos 的服务。',
   match_output_length: '按轨迹中的输出长度生成',
   task: {
     config: '性能测试配置',

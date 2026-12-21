@@ -15,6 +15,7 @@ from typing import Any, Iterator
 
 from evalscope.utils.download_utils import file_sha256
 
+TEMPLATE_PATTERN = r'[a-z0-9][a-z0-9_-]*:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 DEFAULT_TEMPLATE = 'z5mh0bepqq5fzpby2kmo:aea78b1d-7c00-45f8-b9fd-e3e700e88a42'
 OSWORLD_COMMIT = 'fc31a9049664292fcb35d6e501ee1dc839f2cf6d'
 _INDEX_HASH = 'fcb9497e93a8986407345d3012c872c9c2fed253420730fbea64ccfcace67dbb'
@@ -128,7 +129,7 @@ def desktop_session(
     root: Path, directory: Path, template: str, api_key: str, proxy: bool, timeout: int
 ) -> Iterator[Desktop]:
     """Keep the upstream Python stack, relay ports, cache and credentials private to one episode."""
-    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', template):
+    if not re.fullmatch(TEMPLATE_PATTERN, template):
         raise ValueError('OSWorld requires an immutable E2B template ID or name followed by :build_id.')
     if not api_key:
         raise ValueError('OSWorld requires E2B_API_KEY.')

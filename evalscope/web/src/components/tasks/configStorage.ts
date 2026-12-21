@@ -258,8 +258,9 @@ export function persistableEvalDraft(draft: EvalDraft): EvalDraft {
   }
   for (const name of Object.keys(draft.dataset_args)) {
     const choice = datasetEnvironment(draft.dataset_args, name)
-    if (['docker', 'daytona', 'e2b', 'modal'].includes(choice) && /^[a-zA-Z0-9][\w.-]*$/.test(name))
-      saved.dataset_args[name] = { extra_params: { environment_type: choice } }
+    const extra = pick(objectField(objectField(draft.dataset_args[name]).extra_params), ['grader_template', 'agent_template', 'grader_timeout'])
+    if (['docker', 'daytona', 'e2b', 'modal'].includes(choice)) extra.environment_type = choice
+    if (Object.keys(extra).length && /^[a-zA-Z0-9][\w.-]*$/.test(name)) saved.dataset_args[name] = { extra_params: extra }
   }
   const thinking = objectField(generation.extra_body).enable_thinking
   if (typeof thinking === 'boolean') saved.generation_config.extra_body = { enable_thinking: thinking }

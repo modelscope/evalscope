@@ -18,7 +18,7 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
   const options = data?.options
   // Keep suggestions visible, but never submit with the previous selection's rules.
   const pending = Boolean(names && data?.names !== names)
-  const execution = requirements(datasets, options)
+  const execution = requirements(datasets, draft.dataset_args, options)
   if (draft.agent_config.mode === 'native' && datasets.some(name => options?.benchmarks?.[name]?.inference === 'single'))
     execution.useSandbox = true
   const effective = execution.useSandbox

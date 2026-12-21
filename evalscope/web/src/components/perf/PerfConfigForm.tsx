@@ -51,13 +51,13 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
   const primary = (key: string) => key === 'open_loop' || option?.required.includes(key)
   const advanced = extra.filter(key => !primary(key))
   const errors = validatePerfDraft(draft, option)
-  if (!option && (options || lookup.error || (draft.dataset.trim() && dataset !== 'openqa') || Object.keys(draft.extra).length))
+  if (!option && (options || lookup.error))
     errors.dataset = options ? 'perf.noMatch' : 'perf.unavailable'
   const connectionErrors = validateConnection(connection)
   if (option?.trace) delete connectionErrors.model
   const valid = !Object.keys(errors).length && !Object.keys(connectionErrors).length
-  const payload = valid ? buildPerfPayload(draft, connection, option) : null
-  const { preview } = usePreview(option ? payload : null, fetchPreview)
+  const payload = valid && option ? buildPerfPayload(draft, connection, option) : null
+  const { preview } = usePreview(payload, fetchPreview)
   const { errorFor, clearError, showMore, toggleMore, submitHandler } = useTaskForm({
     kind: 'perf',
     validate: () => errors,
@@ -80,7 +80,9 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
       return translated.startsWith('perf.') ? v : translated
     }
     const placeholder = option?.required.includes(key) ? t('perf.enter') : fallback == null ? t('eval.unset') : t('eval.resolved', { value: label(String(fallback)) })
-    const description = key === 'dataset_path' ? t(['custom','custom_multi_turn','line_by_line','workload_trace','swe_smith'].includes(dataset) ? 'perf.path_' + dataset : 'perf.pathHint') : key === 'model_mapping' ? t('perf.mappingHint') :
+    const pathHint = t(`perf.path_${dataset}`)
+    const description = key === 'dataset_path' ? (pathHint.startsWith('perf.') ? t('perf.pathHint') : pathHint)
+      : key === 'match_output_length' ? t('perf.matchLengthHint') : key === 'model_mapping' ? t('perf.mappingHint') :
       key === 'prefix_file' ? t('perf.prefixHint') : key === 'target_input_len' ? t('perf.targetHint') : key === 'open_loop' ? t('perf.openHint') : key.endsWith('_turn_length') ? t('perf.rangeHint') : undefined
     return <Field key={key} id={id} labelKey={'perf.' + key} name={key} error={error}
       description={description} required={option?.required.includes(key)}>
@@ -189,7 +191,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
       }
     >
       <PerfDatasetPicker value={draft.dataset} names={Object.keys(options?.datasets ?? {})}
-        placeholder={options?.default_dataset ?? 'openqa'} error={errorFor('perf-dataset')}
+        placeholder={options?.default_dataset ?? ''} error={errorFor('perf-dataset')}
         status={lookup.error ? t('perf.unavailable') : lookup.loading ? t('eval.checking') : undefined}
         onChange={dataset => onChange({ ...draft, dataset, extra: draft.extra.open_loop ? { open_loop: draft.extra.open_loop } : {} })} />
       {errors.dataset === 'perf.turnConflict' && <button type="button" className="text-[var(--danger)]" onClick={() => onChange({...draft, extra: {...draft.extra, open_loop: ''}})}>{t('perf.turnConflict')}</button>}

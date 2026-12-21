@@ -198,6 +198,9 @@ def _dataset_option(name: str, api: str) -> PerfDatasetOption | None:
     if 'num_workers' in nested or plugin is dataset_plugins.RandomDatasetPlugin:
         fields.append('num_workers')
     arguments = [key for key in nested if key != 'num_workers']
+    # Length matching injects OpenAI Chat's max_tokens and the ignore_eos extension.
+    if 'match_output_length' in arguments and api != 'openai':
+        arguments.remove('match_output_length')
     defaults = {}
     choices = {'data_source': ['modelscope', 'huggingface'], 'image_format': ['RGB', 'RGBA']}
     for key in fields + arguments:
@@ -317,6 +320,8 @@ def _dataset_settings(args: PerfArguments) -> tuple[PerfDatasetOption, BaseDatas
         nested = DatasetRegistry.get_class(args.dataset).args_schema.model_validate(args.dataset_args or {})
     except ValueError:
         raise ValueError('Invalid dataset_args for the selected dataset') from None
+    if option.trace and getattr(nested, 'match_output_length', False) and 'match_output_length' not in option.arguments:
+        raise ValueError('match_output_length requires an OpenAI Chat endpoint supporting ignore_eos')
     return option, nested
 
 

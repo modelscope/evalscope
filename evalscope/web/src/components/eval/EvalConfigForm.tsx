@@ -74,6 +74,7 @@ const ORDER = [
   'eval-sandboxE2BUrl',
   'eval-sandboxE2BDomain',
   'eval-sandboxE2BKey',
+  'eval-sandboxE2BTemplate',
   'eval-sandboxPool',
   'eval-sandboxE2BTimeout',
   'eval-sandboxE2BMax',
@@ -94,13 +95,13 @@ export default function EvalConfigForm({
 }: Props) {
   const { t } = useLocale()
   const { draft, options, execution, effective } = selection
-  const { environments, useSandbox } = execution
+  const { environments, useSandbox, graders } = execution
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
   const {
     names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
     models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
   } = resolveEvalForm(effective, options, connection.api)
-  const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name)]
+  const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name), ...graders.map(({ name }) => 'eval-grader-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
     kind: 'eval',
     validate: () => errors,
@@ -145,6 +146,11 @@ export default function EvalConfigForm({
     </EvalGroup>
   )
   const update = (key: Group, value: Fields) => onChange(updateGroup(draft, key, value))
+  function updateExtra(name: string, key: string, value: string) {
+    const entry = objectField(draft.dataset_args[name])
+    const extra = patchField(objectField(entry.extra_params), key, value)
+    update('dataset_args', patchField(draft.dataset_args, name, patchField(entry, 'extra_params', extra)))
+  }
   const resolved: Fields | undefined = result && { ...result.settings, model_id: result.model_id, eval_batch_size: result.eval_batch_size, repeats: result.repeats }
   const generationValue = (key: string) => result?.settings['request.' + key] ?? result?.generation_config[key]
   function display(id: string, value: unknown) {
@@ -415,6 +421,7 @@ export default function EvalConfigForm({
               {result?.settings[item.name + '.strategy'] && ' · ' + result.settings[item.name + '.strategy']}
               {item.position_swap && needsJudge && ' · ' + t('eval.positionSwap') + ' ' + t((judge.position_swap && judge.position_swap !== 'auto' ? judge.position_swap === 'on' : item.swap_default) ? 'eval.true' : 'eval.false')}
               {result?.settings[item.name + '.environment_type'] && ' · ' + result.settings[item.name + '.environment_type']}
+              {result?.settings[item.name + '.grader_template'] && ' · ' + t('eval.graderTemplate') + ' ' + result.settings[item.name + '.grader_template']}
               {' · '}{t(`eval.${(strategy === 'auto' ? item.scoring : 'choice_' + strategy)}`)}
             </p>
           })}
@@ -529,8 +536,6 @@ export default function EvalConfigForm({
       </Field>
       {environments.map(([name, choices]) => {
         const id = 'eval-environment-' + name
-        const entry = objectField(draft.dataset_args[name])
-        const extra = objectField(entry.extra_params)
         return (
           <Field
             key={id}
@@ -551,14 +556,7 @@ export default function EvalConfigForm({
                   className={inputClass(error(id))}
                   value={datasetEnvironment(draft.dataset_args, name)}
                   disabled={draft.editor?.group === 'dataset_args'}
-                  onChange={({ target }) => {
-                    const updated = patchField(
-                      entry,
-                      'extra_params',
-                      patchField(extra, 'environment_type', target.value),
-                    )
-                    update('dataset_args', patchField(draft.dataset_args, name, updated))
-                  }}
+                  onChange={({ target }) => updateExtra(name, 'environment_type', target.value)}
                 >
                   <option value="">{t('eval.chooseEnvironment')}</option>
                   {choices.map((value) => (
@@ -569,6 +567,18 @@ export default function EvalConfigForm({
                 </select>
               </>
             )}
+          </Field>
+        )
+      })}
+      {graders.map(({ name, template, agent }) => {
+        const id = 'eval-grader-' + name
+        const hint = t('eval.graderHint') + (agent ? t('eval.agentTemplateHint', { value: String(agent) }) : '')
+        return (
+          <Field key={id} id={id} name="grader_template" labelKey="eval.graderTemplate"
+            description={name + ' · ' + hint} required error={error(id)}>
+            {aria => <input {...aria} className={inputClass(error(id))} value={template}
+              disabled={draft.editor?.group === 'dataset_args'}
+              onChange={e => updateExtra(name, 'grader_template', e.target.value)} />}
           </Field>
         )
       })}

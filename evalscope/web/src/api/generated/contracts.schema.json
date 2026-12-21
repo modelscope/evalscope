@@ -401,8 +401,26 @@
           },
           "type": "array"
         },
-        "fixed_tools": {
-          "type": "boolean"
+        "grader_defaults": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "inference": {
           "type": "string"
@@ -437,6 +455,17 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sandbox_template_pattern": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -482,7 +511,6 @@
         "owns_environment",
         "scoring",
         "judge_requirements",
-        "fixed_tools",
         "fixed_agent_fields",
         "single_judge",
         "position_swap",
@@ -1417,18 +1445,10 @@
           "default": null
         },
         "benchmarks": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/BenchmarkOptions"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "additionalProperties": {
+            "$ref": "#/$defs/BenchmarkOptions"
+          },
+          "type": "object"
         },
         "dataset_environments": {
           "additionalProperties": {
@@ -1524,9 +1544,9 @@
         }
       },
       "required": [
-        "datasets",
         "environments",
         "dataset_environments",
+        "datasets",
         "group_fields"
       ],
       "type": "object"

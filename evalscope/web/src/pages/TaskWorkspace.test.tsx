@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { perfOptionsFixture } from '@/test/perfOptions'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import {
   CONFIG_STORAGE_KEY,
@@ -19,7 +20,7 @@ vi.mock('@/api/eval', () => ({
   getEvalLog: vi.fn(() => new Promise(() => {})),
 }))
 vi.mock('@/api/perf', () => ({
-  perfOptions: vi.fn(() => new Promise(() => {})),
+  perfOptions: vi.fn(async () => perfOptionsFixture),
   previewPerf: vi.fn(),
   submitPerfTask: vi.fn(() => new Promise(() => {})),
   stopPerfTask: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('@/api/tasks', () => ({
 
 import { DomainError } from '@/api/errors'
 import { evalOptions, submitEvalTask, previewEval } from '@/api/eval'
-import { submitPerfTask } from '@/api/perf'
+import { perfOptions, submitPerfTask } from '@/api/perf'
 
 afterEach(async () => {
   await act(async () => {
@@ -174,6 +175,7 @@ describe('Task workspace', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Back to create' }))
     tab('perf')
+    await act(async () => {})
     change('perf-parallel', '1,2')
     change('perf-number', '4,8')
     fireEvent.click(screen.getByRole('button', { name: 'Start Performance Test' }))
@@ -378,13 +380,29 @@ describe('Task workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start Evaluation' }))
     expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ dataset_args: { gsm8k: { few_shot_num: 4 } } }), expect.any(String))
   })
-  it('keeps Local performance settings from being used for Evaluation', () => {
+  it('waits for the selected protocol rules even if the previous protocol was ready', async () => {
+    mount()
+    fillConnection()
+    tab('perf')
+    const start = screen.getByRole('button', { name: 'Start Performance Test' })
+    expect(start).toBeDisabled()
+    await act(async () => {})
+    expect(start).toBeEnabled()
+    vi.mocked(perfOptions).mockImplementationOnce(() => new Promise(() => {}))
+    change('connection-api', 'anthropic')
+    expect(start).toBeDisabled()
+    fireEvent.submit((start as HTMLButtonElement).form!)
+    expect(submitPerfTask).not.toHaveBeenCalled()
+  })
+
+  it('keeps Local performance settings from being used for Evaluation', async () => {
     mount()
     fillConnection()
     change('connection-api', 'local')
     expect(screen.getByRole('button', { name: 'Start Evaluation' })).toBeDisabled()
     expect(screen.queryByRole('textbox', { name: /API URL/ })).not.toBeInTheDocument()
     tab('perf')
+    await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: 'Start Performance Test' }))
     expect(submitPerfTask).toHaveBeenCalledWith(expect.objectContaining({ api: 'local' }), expect.any(String))
     expect(vi.mocked(submitPerfTask).mock.calls[0][0]).not.toHaveProperty('api_key')
@@ -516,7 +534,7 @@ describe('Task workspace', () => {
       benchmarks: { gsm8k: {
         inference: 'single', modes: ['native', 'external'], steps: null, strategy: null,
         owns_environment: false, scoring: 'rule_default', judge_requirements: { auto: 'inactive' },
-        fixed_tools: false, fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
+        fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
       } },
     }))
     expect(start).toBeEnabled()
@@ -525,6 +543,40 @@ describe('Task workspace', () => {
     expect(payload).toMatchObject({ datasets: ['gsm8k'] })
     expect(payload).not.toHaveProperty('sandbox')
     expect(payload).not.toHaveProperty('judge')
+  })
+
+  it('requires distinct per-benchmark grading templates and saves them without credentials', async () => {
+    mount()
+    fillConnection()
+    const name = 'nl2repobench'
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: [name], environments: { [name]: ['e2b'] }, group_fields: {}, dataset_environments: {},
+      benchmarks: { [name]: {
+        inference: 'loop', modes: ['native'], steps: 20, strategy: 'function_calling', owns_environment: false,
+        scoring: 'rule_default', judge_requirements: { auto: 'inactive' }, fixed_agent_fields: ['tools'],
+        single_judge: false, position_swap: false, swap_default: false, e2b_official_only: false,
+        sandbox_default_fields: ['sandbox_timeout'], grader_defaults: { agent_template: 'base', grader_timeout: 600 },
+      } },
+    })
+    await selectDataset(name)
+    change('eval-sandboxEngine', 'e2b')
+    change('eval-e2bConnection', 'official')
+    change('eval-sandboxE2BKey', 'private-grading-key')
+    const id = 'eval-grader-' + name
+    const start = screen.getByText('Start Evaluation')
+    fireEvent.click(start)
+    expect(document.getElementById(id)).toHaveAttribute('aria-invalid', 'true')
+    change(id, 'base')
+    fireEvent.click(start)
+    expect(screen.getByText(/grading and agent templates must be different/)).toBeVisible()
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    change(id, 'docker-grader')
+    save('Grading', 'Evaluation template')
+    const args = { [name]: { extra_params: { grader_template: 'docker-grader' } } }
+    expect(readWorkspace()).toMatchObject({ ok: true, value: { evalTemplates: [{ value: { dataset_args: args } }] } })
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('private-grading-key')
+    fireEvent.click(start)
+    expect(submitEvalTask).toHaveBeenCalledWith(expect.objectContaining({ dataset_args: args }), expect.any(String))
   })
 
   it('preserves a conflicting strategy and only offers the supported desktop connection', async () => {
@@ -537,9 +589,9 @@ describe('Task workspace', () => {
         osworld_verified: {
           inference: 'loop', modes: ['native'], steps: 50, strategy: 'function_calling',
           owns_environment: false, scoring: 'rule_default', judge_requirements: { auto: 'inactive' as const },
-          fixed_tools: true, fixed_agent_fields: ['tools', 'kwargs'], single_judge: false,
+          fixed_agent_fields: ['tools', 'kwargs'], single_judge: false,
           position_swap: false, swap_default: false, e2b_official_only: true,
-          sandbox_default_fields: ['template', 'sandbox_timeout'],
+          sandbox_default_fields: ['template', 'sandbox_timeout'], sandbox_template_pattern: 'desktop:build',
         },
       },
     }
@@ -559,7 +611,9 @@ describe('Task workspace', () => {
     expect(connection.value).toBe('')
     change('eval-e2bConnection', 'official')
     expect(document.getElementById('eval-sandboxE2BImage')).toBeNull()
+    change('eval-sandboxE2BTemplate', 'desktop')
     fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(document.getElementById('eval-sandboxE2BTemplate')).toHaveAttribute('aria-invalid', 'true')
     expect(submitEvalTask).not.toHaveBeenCalled()
     vi.mocked(evalOptions).mockResolvedValueOnce(options)
     await selectDataset('gsm8k')
@@ -575,7 +629,7 @@ describe('Task workspace', () => {
       benchmarks: { mcp_atlas: {
         inference: 'loop', modes: ['native', 'external'], steps: 100, strategy: 'function_calling',
         owns_environment: false, scoring: 'judge_only', judge_requirements: { auto: 'required' },
-        fixed_tools: false, fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
+        fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
       } },
     })
     await selectDataset('mcp_atlas')

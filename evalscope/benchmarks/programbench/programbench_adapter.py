@@ -16,7 +16,7 @@ from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
-from evalscope.api.sandbox.e2b import require_e2b_engine
+from evalscope.api.sandbox.e2b import require_e2b_engine, validate_grader_settings
 from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import, is_build_doc
@@ -98,6 +98,7 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
         extra_params={
             'instance_id': {'type': 'str', 'value': None, 'description': 'Optional exact official task identifier.'},
             'grader_template': {
+                'required': True,
                 'type': 'str',
                 'value': None,
                 'description': 'Remote grading template with a running Docker daemon.',
@@ -121,10 +122,11 @@ class ProgramBenchAdapter(AgentLoopAdapter):
         require_e2b_engine(self._task_config)
         if not self.accepts_agent_config(self._task_config.agent_config):
             raise ValueError('ProgramBench requires the native function-calling agent with only the sandbox Bash tool.')
-        if not self.extra_params['grader_template']:
-            raise ValueError('ProgramBench requires extra_params.grader_template with the official grader and Docker.')
-        if self.extra_params['grader_timeout'] <= 0:
-            raise ValueError('ProgramBench grader_timeout must be positive.')
+        validate_grader_settings(
+            self.extra_params['grader_template'],
+            self.extra_params['grader_timeout'],
+            self.extra_params.get('agent_template'),
+        )
 
     def load(self) -> tuple[DatasetDict, None]:
         """Load official cleanroom task metadata from the versioned Python package."""

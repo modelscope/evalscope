@@ -18,7 +18,7 @@ from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
-from evalscope.api.sandbox.e2b import require_e2b_engine
+from evalscope.api.sandbox.e2b import require_e2b_engine, validate_grader_settings
 from evalscope.api.tool import ToolCall
 from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
@@ -157,6 +157,7 @@ run_task(TaskConfig(
         extra_params={
             'agent_template': {'type': 'str', 'value': 'base', 'description': 'Clean E2B Python agent template.'},
             'grader_template': {
+                'required': True,
                 'type': 'str',
                 'value': None,
                 'description': 'E2B template with a running Docker daemon.',
@@ -245,10 +246,11 @@ class NL2RepoBenchAdapter(AgentLoopAdapter):
                     f'NL2RepoBench does not support agent_config.environment_extra fields: '
                     f'{", ".join(sorted(unsupported))}. Use agent_config.command_timeout for the Bash timeout.'
                 )
-        if not self.extra_params['grader_template'] or self.extra_params['grader_timeout'] <= 0:
-            raise ValueError('NL2RepoBench requires extra_params.grader_template and a positive grader_timeout.')
-        if self.extra_params['agent_template'] == self.extra_params['grader_template']:
-            raise ValueError('NL2RepoBench requires distinct coding and grading templates.')
+        validate_grader_settings(
+            self.extra_params['grader_template'],
+            self.extra_params['grader_timeout'],
+            self.extra_params.get('agent_template'),
+        )
 
     def record_to_sample(self, record: dict[str, Any]) -> Sample:
         """Validate the pinned index and expose the coding task to the native agent."""
