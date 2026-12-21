@@ -41,8 +41,28 @@ def provider() -> Iterator[str]:
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             mode, status = request['model'].split(':')
             response = _response(status)
-            if mode == 'json':
-                body = json.dumps(response).encode()
+            if mode == 'raw':
+                response = {} if status == 'empty' else {**response, 'status': status}
+                if status == 'emptyoutput':
+                    response = {**_response('completed'), 'output': []}
+                elif status == 'nousage':
+                    response = {'output': []}
+                elif status == 'nulltokens':
+                    response = {**_response('completed'), 'usage': {'input_tokens': 4, 'output_tokens': None}}
+                elif status == 'zerooutput':
+                    response = {**_response('completed'), 'output': [], 'usage': {'input_tokens': 4, 'output_tokens': 0}}
+                mode = 'json'
+            if mode == 'html':
+                body = b'<html>Upstream unavailable</html>'
+                content_type = 'text/html'
+            elif mode == 'json':
+                if status == 'error_field':
+                    payload = {'error': {'code': 'server_error', 'message': 'upstream failed'}}
+                elif status == 'error_object':
+                    payload = {'object': 'error', 'message': 'upstream failed', 'code': 500}
+                else:
+                    payload = response
+                body = json.dumps(payload).encode()
                 content_type = 'application/json'
             else:
                 terminal = (
@@ -95,6 +115,110 @@ def _request(plugin: OpenAIResponsesPlugin, url: str, model: str) -> BenchmarkDa
             return await plugin.process_request(session, url, {}, {'model': model, 'input': 'answer'})
 
     return asyncio.run(send())
+
+
+def test_html_response_is_counted_as_failure(provider: str) -> None:
+    model = 'html:error'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert '<html>Upstream unavailable</html>' in output.error
+
+
+@pytest.mark.parametrize('model', ['json:error_field', 'json:error_object'])
+def test_json_error_envelope_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert output.is_stream is False
+    assert 'upstream failed' in output.error
+    assert output.response_messages
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert accumulator.total_completion_tokens == 0
+
+
+@pytest.mark.parametrize('model', ['raw:empty', 'raw:cancelled'])
+def test_unusable_response_body_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert output.error
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+def test_completed_response_with_empty_output_and_usage_is_success(provider: str) -> None:
+    model = 'raw:emptyoutput'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+    assert output.success is True
+    assert output.generated_text == ''
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
+
+
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+def test_response_without_usable_token_counts_is_counted_as_failure(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert '--tokenizer-path' in output.error
+
+
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str) -> None:
+    class WordTokenizer:
+        def encode(self, text: str, add_special_tokens: bool = True) -> list:
+            return text.split()
+
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+    plugin.tokenizer = WordTokenizer()
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
+    assert accumulator.total_prompt_tokens == 1
+    assert accumulator.total_completion_tokens == (0 if model == 'raw:nousage' else 2)
+
+
+def test_response_with_zero_output_tokens_is_success(provider: str) -> None:
+    model = 'raw:zerooutput'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (1, 0)
+    assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (4, 0)
 
 
 @pytest.mark.parametrize('model', ['json:failed', 'sse:error', 'sse:failed'])

@@ -1,26 +1,26 @@
 # 快速上手
 
-EvalScope 是一个为大模型设计的评测框架，旨在提供简单易用、功能全面的评测流程。本指南将引导您完成从简单到复杂的各类评测任务，帮助您快速上手。
+用 5 道 GSM8K 数学题跑一次评测，确认模型能回答问题、EvalScope 能计算正确率，并找到每道题的回答和判分记录。
 
 ## 开始第一次评测
 
-您可以通过命令行或 Python 代码两种方式，在指定数据集上使用默认配置评测一个模型。
+[安装 EvalScope](installation.md) 后，如果已有兼容 OpenAI 的服务，可直接[通过 API 评测](#评测在线模型-api)。下面的命令和 Python 示例任选一种，在本机用 PyTorch 和 Transformers 加载模型。首次运行需要下载模型权重和数据集。
 
 ### 方式1：使用命令行
 
-在任意路径下执行 `evalscope eval` 命令即可启动评测。这是最推荐的入门方式。
+在希望保存评测结果的目录中运行以下命令。
 
 ```bash
 evalscope eval \
  --model Qwen/Qwen2.5-0.5B-Instruct \
- --datasets gsm8k arc \
+ --datasets gsm8k \
  --limit 5
 ```
 
 **基本参数说明:**
 - `--model`: 指定模型的 ModelScope ID (如 `Qwen/Qwen2.5-0.5B-Instruct`) 或本地路径。
 - `--datasets`: 指定一个或多个数据集名称，以空格分隔。支持的数据集请参考[数据集列表](./supported_dataset/index.md)。
-- `--limit`: 每个数据集最多评测的样本数，便于快速验证。若不设置，则评测全量数据。
+- `--limit` 限制每个子集抽取的题数。GSM8K 只有一个子集 `main`，这里取 5 题。省略此参数会评测全部题目。
 
 ### 方式2：使用 Python 代码
 
@@ -34,7 +34,7 @@ from evalscope.config import TaskConfig
 
 task_cfg = TaskConfig(
     model='Qwen/Qwen2.5-0.5B-Instruct',
-    datasets=['gsm8k', 'arc'],
+    datasets=['gsm8k'],
     limit=5
 )
 
@@ -47,7 +47,7 @@ from evalscope.run import run_task
 
 task_cfg = {
     'model': 'Qwen/Qwen2.5-0.5B-Instruct',
-    'datasets': ['gsm8k', 'arc'],
+    'datasets': ['gsm8k'],
     'limit': 5
 }
 
@@ -61,7 +61,6 @@ run_task(task_cfg=task_cfg)
 model: Qwen/Qwen2.5-0.5B-Instruct
 datasets:
   - gsm8k
-  - arc
 limit: 5
 ```
 ```python
@@ -76,7 +75,7 @@ run_task(task_cfg="config.yaml")
 
 {
     "model": "Qwen/Qwen2.5-0.5B-Instruct",
-    "datasets": ["gsm8k", "arc"],
+    "datasets": ["gsm8k"],
     "limit": 5
 }
 ```
@@ -90,30 +89,20 @@ run_task(task_cfg="config.json")
 
 ### 查看评测结果
 
-评测完成后，终端会打印出如下格式的得分报告：
+先看终端报告中 `gsm8k` 的 `main` 行。5 道题都完成评分时，`Num` 是 5。比如答对 2 道，正确率就是 40%。这只能帮你检查流程，不足以判断模型在整个数据集上的表现。
 
-```text
-┌───────────────────────┬───────────┬────────────┬───────────────┬───────┬─────────┐
-│ Model                 │ Dataset   │ Metric     │ Subset        │   Num │ Score   │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ gsm8k     │ Accuracy ↑ │ main          │     5 │ 40%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Easy      │     5 │ 80%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Challenge │     5 │ 40%     │
-└───────────────────────┴───────────┴────────────┴───────────────┴───────┴─────────┘
-```
+默认结果保存在 `outputs/<时间戳>/` 下。打开 `reports/` 查看汇总，在 `reviews/` 对照参考答案查看逐题评分，或[在网页中查看样本](visualization.md#安装与启动)。
 
-````{tip}
-您还可以通过可视化工具来深入分析评测结果：
+**一起评测多个数据集时**，把命令中的 `--datasets gsm8k` 换成 `--datasets gsm8k arc`，保留 `--limit 5`。ARC 有两个子集，所以这次共取 15 题。下面是一次本地运行的结果，模型版本和生成设置可能影响分数。
 
-```bash
-pip install 'evalscope[service]'
-evalscope service
-```
+| Model | Dataset | Metric | Subset | Num | Correct | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Easy | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Challenge | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | OVERALL | 10 | 6 | 60% |
+| Qwen2.5-0.5B-Instruct | GSM8K | Accuracy ↑ | main | 5 | 2 | 40% |
 
-服务启动后，访问 `http://127.0.0.1:9000` 即可打开可视化界面。详情参考：[评测结果可视化](visualization.md)
-````
+`OVERALL` 汇总 ARC 两个子集的 10 道题，计算总题数时不要再加一次。
 
 ## 进阶用法
 
@@ -123,17 +112,17 @@ EvalScope 支持评测兼容 OpenAI API 格式的模型服务。只需指定服�
 
 System One 决策模型服务使用 `--eval-type systemone_api`，详见 [System One 评测](../user_guides/systemone.md)。
 
-**示例1：直接评测 OpenAI API 兼容的云端服务（推荐入门方式，无需 GPU）**
+**示例1：直接评测 OpenAI API 兼容的云端服务（无需本地 GPU）**
 
-支持任意 OpenAI API 兼容的模型服务，只需配置 `$OPENAI_API_BASE_URL` 与 `$OPENAI_API_KEY` 即可：
+支持任意 OpenAI API 兼容的模型服务，请将服务的模型名称、基础地址（通常以 `/v1` 结尾）和密钥分别设为环境变量 `MODEL_NAME`、`OPENAI_API_BASE_URL` 和 `OPENAI_API_KEY`：
 ```shell
 evalscope eval \
- --model your-model-name \
- --api-url $OPENAI_API_BASE_URL \
- --api-key $OPENAI_API_KEY \
+ --model "$MODEL_NAME" \
+ --api-url "$OPENAI_API_BASE_URL" \
+ --api-key "$OPENAI_API_KEY" \
  --eval-type openai_api \
  --datasets gsm8k \
- --limit 10
+ --limit 5
 ```
 
 **示例2：评测自部署的模型服务**
@@ -216,7 +205,7 @@ evalscope eval \
 
 ### 使用裁判模型进行评估
 
-对于某些主观或开放式任务（如 `simple_qa`），可以指定一个强大的“裁判模型”来评估目标模型的输出。
+对于某些主观或开放式任务（如 `chinese_simpleqa`），可以指定一个裁判模型来评估目标模型的输出。
 
 ```python
 import os

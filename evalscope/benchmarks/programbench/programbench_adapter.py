@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
-from evalscope.api.agent import NativeAgentConfig, prepare_environment, run_agent_loop
+from evalscope.api.agent import prepare_environment, run_agent_loop
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import Dataset, DatasetDict, DatasetHub, Sample, build_dataset_from_records
@@ -16,7 +16,7 @@ from evalscope.api.metric import MetricUnavailableError, Score
 from evalscope.api.model import Model
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import task_sandbox_env_kwargs
-from evalscope.api.sandbox.e2b import require_e2b_engine
+from evalscope.api.sandbox.e2b import require_e2b_engine, validate_grader_settings
 from evalscope.constants import Tags
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import, is_build_doc
@@ -77,6 +77,7 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
 @register_benchmark(
     BenchmarkMeta(
         name='programbench',
+        execution_environments=('e2b',),
         pretty_name='ProgramBench',
         dataset_id=MODELSCOPE_TEST_DATASET_ID,
         dataset_revision=MODELSCOPE_TEST_REVISION,
@@ -97,6 +98,7 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
         extra_params={
             'instance_id': {'type': 'str', 'value': None, 'description': 'Optional exact official task identifier.'},
             'grader_template': {
+                'required': True,
                 'type': 'str',
                 'value': None,
                 'description': 'Remote grading template with a running Docker daemon.',
@@ -113,23 +115,18 @@ _ARTIFACT_LIMIT = 128 * 1024 * 1024
 class ProgramBenchAdapter(AgentLoopAdapter):
     """Run an offline native agent and score its workspace with the official evaluator."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS
     max_steps_default = 200
 
     def _validate_runtime(self) -> None:
         require_e2b_engine(self._task_config)
-        config = self._task_config.agent_config
-        if config is not None and (
-            not isinstance(config, NativeAgentConfig)
-            or config.tools
-            or config.mcp_servers
-            or config.strategy != self.strategy_name
-            or config.kwargs
-        ):
+        if not self.accepts_agent_config(self._task_config.agent_config):
             raise ValueError('ProgramBench requires the native function-calling agent with only the sandbox Bash tool.')
-        if not self.extra_params['grader_template']:
-            raise ValueError('ProgramBench requires extra_params.grader_template with the official grader and Docker.')
-        if self.extra_params['grader_timeout'] <= 0:
-            raise ValueError('ProgramBench grader_timeout must be positive.')
+        validate_grader_settings(
+            self.extra_params['grader_template'],
+            self.extra_params['grader_timeout'],
+            self.extra_params.get('agent_template'),
+        )
 
     def load(self) -> tuple[DatasetDict, None]:
         """Load official cleanroom task metadata from the versioned Python package."""

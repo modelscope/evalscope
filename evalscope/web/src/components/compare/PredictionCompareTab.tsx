@@ -20,6 +20,7 @@ import {
   MODEL_PALETTE,
   type MergedPrediction,
   type PerModelFilter,
+  type PredictionFilter,
   type Translate,
 } from '@/components/compare/compareSlots'
 
@@ -62,8 +63,8 @@ export default function PredictionCompareTab({
   subsets: string[]
   selectedSubset: string
   setSelectedSubset: (s: string) => void
-  perModelFilter: Record<string, PerModelFilter>
-  setPerModelFilter: (f: Record<string, PerModelFilter>) => void
+  perModelFilter: PredictionFilter
+  setPerModelFilter: (f: PredictionFilter) => void
   threshold: number
   setThreshold: (n: number) => void
   aboveRates: Record<string, number>
@@ -79,21 +80,10 @@ export default function PredictionCompareTab({
   t: Translate
 }) {
   // ── Filter helpers ──────────────────────────────────────────────
-  const setModelFilter = (name: string, f: PerModelFilter) =>
-    setPerModelFilter({ ...perModelFilter, [name]: f })
-
-  const setAllFilters = (f: PerModelFilter) => {
-    const next: Record<string, PerModelFilter> = {}
-    reportNames.forEach((n) => { next[n] = f })
-    setPerModelFilter(next)
-  }
-
-  const isAllAny = reportNames.every((n) => (perModelFilter[n] ?? 'any') === 'any')
-  const isAllAbove = reportNames.every((n) => (perModelFilter[n] ?? 'any') === 'above')
-  const isAllBelow = reportNames.every((n) => (perModelFilter[n] ?? 'any') === 'below')
-
-  // Empty when the per-model filters are mixed, so no preset reads as active.
-  const presetValue: PerModelFilter | '' = isAllAny ? 'any' : isAllAbove ? 'above' : isAllBelow ? 'below' : ''
+  const individual = perModelFilter === 'split' ? {} : perModelFilter
+  const firstFilter = individual[reportNames[0]] ?? 'any'
+  const uniform = reportNames.every(name => (individual[name] ?? 'any') === firstFilter)
+  const presetValue = perModelFilter === 'split' ? 'split' : uniform ? firstFilter : ''
 
   if (predCommonDatasets.length === 0) {
     return (
@@ -107,17 +97,22 @@ export default function PredictionCompareTab({
     )
   }
 
-  // Presets set every model's filter at once; the tri-state options are per model.
-  const presetOptions: SegmentedOption<PerModelFilter>[] = [
+  // A split is a condition across reports, independent of each model's tri-state filter.
+  type Preset = PerModelFilter | 'split'
+  const presetOptions: SegmentedOption<Preset>[] = [
     { value: 'any', label: t('common.all') },
     { value: 'above', label: t('compare.allAbove') },
     { value: 'below', label: t('compare.allBelow') },
+    { value: 'split', label: t('compare.split'), title: t('compare.splitHint') },
   ]
-  const applyPreset = (next: PerModelFilter) => {
-    if (next === 'any') setPerModelFilter({})
-    else setAllFilters(next)
+  const applyPreset = (next: Preset | '') => {
+    if (!next) return
+    if (next === 'split') setPerModelFilter('split')
+    else if (next === 'any') setPerModelFilter({})
+    else setPerModelFilter(Object.fromEntries(reportNames.map(name => [name, next])))
     setPage(1)
   }
+  const modelColumns = reportNames.length === 2 ? 'md:grid-cols-2' : 'lg:grid-cols-3'
   const modelFilterOptions: SegmentedOption<PerModelFilter>[] = [
     { value: 'any', label: t('compare.any') },
     {
@@ -141,7 +136,7 @@ export default function PredictionCompareTab({
         data-testid="prediction-controls"
         className="flex flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-4"
       >
-        <div className="grid items-end gap-3 lg:grid-cols-[minmax(200px,1fr)_minmax(180px,1fr)_112px]">
+        <div className="grid grid-cols-2 items-end gap-3 max-sm:[&>div:first-child]:col-span-2 sm:grid-cols-[1fr_1fr_8rem]">
           <div className="min-w-0">
             <Select
               label={t('compare.selectDataset')}
@@ -162,7 +157,7 @@ export default function PredictionCompareTab({
               />
             </div>
           )}
-          {subsets.length === 0 && <div aria-hidden="true" className="hidden lg:block" />}
+          {subsets.length === 0 && <div aria-hidden="true" className="hidden sm:block" />}
           <ScoreThresholdInput
             id="compare-score-threshold"
             value={threshold}
@@ -175,21 +170,24 @@ export default function PredictionCompareTab({
           <Eyebrow as="span">{t('compare.filterByModel')}</Eyebrow>
           <SegmentedControl
             options={presetOptions}
-            value={presetValue as PerModelFilter}
+            value={presetValue}
+            className="flex-wrap [&>button]:shrink-0"
             onChange={applyPreset}
             ariaLabel={t('compare.filterByModel')}
             size="sm"
           />
         </div>
 
+        {presetValue === 'split' && <p className="text-xs text-[var(--text-muted)]">{t('compare.splitHint')}</p>}
+
         {/* Per-model tri-state filters */}
         <div
           data-testid="prediction-model-filters"
-          className="grid gap-2 md:grid-cols-2 xl:grid-cols-3"
+          className={`grid grid-cols-1 gap-2 ${modelColumns}`}
         >
           {reportNames.map((name, idx) => {
             const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
-            const cur = perModelFilter[name] ?? 'any'
+            const cur = individual[name] ?? 'any'
             const rate = aboveRates[name]
             const modelLabel = displayLabels[name]
               ?? displayNames[name]
@@ -197,7 +195,7 @@ export default function PredictionCompareTab({
             return (
               <div
                 key={name}
-                className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] p-3"
+                className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card2)] p-3"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span
@@ -208,10 +206,10 @@ export default function PredictionCompareTab({
                     className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text)]"
                     title={modelLabel}
                   >
-                    {modelLabel}
+                    {displayNames[name] || modelLabel}
                   </span>
                   {rate !== undefined && mergedPredictions.length > 0 && (
-                    <Badge variant="default" className="shrink-0">
+                    <Badge variant="default" title={t('compare.aboveRate')} className="shrink-0">
                       {formatMetric(rate, RATIO_PERCENT_SEMANTICS).primary}
                     </Badge>
                   )}
@@ -222,7 +220,7 @@ export default function PredictionCompareTab({
                 <SegmentedControl
                   options={modelFilterOptions}
                   value={cur}
-                  onChange={(next) => { setModelFilter(name, next); setPage(1) }}
+                  onChange={(next) => { setPerModelFilter({ ...individual, [name]: next }); setPage(1) }}
                   ariaLabel={`${t('compare.filterByModel')}: ${modelLabel}`}
                   size="sm"
                   fullWidth
@@ -243,7 +241,7 @@ export default function PredictionCompareTab({
             <strong className="text-[var(--text)]">{mergedPredictions.length}</strong>{' '}
             {t('compare.predictions')}
             {currentRow && (
-              <span className="ml-2 text-xs opacity-50">#{currentRow.Index}</span>
+              <span className="ml-2 rounded-md bg-[var(--bg-card2)] px-2 py-1 text-xs">#{currentRow.Index}</span>
             )}
           </span>
           <SampleNavigator page={page} total={totalPages} onPageChange={setPage}>
@@ -269,10 +267,7 @@ export default function PredictionCompareTab({
       {/* ── ChatView Columns ── */}
       {!predictionsLoading && currentRow && (
         <div
-          className="grid gap-4"
-          style={{
-            gridTemplateColumns: `repeat(${reportNames.length}, minmax(0, 1fr))`,
-          }}
+          className={`grid min-w-0 grid-cols-1 gap-4 ${modelColumns}`}
         >
           {reportNames.map((name, idx) => {
             const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
@@ -295,11 +290,11 @@ export default function PredictionCompareTab({
                       style={{ backgroundColor: palette.dot }}
                     />
                     <span
-                      className="text-xs font-semibold truncate"
+                      className="text-sm font-semibold truncate"
                       style={{ color: palette.dot }}
                       title={displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
                     >
-                      {displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
+                      {displayNames[name] ?? displayLabels[name] ?? (parseReportRef(name).modelId || name)}
                     </span>
                   </div>
                   {/*
@@ -315,17 +310,16 @@ export default function PredictionCompareTab({
                     <ScoreBadge
                       score={modelRow.NScore}
                       semantics={metricsByReport?.[name]?.find(m => m.identity.name === modelRow.Score.main_score_name)?.semantics ?? RATIO_PERCENT_SEMANTICS}
-                      className="ml-2 shrink-0 !font-mono"
+                      className="ml-2 shrink-0 text-[var(--text)]!"
                     />
                   )}
                 </div>
 
                 {/* ChatView */}
                 <div
-                  className="overflow-y-auto p-3"
-                  style={{ maxHeight: 'calc(100vh - 380px)', minHeight: '280px' }}
+                  className="min-w-0 flex-1 bg-[var(--bg-card)] px-2 sm:px-3 [--sample-reader-height:max(23rem,60dvh)]"
                 >
-                  <ChatView prediction={modelRow} threshold={threshold} metrics={metricsByReport?.[name]} />
+                  <ChatView key={`${selectedDs}/${selectedSubset}/${currentRow.Index}`} navigation="toolbar" prediction={modelRow} threshold={threshold} metrics={metricsByReport?.[name]} />
                 </div>
               </div>
             )

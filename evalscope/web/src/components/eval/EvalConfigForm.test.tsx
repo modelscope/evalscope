@@ -14,12 +14,13 @@
 //   - an invalid pool size (0) blocks submit and marks the field invalid.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { evalOptions } from '@/api/eval'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 
 vi.mock('@/api/eval', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/eval')>()
-  return { ...actual, listBenchmarks: vi.fn(() => new Promise(() => {})) }
+  return { ...actual, evalOptions: vi.fn(() => new Promise(() => {})) }
 })
 
 import { EvalFormHarness as EvalConfigForm } from '@/test/TaskFormHarness'
@@ -35,12 +36,12 @@ function renderForm(onSubmit = vi.fn()) {
   return onSubmit
 }
 
-/** Fills the two required fields and opens the "More Parameters" section where sandbox lives. */
+/** Fills the required fields and opens the execution environment. */
 function fillRequiredAndExpand() {
   fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'qwen-plus' } })
   fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k' } })
   fireEvent.change(screen.getByRole('textbox', { name: /API URL/ }), { target: { value: 'http://localhost:8000/v1' } })
-  fireEvent.click(screen.getByRole('button', { name: /More Parameters/i }))
+  fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
 }
 
 function submit() {
@@ -48,6 +49,76 @@ function submit() {
 }
 
 describe('EvalConfigForm sandbox payload', () => {
+  it('requires a known execution choice, retains host warnings and narrows mixed selections', async () => {
+    vi.mocked(evalOptions).mockResolvedValue({
+      datasets: ['humaneval', 'mbpp'],
+      environments: { humaneval: ['host', 'docker', 'e2b'], mbpp: ['docker', 'e2b'] },
+      group_fields: {},
+      dataset_environments: {},
+    })
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const input = screen.getByLabelText(/^Datasets/)
+    fireEvent.change(input, { target: { value: 'humaneval' } })
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'host' } })
+    fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
+    expect(screen.getByText(/without sandbox isolation/)).toBeVisible()
+    submit()
+    expect(onSubmit.mock.calls[0][0].sandbox).toEqual({ enabled: false })
+    fireEvent.change(input, { target: { value: 'humaneval,mbpp,custom' } })
+    expect(screen.getByText(/Unknown execution requirements for custom/)).toBeVisible()
+    expect(screen.queryByRole('option', { name: 'Service host' })).toBeNull()
+    expect(screen.queryByText(/without sandbox isolation/)).not.toBeInTheDocument()
+    submit()
+    expect(onSubmit).toHaveBeenCalledOnce()
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
+    submit()
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+    vi.mocked(evalOptions).mockImplementation(() => new Promise(() => {}))
+  })
+
+  it('configures Harbor through dataset options without enabling the service sandbox', async () => {
+    const name = 'terminal_bench_v4_1'
+    vi.mocked(evalOptions).mockResolvedValueOnce({
+      datasets: [name],
+      environments: { [name]: [], humaneval: ['host', 'docker'], gsm8k: [] },
+      group_fields: {},
+      dataset_environments: { [name]: ['docker', 'e2b'] },
+    })
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'host' } })
+    const datasets = screen.getByLabelText(/^Datasets/)
+    fireEvent.change(datasets, { target: { value: name } })
+    expect(screen.queryByText(/without sandbox isolation/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Engine/)).not.toBeInTheDocument()
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    const field = screen.getByRole('combobox', { name: /Harbor/ })
+    fireEvent.change(field, { target: { value: 'e2b' } })
+    submit()
+    expect(onSubmit.mock.calls[0][0].dataset_args[name].extra_params.environment_type).toBe('e2b')
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('sandbox')
+    fireEvent.change(datasets, { target: { value: name + ',humaneval' } })
+    expect(screen.getByText(/without sandbox isolation/)).toBeVisible()
+    submit()
+    expect(onSubmit.mock.calls[1][0].sandbox).toEqual({ enabled: false })
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
+    fireEvent.change(screen.getByLabelText('Manager URL'), { target: { value: 'invalid' } })
+    fireEvent.click(screen.getByRole('button', { name: /Remove humaneval/ }))
+    fireEvent.change(datasets, { target: { value: 'gsm8k' } })
+    submit()
+    expect(onSubmit.mock.calls[2][0]).not.toHaveProperty('sandbox')
+  })
+
   it('omits the sandbox key entirely when sandbox is disabled', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
@@ -62,7 +133,7 @@ describe('EvalConfigForm sandbox payload', () => {
   it('sends only enabled/engine when optional fields are left blank', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
-    fireEvent.click(screen.getByLabelText(/Enable Sandbox/))
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
 
     submit()
 
@@ -74,10 +145,11 @@ describe('EvalConfigForm sandbox payload', () => {
   it('nests manager_config/default_config/pool_size when every field is filled', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
-    fireEvent.click(screen.getByLabelText(/Enable Sandbox/))
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
     fireEvent.change(screen.getByLabelText('Manager URL'), { target: { value: 'https://sandbox.example.com' } })
     fireEvent.change(screen.getByLabelText('Docker Image'), { target: { value: 'my-image:latest' } })
-    fireEvent.change(screen.getByLabelText('Pool Size'), { target: { value: '3' } })
+    fireEvent.click(screen.getByText('Advanced sandbox settings', { selector: 'summary' }))
+    fireEvent.change(screen.getByLabelText('Code execution pool size'), { target: { value: '3' } })
 
     submit()
 
@@ -95,12 +167,53 @@ describe('EvalConfigForm sandbox payload', () => {
   it('blocks submit and marks the pool size field invalid when pool size is 0', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
-    fireEvent.click(screen.getByLabelText(/Enable Sandbox/))
-    fireEvent.change(screen.getByLabelText('Pool Size'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'docker' } })
+    fireEvent.click(screen.getByText('Advanced sandbox settings', { selector: 'summary' }))
+    fireEvent.change(screen.getByLabelText('Code execution pool size'), { target: { value: '0' } })
 
     submit()
 
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Pool Size')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Code execution pool size')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('requires an explicit E2B connection and pins the official endpoint', () => {
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'e2b' } })
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('E2B connection'), { target: { value: 'official' } })
+    submit()
+    expect(onSubmit.mock.calls[0][0].sandbox).toEqual({
+      enabled: true, engine: 'e2b', manager_config: { api_url: 'https://api.e2b.app', domain: 'e2b.app' },
+    })
+  })
+
+  it('reveals an invalid E2B address and keeps the environment open through correction', () => {
+    const onSubmit = renderForm()
+    fillRequiredAndExpand()
+    fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'e2b' } })
+    fireEvent.change(screen.getByLabelText('E2B connection'), { target: { value: 'custom' } })
+    const address = screen.getByRole('textbox', { name: 'E2B service API URL' })
+    const advanced = screen.getByText('Advanced sandbox settings', { selector: 'summary' }).closest('details')
+    fireEvent.change(address, { target: { value: 'not-an-address' } })
+    fireEvent.click(screen.getByText('Execution environment', { selector: 'summary' }))
+    expect(address).not.toBeVisible()
+
+    submit()
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
+    expect(address).toHaveFocus()
+    expect(address).toHaveAttribute('aria-invalid', 'true')
+    expect(advanced).not.toHaveAttribute('open')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.change(address, { target: { value: 'https://sandbox.example' } })
+    expect(address).not.toHaveAttribute('aria-invalid', 'true')
+    expect(address).toBeVisible()
+    expect(address).toHaveFocus()
+    expect(screen.getByLabelText('Temporary E2B API Key')).toBeVisible()
   })
 })

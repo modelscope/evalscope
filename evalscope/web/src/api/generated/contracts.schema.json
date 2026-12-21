@@ -363,6 +363,20 @@
           },
           "type": "array"
         },
+        "subset_sizes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "tags": {
           "items": {
             "type": "string"
@@ -385,6 +399,136 @@
         "metrics",
         "meta",
         "description"
+      ],
+      "type": "object"
+    },
+    "BenchmarkOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "e2b_official_only": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fixed_agent_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "grader_defaults": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inference": {
+          "type": "string"
+        },
+        "judge_requirements": {
+          "additionalProperties": {
+            "enum": [
+              "required",
+              "inactive",
+              "conflict"
+            ],
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "modes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "owns_environment": {
+          "type": "boolean"
+        },
+        "position_swap": {
+          "type": "boolean"
+        },
+        "sandbox_default_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sandbox_template_pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scoring": {
+          "type": "string"
+        },
+        "single_judge": {
+          "type": "boolean"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "swap_default": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "inference",
+        "modes",
+        "strategy",
+        "steps",
+        "owns_environment",
+        "scoring",
+        "judge_requirements",
+        "fixed_agent_fields",
+        "single_judge",
+        "position_swap",
+        "swap_default"
       ],
       "type": "object"
     },
@@ -1297,6 +1441,244 @@
       ],
       "type": "object"
     },
+    "EvalOptionsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_environments": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "benchmarks": {
+          "additionalProperties": {
+            "$ref": "#/$defs/BenchmarkOptions"
+          },
+          "type": "object"
+        },
+        "dataset_environments": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "datasets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environments": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "generation_fields": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "group_fields": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "runners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "strategies": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "environments",
+        "dataset_environments",
+        "datasets",
+        "group_fields"
+      ],
+      "type": "object"
+    },
+    "EvalPreviewResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "datasets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eval_batch_size": {
+          "type": "integer"
+        },
+        "eval_type": {
+          "type": "string"
+        },
+        "generation_config": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "repeats": {
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "supplied": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "model",
+        "model_id",
+        "eval_type",
+        "datasets",
+        "limit",
+        "repeats",
+        "eval_batch_size",
+        "environment",
+        "generation_config",
+        "settings"
+      ],
+      "type": "object"
+    },
     "EventType": {
       "description": "Canonical event kinds emitted by the AgentLoop or external-agent bridge.",
       "enum": [
@@ -1957,6 +2339,21 @@
       ],
       "type": "object"
     },
+    "ListRecentTasksResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/ActiveTaskInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "type": "object"
+    },
     "ListReportsGroupedResponse": {
       "additionalProperties": false,
       "properties": {
@@ -2368,6 +2765,98 @@
       ],
       "type": "object"
     },
+    "PerfDatasetOption": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "choices": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "defaults": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "excluded_by": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "multi_turn": {
+          "type": "boolean"
+        },
+        "required": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requires": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "tokenizer_without_file": {
+          "type": "boolean"
+        },
+        "trace": {
+          "type": "boolean"
+        },
+        "vision": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fields",
+        "required",
+        "arguments",
+        "defaults",
+        "multi_turn",
+        "choices",
+        "requires",
+        "excluded_by",
+        "tokenizer_without_file",
+        "trace",
+        "vision"
+      ],
+      "type": "object"
+    },
     "PerfDetailResponse": {
       "additionalProperties": false,
       "properties": {
@@ -2549,6 +3038,80 @@
         "latency",
         "throughput",
         "usage"
+      ],
+      "type": "object"
+    },
+    "PerfOptionsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "datasets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PerfDatasetOption"
+          },
+          "type": "object"
+        },
+        "default_dataset": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "datasets",
+        "default_dataset"
+      ],
+      "type": "object"
+    },
+    "PerfPreviewResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "supplied": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "values": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "dataset",
+        "values",
+        "supplied"
       ],
       "type": "object"
     },
@@ -3830,6 +4393,45 @@
     "TaskConfigSummary": {
       "additionalProperties": false,
       "properties": {
+        "agent_framework": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "agent_max_steps": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "agent_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "api": {
           "anyOf": [
             {
@@ -3866,6 +4468,22 @@
           ],
           "default": null
         },
+        "e2b_provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "official",
+                "aliyun",
+                "custom"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "eval_batch_size": {
           "anyOf": [
             {
@@ -3877,10 +4495,51 @@
           ],
           "default": null
         },
+        "judge_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "judge_strategy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "limit": {
           "anyOf": [
             {
               "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "count",
+                "percent",
+                "all"
+              ],
+              "type": "string"
             },
             {
               "type": "null"
@@ -3931,6 +4590,17 @@
           "anyOf": [
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -3993,6 +4663,17 @@
           "anyOf": [
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sandbox_engine": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -4254,6 +4935,12 @@
     "eval_invoke_response": {
       "$ref": "#/$defs/EvalInvokeResponse"
     },
+    "eval_options_response": {
+      "$ref": "#/$defs/EvalOptionsResponse"
+    },
+    "eval_preview_response": {
+      "$ref": "#/$defs/EvalPreviewResponse"
+    },
     "execution_summary": {
       "$ref": "#/$defs/ExecutionSummary"
     },
@@ -4268,6 +4955,9 @@
     },
     "list_perf_runs_response": {
       "$ref": "#/$defs/ListPerfRunsResponse"
+    },
+    "list_recent_tasks_response": {
+      "$ref": "#/$defs/ListRecentTasksResponse"
     },
     "list_reports_grouped_response": {
       "$ref": "#/$defs/ListReportsGroupedResponse"
@@ -4298,6 +4988,12 @@
     },
     "perf_metrics": {
       "$ref": "#/$defs/PerfMetrics"
+    },
+    "perf_options_response": {
+      "$ref": "#/$defs/PerfOptionsResponse"
+    },
+    "perf_preview_response": {
+      "$ref": "#/$defs/PerfPreviewResponse"
     },
     "perf_requests_response": {
       "$ref": "#/$defs/PerfRequestsResponse"
@@ -4357,6 +5053,8 @@
     "log_response",
     "task_status_response",
     "progress_response",
+    "eval_options_response",
+    "eval_preview_response",
     "eval_invoke_response",
     "benchmark_entry",
     "benchmarks_response",
@@ -4380,6 +5078,8 @@
     "analysis_response",
     "perf_run_summary",
     "list_perf_runs_response",
+    "perf_options_response",
+    "perf_preview_response",
     "perf_detail_response",
     "perf_run_item",
     "perf_runs_list_response",
@@ -4387,6 +5087,7 @@
     "delete_perf_run_response",
     "active_task_info",
     "list_active_tasks_response",
+    "list_recent_tasks_response",
     "metric_identity",
     "metric_display_kind",
     "metric_semantics",

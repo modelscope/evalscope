@@ -136,9 +136,6 @@ class MCPAtlasAdapter(AgentLoopAdapter):
             handlers[tool_name] = self._make_tool_handler(tool_name, sample_key)
         return handlers
 
-    def build_environment(self, sample: Sample) -> Optional[AgentEnvironment]:
-        return None
-
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
         cases = [
             JudgeCase(case_id=f'claim_{index}', output_contract=CLAIM_CONTRACT, metadata={'claim': claim})

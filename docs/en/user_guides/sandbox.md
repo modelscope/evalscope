@@ -86,7 +86,7 @@ export E2B_API_KEY='<your-sandbox-api-key>'
 
 The example uses DashScope and reads its model API key from `DASHSCOPE_API_KEY`. You can use any OpenAI-compatible service by replacing `model`, `api_url` and `api_key` below. Set `E2B_API_KEY` to the sandbox API key issued by your selected sandbox provider.
 
-For other code evaluation benchmarks, replace `[swe_bench]` with `[sandbox]` in the installation command. You do not need to install `ms-enclave[e2b]` separately.
+For sandbox support alone, replace `[swe_bench]` with `[sandbox]`. Some benchmarks require additional packages. For example, use `[programbench]` for [ProgramBench](#programbench-e2b).
 
 ### Run an Evaluation
 
@@ -168,22 +168,33 @@ For custom environments, prepare dependencies, test data and working directories
 (programbench-e2b)=
 ### Configure the ProgramBench Grader
 
-Install `evalscope[programbench]`. Prepare an x86-64 template on the selected E2B provider with a running Docker daemon,
-`programbench==1.2.5`, and network access to the task image registry and test dependencies. On Aliyun, use the
-second-generation Agent Sandbox runtime for this template.
+[ProgramBench](../benchmarks/programbench.md) asks an agent to recreate a program from an executable and its documentation. The agent writes code in one sandbox. A separate sandbox compiles the submission and runs the official tests. Docker runs remotely, so the client can run on ARM.
 
-In the `TaskConfig(...)` example above, use `datasets=['programbench']` and add the following argument. Set
-`grader_python` alongside `grader_template` if ProgramBench uses a Python executable other than `python3`.
+Run `pip install -U 'evalscope[programbench]'` locally and set `DASHSCOPE_API_KEY` and `E2B_API_KEY` as above. Prepare an x86-64 grading template with a running Docker daemon, `programbench==1.2.5` and access to the task image registry and test dependencies. On Aliyun, use the second-generation Agent Sandbox runtime.
+
+This example runs one task on official E2B. Replace `YOUR_GRADER_TEMPLATE` with the name of your grading template. On Aliyun, also replace `manager_config` with the Aliyun settings above.
 
 ```python
-dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+import os
+
+from evalscope import TaskConfig, run_task
+
+task_config = TaskConfig(
+    model='qwen3.8-flash',
+    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['programbench'],
+    limit=1,
+    agent_config={'mode': 'native', 'strategy': 'function_calling', 'max_steps': 200},
+    sandbox={'enabled': True, 'engine': 'e2b', 'manager_config': {'max_sandboxes': 2}},
+    dataset_args={'programbench': {'extra_params': {'grader_template': 'YOUR_GRADER_TEMPLATE'}}},
+)
+run_task(task_config)
 ```
 
-The evaluation client can run on ARM. The grader runs Docker in the remote sandbox, and EvalScope saves the submission
-archive and official grading report under `artifacts/programbench` in the run directory.
-For tasks with large test bundles, allow disk space on both the client and grader and set `grader_timeout` and
-`sandbox.default_config.sandbox_timeout` according to the task and your provider's limits.
-Tests with per-case time limits can produce different results on different providers, even for the same submission.
+Check `resolved` to see whether all tests passed and `test_pass_rate` for the fraction that passed. Find the submission archive and official grading report under `artifacts/programbench/` in the run directory.
+
+If the template runs ProgramBench with a command other than `python3`, set `grader_python` next to `grader_template`. For large test bundles, reserve disk space on both the client and grading sandbox and adjust `grader_timeout` and `sandbox.default_config.sandbox_timeout` as needed. Tests with per-case time limits can produce different results across providers.
 
 ### Set Concurrency and Sandbox Lifetime
 

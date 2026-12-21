@@ -13,6 +13,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.messages.chat_message import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import DockerImageSpec
 from evalscope.constants import Tags
@@ -75,6 +76,7 @@ the answer is checked by running it against the problem's test cases.
 @register_benchmark(
     BenchmarkMeta(
         name='ds1000',
+        execution_environments=('docker', 'e2b', 'volcengine', 'host'),
         pretty_name='DS-1000',
         dataset_id='xlangai/DS-1000',
         hf_dataset_id='xlangai/DS-1000',
@@ -89,7 +91,7 @@ the answer is checked by running it against the problem's test cases.
         prompt_template='{question}',
         review_timeout=120,
         sandbox_config={'image': 'python:3.10-slim', 'tools_config': {'python_executor': {}}},
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class DS1000Adapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
@@ -132,8 +134,9 @@ class DS1000Adapter(CodeExecutionSandboxMixin, DefaultDataAdapter):
     ) -> Score:
         program = build_test_program(task_state.metadata['code_context'], filtered_prediction)
         if self.use_sandbox:
+            program, marker = add_completion_marker(program)
             res = self.execute_code_in_sandbox(code=program, timeout=self.review_timeout, language='python')
-            passed = res.get('status') == 'success'
+            passed = reached_completion_marker(res, marker)
         else:
             res = run_locally(program, timeout=self.review_timeout)
             passed = res['passed']

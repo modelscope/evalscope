@@ -302,7 +302,7 @@ export default function ReportsPage() {
   }, [reloadListing])
 
   return (
-    <div className="page-enter mx-auto flex w-full max-w-7xl flex-col gap-5">
+    <div className="page-enter flex min-w-0 flex-col gap-4">
       {/* Filters */}
       <ReportFiltersBar
         filters={filters}

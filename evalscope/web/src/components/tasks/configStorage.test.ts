@@ -139,47 +139,46 @@ describe('Browser configuration storage', () => {
     expect(parseImport(exportLibrary(state, true)).connections[0].value.apiKey).toBe('fake-secret')
     expect(parseImport(exportLibrary(state, false)).connections[0].rememberKey).toBe(false)
   })
-  it('excludes Extra Config from drafts and all exports, including exports with saved connection keys', () => {
+  it('keeps credentials and arbitrary extensions out of storage and both exports', () => {
     const state = savedWorkspace()
-    const extraConfig = JSON.stringify({
-      agent_config: { mcp_servers: [{ command: 'example', args: ['--api-key', 'fake-mcp-key'] }] },
-    })
-    state.eval.datasets = 'gsm8k'
-    state.eval.extraConfig = extraConfig
-    state.evalTemplates = [{ id: 'agent', name: 'Agent', value: { ...state.eval } }]
-
+    state.eval = { ...state.eval, sandboxE2BKey: 'temporary', judgeKey: 'temporary', model_args: { args: ['temporary'] },
+      generation_config: { temperature: 0, extra_body: { custom: 'temporary' } },
+      sandbox: { enabled: true, engine: 'e2b', manager_config: { domain: 'example.org' } },
+      editor: { group: 'settings', text: 'temporary' } }
+    state.evalTemplates = [{ id: 'a', name: 'Example', value: state.eval }]
     expect(writeWorkspace(state).ok).toBe(true)
-    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('fake-mcp-key')
-    expect(readWorkspace()).toMatchObject({
-      ok: true,
-      value: { eval: { datasets: 'gsm8k', extraConfig: '' }, evalTemplates: [{ value: { extraConfig: '' } }] },
-    })
-    for (const includeKeys of [false, true]) {
-      const exported = exportLibrary(state, includeKeys)
-      expect(exported).not.toContain('fake-mcp-key')
-      expect(parseImport(exported).evalTemplates[0].value).toMatchObject({ datasets: 'gsm8k', extraConfig: '' })
+    expect(localStorage.getItem(CONFIG_STORAGE_KEY)).not.toContain('temporary')
+    for (const include of [true, false]) {
+      const text = exportLibrary(state, include)
+      expect(text).not.toContain('temporary')
+      const saved = parseImport(text).evalTemplates[0].value
+      expect(saved.sandbox).toEqual(state.eval.sandbox)
+      expect(saved.generation_config).toEqual({ temperature: 0 })
     }
-    expect(state.eval.extraConfig).toBe(extraConfig)
-
-    // Earlier builds could write the text into a workspace or exported template.
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(state))
-    expect(readWorkspace()).toMatchObject({ ok: true, value: { eval: { extraConfig: '' } } })
-    const imported = JSON.parse(exportLibrary(state, false))
-    imported.evalTemplates[0].value.extraConfig = extraConfig
-    expect(parseImport(JSON.stringify(imported)).evalTemplates[0].value.extraConfig).toBe('')
+    expect(state.eval.judgeKey).toEqual('temporary')
   })
-  it('imports older eval templates with missing fields', () => {
+  it.each([{ enabled: false }, ...['e2b', 'docker', 'volcengine'].map((engine) => ({ enabled: true, engine }))])(
+    'restores explicit execution and sample choices from drafts and templates with %j', (sandbox) => {
+      const state = savedWorkspace()
+      state.eval = { ...state.eval, sandbox, limitMode: 'percent', limit: '100' }
+      state.evalTemplates = [{ id: 'a', name: 'Sample', value: state.eval }]
+      expect(writeWorkspace(state).ok).toBe(true)
+      expect(readWorkspace()).toMatchObject({ ok: true, value: { eval: state.eval } })
+      expect(parseImport(exportLibrary(state, false)).evalTemplates[0].value).toEqual(state.eval)
+    })
+  it('restores the Harbor environment without persisting arbitrary dataset parameters', () => {
     const state = savedWorkspace()
-    const value = { ...DEFAULT_EVAL, datasets: 'gsm8k', datasetArgs: '{"gsm8k":{"few_shot_num":4}}' }
-    state.evalTemplates = [{ id: 'old', name: 'Old template', value }]
-    const raw = JSON.parse(exportLibrary(state, false))
-    delete raw.evalTemplates[0].value.reasoningEffort
-    delete raw.evalTemplates[0].value.reasoningTokens
-    delete raw.evalTemplates[0].value.enableThinking
-    delete raw.evalTemplates[0].value.extraConfig
-    const imported = parseImport(JSON.stringify(raw))
-    expect(imported.evalTemplates[0].value).toEqual(value)
-    expect(parseImport(exportLibrary(imported, false)).evalTemplates[0].value).toEqual(value)
+    state.eval.dataset_args = { terminal_bench_v4_1: { extra_params: { environment_type: 'e2b', token: 'private' } } }
+    const saved = storageSnapshot(state).eval
+    expect(saved.dataset_args).toEqual({ terminal_bench_v4_1: { extra_params: { environment_type: 'e2b' } } })
+    expect(saved.omitted).toContain('dataset_args')
+  })
+  it('does not migrate or delete v1 libraries', () => {
+    const raw = JSON.stringify({ version: 1, connections: [], evalTemplates: [], perfTemplates: [] })
+    localStorage.setItem('evalscope-task-workspace-v1', raw)
+    expect(readWorkspace()).toEqual({ ok: true, value: emptyWorkspace() })
+    expect(() => parseImport(raw)).toThrow('Unsupported version')
+    expect(localStorage.getItem('evalscope-task-workspace-v1')).toBe(raw)
   })
   it('imports as new ids without overwriting existing names and values', () => {
     const state = savedWorkspace()
@@ -192,13 +191,13 @@ describe('Browser configuration storage', () => {
   })
   it('saves drafts as explicit independent templates', () => {
     const draft = { ...DEFAULT_EVAL, datasets: 'gsm8k' }
-    const saved = savePreset([], '', 'QA', draft, false)
+    const saved = savePreset([], { id: '', name: 'QA', value: draft }, false)
     draft.datasets = 'arc'
     expect(saved.entries[0].value.datasets).toBe('gsm8k')
-    const replaced = savePreset(saved.entries, saved.selectedId, 'QA2', draft, false)
+    const replaced = savePreset(saved.entries, { id: saved.selectedId, name: 'QA2', value: draft }, false)
     expect(replaced.entries).toHaveLength(1)
     expect(replaced.selectedId).toBe(saved.selectedId)
-    expect(savePreset(replaced.entries, replaced.selectedId, 'Copy', draft, true).entries).toHaveLength(2)
+    expect(savePreset(replaced.entries, { id: replaced.selectedId, name: 'Copy', value: draft }, true).entries).toHaveLength(2)
   })
   it.each(['api', 'value', 'id'])('rejects an invalid connection %s', (field) => {
     const raw = JSON.parse(exportLibrary(savedWorkspace(), true))
@@ -253,19 +252,45 @@ describe('Shared connection and template semantics', () => {
     // The default openai connection must not send eval_type so the backend keeps its default.
     expect(connectionPayload(connection, 'eval')).not.toHaveProperty('eval_type')
   })
-  it('clears credentials when switching destinations, but not model or URL path', () => {
+  it('clears credentials across services but keeps them for equivalent endpoints and other models', () => {
     const connection = savedWorkspace().connection
     expect(editConnection(connection, { url: 'http://server-b:8000/v1' }).apiKey).toBe('')
     expect(editConnection(connection, { api: 'local' }).apiKey).toBe('')
     expect(editConnection(connection, { url: 'http://server-a:8000/v1/chat/completions' }).apiKey).toBe('fake-secret')
+    expect(editConnection(connection, { url: 'http://server-a:8000/other/v1' }).apiKey).toBe('')
     expect(editConnection(connection, { model: 'other-model' }).apiKey).toBe('fake-secret')
     expect(connection.apiKey).toBe('fake-secret')
   })
+  it('requires a provider for legacy E2B defaults and preserves explicit targets through exports', () => {
+    const state = savedWorkspace()
+    state.eval = { ...state.eval, datasets: 'humaneval', sandbox: { enabled: true, engine: 'e2b' } }
+    state.evalTemplates = [{ id: 'a', name: 'Sandbox', value: state.eval }]
+    const old = JSON.parse(exportLibrary(state, false))
+    delete old.evalTemplates[0].value.e2bProvider
+    const imported = parseImport(JSON.stringify(old)).evalTemplates[0].value
+    expect(validateEvalDraft(imported, undefined, true)).toHaveProperty('e2bConnection')
+    old.evalTemplates[0].value.customE2B = true
+    const migrated = parseImport(JSON.stringify(old)).evalTemplates[0].value
+    expect(migrated.e2bProvider).toBe('custom')
+    expect(migrated).not.toHaveProperty('customE2B')
+    state.eval.sandbox.manager_config = { domain: 'e2b.app', api_url: 'https://api.e2b.app' }
+    expect(parseImport(exportLibrary(state, false)).evalTemplates[0].value.e2bProvider).toBe('official')
+  })
+
+  it('restores a trace with an omitted cap separately from an explicit limit', () => {
+    const state = savedWorkspace()
+    state.perfTemplates = ['', '10'].map((number, i) => ({
+      id: String(i), name: 'Trace ' + i, value: { ...DEFAULT_PERF, dataset: 'workload_trace', number,
+        extra: { dataset_path: 'trace.jsonl', model_override: 'target', speed: '2' } },
+    }))
+    expect(parseImport(exportLibrary(state, false)).perfTemplates).toEqual(state.perfTemplates)
+  })
+
   it('validates templates without requiring a model connection', () => {
-    expect(validateEvalDraft({ ...DEFAULT_EVAL, datasets: 'gsm8k', limit: '.25', topP: '.95' })).toEqual({})
+    expect(validateEvalDraft({ ...DEFAULT_EVAL, datasets: 'gsm8k', limitMode: 'percent', limit: '25', generation_config: { top_p: 0.95 } })).toEqual({})
     expect(validatePerfDraft({ ...DEFAULT_PERF, parallel: '1,2', number: '4,8', rate: '2.5' })).toEqual({})
     expect(validatePerfDraft({ ...DEFAULT_PERF, parallel: '1,2' })).toHaveProperty('number')
-    expect(validateEvalDraft({ ...DEFAULT_EVAL, datasets: 'gsm8k', timeout: '0' })).toHaveProperty('timeout')
+    expect(validateEvalDraft({ ...DEFAULT_EVAL, datasets: 'gsm8k', generation_config: { timeout: 0 } })).toHaveProperty('timeout')
   })
   it('requires an API URL for every remote protocol, never for local', () => {
     const base = { ...DEFAULT_CONNECTION, model: 'm', apiKey: 'k' }

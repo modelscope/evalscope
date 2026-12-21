@@ -109,16 +109,14 @@ evalscope eval \
 
 ## Scoring
 
-The primary metric is `f1`; `precision` and `recall` are also reported. EvalScope additionally emits pipeline
-health rates from the official starter logic:
+Check the primary metric, `f1`, together with the number of questions scored. Low `recall` can indicate missing answers, while low `precision` can indicate extra answers. Open the per-question reviews in `outputs/<timestamp>/reviews/` to see which expected answers the judge found and which answers it marked as extra.
 
-- `empty_model_response`
-- `empty_auto_rater_response`
-- `invalid_auto_rater_response`
+Both rates below use all samples as the denominator.
 
-Empty model responses and empty/invalid judge responses are excluded from the valid-sample mean precision/recall/F1
-denominator and reported separately as rates. Per-sample reviews keep the judge details, including which expected
-answers were found and which excessive answers were detected.
+- `empty_model_response` is the fraction of questions the model left unanswered.
+- `judge_parse_failure` is the fraction for which the model answered but the judge produced no usable verdict, including empty or malformed judge replies.
+
+Both groups are excluded from mean `precision`, `recall` and `f1`. For example, if the model leaves one of the ten questions unanswered and the judge cannot score a different answer, each rate is 10% and all three means use the remaining eight questions.
 
 ## Notes
 

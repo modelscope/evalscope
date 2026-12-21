@@ -208,6 +208,7 @@ class _SWEBenchAgenticAdapterBase(AgentLoopAdapter):
     """
 
     strategy_name = 'swe_bench_toolcall'
+    provides_agent_environment = True
     max_steps_default = 250
 
     @staticmethod
@@ -612,6 +613,7 @@ SWE-bench Multilingual Agentic is the agentic-mode evaluation of SWE-bench Multi
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_verified_agentic',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Verified_Agentic',
         tags=[Tags.CODING],
         description=_SWE_BENCH_VERIFIED_AGENTIC_DESCRIPTION,
@@ -629,6 +631,7 @@ class SWEBenchVerifiedAgenticAdapter(_SWEBenchAgenticAdapterBase): ...
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_verified_mini_agentic',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Verified_Mini_Agentic',
         tags=[Tags.CODING],
         description=_SWE_BENCH_VERIFIED_MINI_AGENTIC_DESCRIPTION,
@@ -646,6 +649,7 @@ class SWEBenchVerifiedMiniAgenticAdapter(_SWEBenchAgenticAdapterBase): ...
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_lite_agentic',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Lite_Agentic',
         tags=[Tags.CODING],
         description=_SWE_BENCH_LITE_AGENTIC_DESCRIPTION,
@@ -663,6 +667,7 @@ class SWEBenchLiteAgenticAdapter(_SWEBenchAgenticAdapterBase): ...
 @register_benchmark(
     BenchmarkMeta(
         name='swe_bench_multilingual_agentic',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-bench_Multilingual_Agentic',
         tags=[Tags.CODING],
         description=_SWE_BENCH_MULTILINGUAL_AGENTIC_DESCRIPTION,

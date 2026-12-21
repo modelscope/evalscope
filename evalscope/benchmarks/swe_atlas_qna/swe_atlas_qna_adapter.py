@@ -181,6 +181,7 @@ class SweAtlasEnclaveEnvironment(SweAtlasSandboxMixin, EnclaveAgentEnvironment):
 @register_benchmark(
     BenchmarkMeta(
         name='swe_atlas_qna',
+        execution_environments=('docker', 'e2b'),
         pretty_name='SWE-Atlas-QnA',
         tags=[Tags.CODING, Tags.AGENT, Tags.MULTI_TURN],
         description=DESCRIPTION,
@@ -198,6 +199,7 @@ class SweAtlasEnclaveEnvironment(SweAtlasSandboxMixin, EnclaveAgentEnvironment):
 )
 class SweAtlasQnAAdapter(AgentLoopAdapter):
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 250
     # Rubric grading is the only scoring path; a rule-based fallback would emit
     # nothing but zeros, so `auto` must resolve to the judge.

@@ -171,6 +171,51 @@ def test_sandbox_options_map_to_framework_config(engine: str) -> None:
         assert config.manager_config == {} and config.default_config == {}
 
 
+@pytest.fixture
+def e2b_service_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip('e2b')
+    monkeypatch.setenv('E2B_API_KEY', 'test-service-e2b-key')
+    monkeypatch.setenv('E2B_API_URL', 'https://api.default-sandbox.example/v1')
+    monkeypatch.setenv('E2B_DOMAIN', 'default-sandbox.example')
+
+
+@pytest.mark.usefixtures('e2b_service_defaults')
+@pytest.mark.parametrize('custom_endpoint', [
+    {'api_url': 'https://api.other-sandbox.example/v1'},
+    {'api_url': 'https://api.default-sandbox.example:0/v1'},
+    {'domain': 'other-sandbox.example'},
+])
+def test_web_e2b_custom_endpoint_cannot_inherit_service_key(
+    client, monkeypatch: pytest.MonkeyPatch, custom_endpoint: dict,
+) -> None:
+    execute = Mock()
+    monkeypatch.setattr('evalscope.service.blueprints.eval.run_in_subprocess', execute)
+    response = client.post('/api/v1/eval/invoke', json={
+        'model': 'same-model', 'api_url': 'http://localhost/v1', 'datasets': ['humaneval'],
+        'sandbox': {'enabled': True, 'engine': 'e2b', 'manager_config': custom_endpoint},
+    }, headers={'EvalScope-Task-Id': 'eval_e2b_custom'})
+    assert response.status_code == 400
+    assert 'key is required for a custom E2B connection' in response.get_json()['error']
+    assert 'test-service-e2b-key' not in response.get_data(as_text=True)
+    execute.assert_not_called()
+
+
+@pytest.mark.usefixtures('e2b_service_defaults')
+@pytest.mark.parametrize('manager', [
+    {},
+    {'api_url': 'https://api.default-sandbox.example:443/v1/'},
+    {'api_url': 'https://api.other-sandbox.example/v1', 'domain': 'other-sandbox.example', 'api_key': 'test-temporary-key'},
+])
+def test_web_e2b_accepts_default_or_explicit_connection(manager: dict) -> None:
+    task = _build_task_config({
+        'model': 'same-model',
+        'sandbox': {'enabled': True, 'engine': 'e2b', 'manager_config': manager},
+    })
+    assert task.sandbox.engine == 'e2b'
+    assert 'test-service-e2b-key' not in str(task.to_dict())
+    assert 'test-temporary-key' not in str(task.to_dict())
+
+
 def test_local_protocol_does_not_require_remote_url(client, monkeypatch: pytest.MonkeyPatch) -> None:
     execute = Mock(return_value={})
     monkeypatch.setattr('evalscope.service.blueprints.perf.run_in_subprocess', execute)
@@ -207,10 +252,10 @@ def test_backend_defaults_used_by_optional_ui_fields() -> None:
     assert config.eval_batch_size == 8
 
 
-@pytest.mark.parametrize('limit', [0, .25, 1, 20])
-def test_limit_matches_count_fraction_and_unlimited_semantics(limit: int | float) -> None:
+@pytest.mark.parametrize('limit', [None, 0, .25, 1, 20])
+def test_limit_matches_count_fraction_and_unlimited_semantics(limit: int | float | None) -> None:
     config = _build_task_config({'model': 'same-model', 'api_url': 'http://localhost/v1', 'limit': limit})
-    assert config.limit == (None if limit == 0 else limit)
+    assert config.limit == limit
 
 
 def test_perf_token_range_survives_task_identity(client, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -223,3 +268,127 @@ def test_perf_token_range_survives_task_identity(client, monkeypatch: pytest.Mon
     assert execute.call_args.args[1].max_tokens == [16, 32]
     manifest = log.read_task_manifest(str(tmp_path / 'perf_range'))
     assert manifest['config']['max_tokens'] == [16, 32]
+
+
+@pytest.mark.parametrize('api', ['openai_api', 'openai_responses_api', 'anthropic_api'])
+@pytest.mark.parametrize('generation', [None, {'stream': False, 'temperature': 0}, {'max_tokens': 8}])
+def test_preview_resolves_same_defaults_without_side_effects(client, tmp_path: Path, api: str, generation: dict | None) -> None:
+    data = {
+        'model': 'acme/model', 'api_url': 'http://localhost/v1', 'datasets': ['gsm8k'], 'eval_type': api,
+        'api_key': 'private', 'model_args': {'payload': 'private'}, 'dataset_args': {'gsm8k': {'local_path': 'private'}},
+        'judge': {'models': [{'model_id': 'judge', 'api_key': 'private'}]},
+    }
+    if generation is not None:
+        data['generation_config'] = generation
+    expected = TaskConfig.from_dict(data)
+    preview = client.post('/api/v1/eval/preview', json={**data, 'alias': 'private'})
+    assert preview.status_code == 200
+    assert 'private' not in preview.text
+    assert preview.json['eval_batch_size'] == expected.eval_batch_size
+    assert preview.json['model_id'] == expected.model_id
+    for key in ('stream', 'timeout', 'max_tokens', 'temperature'):
+        assert preview.json['generation_config'].get(key) == getattr(expected.generation_config, key)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_options_use_registered_execution_choices(client) -> None:
+    result = client.get('/api/v1/eval/options?datasets=gsm8k,custom,humaneval,mbpp,programbench,gaia,scicode_verified,terminal_bench_v4_1')
+    assert result.status_code == 200
+    choices = result.json['environments']
+    assert choices['scicode_verified'] == ['docker', 'e2b']
+    assert 'e2b' in result.json['dataset_environments']['terminal_bench_v4_1']
+    assert 'custom' not in choices and choices['gsm8k'] == []
+    assert 'host' in choices['humaneval'] and 'host' not in choices['mbpp']
+    assert choices['programbench'] == ['e2b'] and choices['gaia'] == ['docker']
+    assert 'temperature' in result.json['group_fields']['generation_config'] and 'n' not in result.json['group_fields']['generation_config']
+
+
+@pytest.mark.parametrize('endpoint', ['preview', 'invoke'])
+@pytest.mark.parametrize('overrides', [
+    {'datasets': ['terminal_bench_v4_1'], 'sandbox': {'enabled': True, 'engine': 'docker'}},
+    {'datasets': ['humaneval']}, {'datasets': ['custom', 'humaneval'], 'sandbox': None},
+    {'datasets': ['humaneval'], 'sandbox': {}}, {'datasets': ['humaneval', 'mbpp'], 'sandbox': {'enabled': False}},
+    {'datasets': ['programbench', 'gaia'], 'sandbox': {'enabled': True, 'engine': 'docker'}},
+    {'generation_config': {'temperatur': .2}}, {'generation_config': {'batch_size': 2}},
+    {'model_id': '../outside'}, {'dataset_dir': '/tmp'}, {'work_dir': '/tmp'}, {'eval_config': 'config.json'},
+    {'judge': {'unknown': 'private'}},
+])
+def test_invalid_web_settings_never_start_a_run(client, tmp_path: Path, endpoint: str, overrides: dict) -> None:
+    response = client.post(f'/api/v1/eval/{endpoint}', json={
+        'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': ['gsm8k'], **overrides,
+    }, headers={'EvalScope-Task-Id': 'eval_unknown'})
+    assert response.status_code == 400
+    assert 'private' not in response.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_custom_does_not_remove_an_explicit_host_choice(client) -> None:
+    data = {'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': ['custom']}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 200
+    data.update(datasets=['humaneval', 'custom'], sandbox={'enabled': False})
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] == 'host'
+
+
+@pytest.mark.parametrize(('value', 'count'), [(0, 0), (1, 1), (0.1, 10), ('1.0', 100), (None, 100)])
+def test_web_limit_preserves_count_fraction_and_all(value: str | int | float | None, count: int) -> None:
+    from evalscope.api.dataset.dataset import resolve_dataset_limit
+
+    config = _build_task_config({'model': 'm', 'limit': value})
+    assert (100 if config.limit is None else resolve_dataset_limit(config.limit, 100)) == count
+
+
+def test_preview_respects_dataset_managed_environment(client) -> None:
+    name = 'terminal_bench_v4_1'
+    data = {
+        'model': 'm',
+        'api_url': 'http://localhost/v1',
+        'datasets': [name],
+        'dataset_args': {name: {'extra_params': {'environment_type': 'e2b'}}},
+    }
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.status_code == 200
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+    assert result.json['environment'] is None
+
+
+@pytest.mark.parametrize('name', ['deep_swe', 'claw_eval'])
+def test_adapter_managed_docker_requires_explicit_choice(client, name: str) -> None:
+    options = client.get('/api/v1/eval/options', query_string={'datasets': name})
+    assert options.json['dataset_environments'][name] == ['docker']
+    data = {'model': 'm', 'api_url': 'http://localhost/v1', 'datasets': [name], 'sandbox': {'enabled': False}}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 400
+    data['dataset_args'] = {name: {'extra_params': {'environment_type': 'e2b'}}}
+    assert client.post('/api/v1/eval/preview', json=data).status_code == 400
+    data['dataset_args'][name]['extra_params']['environment_type'] = 'docker'
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.status_code == 200
+    assert result.json['environment'] is None
+    assert result.json['settings'][f'{name}.environment_type'] == 'docker'
+
+
+def test_harbor_ignores_inactive_sandbox_but_keeps_mixed_execution(client) -> None:
+    name = 'terminal_bench_v4_1'
+    data = {
+        'model': 'm',
+        'api_url': 'http://localhost/v1',
+        'datasets': [name, 'gsm8k'],
+        'dataset_args': {name: {'extra_params': {'environment_type': 'e2b'}}},
+        'sandbox': {'enabled': False},
+    }
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] is None
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+    data['datasets'].append('humaneval')
+    result = client.post('/api/v1/eval/preview', json=data)
+    assert result.json['environment'] == 'host'
+    assert result.json['settings'][f'{name}.environment_type'] == 'e2b'
+
+
+@pytest.mark.parametrize(('value', 'mode'), [(1, 'count'), ('1.0', 'percent'), (0.25, 'percent'), (0, 'count'), (None, 'all')])
+def test_task_manifest_preserves_sampling_mode(client, tmp_path: Path, value: str | int | float | None, mode: str) -> None:
+    config = _build_task_config({'model': 'm', 'limit': value})
+    info = log.build_task_info('eval_limit', 'eval', config, None)
+    assert info.config.limit_mode == mode
+    manifest = log.read_task_manifest(str(tmp_path / 'eval_limit'))
+    assert manifest['config']['limit_mode'] == mode

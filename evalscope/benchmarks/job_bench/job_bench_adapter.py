@@ -119,6 +119,7 @@ Your final message may summarize what you produced, but files requested by the t
 @register_benchmark(
     BenchmarkMeta(
         name='job_bench',
+        execution_environments=('docker',),
         pretty_name='JobBench',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_DESCRIPTION,
@@ -137,6 +138,7 @@ class JobBenchAdapter(AgentLoopAdapter):
 
     scoring_policy = ScoringPolicy.JUDGE_ONLY
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 250
 
     def __init__(self, **kwargs: Any) -> None:

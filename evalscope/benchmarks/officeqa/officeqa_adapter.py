@@ -78,6 +78,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
 @register_benchmark(
     BenchmarkMeta(
         name='officeqa',
+        execution_environments=('docker',),
         pretty_name='OfficeQA',
         dataset_id='evalscope/officeqa',
         hf_dataset_id='databricks/officeqa',
@@ -93,6 +94,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
 )
 class OfficeQAAdapter(AgentLoopAdapter):
     strategy_name: str = 'function_calling'
+    provides_agent_environment = True
     max_steps_default: int = 15
 
     def __init__(self, **kwargs: Any) -> None:

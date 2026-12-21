@@ -1,11 +1,13 @@
 # 大语言模型
 
-本框架支持选择题、问答题、工具调用三种预定义的数据集格式，使用流程如下：
+按数据类型选择入口。若题目有固定选项，用 [`general_mcq`](#选择题格式mcq) 评准确率。若模型要生成自由文本，用 [`general_qa`](#问答题格式qa) 比较参考答案或请裁判模型评分。若要检查是否调用工具、参数格式是否正确，用 [`general_fc`](#工具调用格式fc)。
+
+下文所有路径都相对于运行 Python 脚本的目录。选择题和问答题示例会下载本地模型。使用云端模型或裁判时，先设置 `DASHSCOPE_API_KEY` 并确认可用模型及费用。请只发送允许外传的数据。
 
 如果要评测 Choice、Noul、Score 的决策概率，请使用单独的[决策模型数据格式](decision.md)。
 
 ## 选择题格式（MCQ）
-适合用户是选择题的场景，评测指标为准确率（accuracy）。
+每道题列出全部候选答案，用正确选项的字母评分。
 
 ### 数据准备
 准备选择题格式的文件，支持CSV和JSONL两种格式，该目录结构如下：
@@ -13,7 +15,7 @@
 **CSV格式**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_dev.csv   # （可选）文件名组成为`{subset_name}_dev.csv`，用于fewshot评测
 └── example_val.csv   # 文件名组成为`{subset_name}_val.csv`，用于实际评测的数据
 ```
@@ -29,7 +31,7 @@ id,question,A,B,C,D,answer
 **JSONL格式**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_dev.jsonl # （可选）文件名组成为`{subset_name}_dev.jsonl`，用于fewshot评测
 └── example_val.jsonl # 文件名组成为`{subset_name}_val.jsonl`，用于实际评测的数据
 ```
@@ -49,15 +51,7 @@ JSONL文件需要为下面的格式：
 
 ### 配置评测任务
 
-````{note}
-默认的`prompt_template`支持四个选项，如下所示，其中`{query}`是prompt填充的位置。如果需要更少或更多选项，可以自定义`prompt_template`。
-```text
-请回答问题，并选出其中的正确答案。你的回答的最后一行应该是这样的格式：“答案是：LETTER”（不带引号），其中 LETTER 是 A、B、C、D 中的一个。
-{query}
-```
-````
-
-运行下面的代码，即可开始评测：
+CSV 和 JSONL 任选一种。默认中文模板根据连续的选项列自动生成字母列表，2 到 10 个选项都能直接使用。若要改写提示词，取消下面 `prompt_template` 行的注释，并保留 `{question}` 和 `{choices}`。可选的 `{letters}` 会列出可用字母。
 
 ```python
 from evalscope import TaskConfig, run_task
@@ -67,7 +61,7 @@ task_cfg = TaskConfig(
     datasets=['general_mcq'],  # 数据格式，选择题格式固定为 'general_mcq'
     dataset_args={
         'general_mcq': {
-            # 'prompt_template': 'xxx',  # 可以自定义prompt模板
+            # 'prompt_template': '{question}\n{choices}\nReply with ANSWER: followed by one of {letters}.',
             "local_path": "custom_eval/text/mcq",  # 自定义数据集路径
             "subset_list": [
                 "example"  # 评测数据集名称，上述subset_name
@@ -78,14 +72,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-运行结果：
-```text
-+---------------------+-------------+------------+---------+-----+-------+---------+
-| Model               | Dataset     | Metric     | Subset  | Num | Score | Cat.0   |
-+=====================+=============+============+=========+=====+=======+=========+
-| Qwen2-0.5B-Instruct | general_mcq | Accuracy ↑ | example | 12  | 58.3% | default |
-+---------------------+-------------+------------+---------+-----+-------+---------+
-```
+只保存上面两条题目时，检查结果中 `example` 的 `Num` 是否为 2。两题都选 C 时准确率为 100%，仅答对一题时为 50%。如与预期不符，在本次输出目录的 `reviews/` 核对提取出来的字母。
 
 ### 多正确答案（Multiple Correct Answers）
 
@@ -94,7 +81,7 @@ run_task(task_cfg=task_cfg)
 **数据格式**
 
 ```text
-mcq/
+custom_eval/text/mcq/
 ├── example_multi_dev.jsonl  # （可选）few-shot 样例，answer 同为列表
 └── example_multi_val.jsonl  # 实际评测数据
 ```
@@ -143,7 +130,7 @@ run_task(task_cfg=task_cfg)
 本框架支持有参考答案和无参考答案两种问答题格式。
 
 1. **有参考答案**问答：适合有明确的正确答案的问题，默认评测指标为`ROUGE`和`BLEU`，也可以配置LLM裁判，进行基于语义的正确性判断。
-2. **无参考答案**问答：适合没有明确的正确答案的问题，例如开放式问答，默认不提供评测指标，可以配置LLM裁判，对生成的答案进行打分。
+2. **无参考答案**问答：适合没有明确的正确答案的问题，例如开放式问答，请配置裁判模型评分。缺少参考答案时，文本重合度无法反映回答质量。
 
 具体使用方法如下：
 
@@ -153,16 +140,16 @@ run_task(task_cfg=task_cfg)
 准备问答题格式的jsonline文件，例如下面目录包含一个文件：
 
 ```text
-qa/
+custom_eval/text/qa/
 └── example.jsonl
 ```
 
-该 JSONL 文件为一行一条样本，支持以下三种结构（在同一文件中请选择一种并保持一致）：
+该 JSONL 文件为一行一条样本，支持以下三种结构：
 
 ```json
 {"system": "你是一位地理学家", "query": "中国的首都是哪里？", "response": "中国的首都是北京"}
 {"query": "世界上最高的山是哪座山？", "response": "是珠穆朗玛峰"}
-{"messages": [{"role": "system", "content": "你是一位地理学家"}, {"role": "user", "content": "世界上最大的沙漠是哪个？"}], "response": "是撒哈拉沙漠"}
+{"messages": [{"role": "system", "content": "你是一位地理学家"}, {"role": "user", "content": "世界上最大的热沙漠是哪个？"}], "response": "是撒哈拉沙漠"}
 ```
 
 字段说明与必填项：
@@ -195,7 +182,7 @@ task_cfg = TaskConfig(
             "local_path": "custom_eval/text/qa",  # 自定义数据集路径
             "subset_list": [
                 # 评测数据集名称，上述 *.jsonl 中的 *，可配置多个子数据集
-                "example"       
+                "example"
             ]
         }
     },
@@ -204,40 +191,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>点击查看评测结果</summary>
-
-```text
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric                         | Subset  | Num | Score | Cat.0   |
-+=======================+============+================================+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · Recall    | example | 12  | 69.4% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · Precision | example | 12  | 17.6% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 1 · F1        | example | 12  | 22.8% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · Recall    | example | 12  | 46.7% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · Precision | example | 12  | 9.4%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · n-gram 2 · F1        | example | 12  | 12.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · Recall           | example | 12  | 65.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · Precision        | example | 12  | 16.3% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | ROUGE ↑ · L · F1               | example | 12  | 20.6% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 1              | example | 12  | 16.4% | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 2              | example | 12  | 9.4%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 3              | example | 12  | 6.6%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-| Qwen2.5-0.5B-Instruct | General-QA | BLEU ↑ · n-gram 4              | example | 12  | 5.6%  | default |
-+-----------------------+------------+--------------------------------+---------+-----+-------+---------+
-```
-</details>
+三条样本都提供了参考答案。BLEU 和 ROUGE 衡量文本重合度，措辞不同也可能得低分。可从报告的 ROUGE-L 召回率开始，再在 `reviews/` 中查看具体回答。若要判断含义是否正确，使用下方裁判示例。
 
 **方法2. 基于LLM的评测**
 
@@ -281,7 +235,7 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_qa': {
-            'dataset_id': 'custom_eval/text/qa',
+            'local_path': 'custom_eval/text/qa',
             'subset_list': [
                 'example'
             ],
@@ -290,7 +244,7 @@ task_cfg = TaskConfig(
     judge={
         'strategy': 'llm',
         'models': {
-            'model_id': 'qwen2.5-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
             'api_key': os.getenv('DASHSCOPE_API_KEY'),
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
@@ -304,22 +258,15 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>点击查看评测结果</summary>
-
-```text
-+-----------------------+------------+------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric     | Subset  | Num | Score | Cat.0   |
-+=======================+============+============+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | Accuracy ↑ | example | 12  | 58.3% | default |
-+-----------------------+------------+------------+---------+-----+-------+---------+
-```
-</details>
+检查 `Num` 和准确率，若有效题数少于 3，请在 `reviews/` 中检查裁判回复。
 
 ### 无参考答案问答
 
-若数据集没有参考答案，可以使用LLM裁判来评测模型输出的答案，不配置LLM将不会有打分结果。
+将下面一条记录单独保存为 `custom_eval/text/qa/open.jsonl`，省略 `response`。对这类问题，用 `numeric` 裁判从 0 到 1 评分。分数越高，表示裁判认为回答越符合要求。
 
-下面是一个使用预置 `numeric` JSON 契约的示例，从准确性、相关性、有用性等维度自动综合判断模型输出得分，分数越高表示模型输出越好。
+```json
+{"query":"请用日常生活中的例子向小学生解释什么是摩擦力。"}
+```
 
 完整的judge参数说明请[参考文档](../../get_started/parameters.md#judge参数)。
 ```python
@@ -333,16 +280,16 @@ task_cfg = TaskConfig(
     ],
     dataset_args={
         'general_qa': {
-            'dataset_id': 'custom_eval/text/qa',
+            'local_path': 'custom_eval/text/qa',
             'subset_list': [
-                'example'
+                'open'
             ],
         }
     },
     judge={
         'strategy': 'llm',
         'models': {
-            'model_id': 'qwen2.5-72b-instruct',
+            'model_id': 'qwen3.8-flash',
             'api_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
             'api_key': os.getenv('DASHSCOPE_API_KEY'),
             'generation_config': {'temperature': 0.0, 'max_tokens': 4096},
@@ -356,16 +303,7 @@ task_cfg = TaskConfig(
 run_task(task_cfg=task_cfg)
 ```
 
-<details><summary>点击查看评测结果</summary>
-
-```text
-+-----------------------+------------+------------+---------+-----+-------+---------+
-| Model                 | Dataset    | Metric     | Subset  | Num | Score | Cat.0   |
-+=======================+============+============+=========+=====+=======+=========+
-| Qwen2.5-0.5B-Instruct | General-QA | Accuracy ↑ | example | 12  | 63.8% | default |
-+-----------------------+------------+------------+---------+-----+-------+---------+
-```
-</details>
+在 `reviews/` 中核对裁判依据。这里得到的是单条回答的评分，不能直接当作答对题目的比例。
 
 ## 工具调用格式（FC）
 
@@ -379,7 +317,7 @@ run_task(task_cfg=task_cfg)
 
 数据以 JSONL 提供，每行一个样本，包含对话上下文、工具定义与是否应触发工具的标签。
 
-示例结构（每行一个 JSON 对象）：
+下面将一条样本分行展示。可直接复制的三行 JSONL 见本节的“方法二”。
 ```json
 {
     "messages": [
@@ -439,16 +377,18 @@ run_task(task_cfg=task_cfg)
 推荐**使用模型 API 服务**进行工具调用评测，并确保模型支持工具调用，本地模型推理暂不支持工具调用。
 ```
 
-方法一：使用预置数据集（[evalscope/GeneralFunctionCall-Test](https://modelscope.cn/datasets/evalscope/GeneralFunctionCall-Test/dataPeview)）
+方法一：使用预置数据集（[evalscope/GeneralFunctionCall-Test](https://modelscope.cn/datasets/evalscope/GeneralFunctionCall-Test)）
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    limit=3,
     datasets=['general_fc'],  # 工具调用格式固定为 'general_fc'
     # 如需显式指定，可加入 dataset_args={"general_fc": {"dataset_id": "evalscope/GeneralFunctionCall-Test"}}
 )
@@ -459,7 +399,7 @@ run_task(task_cfg=task_cfg)
 
 目录结构示例：
 ```text
-fc/
+custom_eval/text/fc/
 └── example.jsonl  # 每行一个样本，结构见上文
 ```
 
@@ -477,9 +417,11 @@ import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
     api_key=os.getenv('DASHSCOPE_API_KEY'),
+    eval_type='openai_api',
+    limit=3,
     datasets=['general_fc'],
     dataset_args={
         'general_fc': {
@@ -499,17 +441,4 @@ general_fc 输出以下指标：
 - `schema_accuracy`：在尝试调用的样本中，参数校验通过的比例
 - `tool_call_f1`：基于标签 `should_call_tool` 与模型是否调用工具的二分类 F1
 
-示例输出：
-```text
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| Model     | Dataset    | Metric                        | Subset  | Num | Score  | Cat.0   |
-+===========+============+===============================+=========+=====+========+=========+
-| qwen-plus | general_fc | count_finish_reason_tool_call | default | 10  | 3      | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | count_successful_tool_call    | default | 10  | 2      | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | schema_accuracy               | default | 10  | 0.6667 | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-| qwen-plus | general_fc | tool_call_f1                  | default | 10  | 0.5    | default |
-+-----------+------------+-------------------------------+---------+-----+--------+---------+
-```
+本地示例共 3 条，第一、三条要求调用工具。若两次调用的工具名和参数结构都正确，且第二条没有调用，`schema_accuracy` 和 `tool_call_f1` 均为 1。参数符合结构不代表参数值正确，也不能证明工具已经执行。

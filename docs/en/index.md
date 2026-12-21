@@ -6,16 +6,14 @@
 
 ## Getting Started Guide
 
-To help users get started quickly, we recommend the following process:
+[Introduction](get_started/introduction.md) · [Installation](get_started/installation.md) · [Sample reports (no API key required)](get_started/visualization.md#compare-the-sample-reports)
 
-- For users who want to use EvalScope, we recommend reading the [Quick Start](get_started/introduction.md) section first to set up the environment and launch a mini experiment to familiarize yourself with the process.
-- For basic usage, we suggest users read the Tutorial section, including [How to Use Arena Mode for Evaluation](user_guides/arena.md), [How to Use Other Evaluation Backends](user_guides/backend/index.md), and [How to Use Model Service Stress Testing Tool](user_guides/stress_test/index.md).
-- If you want to customize more modules, such as adding datasets and models, we provide [Advanced Tutorials](advanced_guides/custom_dataset/index.md).
-- In addition, we provide [Third-party Tools](third_party/toolbench.md) to help users quickly evaluate models, such as using ToolBench for evaluation.
-- Finally, we provide [Best Practices](best_practice/swift_integration.md) to help users conduct evaluations, such as how to use Swift for evaluation.
+- Try five GSM8K questions from the [command line](get_started/basic_usage.md), or estimate costs and start a task in the [WebUI](user_guides/web_tasks.md).
+- [Compare saved reports](get_started/visualization.md#multi-model-comparison) or use [Arena](user_guides/arena.md) to have a judge compare two models’ answers.
+- [Measure latency and throughput](user_guides/stress_test/index.md) at different concurrency levels.
+- Use a [custom dataset](advanced_guides/custom_dataset/index.md) or [connect your own model](advanced_guides/custom_model.md).
 
-We always welcome users' PRs and Issues to improve EvalScope.
-
+[Evaluation backends](user_guides/backend/index.md) · [Third-party tools](third_party/index.md) · [ToolBench](third_party/toolbench.md) · [Swift integration](best_practice/swift_integration.md) · [Best practices](best_practice/index.md)
 
 :::{toctree}
 :hidden:
@@ -33,6 +31,7 @@ get_started/faq.md
 :::{toctree}
 :hidden:
 :caption: 🔧 Tutorials
+user_guides/web_tasks.md
 user_guides/backend/index.md
 user_guides/stress_test/index.md
 user_guides/aigc/index.md

@@ -64,6 +64,7 @@ _GAIA_DATASET_ID = 'gaia-benchmark/GAIA'
 @register_benchmark(
     BenchmarkMeta(
         name='gaia',
+        execution_environments=('docker',),
         pretty_name='GAIA',
         tags=[Tags.AGENT, Tags.REASONING, Tags.MULTI_TURN],
         description="""
@@ -107,6 +108,7 @@ class GaiaAdapter(AgentLoopAdapter):
     """GAIA adapter: ReAct + bash, Docker sandbox, dataset attachments mounted at /shared_files."""
 
     strategy_name: str = 'react'
+    provides_agent_environment = True
     max_steps_default: int = 50
 
     def __init__(self, **kwargs: Any) -> None:

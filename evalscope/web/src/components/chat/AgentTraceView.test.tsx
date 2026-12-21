@@ -107,11 +107,10 @@ it('shows a provider-confirmed tool error only on its matching result, including
   render(<TracedTimeline messages={messages} trace={trace}
     groups={buildStepGroups(messages, trace)} highlightStep={null} onStepClick={() => {}}
     findings={[{ detector: 'tool_failure', category: 'tool_failure', subtype: 'provider:runtime_error', attribution: 'model', confidence: 'medium', call_ids: ['bad'] }]} />)
-  fireEvent.click(screen.getByRole('button', { name: /Step 0 create_event/ }))
-  expect(screen.getByText('ValueError: invalid date')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /Step 1 create_event/ }))
-  fireEvent.click(screen.getAllByRole('button', { name: /^create_event/ })[1])
-  expect(screen.getByText('Event created')).toBeInTheDocument()
+  expect(screen.getByText('ValueError: invalid date')).toBeVisible()
+  expect(screen.getByText('Event created')).toBeVisible()
+  expect(screen.getByRole('button', { name: /Step 0 create_event/ })).toHaveTextContent('Tool error')
+  expect(screen.getByRole('button', { name: /Step 1 create_event/ })).not.toHaveTextContent('Tool error')
   expect(screen.queryByText('Error: Event created')).not.toBeInTheDocument()
 })
 
@@ -157,6 +156,6 @@ it('reveals a searched result under its original call even when recorded on the 
   ] } as import('@/api/types').AgentTrace
   render(<TracedTimeline groups={buildStepGroups(messages, trace)} messages={messages} trace={trace}
     highlightStep={null} highlightId="result-0" onStepClick={() => {}} />)
-  expect(screen.getByRole('button', { name: 'Step 0 read' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('button', { name: 'Step 0 read' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText('Complete searched result')).toBeInTheDocument()
 })

@@ -2,17 +2,9 @@
 
 ## 简介
 
-τ²-bench（Tau Squared Bench）是 τ-bench 的扩展与增强版本，包含一系列代码修复，并新增了电信（telecom）领域的故障排查场景。它面向评估大语言模型在动态对话代理中的工具使用与策略遵循能力。
+[τ²-bench](https://github.com/sierra-research/tau2-bench/tree/v0.2.0) 在 [τ-bench](tau_bench.md) 的航空、零售客服任务之外，增加了电信故障排查。Agent 需要在多轮对话中了解用户需求，按业务规则调用工具完成任务。
 
-- 项目地址：https://github.com/sierra-research/tau2-bench
-- 重要说明：τ²-bench 是最新版本，建议优先使用 τ²-bench 进行评测。
-
-核心特点：
-- 动态交互：模拟真实用户与 AI 代理的多轮对话
-- 工具集成：代理需要合理使用提供的 API 工具
-- 策略遵循：代理需要遵循业务策略和指导原则
-- 领域扩展：在航空、零售基础上新增电信故障排查场景
-- 可靠性提升：在 τ-bench 基础上进行了代码修复与稳定性改进
+本页使用 `tau2` v0.2.0。要评测银行客服的知识检索能力，请参照 [τ³-bench](tau3_bench.md) 在另一个 Python 环境中安装 `tau2` v1.0.0，避免替换当前版本。
 
 支持的评测领域：
 - airline：航空公司客服
@@ -34,7 +26,9 @@ pip install "git+https://github.com/sierra-research/tau2-bench@v0.2.0"
 
 ## 使用方法
 
-以 qwen-plus 为例。官方榜单通常使用 `user model = gpt-4.1-2025-04-14`，如需对齐榜单请将 user_model 配置为 gpt-4.1-2025-04-14 并提供对应 API Key 与 Base URL。
+先设置环境变量 `DASHSCOPE_API_KEY`。示例用 `qwen-plus` 扮演被测 Agent（`model`）和模拟用户（`extra_params.user_model`）。一个任务可能包含多轮对话，双方的 API 调用都可能产生费用。
+
+`limit=5` 对每个领域分别生效。示例选取 3 个领域，最多评测 15 个任务。只想试跑一个任务时，把 `subset_list` 改为 `['airline']`，并设置 `limit=1`。
 
 ```python
 import os
@@ -44,7 +38,7 @@ task_cfg = TaskConfig(
     # 被测代理模型（Agent Model）
     model='qwen-plus',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
+    api_key=os.environ['DASHSCOPE_API_KEY'],
     eval_type='openai_api',  # 使用 OpenAI 兼容的服务评测
 
     datasets=['tau2_bench'],
@@ -53,8 +47,8 @@ task_cfg = TaskConfig(
             'subset_list': ['airline', 'retail', 'telecom'],  # 支持三个领域
             'extra_params': {
                 # 用户模拟模型（User Model），用于驱动对话环境
-                'user_model': 'qwen-plus',  # 如需对齐官方榜单可改为 'gpt-4.1-2025-04-14'
-                'api_key': os.getenv('DASHSCOPE_API_KEY'),
+                'user_model': 'qwen-plus',
+                'api_key': os.environ['DASHSCOPE_API_KEY'],
                 'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                 'generation_config': {
                     'temperature': 0.7,
@@ -64,7 +58,7 @@ task_cfg = TaskConfig(
     },
 
     eval_batch_size=5,  # 评测并发大小
-    limit=5,  # 快速试跑建议保留，正式评测可去掉
+    limit=5,
     generation_config={
         'temperature': 0.6,
     },
@@ -75,9 +69,9 @@ run_task(task_cfg)
 
 提示：
 - 若使用 gpt-4.1-2025-04-14 作为用户模拟模型，请设置：
-  - extra_params.user_model='gpt-4.1-2025-04-14'
-  - extra_params.api_base='https://api.openai.com/v1'
-  - extra_params.api_key=<OPENAI_API_KEY>
+  - `extra_params.user_model='gpt-4.1-2025-04-14'`
+  - `extra_params.api_base='https://api.openai.com/v1'`
+  - `extra_params.api_key=os.environ['OPENAI_API_KEY']`
 
 ## 评测流程
 
@@ -85,7 +79,7 @@ run_task(task_cfg)
 2) 用户模拟：用户模型按场景产生自然请求  
 3) 代理响应：被测模型按工具与策略生成响应  
 4) 多轮交互：持续对话直至任务完成或失败  
-5) 结果评估：基于任务完成度与策略遵循度计分
+5) 结果评估：用任务环境返回的奖励判断是否完成任务
 
 ## 评估维度
 
@@ -107,21 +101,17 @@ run_task(task_cfg)
 
 ## 结果示例
 
-```text
-+-----------+------------+----------------+---------+-----+-------+---------+
-| Model     | Dataset    | Metric         | Subset  | Num | Score | Cat.0   |
-+===========+============+================+=========+=====+=======+=========+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | airline | 10  | 60%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | retail  | 10  | 70%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | telecom | 10  | 80%   | default |
-+-----------+------------+----------------+---------+-----+-------+---------+
-| qwen-plus | tau2_bench | Pass^k ↑ · k 1 | OVERALL | 30  | 70%   | -       |
-+-----------+------------+----------------+---------+-----+-------+---------+
-```
+下表用假设数据说明如何读报告。每个任务执行一次，全部完成评分。
+
+| 领域（Subset） | 计分任务数（Num） | 成功任务数 | Pass^1 |
+| --- | ---: | ---: | ---: |
+| airline | 5 | 2 | 40% |
+| retail | 5 | 3 | 60% |
+| telecom | 5 | 4 | 80% |
+| OVERALL | 15 | 9 | 60% |
 
 ## 指标说明
 
-- Pass^1：首次尝试即完成任务的比例（越高越好）
-  - 体现单轮对话内的工具使用正确性、策略遵循与目标达成度
+**Pass^1** 衡量一次尝试完成任务的概率。一次尝试可以包含多轮对话。每个任务只跑一次时，Pass^1 就是成功任务数除以计分任务数。
+
+设置 `repeats=3` 后，EvalScope 先计算每个任务的成功率，再对任务取平均。例如，同一任务第一次失败、后两次成功，该任务的 Pass^1 是 2/3。

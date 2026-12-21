@@ -123,6 +123,8 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
         run_name_fmt = 'parallel_{sweep}_number_{number}'
         desc = 'Running[perf]'
 
+    # Trace replay distinguishes an omitted limit (all records) from an explicit cap.
+    limit_supplied = 'number' in args.model_fields_set
     total = len(number_list)
     pbar = tqdm(
         enumerate(zip(number_list, sweep_list)),
@@ -133,6 +135,8 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
     )
     for i, (number, sweep_val) in pbar:
         args.number = number
+        if not limit_supplied:
+            args.model_fields_set.discard('number')
         setattr(args, sweep_attr, sweep_val)
 
         cur_run_name = run_name_fmt.format(sweep=sweep_val, number=number)

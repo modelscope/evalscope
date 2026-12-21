@@ -27,6 +27,12 @@ logger = get_logger()
 DEFAULT_MODELSCOPE_DATASET_ID = 'evalscope/deep-swe'
 
 COMMON_EXTRA_PARAMS = {
+    'environment_type': {
+        'type': 'str',
+        'description': 'Execution environment managed by Pier. Only Docker is supported.',
+        'value': 'docker',
+        'choices': ['docker'],
+    },
     'task_ids': {
         'type': 'list',
         'description': 'Optional list of DeepSWE task ids to evaluate.',

@@ -4,6 +4,8 @@
 
 When you need to evaluate the retrieval capabilities of Embedding models on domain-specific data (e.g., legal, medical, financial) or private datasets, you can build a custom dataset for evaluation. EvalScope, built on the MTEB framework, supports defining corpus, queries, and relevance judgments through simple JSONL files for end-to-end retrieval evaluation.
 
+Install the retrieval dependencies with `pip install 'evalscope[rag]'`. Use the three queries and three documents below to check the files and evaluation flow. The first run downloads the example model. Include representative distractors before comparing models.
+
 ## Step 1: Prepare Data
 
 ### Directory Structure
@@ -56,7 +58,7 @@ The relevance judgments file, with one JSON object per line defining the relevan
 |-------|------|----------|-------------|
 | `query-id` | str | Yes | Corresponds to `_id` in queries.jsonl |
 | `corpus-id` | str | Yes | Corresponds to `_id` in corpus.jsonl |
-| `score` | int/float | Yes | Relevance score |
+| `score` | int | Yes | Relevance score |
 
 ```json
 {"query-id": "query1", "corpus-id": "doc1", "score": 1}
@@ -67,12 +69,12 @@ The relevance judgments file, with one JSON object per line defining the relevan
 **Score semantics:**
 
 - **Binary (0/1)**: `1` means relevant, `0` means not relevant. Suitable for most retrieval scenarios.
-- **Graded relevance**: Use multi-level scores (e.g., 0, 1, 2, 3), where higher values indicate greater relevance. Suitable for fine-grained evaluation that distinguishes "partially relevant" from "highly relevant".
+- **Graded relevance** uses integers such as 0, 1, 2 and 3 in increasing order. The loader converts fractions to integers, so 0.8 becomes 0. Map fractional labels to grades before writing the file. For example, if your relevance threshold is 0.7, encode 0.8 as 1.
 
 ### Data Quality Recommendations
 
 ```{tip}
-- The corpus should contain at least **100** documents and at least **50** queries for statistically meaningful evaluation results.
+- Include common queries and easily confused documents. Inspect rare queries separately.
 - Ensure each query has at least **1** relevant document annotation.
 - When using binary labels, consider also annotating negative samples (score=0) to more accurately assess the model's discrimination ability.
 - Include enough irrelevant "distractor" documents in the corpus to simulate real retrieval scenarios.
@@ -110,7 +112,6 @@ task_cfg = {
                 }
             ],
             "overwrite_results": True,
-            "limits": 500,
         },
     },
 }
@@ -135,7 +136,7 @@ After evaluation completes, results are saved in the `outputs/` directory. Key m
 - **Recall@k**: Recall rate
 - **Precision@k**: Precision rate
 
-Scores range from 0 to 1, with higher values indicating better retrieval performance.
+Scores range from 0 to 1, with higher values indicating better retrieval. For the three example documents, check `Recall@1` to see how often the first result is relevant. `Recall@10` covers the entire corpus here.
 
 ## Parameter Reference
 
@@ -156,7 +157,7 @@ Other evaluation parameters (such as `models`, `limits`, `overwrite_results`, et
 ### Field Format Errors
 
 - Data files must be in **JSONL** format (one independent JSON object per line), not standard JSON array format.
-- The `_id` field value must be a **string** type. Even numeric IDs should be written as `"123"` rather than `123`.
+- Use consistent string IDs across the three files. The loader converts numeric IDs to strings, so `123` and `"123"` refer to the same record.
 - Field names in `qrels.jsonl` use hyphens: `query-id` and `corpus-id`, not underscores.
 
 ### Impact of Insufficient Data

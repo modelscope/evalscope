@@ -38,6 +38,10 @@ Python 入口是 `evalscope.analysis.diagnose_run()` 和 `diagnose_benchmark()`�
 
 ## 怎么看结果
 
+下图是模拟的出行助手任务。在**调用参数异常**中展开第一步，工具返回了 `destination required`。对照请求参数可以看到，模型只传了出发地，漏掉了目的地。
+
+![从问题列表定位到缺少目的地参数的 search_trains 调用](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-zh.webp)
+
 在 Web 报告打开「结果诊断」，可生成或更新基础分析，无需重跑评测。选择「配置模型分析」后，为当前数据集输入兼容 OpenAI 的接口和模型，选择分析范围及样本上限，再主动运行。页面会显示模型请求次数上限，也可取消发送中间步骤和工具输出。Web 单次最多分析 50 条样本，其他配置继续使用 CLI 或 Python。
 
 Web 的两档分析沿用已保存的基础分析设置，包括评分阈值。统计设置有变化时，报告先展示更新后的基础分析，待模型分析使用同一套设置后再展示模型提议。如果旧产物的设置无法恢复，请先用原来的配置运行一次 `evalscope analyze`。

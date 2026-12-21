@@ -264,3 +264,137 @@ def test_measured_zero_tpot_is_kept_across_repeats(tmp_path) -> None:
 
     assert point.summary.avg_tpot == 2.0
     assert point.get_p99('tpot') == 2.5
+
+
+def _set_ttft(run_dir: str, avg_ttft, p99_ttft) -> None:
+    summary_path = os.path.join(run_dir, 'benchmark_summary.json')
+    with open(summary_path, encoding='utf-8') as handle:
+        summary = json.load(handle)
+    if avg_ttft is not None:
+        summary[Metrics.AVERAGE_TIME_TO_FIRST_TOKEN] = avg_ttft
+    _write_json(summary_path, summary)
+    with open(os.path.join(run_dir, 'benchmark_percentile.json'), encoding='utf-8') as handle:
+        rows = json.load(handle) or [{PercentileMetrics.PERCENTILES: '99%', PercentileMetrics.LATENCY: 0.2}]
+    if p99_ttft is not None:
+        rows[0][PercentileMetrics.TTFT] = p99_ttft
+    _write_json(os.path.join(run_dir, 'benchmark_percentile.json'), rows)
+
+
+def _two_repeats(tmp_path) -> str:
+    tuning = tmp_path / 'sla_tuning'
+    for index in (0, 1):
+        _write_probe(
+            str(tuning),
+            f'sla_parallel_1_run_{index}',
+            parallel=1,
+            number=2,
+            succeed=2,
+            rps=1.0,
+            latency=0.2,
+            success_row=True,
+        )
+    return str(tuning)
+
+
+def test_repeat_without_first_token_leaves_point_ttft_unmeasured(tmp_path) -> None:
+    """The second repeat only sent a finish event and usage: the tuner omits TTFT, so the point must too."""
+    tuning = _two_repeats(tmp_path)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_0'), 15.11, 15.1069)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_1'), None, None)
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+
+    assert point.summary.measured_average('avg_ttft') is None
+    assert all(row.ttft is None for row in point.percentiles.rows)
+
+
+def test_measured_ttft_in_every_repeat_is_averaged(tmp_path) -> None:
+    tuning = _two_repeats(tmp_path)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_0'), 10.0, 12.0)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_1'), 20.0, 22.0)
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+
+    assert point.summary.measured_average('avg_ttft') == 15.0
+    assert point.get_p99('ttft') == 17.0
+
+
+def test_tpot_charts_keep_unmeasured_points_missing(tmp_path) -> None:
+    pytest = __import__('pytest')
+    charts = pytest.importorskip('evalscope.perf.utils.report.perf_charts')
+    tuning = _two_repeats(tmp_path)
+    _set_tpot(os.path.join(tuning, 'sla_parallel_1_run_0'), 5.0, 6.0)
+    _set_tpot(os.path.join(tuning, 'sla_parallel_1_run_1'), None, None)
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+
+    chart = json.loads(_plotly_json(charts.build_tpot_chart([point])))
+    assert [trace['y'] for trace in chart['data']] == [[None], [None]]
+    percentile = json.loads(_plotly_json(charts.build_percentile_chart(point, False)[1]))
+    tpot = next(trace for trace in percentile['data'] if trace['name'] == 'TPOT')
+    assert all(value is None for value in tpot['y'])
+
+    # Control: a genuinely measured zero stays zero.
+    zero_dir = tmp_path / 'zero'
+    tuning = _two_repeats(zero_dir)
+    _set_tpot(os.path.join(tuning, 'sla_parallel_1_run_0'), 0.0, 0.0)
+    _set_tpot(os.path.join(tuning, 'sla_parallel_1_run_1'), 0.0, 0.0)
+    [zero] = RunLoader.load_all(str(zero_dir), with_requests=False)
+    chart = json.loads(_plotly_json(charts.build_tpot_chart([zero])))
+    assert [trace['y'] for trace in chart['data']] == [[0.0], [0.0]]
+    percentile = json.loads(_plotly_json(charts.build_percentile_chart(zero, False)[1]))
+    tpot = next(trace for trace in percentile['data'] if trace['name'] == 'TPOT')
+    assert all(value == 0 for value in tpot['y'])
+
+
+def _plotly_json(html: str) -> str:
+    """Pull the figure JSON out of a plotly div by evaluating nothing: read the Plotly.newPlot call."""
+    import re
+
+    match = re.search(r'Plotly\.newPlot\(\s*"[^"]+",\s*(\[.*?\]),\s*(\{.*?\}),\s*\{', html, re.S)
+    assert match, html[:500]
+    return json.dumps({'data': json.loads(match.group(1))})
+
+
+def test_single_directory_keeps_observed_ttft_count(tmp_path) -> None:
+    """Two successes, one without a first-chunk latency: only one TTFT observation."""
+    run_dir = str(tmp_path / 'parallel_1_number_2')
+    _write_db(run_dir, success=True)
+    with sqlite3.connect(os.path.join(run_dir, 'benchmark_data.db')) as conn:
+        conn.execute(
+            'INSERT INTO result (start_time, completed_time, latency, first_chunk_latency, prompt_tokens, '
+            'completion_tokens, inter_token_latencies, time_per_output_token, success, is_stream) '
+            'VALUES (0, 1, 0.2, NULL, 8, 0, ?, NULL, 1, 1)',
+            ('[]', ),
+        )
+        conn.execute('UPDATE result SET first_chunk_latency = 0.01791 WHERE rowid = 1')
+
+    samples = RunLoader.count_request_samples_across([run_dir])
+    single = RunLoader.count_request_samples(run_dir)
+
+    assert single['ttft'] == 1
+    assert samples['ttft'] == 1
+    assert samples['successful'] == 2
+
+
+def test_run_detail_omits_ttft_when_a_repeat_has_no_first_token(tmp_path) -> None:
+    pytest = __import__('pytest')
+    archive = pytest.importorskip('evalscope.service.perf_archive')
+    tuning = _two_repeats(tmp_path)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_0'), 15.11, 15.1069)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_1'), None, None)
+    rel = os.path.relpath(str(tmp_path), str(tmp_path.parent))
+
+    detail = archive.build_run_detail(str(tmp_path.parent), rel)
+
+    [row] = detail['summary_rows']
+    assert row['values'].get('avg_ttft') is None
+    assert row['values'].get('p99_ttft') is None
+
+    # Control: TTFT measured in both repeats is averaged in the run detail.
+    measured = tmp_path / 'measured'
+    tuning = _two_repeats(measured)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_0'), 10.0, 12.0)
+    _set_ttft(os.path.join(tuning, 'sla_parallel_1_run_1'), 20.0, 22.0)
+    [row] = archive.build_run_detail(str(tmp_path), 'measured')['summary_rows']
+    assert row['values']['avg_ttft'] == 15.0
+    assert row['values']['p99_ttft'] == 17.0

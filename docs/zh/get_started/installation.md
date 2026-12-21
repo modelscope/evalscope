@@ -1,73 +1,71 @@
 # 安装
 
-EvalScope 需要 **Python >= 3.11**。
+EvalScope 需要 **Python 3.11 或更高版本**。评测模型或查看报告，推荐用 pip 安装发布包。要修改框架代码，请从源码安装。
 
 ## 方式1. 使用 pip 安装（推荐）
 
-我们推荐使用 conda 来管理环境，并使用 pip 安装依赖。
+如果还没有合适的 Python 环境，可以用 conda 创建一个。
 
-1. 创建 conda 环境（可选）
 ```shell
-# Python >= 3.11
 conda create -n evalscope python=3.11
 conda activate evalscope
 ```
 
-2. 安装 EvalScope
+安装后检查版本。看到版本号就可以按[快速上手](basic_usage.md)运行第一次评测。
+
 ```shell
 pip install evalscope
-```
-
-3. 验证安装
-```shell
 evalscope --version
 ```
 
-4. 安装额外功能（可选）
-
-根据您的需求，安装相应的功能扩展：
+按需安装以下扩展。发布包已包含前端文件，安装 `service` 后即可[启动仪表盘](visualization.md#安装与启动)。
 
 | 功能 | 安装命令 |
-|------|----------|
+| --- | --- |
 | 推理性能压测 | `pip install 'evalscope[perf]'` |
-| 可视化服务 | `pip install 'evalscope[service]'` |
-| AIGC 评测 | `pip install 'evalscope[aigc]'` |
-| OpenCompass 后端 | `pip install 'evalscope[opencompass]'` |
-| VLMEvalKit 后端 | `pip install 'evalscope[vlmeval]'` |
-| RAG 评测 | `pip install 'evalscope[rag]'` |
-| 全部安装 | `pip install 'evalscope[all]'` |
+| 网页仪表盘与 REST API | `pip install 'evalscope[service]'` |
+| 图像生成与编辑 | `pip install 'evalscope[aigc]'` |
+| OpenCompass | `pip install 'evalscope[opencompass]'` |
+| VLMEvalKit | `pip install 'evalscope[vlmeval]'` |
+| RAG、Embedding 与重排 | `pip install 'evalscope[rag]'` |
+| 以上全部功能 | `pip install 'evalscope[all]'` |
 
 ## 方式2. 使用源码安装
 
-使用源码安装的方式，可以使用最新的代码，并方便地进行二次开发和调试。
+在仓库根目录以可编辑模式安装。修改 Python 源码后无需重新安装。
 
-1. 下载源码
 ```shell
 git clone https://github.com/modelscope/evalscope.git
-```
-
-2. 安装依赖
-```shell
-cd evalscope/
+cd evalscope
 pip install -e .
+evalscope --version
 ```
 
-3. 安装额外依赖（可选）
+在同一目录按需安装扩展。
 
 | 功能 | 安装命令 |
-|------|----------|
-| 推理性能压测 | `pip install '.[perf]'` |
-| 可视化服务 | `pip install '.[service]'` |
-| AIGC 评测 | `pip install '.[aigc]'` |
-| OpenCompass 后端 | `pip install '.[opencompass]'` |
-| VLMEvalKit 后端 | `pip install '.[vlmeval]'` |
-| RAG 评测 | `pip install '.[rag]'` |
-| 全部安装 | `pip install '.[all]'` |
+| --- | --- |
+| 推理性能压测 | `pip install -e '.[perf]'` |
+| 网页仪表盘与 REST API | `pip install -e '.[service]'` |
+| 图像生成与编辑 | `pip install -e '.[aigc]'` |
+| OpenCompass | `pip install -e '.[opencompass]'` |
+| VLMEvalKit | `pip install -e '.[vlmeval]'` |
+| RAG、Embedding 与重排 | `pip install -e '.[rag]'` |
+| 以上全部功能 | `pip install -e '.[all]'` |
+
+**从源码启动仪表盘**时，安装 `service` 后还要构建前端。建议使用 Node.js 22.x（22.12 或更高版本）。准备好 npm 和 Make 后，在仓库根目录运行以下命令。只使用 REST API 可以跳过构建。
+
+```shell
+make web-build
+evalscope service --host 127.0.0.1
+```
+
+打开终端打印的仪表盘地址。如果服务已启动但页面返回 404，请检查 `evalscope/web/dist/index.html` 是否存在。构建成功后重启服务。
 
 ## 镜像
 
-使用镜像可以查看 ModelScope 官方镜像，其中包含了 EvalScope 库，参考[这里](https://modelscope.cn/docs/intro/environment-setup#%E6%9C%80%E6%96%B0%E9%95%9C%E5%83%8F)
+也可以使用预装 EvalScope 的 [ModelScope 官方镜像](https://modelscope.cn/docs/intro/environment-setup#%E6%9C%80%E6%96%B0%E9%95%9C%E5%83%8F)。
 
 ```{note}
-本项目曾用名 `llmuses`。如果您需要使用 `v0.4.3` 或更早版本，请运行 `pip install llmuses<=0.4.3` 并使用 `from llmuses import ...` 导入。
+复现 0.4.3 或更早版本的实验时，请使用旧包名，运行 `pip install 'llmuses<=0.4.3'`，并从 `llmuses` 导入。
 ```

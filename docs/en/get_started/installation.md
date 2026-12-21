@@ -1,86 +1,71 @@
 # Installation
 
-EvalScope requires **Python >= 3.11**.
+EvalScope requires **Python 3.11 or later**. Install the PyPI package to evaluate models or view reports. Install from source if you plan to modify EvalScope.
 
 ## Method 1. Installing via pip
-We recommend using conda to manage your environment and pip to install dependencies. You can install the latest evalscope package from PyPI.
-1. Create a conda environment (optional)
-```shell
-# Python >= 3.11
-conda create -n evalscope python=3.11
 
-# Activate the conda environment
+If you need a new Python environment, you can create one with conda.
+
+```shell
+conda create -n evalscope python=3.11
 conda activate evalscope
 ```
-2. Install dependencies via pip
+
+Install EvalScope and check the version. Once the command prints a version number, follow the [quick start](basic_usage.md) to run your first evaluation.
+
 ```shell
 pip install evalscope
+evalscope --version
 ```
-3. Install additional dependencies (optional)
-  - To use the model service inference performance testing feature, install the perf dependency:
-    ```shell
-    pip install 'evalscope[perf]'
-    ```
-  - To use visualization features, install the app dependency:
-    ```shell
-    pip install 'evalscope[service]'
-    ```
-  - If you want to use other evaluation backends, you can optionally install OpenCompass, VLMEvalKit, and RAGEval:
-    ```shell
-    pip install 'evalscope[opencompass]'
-    pip install 'evalscope[vlmeval]'
-    pip install 'evalscope[rag]'
-    ```
-  - To install all dependencies:
-    ```shell
-    pip install 'evalscope[all]'
-    ```
 
-````{note}
-Since the project has been renamed to `evalscope`, for version `v0.4.3` or earlier, you can install using:
-```shell
- pip install llmuses<=0.4.3
-```
-To import dependencies from `llmuses`:
-``` python
-from llmuses import ...
-```
-````
+Install only the extras you need. The PyPI package includes the dashboard files. Install the `service` extra to [start the dashboard](visualization.md#installation-and-startup).
+
+| Feature | Install command |
+| --- | --- |
+| Load testing | `pip install 'evalscope[perf]'` |
+| Dashboard and REST API | `pip install 'evalscope[service]'` |
+| Image generation and editing | `pip install 'evalscope[aigc]'` |
+| OpenCompass | `pip install 'evalscope[opencompass]'` |
+| VLMEvalKit | `pip install 'evalscope[vlmeval]'` |
+| RAG, embeddings and reranking | `pip install 'evalscope[rag]'` |
+| All features listed above | `pip install 'evalscope[all]'` |
 
 ## Method 2. Installing from source
-By installing from source, you can use the latest code and conveniently perform secondary development and debugging.
 
-1. Download the source code
+Use an editable install from the repository root so changes to Python files take effect without reinstalling.
+
 ```shell
 git clone https://github.com/modelscope/evalscope.git
-```
-2. Install dependencies
-```shell
-cd evalscope/
-
+cd evalscope
 pip install -e .
+evalscope --version
 ```
-3. Install additional dependencies
-- To use the model service inference performance testing feature, install the perf dependency:
-   ```shell
-   pip install '.[perf]'
-   ```
- - To use visualization features, install the app dependency:
-   ```shell
-   pip install '.[app]'
-   ```
- - If you want to use other evaluation backends, you can optionally install OpenCompass, VLMEvalKit, and RAGEval:
-   ```shell
-   pip install '.[opencompass]'
-   pip install '.[vlmeval]'
-   pip install '.[rag]'
-   ```
- - To install all dependencies:
-   ```shell
-   pip install '.[all]'
-   ```
 
+Install any extras from the same directory.
+
+| Feature | Install command |
+| --- | --- |
+| Load testing | `pip install -e '.[perf]'` |
+| Dashboard and REST API | `pip install -e '.[service]'` |
+| Image generation and editing | `pip install -e '.[aigc]'` |
+| OpenCompass | `pip install -e '.[opencompass]'` |
+| VLMEvalKit | `pip install -e '.[vlmeval]'` |
+| RAG, embeddings and reranking | `pip install -e '.[rag]'` |
+| All features listed above | `pip install -e '.[all]'` |
+
+**To use the dashboard from source**, install the `service` extra and build the frontend. We recommend Node.js 22.x (22.12 or later). With npm and Make installed, run these commands from the repository root. You can skip the build if you only need the REST API.
+
+```shell
+make web-build
+evalscope service --host 127.0.0.1
+```
+
+Open the dashboard URL printed in the terminal. If the service starts but the page returns 404, check for `evalscope/web/dist/index.html`. Restart the service after a successful build.
 
 ## Docker Image
 
-You can use the official ModelScope Docker images, which include the EvalScope library. Refer to [here](https://modelscope.cn/docs/intro/environment-setup#%E6%9C%80%E6%96%B0%E9%95%9C%E5%83%8F) for more information.
+You can also use the [ModelScope images with EvalScope preinstalled](https://modelscope.cn/docs/intro/environment-setup#%E6%9C%80%E6%96%B0%E9%95%9C%E5%83%8F).
+
+```{note}
+For experiments that require version 0.4.3 or earlier, run `pip install 'llmuses<=0.4.3'` and import from `llmuses`.
+```

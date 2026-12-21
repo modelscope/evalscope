@@ -112,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  localStorage.removeItem('evalscope-locale')
   vi.clearAllMocks()
 })
 
@@ -162,6 +163,19 @@ describe('PerfReportDetailPage', () => {
     expect(chartTypes).not.toContain('percentile_token')
     expect(chartTypes).not.toContain('req_ttft_tpot')
     expect(chartTypes).toContain('req_latency')
+  })
+
+  it('shows replay timing and actual count without a synthetic model or concurrency', async () => {
+    vi.mocked(perfApi.listPerfRunDetails).mockResolvedValue({
+      total: 1,
+      runs: [{ ...singleRunFixture.runs[0], parallel: 0, rate: -1, number: 2 }],
+    })
+    await renderDetail({ ...detailFixture, model: 'workload_trace', dataset: 'workload_trace' })
+    expect(screen.getByText(/Trace timing/)).toBeVisible()
+    expect(screen.queryByText('Model Name')).toBeNull()
+    expect(screen.queryByText('Concurrency')).toBeNull()
+    expect(labelledValue('Number of requests')).toBe('2')
+    expect(labelledValue('Request rate')).toBe('open-loop')
   })
 
   it('renders Provider and Protocol as two independent labelled fields', async () => {
@@ -222,6 +236,7 @@ describe('PerfReportDetailPage', () => {
   it('replaces the unlimited-rate sentinel in the overview summary', async () => {
     await renderDetail({
       ...detailFixture,
+      configuration: { rate: '-1.0', parallel: '[-1, 2]' },
       summary_columns: [
         { key: 'concurrency', label: 'Conc.', semantics: null },
         { key: 'request_rate', label: 'Rate', semantics: null },
@@ -234,6 +249,8 @@ describe('PerfReportDetailPage', () => {
     })
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
 
+    expect(screen.getByText('Unlimited rate')).toBeInTheDocument()
+    expect(screen.getByText('No concurrency cap, 2')).toBeInTheDocument()
     expect(screen.getAllByText('closed-loop')).not.toHaveLength(0)
     expect(screen.queryByText(/^INF$/i)).not.toBeInTheDocument()
   })
@@ -267,6 +284,25 @@ async function renderRunsTab() {
 }
 
 describe('PerfRunsTab', () => {
+  it('separates successful requests, truncation and reported token counts', async () => {
+    localStorage.setItem('evalscope-locale', 'zh')
+    vi.mocked(perfApi.getPerfRequests).mockResolvedValue({
+      ...EMPTY_REQUESTS,
+      columns: ['Success', 'Completion', 'Reasoning', 'Text', 'Finish'],
+      rows: [
+        { Success: 'OK', Completion: 625, Reasoning: 495, Text: 129, Finish: 'length' },
+        { Success: 'OK', Completion: 21, Reasoning: 0, Text: null, Finish: 'stop' },
+      ],
+      total: 2,
+    })
+    await renderRunsTab()
+    expect(screen.getByText('闭环不限速')).toBeInTheDocument()
+    expect(screen.getByText(/本页有 1 个请求/)).toBeInTheDocument()
+    const cells = (reason: string) => [...screen.getAllByText(reason)[0].closest('tr')!.cells].map(cell => cell.textContent)
+    expect(cells('达到长度上限（已截断）')).toEqual(['成功', '625', '495', '129', '达到长度上限（已截断）'])
+    expect(cells('正常结束')).toEqual(['成功', '21', '0', '—', '正常结束'])
+  })
+
   it('surfaces the workload parameters for the selected run', async () => {
     await renderRunsTab()
 

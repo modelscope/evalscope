@@ -6,16 +6,14 @@
 
 ## 上手路线
 
-为了用户能够快速上手，我们推荐以下流程：
+[项目简介](get_started/introduction.md) · [安装](get_started/installation.md) · [打开示例报告（无需 API Key）](get_started/visualization.md#快速体验)
 
-- 对于想要使用 EvalScope 的用户，我们推荐先阅读 [快速开始](get_started/introduction.md) 部分来设置环境，并启动一个迷你实验熟悉流程。
-- 对于一些基础使用，我们建议用户阅读 教程部分，包括 [如何使用竞技场模式进行评测](user_guides/arena.md)、[如何使用其他评测后端](user_guides/backend/index.md)、[如何使用模型服务压测工具](user_guides/stress_test/index.md)。
-- 若您想进行更多模块的自定义，例如增加数据集和模型，我们提供了 [进阶教程](advanced_guides/custom_dataset/index.md)。
-- 此外，我们提供了 [第三方工具](third_party/toolbench.md) 来帮助用户快速评测模型，例如使用 ToolBench 进行评测。
-- 最后，我们提供了 [最佳实践](best_practice/swift_integration.md) 来帮助用户进行评测，例如如何使用 Swift 进行评测。
+- 用[命令行](get_started/basic_usage.md)评测 5 道 GSM8K 数学题，或在 [WebUI](user_guides/web_tasks.md) 中估算费用、创建任务。
+- [对比已有报告](get_started/visualization.md#多模型对比)，或在[竞技场](user_guides/arena.md)中让裁判比较两个模型的回答。
+- [测试推理服务](user_guides/stress_test/index.md)在不同并发下的延迟和吞吐量。
+- 接入[自己的数据集](advanced_guides/custom_dataset/index.md)或[自定义模型](advanced_guides/custom_model.md)。
 
-我们始终非常欢迎用户的 PRs 和 Issues 来完善 EvalScope。
-
+[其他评测后端](user_guides/backend/index.md) · [第三方工具](third_party/index.md) · [ToolBench](third_party/toolbench.md) · [Swift 集成](best_practice/swift_integration.md) · [最佳实践](best_practice/index.md)
 
 :::{toctree}
 :hidden:
@@ -33,6 +31,7 @@ get_started/faq.md
 :::{toctree}
 :hidden:
 :caption: 🔧 教程
+user_guides/web_tasks.md
 user_guides/backend/index.md
 user_guides/stress_test/index.md
 user_guides/aigc/index.md

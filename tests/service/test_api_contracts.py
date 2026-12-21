@@ -27,6 +27,7 @@ from evalscope.service.api_models import (
     EvalInvokeResponse,
     ListActiveTasksResponse,
     ListPerfRunsResponse,
+    ListRecentTasksResponse,
     ListReportsGroupedResponse,
     ListReportsResponse,
     LoadReportResponse,
@@ -50,13 +51,13 @@ ROOT = Path(__file__).parents[2]
 # and every corresponding Flask success path must validate that model.
 CONTRACT_REGISTRY = (
     ('ConfigResponse', 'evalscope/web/src/contexts/ReportsContext.tsx', 'evalscope/service/app.py'),
+    ('EvalOptionsResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
+    ('EvalPreviewResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
     ('BenchmarksResponse', 'evalscope/web/src/api/eval.ts', 'evalscope/service/blueprints/eval.py'),
     ('EvalInvokeResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
-    ('ProgressResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('LogResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('TaskStatusResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/eval.py'),
     ('EvalInvokeResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
-    ('ProgressResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('LogResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('TaskStatusResponse', 'evalscope/web/src/api/task.ts', 'evalscope/service/blueprints/perf.py'),
     ('ListReportsResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
@@ -70,10 +71,13 @@ CONTRACT_REGISTRY = (
     ('SampleDiagnosesResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
     ('ListPerfRunsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('DeletePerfRunResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
+    ('PerfOptionsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
+    ('PerfPreviewResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('PerfDetailResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('PerfRunsListResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('PerfRequestsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('ListActiveTasksResponse', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
+    ('ListRecentTasksResponse', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
     ('ActiveTaskInfo', 'evalscope/web/src/api/tasks.ts', 'evalscope/service/blueprints/tasks.py'),
 )
 
@@ -115,6 +119,7 @@ RESPONSE_MODELS = (
     PerfRunsListResponse,
     PerfRequestsResponse,
     ListActiveTasksResponse,
+    ListRecentTasksResponse,
     ActiveTaskInfo,
 )
 
@@ -203,6 +208,26 @@ def test_benchmark_route_accepts_missing_translation(client) -> None:
         response = client.get('/api/v1/eval/benchmarks')
     assert response.status_code == 200
     assert response.get_json()['text'][0]['description']['en']['full'] == ''
+
+
+@pytest.mark.parametrize(
+    ('subset_stats', 'expected'),
+    [
+        ([{'sample_count': 2}, {'sample_count': 7}], [2, 7]),
+        ([{'sample_count': 2}, {'sample_count': None}], None),
+        (None, None),
+    ],
+)
+def test_benchmark_route_includes_subset_sizes(client, subset_stats, expected) -> None:
+    stats = {'total_samples': 9, 'subset_stats': subset_stats}
+    data = {'demo': {'statistics': stats}}
+    with mock.patch('evalscope.service.utils.benchmarks.load_benchmark_data', return_value=data):
+        client.application.config['SUPPORTED_BENCHMARKS'] = {'text': ['demo'], 'multimodal': []}
+        response = client.get('/api/v1/eval/benchmarks')
+    assert response.status_code == 200
+    entry = response.get_json()['text'][0]
+    assert entry['total_samples'] == 9
+    assert entry.get('subset_sizes') == expected
 
 
 def test_report_table_and_analysis_routes_validate_dynamic_data(client) -> None:

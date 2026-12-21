@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib
 import time
 from logging import getLogger
-from typing import Any, Dict, List, Literal, Optional, Protocol, Tuple, Union, cast
+from typing import Any, List, Literal, Optional, Protocol, Tuple, Union, cast
 
 import torch
 
@@ -101,9 +101,10 @@ class ImageEditAPI(ModelAPI):
         start_time = time.monotonic()
 
         # prepare generator
-        kwargs: Dict[str, Any] = {}
-        if config.num_inference_steps is not None:
-            kwargs['num_inference_steps'] = config.num_inference_steps
+        kwargs = config.model_dump(
+            include={'height', 'width', 'num_inference_steps', 'guidance_scale'},
+            exclude_none=True,
+        )
         kwargs.update(config.model_extra)
 
         # assume the first text as prompt

@@ -111,6 +111,7 @@ or archives should be actual files in `{SANDBOX_DELIVERABLE_DIR}`.
 @register_benchmark(
     BenchmarkMeta(
         name='gdpval',
+        execution_environments=('docker',),
         pretty_name='GDPval',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_GDPVAL_DESCRIPTION,
@@ -127,6 +128,7 @@ class GDPvalAdapter(AgentLoopAdapter):
     """GDPval adapter using ModelScope data and EvalScope's native agent loop."""
 
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 250
 
     def __init__(self, **kwargs: Any) -> None:

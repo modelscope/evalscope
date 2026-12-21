@@ -2,6 +2,22 @@
 
 React + TypeScript + Vite frontend for EvalScope, served by `evalscope service`.
 
+## Evaluation settings
+
+The Tasks form submits sparse [TaskConfig](../config.py) values for native remote text evaluation.
+Preview and launch share the same request builder. Preview returns only fields safe to display.
+Nested JSON editors update their own group. Only explicitly supported control values are restored.
+
+| Owner | TaskConfig fields | Behavior |
+|---|---|---|
+| Connection | `model`, `api_url`, `api_key`, `eval_type` | The protocol determines the model API. Aliases label tasks separately. |
+| Sampling | `datasets`, `limit` | The initial trial uses five samples per subset. All samples omits the limit. |
+| Evaluation | `model_id`, `dataset_hub`, `eval_batch_size`, `repeats`, `seed`, `ignore_errors`, `collect_perf`, `debug`, `analysis_report` | Use controls or settings JSON. Start diagnosis from a completed report. |
+| Nested settings | `generation_config`, `sandbox`, `agent_config`, `judge`, `dataset_args`, `model_args` | Each group has one JSON editor. Temporary credentials use dedicated inputs. |
+| Other workflows | `model_task`, `chat_template`, `eval_backend`, `eval_config`, `dry_run`, `use_cache`, `rerun_review` | Other modalities, checkpoint templates, alternate backends, dry runs and reuse of existing artifacts fall outside a new native service run. |
+| Deployment and framework | `work_dir`, `dataset_dir`, `no_timestamp`, `enable_progress_tracker`, `evalscope_version` | Paths, tracking and version come from the service and framework. |
+| Deprecated inputs | `timeout`, `stream`, `use_sandbox`, `sandbox_type`, `sandbox_manager_config` | Use the generation and sandbox groups. |
+
 ## Design system
 
 All visual decisions live in [DESIGN.md](../../DESIGN.md) at the repo root. Code MUST express styling

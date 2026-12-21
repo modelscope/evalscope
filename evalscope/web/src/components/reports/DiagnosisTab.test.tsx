@@ -99,6 +99,7 @@ it('selects the largest failed issue immediately and reuses the persistent sampl
   render(<LocaleProvider><DiagnosisTab rootPath="/outputs" reportName="run/m" datasetName="demo" onSamples={vi.fn()} /></LocaleProvider>)
   await settle()
   const issues = screen.getByRole('region', { name: 'Problem list' })
+  expect(screen.getByText('50%')).toBeVisible()
   expect(screen.getByText('1 of 2 samples with known outcomes did not pass')).toBeInTheDocument()
   expect(within(issues).getAllByRole('button')[0]).toHaveTextContent('Output truncated')
   expect(within(issues).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true')
@@ -148,6 +149,7 @@ it.each([true, false])('distinguishes all-pass and unavailable outcomes without 
   expect(screen.getAllByText(known ? 'No failed samples' : 'Task outcomes unavailable').length).toBeGreaterThan(0)
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   expect(getSampleDiagnoses).not.toHaveBeenCalled()
+  if (!known) expect(screen.queryByText('Failure rate')).toBeNull()
   if (!known) expect(screen.getByText('Analyzed 3 samples; task outcomes cannot currently be determined.')).toBeInTheDocument()
 })
 

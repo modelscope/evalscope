@@ -74,11 +74,14 @@ export interface WebApiContracts {
   diagnosis_response: DiagnosisResponse;
   diagnosis_run_request: DiagnosisRunRequest;
   eval_invoke_response: EvalInvokeResponse;
+  eval_options_response: EvalOptionsResponse;
+  eval_preview_response: EvalPreviewResponse;
   execution_summary: ExecutionSummary;
   judge_attempt: JudgeAttempt;
   judge_summary: JudgeSummary;
   list_active_tasks_response: ListActiveTasksResponse;
   list_perf_runs_response: ListPerfRunsResponse;
+  list_recent_tasks_response: ListRecentTasksResponse;
   list_reports_grouped_response: ListReportsGroupedResponse;
   list_reports_response: ListReportsResponse;
   load_report_response: LoadReportResponse;
@@ -89,6 +92,8 @@ export interface WebApiContracts {
   percentile_stats: PercentileStats;
   perf_detail_response: PerfDetailResponse;
   perf_metrics: PerfMetrics;
+  perf_options_response: PerfOptionsResponse;
+  perf_preview_response: PerfPreviewResponse;
   perf_requests_response: PerfRequestsResponse;
   perf_run_item: PerfRunItem;
   perf_run_summary: PerfRunSummary;
@@ -124,19 +129,33 @@ export interface ActiveTaskInfo {
   task_id: string;
 }
 export interface TaskConfigSummary {
+  agent_framework?: string | null;
+  agent_max_steps?:
+    | number
+    | {
+        [k: string]: number;
+      }
+    | null;
+  agent_mode?: string | null;
   api?: string | null;
   dataset?: string | null;
   datasets?: string[] | null;
+  e2b_provider?: ("official" | "aliyun" | "custom") | null;
   eval_batch_size?: number | null;
+  judge_models?: string[] | null;
+  judge_strategy?: string | null;
   limit?: number | null;
+  limit_mode?: ("count" | "percent" | "all") | null;
   max_prompt_length?: number | null;
   max_tokens?: number | number[] | null;
   min_prompt_length?: number | null;
   min_tokens?: number | null;
+  model_id?: string | null;
   number?: number | number[] | null;
   parallel?: number | number[] | null;
   rate?: number | number[] | null;
   repeats?: number | null;
+  sandbox_engine?: string | null;
   temperature?: number | null;
   top_k?: number | null;
   top_p?: number | null;
@@ -157,6 +176,7 @@ export interface BenchmarkEntry {
   paper_url?: string | null;
   pretty_name: string;
   subset_list: string[];
+  subset_sizes?: number[] | null;
   tags: string[];
   total_samples: number;
 }
@@ -428,6 +448,66 @@ export interface EvalInvokeResponse {
   table?: string | null;
   task_id: string;
 }
+export interface EvalOptionsResponse {
+  agent_environments?: string[] | null;
+  benchmarks?: {
+    [k: string]: BenchmarkOptions;
+  };
+  dataset_environments: {
+    [k: string]: string[];
+  };
+  datasets: string[];
+  environments: {
+    [k: string]: string[];
+  };
+  generation_fields?: {
+    [k: string]: string[];
+  } | null;
+  group_fields: {
+    [k: string]: string[];
+  };
+  runners?: string[] | null;
+  strategies?: string[] | null;
+  tools?: string[] | null;
+}
+export interface BenchmarkOptions {
+  e2b_official_only?: boolean;
+  fixed_agent_fields: string[];
+  grader_defaults?: {
+    [k: string]: string | number;
+  } | null;
+  inference: string;
+  judge_requirements: {
+    [k: string]: "required" | "inactive" | "conflict";
+  };
+  modes: string[];
+  owns_environment: boolean;
+  position_swap: boolean;
+  sandbox_default_fields?: string[] | null;
+  sandbox_template_pattern?: string | null;
+  scoring: string;
+  single_judge: boolean;
+  steps: number | null;
+  strategy: string | null;
+  swap_default: boolean;
+}
+export interface EvalPreviewResponse {
+  datasets: string[];
+  environment: string | null;
+  eval_batch_size: number;
+  eval_type: string;
+  generation_config: {
+    [k: string]: string | number | boolean;
+  };
+  limit: number | null;
+  model: string;
+  model_id: string;
+  repeats: number;
+  settings: {
+    [k: string]: number | string | boolean | null;
+  };
+  supplied?: string[] | null;
+}
 /**
  * Run completeness kept separate from aggregation-specific metric counts.
  */
@@ -542,6 +622,9 @@ export interface PerfRunSummary {
   success_rate: number;
   timestamp: string;
   total_requests: number;
+}
+export interface ListRecentTasksResponse {
+  tasks: ActiveTaskInfo[];
 }
 export interface ListReportsGroupedResponse {
   filters: ReportFilters;
@@ -737,6 +820,40 @@ export interface PerfSummaryRow {
   };
   values: {
     [k: string]: number | null;
+  };
+}
+export interface PerfOptionsResponse {
+  datasets: {
+    [k: string]: PerfDatasetOption;
+  };
+  default_dataset: string;
+}
+export interface PerfDatasetOption {
+  arguments: string[];
+  choices: {
+    [k: string]: string[];
+  };
+  defaults: {
+    [k: string]: string | number | boolean | null;
+  };
+  excluded_by: {
+    [k: string]: string;
+  };
+  fields: string[];
+  multi_turn: boolean;
+  required: string[];
+  requires: {
+    [k: string]: string;
+  };
+  tokenizer_without_file: boolean;
+  trace: boolean;
+  vision: boolean;
+}
+export interface PerfPreviewResponse {
+  dataset: string;
+  supplied: string[];
+  values: {
+    [k: string]: string | number | boolean | number[] | null;
   };
 }
 export interface PerfRequestsResponse {

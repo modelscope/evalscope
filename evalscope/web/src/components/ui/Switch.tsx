@@ -31,7 +31,7 @@ export default function Switch({ checked, onCheckedChange, disabled, className, 
         className={cn(
           'inline-flex h-5 w-9 shrink-0 items-center rounded-full border px-0.5 transition-colors duration-150',
           checked
-            ? 'border-[var(--accent)] bg-[var(--accent)]'
+            ? 'border-[var(--accent)] bg-[var(--accent-fill)]'
             : 'border-[var(--border-strong)] bg-[var(--bg-deep)] group-hover:border-[var(--accent-dim)]',
         )}
       >

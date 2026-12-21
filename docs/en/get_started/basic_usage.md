@@ -1,26 +1,26 @@
 # Quick Start
 
-EvalScope is an evaluation framework designed for large models, aiming to provide a simple, easy-to-use, and comprehensive evaluation process. This guide will walk you through various evaluation tasks from simple to complex, helping you get started quickly.
+Run five GSM8K math problems to check that your model responds, see how EvalScope scores its answers, and find the result for each problem.
 
 ## Start Your First Evaluation
 
-You can evaluate a model on specified datasets using default configurations through either command line or Python code.
+After [installing EvalScope](installation.md), you can [use an existing OpenAI-compatible API](#evaluate-online-model-apis) or load a model locally with PyTorch and Transformers. For a local run, choose either the CLI or one Python example below. The first run downloads the weights and dataset.
 
 ### Method 1: Using Command Line
 
-Execute the `evalscope eval` command in any path to start evaluation. This is the most recommended way to get started.
+Run the command in the directory where you want to save the results.
 
 ```bash
 evalscope eval \
  --model Qwen/Qwen2.5-0.5B-Instruct \
- --datasets gsm8k arc \
+ --datasets gsm8k \
  --limit 5
 ```
 
 **Basic Parameter Description:**
 - `--model`: Specify the model's ModelScope ID (e.g., `Qwen/Qwen2.5-0.5B-Instruct`) or local path.
 - `--datasets`: Specify one or more dataset names, separated by spaces. For supported datasets, please refer to [Dataset List](./supported_dataset/index.md).
-- `--limit`: Maximum number of samples to evaluate per dataset, convenient for quick verification. If not set, all data will be evaluated.
+- `--limit` caps the number of examples **per subset**. GSM8K has one subset, `main`, so this run takes five problems. Omitting the limit selects all problems.
 
 ### Method 2: Using Python Code
 
@@ -34,7 +34,7 @@ from evalscope.config import TaskConfig
 
 task_cfg = TaskConfig(
     model='Qwen/Qwen2.5-0.5B-Instruct',
-    datasets=['gsm8k', 'arc'],
+    datasets=['gsm8k'],
     limit=5
 )
 
@@ -47,7 +47,7 @@ from evalscope.run import run_task
 
 task_cfg = {
     'model': 'Qwen/Qwen2.5-0.5B-Instruct',
-    'datasets': ['gsm8k', 'arc'],
+    'datasets': ['gsm8k'],
     'limit': 5
 }
 
@@ -61,7 +61,6 @@ run_task(task_cfg=task_cfg)
 model: Qwen/Qwen2.5-0.5B-Instruct
 datasets:
   - gsm8k
-  - arc
 limit: 5
 ```
 ```python
@@ -76,7 +75,7 @@ run_task(task_cfg="config.yaml")
 
 {
     "model": "Qwen/Qwen2.5-0.5B-Instruct",
-    "datasets": ["gsm8k", "arc"],
+    "datasets": ["gsm8k"],
     "limit": 5
 }
 ```
@@ -90,25 +89,20 @@ run_task(task_cfg="config.json")
 
 ### View Evaluation Results
 
-After evaluation is complete, the terminal will print a score report in the following format:
+Look for the `main` row under `gsm8k`. If all five problems were scored, `Num` is 5. Two correct answers, for example, give 40% accuracy. This small run checks the workflow and cannot establish accuracy on the full dataset.
 
-```text
-┌───────────────────────┬───────────┬────────────┬───────────────┬───────┬─────────┐
-│ Model                 │ Dataset   │ Metric     │ Subset        │   Num │ Score   │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ gsm8k     │ Accuracy ↑ │ main          │     5 │ 40%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Easy      │     5 │ 80%     │
-├───────────────────────┼───────────┼────────────┼───────────────┼───────┼─────────┤
-│ Qwen2.5-0.5B-Instruct │ arc       │ Accuracy ↑ │ ARC-Challenge │     5 │ 40%     │
-└───────────────────────┴───────────┴────────────┴───────────────┴───────┴─────────┘
-```
+Under `outputs/<timestamp>/`, open `reports/` for summaries and `reviews/` for individual scores and reference answers. You can also [inspect samples in the dashboard](visualization.md#installation-and-startup).
 
-```{seealso}
-In addition to command line reports, you can also use our visualization tools to analyze evaluation results in depth.
+**To evaluate more than one dataset**, change `--datasets gsm8k` to `--datasets gsm8k arc` and keep `--limit 5`. ARC has two subsets, so the run selects 15 problems in total. The table shows one local run. Scores may vary with the model revision and generation settings.
 
-Reference: [Evaluation Result Visualization](visualization.md)
-```
+| Model | Dataset | Metric | Subset | Num | Correct | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Easy | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | ARC-Challenge | 5 | 3 | 60% |
+| Qwen2.5-0.5B-Instruct | ARC | Accuracy ↑ | OVERALL | 10 | 6 | 60% |
+| Qwen2.5-0.5B-Instruct | GSM8K | Accuracy ↑ | main | 5 | 2 | 40% |
+
+The `OVERALL` row summarizes the same ten ARC problems. Count them only once.
 
 ## Advanced Usage
 
@@ -160,6 +154,20 @@ EvalScope supports evaluating model services compatible with OpenAI API format. 
 
 For System One decision models, use `--eval-type systemone_api`. See [System One Evaluation](../user_guides/systemone.md).
 
+**Using an existing endpoint**
+
+Set `MODEL_NAME` to your deployed model name, `OPENAI_API_BASE_URL` to the API base URL (typically ending in `/v1`), and `OPENAI_API_KEY` to the service key.
+
+```shell
+evalscope eval \
+ --model "$MODEL_NAME" \
+ --api-url "$OPENAI_API_BASE_URL" \
+ --api-key "$OPENAI_API_KEY" \
+ --eval-type openai_api \
+ --datasets gsm8k \
+ --limit 5
+```
+
 **1. Start Model Service**
 
 Using vLLM as an example, start a model service:
@@ -191,7 +199,7 @@ For OpenAI's official Responses API, use `--eval-type openai_responses_api` and 
 evalscope eval \
  --model gpt-4.1-mini \
  --api-url https://api.openai.com/v1 \
- --api-key $OPENAI_API_KEY \
+ --api-key "$OPENAI_API_KEY" \
  --eval-type openai_responses_api \
  --datasets gsm8k \
  --limit 10 \
@@ -200,7 +208,7 @@ evalscope eval \
 
 ### Using Judge Models for Assessment
 
-For certain subjective or open-ended tasks (such as `simple_qa`), you can specify a powerful "judge model" to evaluate the target model's output.
+For certain subjective or open-ended tasks (such as `chinese_simpleqa`), you can specify a powerful "judge model" to evaluate the target model's output.
 
 ```python
 import os

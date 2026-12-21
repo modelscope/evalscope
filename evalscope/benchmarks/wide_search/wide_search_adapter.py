@@ -92,6 +92,7 @@ atomic facts and return one structured Markdown table. EvalScope uses the ModelS
 @register_benchmark(
     BenchmarkMeta(
         name='wide_search',
+        execution_environments=('docker', 'e2b', 'host'),
         pretty_name='WideSearch',
         tags=[Tags.AGENT, Tags.MULTI_TURN, Tags.RETRIEVAL],
         description=DESCRIPTION,
@@ -113,6 +114,7 @@ class WideSearchAdapter(AgentLoopAdapter):
     scoring_policy = ScoringPolicy.JUDGE_ONLY
 
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 50
     command_timeout_default = 120.0
     docker_image_default = 'python:3.11-slim'

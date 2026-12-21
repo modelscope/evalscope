@@ -16,7 +16,7 @@ EvalScope 集成 SWE-bench 后提供两种评测模式：
 | 输入信息 | `problem_statement` + 预先检索的代码上下文 | 仅 `problem_statement` |
 | 上下文获取方式 | 由 `inference_dataset_id` 预先注入（oracle / BM25） | 模型自主在容器内 `bash` 探索 `/testbed` |
 | 模型交互 | 单轮请求，直接输出 patch | 多轮 agent loop（默认上限 250 步） |
-| 工具调用 | 无 | `bash` 工具，支持 `toolcall` / `backticks` 两种协议 |
+| 工具调用 | 无 | `bash` 工具，支持 `swe_bench_toolcall` / `swe_bench_backticks` 两种协议 |
 | 提交机制 | 模型输出 diff 即视为提交 | 模型打印哨兵 `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` 后由系统抓取 `git diff` |
 | Docker 使用阶段 | 仅评测阶段运行测试 | 推理 + 评测阶段都需要 |
 | 评测数据集 | `swe_bench_verified` / `swe_bench_verified_mini` / `swe_bench_lite` | `swe_bench_verified_agentic` / `swe_bench_verified_mini_agentic` / `swe_bench_lite_agentic` / `swe_bench_multilingual_agentic` |
@@ -56,6 +56,8 @@ EvalScope 集成 SWE-bench 后提供两种评测模式：
 - **`swe_bench_lite_agentic`** — SWE-bench Lite（300 样本）
 - **`swe_bench_multilingual_agentic`** — SWE-bench Multilingual（覆盖 9 种编程语言的 300 个样本）
 
+`swe_bench_multilingual_agentic` 仅使用官方 x86_64 镜像。即使在 Apple Silicon 上指定 `force_arch='arm64'`，该任务仍使用 `linux/amd64`，模拟运行可能较慢。
+
 ## 安装依赖
 
 SWE-bench 使用 Docker 来确保评估的可复现性。
@@ -65,8 +67,7 @@ SWE-bench 使用 Docker 来确保评估的可复现性。
 3. 安装 Python 依赖：
 
 ```bash
-pip install evalscope
-pip install swebench==4.1.0
+pip install 'evalscope[swe_bench]'
 ```
 
 **提示**：正确配置 Docker 是运行 SWE-bench 评估的前提条件，请确保安装完成后 Docker 服务正常运行。
@@ -82,106 +83,87 @@ pip install swebench==4.1.0
 
 ## Oracle 单轮评测模式
 
-下面以 `qwen-plus` 模型评测 `swe_bench_verified` 为例：
+先设置环境变量 `DASHSCOPE_API_KEY`。下面用 Verified Mini 的一个问题验证补丁生成和测试流程。切换数据集时，同步更改 `datasets` 和 `dataset_args` 中的名称。
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
 
 task_cfg = TaskConfig(
-    model='qwen-plus',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',  # 使用 API 模型服务
-    datasets=['swe_bench_verified'],  # 也可选择 'swe_bench_verified_mini' 或 'swe_bench_lite'
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['swe_bench_verified_mini'],
     dataset_args={
-        'swe_bench_verified': {
+        'swe_bench_verified_mini': {
             'extra_params': {
-                'build_docker_images': True,                              # 是否构建评测所需的 Docker 镜像，首次运行建议 True
-                'pull_remote_images_if_available': True,                  # 远程有可用镜像时优先拉取，建议 True
-                'inference_dataset_id': 'princeton-nlp/SWE-bench_oracle'  # 推理数据集，可选 BM25_13K / 27K / 40K / oracle
-            }
-        }
+                'build_docker_images': True,
+                'pull_remote_images_if_available': True,
+                'inference_dataset_id': 'princeton-nlp/SWE-bench_oracle',
+            },
+        },
     },
-    eval_batch_size=5,  # 推理批大小 / 并行评测任务的工作线程数（docker 容器数量）
-    limit=5,            # 限制评测数量便于快速测试，正式评测时建议去掉
-    generation_config={
-        'temperature': 0.1,
-    }
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
 
-评测中间结果保存在 `outputs/xxxxx/swebench_log` 目录下，包含 `patch.diff` 等文件。最终结果示例：
-
-```text
-+-----------+--------------------+----------+----------+-------+---------+---------+
-| Model     | Dataset            | Metric   | Subset   |   Num |   Score | Cat.0   |
-+===========+====================+==========+==========+=======+=========+=========+
-| qwen-plus | swe_bench_verified | Accuracy ↑ | default  |     5 |     20% | default |
-+-----------+--------------------+----------+----------+-------+---------+---------+
-```
+查看 `outputs/<timestamp>/swebench_log/<instance_id>/patch.diff` 和同目录的测试日志。`reports/` 中的准确率表示成功解决的问题比例。单题得 1 表示该补丁通过了要求的测试。
 
 ## Agentic 多轮评测模式
 
-在 agentic 模式下，模型只接收原始 `problem_statement`（不提供 oracle 上下文），并在每个实例独立的 SWE-bench Docker 容器中驱动多轮 agent 循环：使用 `bash` 探索 `/testbed`、编辑源文件，最终通过打印哨兵字符串 `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` 提交 `git diff`。
+在这个模式下，模型从问题描述出发，在容器内自行查找和编辑源码。提交后，EvalScope 会在干净的环境中测试补丁。
 
 ### 动作协议
 
-`action_protocol` 参数控制模型与 bash 的交互方式：
+使用 `NativeAgentConfig` 选择模型与终端交互的方式。
 
 | 协议 | 描述 | 适用模型 |
 |------|------|----------|
-| `toolcall`（默认） | OpenAI function-calling，注册单个 `bash` 工具，支持并行工具调用 | 支持 function-calling 的模型 |
-| `backticks` | 模型将命令包裹在 `` ```mswea_bash_command ... ``` `` 围栏块中，每轮一条命令 | 不支持 function-calling 的模型 |
+| `swe_bench_toolcall`（默认） | OpenAI function-calling，注册单个 `bash` 工具，支持并行工具调用 | 支持 function-calling 的模型 |
+| `swe_bench_backticks` | 模型将命令包裹在 `` ```mswea_bash_command ... ``` `` 围栏块中，每轮一条命令 | 不支持 function-calling 的模型 |
 
 ### 运行示例
 
-下面示例完全对齐 [tests/benchmark/test_agent.py](https://github.com/modelscope/evalscope/blob/main/tests/benchmark/test_agent.py) 中的 `test_swe_bench_verified_mini_agentic` 用例：
+此例沿用上面的密钥，默认使用工具调用。对于只支持文本的模型，在 `NativeAgentConfig` 内添加 `strategy='swe_bench_backticks'`。多轮模式最多可能调用模型数百次，先跑一道题确认成本。
 
 ```python
 import os
 from evalscope import TaskConfig, run_task
+from evalscope.api.agent import NativeAgentConfig
 
 task_cfg = TaskConfig(
-    model='qwen3-max',
+    model='qwen3.8-flash',
     api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.getenv('DASHSCOPE_API_KEY'),
-    eval_type='openai_api',
-    datasets=['swe_bench_verified_mini_agentic'],  # 也可选 'swe_bench_verified_agentic'、'swe_bench_lite_agentic' 或 'swe_bench_multilingual_agentic'
+    api_key=os.environ['DASHSCOPE_API_KEY'],
+    datasets=['swe_bench_verified_mini_agentic'],
+    agent_config=NativeAgentConfig(max_steps=250, command_timeout=60),
     dataset_args={
         'swe_bench_verified_mini_agentic': {
             'extra_params': {
-                'action_protocol': 'toolcall',           # 动作协议：'toolcall' 或 'backticks'
-                'max_steps': 250,                        # agent 循环最大步数
-                'command_timeout': 60.0,                 # 单条 bash 命令的超时（秒）
-                'build_docker_images': True,             # 准备评测所需镜像，首次运行建议 True
-                'pull_remote_images_if_available': True, # 远程有可用镜像时优先拉取
-                # 'force_arch': 'arm64',                 # Apple Silicon 用户可显式指定为 'arm64'，默认 '' 自动检测
-            }
-        }
+                'build_docker_images': True,
+                'pull_remote_images_if_available': True,
+            },
+        },
     },
-    eval_batch_size=5,  # 并行容器数量
-    limit=3,            # 限制评测数量便于快速测试，正式评测时建议去掉
-    generation_config={
-        'temperature': 0.7,
-        'parallel_tool_calls': True,
-        'stream': True,
-    }
+    eval_batch_size=1,
+    limit=1,
 )
-run_task(task_cfg=task_cfg)
+run_task(task_cfg)
 ```
+
+评分方式和日志位置与单轮模式相同。若没有生成补丁，请查看 `predictions/` 中的对话，检查模型是否按所选协议提交了修改。
 
 ### 参数说明
 
+在 `agent_config` 中用 `max_steps` 控制每题步数上限，用 `command_timeout` 设置单条命令的默认超时秒数。下表只列出 `dataset_args` 中的 `extra_params` 选项。
+
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `action_protocol` | str | `toolcall` | 模型与 bash 的交互协议，可选 `toolcall` / `backticks` |
-| `max_steps` | int | `250` | 每个样本 agent 循环的最大步数 |
-| `command_timeout` | float | `60.0` | 单条 bash 命令超时秒数 |
 | `build_docker_images` | bool | `True` | 是否准备 Docker 镜像（构建或拉取） |
 | `pull_remote_images_if_available` | bool | `True` | 是否优先从远程仓库拉取已构建好的镜像 |
-| `force_arch` | str | `''` | 强制指定镜像架构，可选 `''` / `arm64` / `x86_64`，留空自动检测 |
+| `force_arch` | str | `''` | 强制指定镜像架构，可选 `''` / `arm64` / `x86_64`，留空自动检测。Multilingual 固定使用 x86_64。 |
 
 ```{note}
 Agentic 模式在**推理和评测两个阶段**都需要 Docker 运行。每个样本会从预构建的 SWE-bench 镜像启动独立容器，因此 `eval_batch_size` 实际上控制了同时存在的容器数量，请根据机器资源酌情调整。

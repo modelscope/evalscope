@@ -14,11 +14,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
+import { perfOptionsFixture } from '@/test/perfOptions'
 import { LocaleProvider } from '@/contexts/LocaleContext'
+
+vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(async () => perfOptionsFixture), previewPerf: vi.fn() }))
 
 vi.mock('@/api/eval', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/eval')>()
-  return { ...actual, listBenchmarks: vi.fn(() => new Promise(() => {})) }
+  return { ...actual, evalOptions: vi.fn(() => new Promise(() => {})) }
 })
 
 import { EvalFormHarness as EvalConfigForm, PerfFormHarness as PerfConfigForm } from '@/test/TaskFormHarness'
@@ -33,7 +36,7 @@ interface FormCase {
   /** Fields that must be filled for submission to be attempted. */
   fillRequired: () => void
   /** A field that lives inside the "More Parameters" disclosure. */
-  hiddenFieldLabel: string
+  hiddenFieldLabel: string | RegExp
   /** A visible numeric field, and a value outside its constraints. */
   visibleInvalid: { label: RegExp; value: string }
   /** Label of the field expected to be reported first when everything is blank. */
@@ -63,9 +66,8 @@ const CASES: FormCase[] = [
       fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'qwen-plus' } })
       fireEvent.change(screen.getByRole('textbox', { name: /API URL/ }), { target: { value: 'http://localhost:8000/v1' } })
     },
-    // The tokenizer path is the only field behind the perf disclosure.
-    hiddenFieldLabel: 'Tokenizer Path',
-    visibleInvalid: { label: /Rate Limit/, value: '0' },
+    hiddenFieldLabel: 'Rate Limit (req/s)',
+    visibleInvalid: { label: /Max Tokens/, value: '0' },
     firstRequiredLabel: /Model Name/,
   },
 ]
@@ -79,6 +81,20 @@ describe.each(CASES)('$name submit contract', (formCase) => {
 
   const submit = () => fireEvent.click(screen.getByRole('button', { name: formCase.submitLabel }))
 
+  it('ignores a repeat submit while pending and unlocks after completion', async () => {
+    let finish!: () => void
+    const onSubmit = renderForm()
+    await act(async () => {})
+    onSubmit.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+    formCase.fillRequired()
+    submit()
+    submit()
+    expect(onSubmit).toHaveBeenCalledOnce()
+    await act(async () => { finish() })
+    submit()
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+  })
+
   it('rejects blank and credential-bearing remote URLs without invoking', () => {
     const onSubmit = renderForm()
     formCase.fillRequired()
@@ -91,8 +107,9 @@ describe.each(CASES)('$name submit contract', (formCase) => {
     expect(screen.getByText('Put authentication in API Key, not in the URL.')).toBeInTheDocument()
     expect(onSubmit).not.toHaveBeenCalled()
   })
-  it('submits once every required field is filled', () => {
+  it('submits once every required field is filled', async () => {
     const onSubmit = renderForm()
+    await act(async () => {})
     formCase.fillRequired()
 
     submit()

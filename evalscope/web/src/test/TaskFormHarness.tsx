@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
+import { usePerfSelection } from '@/components/tasks/usePerfSelection'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
+import { useLocale } from '@/contexts/LocaleContext'
+import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import {
-  connectionPayload,
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
@@ -13,22 +15,23 @@ import {
 } from '@/components/tasks/taskConfig'
 
 interface Props {
-  onSubmit: (payload: Record<string, unknown>) => void
+  onSubmit: (payload: Record<string, unknown>) => void | Promise<void>
 }
 
 /** Exercises real connection and form components without invoking a task service. */
 function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) {
+  const { t } = useLocale()
+  const formId = useId()
   const [connection, setConnection] = useState({ ...DEFAULT_CONNECTION })
   const [evalDraft, setEvalDraft] = useState({ ...DEFAULT_EVAL })
   const [perfDraft, setPerfDraft] = useState({ ...DEFAULT_PERF })
+  const perfSelection = usePerfSelection(connection.api, perfDraft, kind === 'perf')
+  const selection = useEvalSelection(evalDraft, kind === 'eval')
   const [errors, setErrors] = useState<FieldErrors>({})
   function checkConnection() {
     const next = validateConnection(connection)
     setErrors(next)
     return Object.fromEntries(Object.entries(next).map(([key, value]) => [`connection-${key}`, value]))
-  }
-  function submit(payload: Record<string, unknown>) {
-    onSubmit({ ...payload, ...connectionPayload(connection, kind) })
   }
   return (
     <>
@@ -37,8 +40,6 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         entries={[]}
         selectedId=""
         errors={errors}
-        rememberKey={false}
-        onRememberKeyChange={() => {}}
         onChange={(patch) => {
           setConnection(editConnection(connection, patch))
           setErrors({})
@@ -46,25 +47,31 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
         onLoad={() => {}}
         onSave={() => false}
         onReset={() => {}}
-        onDelete={() => {}}
         onForgetKey={() => {}}
       />
       {kind === 'eval' ? (
         <EvalConfigForm
-          onSubmit={submit}
-          draft={evalDraft}
+          connection={connection}
+          onSubmit={onSubmit}
+          formId={formId}
+          selection={selection}
           onChange={setEvalDraft}
           onValidateConnection={checkConnection}
-          disabled={connection.api === 'local'}
         />
       ) : (
         <PerfConfigForm
-          onSubmit={submit}
+          selection={perfSelection}
+          formId={formId}
+          connection={connection}
+          onSubmit={onSubmit}
           draft={perfDraft}
           onChange={setPerfDraft}
           onValidateConnection={checkConnection}
         />
       )}
+      <button type="submit" form={formId} disabled={kind === 'eval' && connection.api === 'local'}>
+        {t(kind === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
+      </button>
     </>
   )
 }

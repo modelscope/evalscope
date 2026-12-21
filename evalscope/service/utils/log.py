@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from collections import deque
 from datetime import datetime
@@ -135,12 +136,51 @@ def write_task_manifest(task_id: str, manifest: dict) -> str:
     return manifest_file
 
 
+def eval_config_details(config: dict) -> dict:
+    """Project display fields only. Neither endpoints nor credentials belong in the summary."""
+    details = {'model_id': config.get('model_id')}
+    sandbox = config.get('sandbox')
+    if isinstance(sandbox, dict) and sandbox.get('enabled'):
+        details['sandbox_engine'] = sandbox.get('engine')
+        manager = sandbox.get('manager_config')
+        if sandbox.get('engine') == 'e2b' and isinstance(manager, dict):
+            domain = str(manager.get('domain') or '').lower()
+            url = str(manager.get('api_url') or '').rstrip('/')
+            if domain or url:
+                provider = 'custom'
+                if url == f'https://api.{domain}':
+                    if domain == 'e2b.app':
+                        provider = 'official'
+                    elif re.fullmatch(r'[a-z0-9-]+\.sandbox\.aliyuncs\.com', domain):
+                        provider = 'aliyun'
+                details['e2b_provider'] = provider
+    agent = config.get('agent_config')
+    if isinstance(agent, dict):
+        details.update(
+            agent_mode=agent.get('mode'), agent_max_steps=agent.get('max_steps'), agent_framework=agent.get('framework')
+        )
+    judge = config.get('judge')
+    if isinstance(judge, dict):
+        models = [m['model_id'] for m in judge.get('models') or [] if isinstance(m, dict) and m.get('model_id')]
+        if models or judge.get('strategy') != 'auto':
+            details.update(judge_strategy=judge.get('strategy'), judge_models=models or None)
+    return details
+
+
 def build_task_info(
-    task_id: str, kind: Literal['eval', 'perf'], config: TaskConfig | PerfArguments, alias: Optional[str]
+    task_id: str,
+    kind: Literal['eval', 'perf'],
+    config: TaskConfig | PerfArguments,
+    alias: Optional[str],
+    *,
+    agent_steps: dict[str, int] | None = None,
 ) -> ActiveTaskInfo:
     if kind == 'eval':
         fields = ('datasets', 'limit', 'eval_batch_size', 'repeats')
         endpoint_url = getattr(config, 'api_url', None)
+    elif config.dataset == 'workload_trace':
+        fields = ('api', 'dataset', 'number') if 'number' in config.model_fields_set else ('api', 'dataset')
+        endpoint_url = config.url
     else:
         fields = (
             'api',
@@ -162,6 +202,13 @@ def build_task_info(
             summary[key] = value
 
     if kind == 'eval':
+        if hasattr(config, 'to_dict'):
+            summary.update(eval_config_details(config.to_dict()))
+        if agent_steps:
+            summary['agent_mode'] = 'native'
+            summary['agent_max_steps'] = next(iter(agent_steps.values())) if len(config.datasets) == 1 else agent_steps
+        limit = summary.get('limit')
+        summary['limit_mode'] = 'all' if limit is None else 'percent' if isinstance(limit, float) else 'count'
         generation = getattr(config, 'generation_config', None)
         for key in ('temperature', 'top_p', 'top_k', 'max_tokens'):
             if isinstance(generation, dict):
