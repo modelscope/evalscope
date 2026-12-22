@@ -92,9 +92,9 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
         assert adapter.calculate_metrics(state).score.main_value == float(choice == 'red')
 
 
-@pytest.mark.parametrize('name', ['math_vista', 'math_vision'])
+@pytest.mark.parametrize('name', ['math_vista', 'math_vision', 'micro_vqa', 'cc_bench', 'mm_bench'])
 @pytest.mark.parametrize('value', [0, 1, 7, 'true', None, 1.0])
-def test_math_shuffle_rejects_non_boolean_switches(name: str, value: object) -> None:
+def test_choice_shuffle_rejects_non_boolean_switches(name: str, value: object) -> None:
     # The loader treats 0 and 1 as seeds, but the cache identity treats them as False and True.
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': value}}, seed=42)
     with pytest.raises(ValueError, match='shuffle_choices.*boolean.*seed'):
@@ -112,3 +112,10 @@ def test_shuffle_preserves_free_form_math_prompt(name: str) -> None:
         record.update(options=[], id='1', image='square.png', level=1, subject='geometry', solution='')
     sample = adapter.record_to_sample(record)
     assert adapter.process_sample_messages_input(sample, sample.subset_key or 'default') == sample.input
+
+
+@pytest.mark.parametrize('name', ['micro_vqa', 'cc_bench', 'mm_bench'])
+@pytest.mark.parametrize('shuffle', [False, True])
+def test_choice_benchmarks_accept_boolean_shuffle_switches(name: str, shuffle: bool) -> None:
+    config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': shuffle}}, seed=42)
+    assert get_benchmark(name, config).shuffle_choices is shuffle

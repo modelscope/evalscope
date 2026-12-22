@@ -57,6 +57,8 @@ MicroVQA is an expert-curated benchmark for multimodal reasoning in microscopy-b
 class MicroVQAAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError('MicroVQA shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question: str = record.get('question', '')
