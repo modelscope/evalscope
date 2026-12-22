@@ -413,13 +413,12 @@ def model_output_to_responses_payload(
 ) -> Dict[str, Any]:
     """Render a :class:`ModelOutput` as an OpenAI Responses payload dict.
 
-    The dict is the value of the ``response`` field on
-    ``response.created`` / ``response.completed`` SSE events, and also
-    the JSON-mode response body. ``status`` is set to ``completed`` here;
-    the SSE synthesizer overrides it to ``in_progress`` on the early
-    frames.
+    The same payload is used for the JSON response and the final SSE event.
+    The SSE synthesizer sets the early frames to ``in_progress``.
     """
     output_items: List[Dict[str, Any]] = []
+    reached_output_limit = bool(output.choices and output.stop_reason == 'max_tokens')
+    status = 'incomplete' if reached_output_limit else 'completed'
 
     if output.choices:
         msg = output.message
@@ -440,7 +439,7 @@ def model_output_to_responses_payload(
                     'id': f'msg_{uuid.uuid4().hex[:24]}',
                     'role': 'assistant',
                     'content': [{'type': 'output_text', 'text': text}],
-                    'status': 'completed',
+                    'status': status,
                 }
             )
         for tc in msg.tool_calls or []:
@@ -457,11 +456,11 @@ def model_output_to_responses_payload(
             )
 
     usage = output.usage
-    return {
+    payload = {
         'id': output.id or f'resp_{uuid.uuid4().hex[:24]}',
         'object': 'response',
         'created_at': int(time.time()),
-        'status': 'completed',
+        'status': status,
         'model': request_model or output.model or '',
         'output': output_items,
         'usage': {
@@ -470,6 +469,9 @@ def model_output_to_responses_payload(
             'total_tokens': usage.total_tokens if usage else 0,
         },
     }
+    if reached_output_limit:
+        payload['incomplete_details'] = {'reason': 'max_output_tokens'}
+    return payload
 
 
 # ---------------------------------------------------------------------------
