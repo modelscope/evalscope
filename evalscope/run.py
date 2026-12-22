@@ -74,6 +74,14 @@ def shutdown_sandbox_service_if_enabled(task_cfg: TaskConfig) -> None:
 
 def setup_work_directory(task_cfg: TaskConfig):
     """Set the working directory for the task."""
+    # Fail fast before any directory is created: these backends subscript eval_config below,
+    # and run_non_native_backend's None guard runs too late to help them.
+    if task_cfg.eval_backend in (EvalBackend.OPEN_COMPASS, EvalBackend.VLM_EVAL_KIT) and not task_cfg.eval_config:
+        raise ValueError(
+            f'eval_backend {task_cfg.eval_backend} requires eval_config, but it is missing or empty. '
+            f'Pass --eval-config <path> on the CLI, or set eval_config in the task config '
+            f'(dict/YAML/JSON). See the backend user guide for the expected fields.'
+        )
     # Get current time
     run_time = current_time().strftime('%Y%m%d_%H%M%S')
     # use cache
