@@ -110,7 +110,7 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
 
         response = MagicMock()
         response.status = 200
-        response.headers = {'Content-Type': 'text/event-stream'}
+        response.headers = {'Content-Type': 'Text/Event-Stream; charset=utf-8'}
         response.content.iter_any.return_value = iter_chunks()
         response.__aenter__.return_value = response
         client_session = MagicMock()
@@ -598,13 +598,21 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
         with patch('evalscope.perf.plugin.api.default_api.time.perf_counter', side_effect=timestamps):
             return await plugin.process_request(client_session, 'http://localhost/v1/chat/completions', {}, {})
 
-    async def _run_non_stream(self, payload: dict):
+    async def test_json_media_type_ignores_sse_in_parameters(self) -> None:
+        payload = {'choices': [{'message': {'content': 'Hello'}}]}
+        output = await self._run_non_stream(payload, 'Application/JSON; profile="text/event-stream"')
+
+        self.assertTrue(output.success)
+        self.assertFalse(output.is_stream)
+        self.assertEqual(output.generated_text, 'Hello')
+
+    async def _run_non_stream(self, payload: dict, content_type: str = 'application/json'):
         async def json_result():
             return payload
 
         response = MagicMock()
         response.status = 200
-        response.headers = {'Content-Type': 'application/json'}
+        response.headers = {'Content-Type': content_type}
         response.json = json_result
         response.__aenter__.return_value = response
         client_session = MagicMock()
@@ -717,7 +725,7 @@ class TestOpenAIResponsesPluginStreaming(unittest.IsolatedAsyncioTestCase):
 
         response = MagicMock()
         response.status = 200
-        response.headers = {'Content-Type': 'text/event-stream'}
+        response.headers = {'Content-Type': 'Text/Event-Stream; charset=utf-8'}
         response.content.iter_any.return_value = iter_chunks()
         response.__aenter__.return_value = response
         client_session = MagicMock()

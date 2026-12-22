@@ -15,6 +15,11 @@ from evalscope.utils.logger import get_logger
 logger = get_logger()
 
 
+def response_media_type(response: aiohttp.ClientResponse) -> str:
+    """Match the case-insensitive media type without inspecting parameter values."""
+    return response.headers.get('Content-Type', '').partition(';')[0].strip().lower()
+
+
 def _parse_chat_delta(delta: Any) -> tuple[str, bool]:
     """Return concatenable text and whether a chat delta carries observable output."""
     if not isinstance(delta, dict):
@@ -208,10 +213,10 @@ class DefaultApiPlugin(ApiPluginBase):
         last_output_timestamp: float | None = None
         try:
             async with client_session.post(url=url, data=data, headers=headers) as response:
-                content_type = response.headers.get('Content-Type', '')
+                content_type = response_media_type(response)
                 if response.status == 200:
                     # Handle streaming responses (SSE)
-                    if 'text/event-stream' in content_type:
+                    if content_type == 'text/event-stream':
                         output.is_stream = True
                         handler = StreamedResponseHandler()
                         has_response_event = False
@@ -307,7 +312,7 @@ class DefaultApiPlugin(ApiPluginBase):
                         output.query_latency = most_recent_timestamp - st
 
                     # Handle non-stream JSON responses
-                    elif 'application/json' in content_type or 'application/' in content_type:
+                    elif content_type.startswith('application/'):
                         payload: Any
                         try:
                             payload = await response.json()

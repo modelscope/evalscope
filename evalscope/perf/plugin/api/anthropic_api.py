@@ -7,7 +7,7 @@ import aiohttp
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
 from evalscope.perf.plugin.api.base import ApiPluginBase
-from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
+from evalscope.perf.plugin.api.default_api import StreamedResponseHandler, response_media_type
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
 from evalscope.utils.io_utils import json_to_dict
@@ -83,7 +83,7 @@ class AnthropicMessagesPlugin(ApiPluginBase):
                     output.is_stream = is_stream_body(body)
                     return output
 
-                if 'text/event-stream' in response.headers.get('Content-Type', ''):
+                if response_media_type(response) == 'text/event-stream':
                     await self._process_stream(response, output)
                 else:
                     await self._process_message(response, output)

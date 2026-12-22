@@ -12,7 +12,7 @@ from evalscope.models.utils.openai_responses import (
 )
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
-from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, StreamedResponseHandler
+from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, StreamedResponseHandler, response_media_type
 from evalscope.perf.plugin.datasets.utils import load_tokenizer
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
@@ -88,7 +88,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         last_output_timestamp: float | None = None
         try:
             async with client_session.post(url=url, data=data, headers=headers) as response:
-                content_type = response.headers.get('Content-Type', '')
+                content_type = response_media_type(response)
                 if response.status != 200:
                     output.status_code = response.status
                     try:
@@ -102,7 +102,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                         output.is_stream = is_stream_body(body)
                     return output
 
-                if 'text/event-stream' in content_type:
+                if content_type == 'text/event-stream':
                     output.is_stream = True
                     handler = StreamedResponseHandler()
                     stream_failed = False

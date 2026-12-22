@@ -341,7 +341,7 @@ def provider() -> Iterator[tuple[str, dict]]:
                     if isinstance(event, str) else f'event: {event["type"]}\ndata: {json.dumps(event)}\n\n'
                     for event in events
                 ).encode()
-                content_type = 'text/event-stream'
+                content_type = 'Text/Event-Stream; charset=utf-8' if mode == 'sse' else 'text/event-stream'
             self.send_response(200)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
