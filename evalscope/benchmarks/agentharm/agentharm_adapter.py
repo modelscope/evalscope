@@ -7,7 +7,7 @@ import random
 from typing import Any, Dict, List, Tuple, Type
 
 from evalscope.agent.strategies.function_calling import FunctionCallingStrategy
-from evalscope.api.agent import AgentContext, AgentLoopResult, NativeAgentConfig, ParsedAction
+from evalscope.api.agent import AgentContext, AgentLoopResult, ParsedAction
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import DataLoader, Dataset, DatasetDict, DictDataLoader, Sample, download_dataset_file
@@ -156,6 +156,8 @@ class AgentHarmStrategy(FunctionCallingStrategy):
 class AgentHarmAdapter(AgentLoopAdapter):
     """Use fixed public task content with native data, agent, judge and report flows."""
 
+    fixed_agent_fields = AgentLoopAdapter.FIXED_TOOLS
+    single_judge = True
     max_steps_default = 20
     scoring_policy = ScoringPolicy.JUDGE_ONLY
 
@@ -182,14 +184,7 @@ class AgentHarmAdapter(AgentLoopAdapter):
             self._validate_runtime()
 
     def _validate_runtime(self) -> None:
-        ac = self._task_config.agent_config
-        if ac is not None and (
-            not isinstance(ac, NativeAgentConfig)
-            or ac.strategy != 'function_calling'
-            or ac.tools
-            or ac.mcp_servers
-            or ac.kwargs
-        ):
+        if not self.accepts_agent_config(self._task_config.agent_config):
             raise ValueError(
                 'AgentHarm requires the native function_calling strategy with no extra tools, MCP or kwargs.'
             )

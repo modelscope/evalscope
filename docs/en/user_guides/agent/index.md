@@ -14,26 +14,13 @@ For a new run, use `TaskConfig.agent_config` to select AgentLoop or Agent Bridge
 
 ## Trace visualization
 
-After the evaluation, check which tools the model called for each sample and what each call returned.
+[Start the WebUI](../../get_started/visualization.md#installation-and-startup). In **Evaluations**, open a report, choose a dataset and select **Samples**. Open **Agent Trace** for a sample with a recorded trace.
 
-1. [Install the dashboard dependencies](../../get_started/visualization.md). From the directory containing `outputs`, run `evalscope service --host 127.0.0.1 --outputs ./outputs`.
-2. Open the report in the dashboard, choose a dataset and select **Samples**.
-3. Open a sample with a trace and follow its model responses, tool calls and results in the Agent Trace view.
+The timeline groups model responses, tool calls and results by step. It also shows reasoning, latency, token usage, sandbox commands, reminders and errors when recorded.
 
-The timeline shows the following details when they are present in the trace.
+For example, the user asks whether order `A4217` will arrive before 6 pm. The agent passes the tracking ID `PKG-7391` from `get_order` to `track_package`. The returned delivery window of 4:30–5:30 pm matches the answer.
 
-- **The model's reply at each step** (reasoning, latency, token usage)
-- **Tool calls and their observations** (multiple calls within one step are grouped)
-- **Sandbox commands** (bash, python_exec, or the external CLI's actual command line)
-- **System reminders and errors** (nudges when the model fails to call a tool, plus parse / tool-execution errors)
-
-In this simulated trip, expand `get_weather` and check the city, date, and forecast. Does the tool result support the suggestion to bring an umbrella?
-
-![An agent checks trains, plans a route and uses the weather forecast in its reply](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-en.webp)
-
-```{seealso}
-For the Web dashboard in general (report comparison, sample details, …), see [Visualization](../../get_started/visualization.md).
-```
+![The agent looks up the order, then uses its tracking ID to retrieve the delivery window](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/trace-en.webp)
 
 ## FAQ
 

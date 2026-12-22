@@ -6,14 +6,14 @@
 
 ## 上手路线
 
-第一次使用？[安装 EvalScope](get_started/installation.md) 后，按[快速上手](get_started/basic_usage.md)评测 5 道 GSM8K 数学题，再[打开仪表盘](get_started/visualization.md)查看每道题的回答和评分。
+[项目简介](get_started/introduction.md) · [安装](get_started/installation.md) · [打开示例报告（无需 API Key）](get_started/visualization.md#快速体验)
 
-也可以先读[简介](get_started/introduction.md)，或按需要选择教程。
+- 用[命令行](get_started/basic_usage.md)评测 5 道 GSM8K 数学题，或在 [WebUI](user_guides/web_tasks.md) 中估算费用、创建任务。
+- [对比已有报告](get_started/visualization.md#多模型对比)，或在[竞技场](user_guides/arena.md)中让裁判比较两个模型的回答。
+- [测试推理服务](user_guides/stress_test/index.md)在不同并发下的延迟和吞吐量。
+- 接入[自己的数据集](advanced_guides/custom_dataset/index.md)或[自定义模型](advanced_guides/custom_model.md)。
 
-- **比较模型**。用[竞技场](user_guides/arena.md)对比同一道题的回答，或选择[其他评测后端](user_guides/backend/index.md)。
-- **测试推理服务**。通过[性能压测](user_guides/stress_test/index.md)查看不同并发下的延迟和吞吐量。
-- **使用自己的数据或模型**。查看[自定义数据集](advanced_guides/custom_dataset/index.md)的文件格式，或[接入自定义模型](advanced_guides/custom_model.md)。
-- **使用其他工具**。浏览[第三方工具目录](third_party/index.md)，例如 [ToolBench](third_party/toolbench.md)，或参考[最佳实践](best_practice/index.md)中的 [Swift 集成示例](best_practice/swift_integration.md)。
+[其他评测后端](user_guides/backend/index.md) · [第三方工具](third_party/index.md) · [ToolBench](third_party/toolbench.md) · [Swift 集成](best_practice/swift_integration.md) · [最佳实践](best_practice/index.md)
 
 :::{toctree}
 :hidden:
@@ -31,6 +31,7 @@ get_started/faq.md
 :::{toctree}
 :hidden:
 :caption: 🔧 教程
+user_guides/web_tasks.md
 user_guides/backend/index.md
 user_guides/stress_test/index.md
 user_guides/aigc/index.md

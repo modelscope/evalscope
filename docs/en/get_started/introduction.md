@@ -10,7 +10,7 @@ Follow the [quick start](basic_usage.md) to run five math problems against an Op
 
 1. **Choose a model and data.** Connect an API or load local weights. Select a [built-in dataset](supported_dataset/index.md) or [prepare your own samples](../advanced_guides/custom_dataset/index.md).
 2. **Run an evaluation.** Task rules or a judge model score the answers. A [load test](../user_guides/stress_test/index.md) measures request success rate, time to first token (TTFT), average time per output token after the first (TPOT), and throughput.
-3. **Read the results.** Check the terminal summary or [open the dashboard](visualization.md) to inspect samples, compare models or analyze load tests.
+3. **Read the results.** Check the terminal summary or [open the dashboard](visualization.md#installation-and-startup) to inspect samples, compare models or analyze load tests.
 
 ## Framework Features
 

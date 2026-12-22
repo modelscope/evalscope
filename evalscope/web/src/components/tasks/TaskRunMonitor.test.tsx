@@ -38,6 +38,32 @@ describe('selected task monitor', () => {
     await click('View A')
     expect(screen.getByText(label, { selector: 'dd' })).toBeInTheDocument()
   })
+  it('labels an explicit replay cap separately from the number of requests sent', async () => {
+    vi.mocked(getTask).mockResolvedValue({ ...TASK, kind: 'perf', config: { dataset: 'workload_trace', number: [10] } })
+    render(<Runner />)
+    await click('View A')
+    expect(screen.getByText('Replay request limit').nextElementSibling).toHaveTextContent('10')
+  })
+  it('shows the saved execution settings in Chinese', async () => {
+    localStorage.setItem('evalscope-locale', 'zh')
+    vi.mocked(getTask).mockResolvedValue({ ...TASK, config: {
+      model_id: 'result-A', sandbox_engine: 'e2b', e2b_provider: 'aliyun',
+      agent_mode: 'native', agent_max_steps: 8, judge_strategy: 'auto', judge_models: ['judge-A'],
+    } })
+    render(<Runner />)
+    await click('View A')
+    for (const label of ['结果目录名', 'result-A', 'Agent Sandbox', '内置智能体（native）', '8', '自动判断', 'judge-A']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+  })
+  it('limits the displayed agent steps to benchmarks that use them', async () => {
+    vi.mocked(getTask).mockResolvedValue({ ...TASK, config: {
+      datasets: ['gsm8k', 'agentharm'], agent_mode: 'native', agent_max_steps: { agentharm: 20 },
+    } })
+    render(<Runner />)
+    await click('View A')
+    expect(screen.getByText('agentharm · 20')).toBeInTheDocument()
+  })
   it('uses the selected task identity', async () => {
     render(<Runner />)
     await click('View A')

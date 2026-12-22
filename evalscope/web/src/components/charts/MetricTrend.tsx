@@ -73,6 +73,10 @@ export default function MetricTrend({
     return null
   }
 
+  if (variant === 'inline' && points.length === 1) {
+    return <span role="img" aria-label={label} className="text-sm text-[var(--text-muted)]">—</span>
+  }
+
   // The inline variant keeps the newest runs, since the question it answers is "is this settling
   // down"; the detail variant shows everything.
   const shown = variant === 'inline' ? points.slice(-INLINE_MAX_BARS) : points
@@ -143,7 +147,7 @@ export default function MetricTrend({
               // The inline sparkline has no room for a readout line, so it keeps the native tooltip.
               title={isDetail ? undefined : description}
               onMouseEnter={isDetail ? () => setHovered(index) : undefined}
-              className={`flex h-full items-end ${isDetail ? `min-w-[6px] flex-1 ${DETAIL_MAX_BAR_WIDTH}` : 'w-[4px]'}`}
+              className={`flex h-full items-end ${isDetail ? `min-w-[6px] flex-1 ${DETAIL_MAX_BAR_WIDTH}` : 'w-1.5'}`}
             >
               {bar}
             </span>
@@ -157,7 +161,7 @@ export default function MetricTrend({
           {/* Whether heights mean an absolute position or only a position within this series is not
               something the reader can infer from the bars, so it is stated. */}
           {!bounds.declared && (
-            <span className="text-[10px]">
+            <span className="text-xs">
               {`${formatMetric(bounds.low, extentSemantics).primary} – ${formatMetric(bounds.high, extentSemantics).primary}`}
             </span>
           )}

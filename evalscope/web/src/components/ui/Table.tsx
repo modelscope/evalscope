@@ -1,4 +1,4 @@
-import { type ReactNode, useState, useMemo } from 'react'
+import { Fragment, type ReactNode, useState, useMemo } from 'react'
 import { ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
@@ -7,7 +7,7 @@ type SortDir = 'asc' | 'desc'
 
 interface Column<T> {
   key: string
-  label: string
+  label: ReactNode
   render?: (row: T, index: number) => ReactNode
   headerClassName?: string
   cellClassName?: string
@@ -19,6 +19,9 @@ interface TableProps<T> {
   columns: Column<T>[]
   data: T[]
   onRowClick?: (row: T, index: number) => void
+  rowClassName?: (row: T) => string | undefined
+  rowKey?: (row: T) => string
+  renderExpanded?: (row: T) => ReactNode
   className?: string
   /** Default sort: { key, dir } */
   defaultSort?: { key: string; dir: SortDir }
@@ -28,6 +31,9 @@ export default function Table<T extends Record<string, unknown>>({
   columns,
   data,
   onRowClick,
+  rowKey,
+  rowClassName,
+  renderExpanded,
   className,
   defaultSort,
 }: TableProps<T>) {
@@ -77,18 +83,20 @@ export default function Table<T extends Record<string, unknown>>({
             {columns.map((col) => {
               const isActive = sortKey === col.key
               const isSortable = !!col.sortable
+              const Label = isSortable ? 'button' : 'span'
               return (
                 <th
                   key={col.key}
+                  aria-sort={isActive ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                   onClick={() => handleHeaderClick(col)}
                   className={cn(
-                    'px-4 py-3 text-left type-table-xs select-none',
+                    'bg-[var(--bg-card2)] px-4 py-2.5 text-left type-table-xs select-none',
                     isSortable && 'cursor-pointer hover:text-[var(--text)]',
                     isActive && '!text-[var(--accent)]',
                     col.headerClassName,
                   )}
                 >
-                  <span className="inline-flex items-center gap-1">
+                  <Label type={isSortable ? 'button' : undefined} className="inline-flex items-center gap-1">
                     {col.label}
                     {isSortable && (
                       <span className="opacity-60" style={{ flexShrink: 0 }}>
@@ -99,29 +107,35 @@ export default function Table<T extends Record<string, unknown>>({
                         )}
                       </span>
                     )}
-                  </span>
+                  </Label>
                 </th>
               )
             })}
           </tr>
         </thead>
         <tbody>
-          {sortedData.map((row, i) => (
-            <tr
-              key={i}
-              onClick={onRowClick ? () => onRowClick(row, i) : undefined}
-              className={cn(
-                'border-b border-[var(--border)] last:border-b-0 transition-colors duration-150',
-                onRowClick && 'cursor-pointer hover:bg-[var(--bg-card2)]',
-              )}
-            >
-              {columns.map((col) => (
-                <td key={col.key} className={cn('px-4 py-3 text-[var(--text)]', col.cellClassName)}>
-                  {col.render ? col.render(row, i) : (row[col.key] as ReactNode)}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {sortedData.map((row, i) => {
+            const expanded = renderExpanded?.(row)
+            return (
+              <Fragment key={rowKey?.(row) ?? i}>
+                <tr
+                  onClick={onRowClick ? () => onRowClick(row, i) : undefined}
+                  className={cn(
+                    'border-b border-[var(--border)] last:border-b-0 transition-colors duration-150',
+                    rowClassName?.(row),
+                    onRowClick && 'cursor-pointer hover:bg-[var(--bg-card2)]',
+                  )}
+                >
+                  {columns.map((col) => (
+                    <td key={col.key} className={cn('px-4 py-2.5 text-[var(--text)]', col.cellClassName)}>
+                      {col.render ? col.render(row, i) : (row[col.key] as ReactNode)}
+                    </td>
+                  ))}
+                </tr>
+                {expanded && <tr><td colSpan={columns.length}>{expanded}</td></tr>}
+              </Fragment>
+            )
+          })}
           {data.length === 0 && (
             <tr>
               <td

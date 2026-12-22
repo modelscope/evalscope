@@ -18,7 +18,7 @@ pip install evalscope
 evalscope --version
 ```
 
-Install only the extras you need. The PyPI package includes the dashboard files. Install the `service` extra to [start the dashboard](visualization.md).
+Install only the extras you need. The PyPI package includes the dashboard files. Install the `service` extra to [start the dashboard](visualization.md#installation-and-startup).
 
 | Feature | Install command |
 | --- | --- |

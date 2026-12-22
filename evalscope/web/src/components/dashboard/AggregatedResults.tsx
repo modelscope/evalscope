@@ -76,14 +76,14 @@ const FIELD_COLUMN = 'overflow-hidden whitespace-nowrap'
  * there than the rest. Closing that would mean capping the column and wrapping the long name, which
  * costs a taller row. This is the one knob for how airy the row reads.
  */
-const CELL_PADDING = 'px-4'
+const CELL_PADDING = 'px-2 xl:px-3'
 
 /**
  * Type of a field value, applied to all seven of them.
  *
  * One size for the whole row: the identifying text and the figures are all things the reader came
  * for, so ranking them by size only made the row look unsettled. The numeric columns add
- * `font-mono tabular-nums` on top of this so digits stay column-aligned down the table -- the same
+ * `tabular-nums` on top of this so digits stay column-aligned down the table -- the same
  * pairing the statistics panel below already uses.
  */
 const FIELD_TYPE = 'type-body-sm'
@@ -204,24 +204,24 @@ export default function AggregatedResults({
 
   return (
     <div className="overflow-x-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]">
-      <table className="w-full min-w-[1100px] table-fixed">
+      <table className="w-full table-fixed">
         <colgroup>
-          <col className="w-[4%]" />
-          <col className="w-[14%]" />
-          <col className="w-[15%]" />
-          <col className="w-[13%]" />
-          <col className="w-[9%]" />
-          <col className="w-[9%]" />
-          <col className="w-[18%]" />
-          <col className="w-[7%]" />
-          <col className="w-[11%]" />
+          <col className="w-10 lg:w-12" />
+          <col />
+          <col />
+          <col className="hidden sm:table-column sm:w-[17%] lg:w-[13%]" />
+          <col className="w-24 lg:w-[10%]" />
+          <col className="hidden md:table-column md:w-[11%] lg:w-[10%]" />
+          <col className="hidden sm:table-column sm:w-[14%]" />
+          <col className="hidden md:table-column md:w-[9%] lg:w-[7%]" />
+          <col className="hidden lg:table-column lg:w-[12%]" />
         </colgroup>
-        <thead>
+        <thead className="bg-[var(--bg-card2)]">
           <tr className="border-b border-[var(--border)] text-left type-body-xs text-[var(--text-muted)]">
             <th scope="col" className={`w-8 ${CELL_PADDING} py-2.5`} />
             {header('model', t('dashboard.model'), `${CELL_PADDING} py-2.5 ${FIELD_COLUMN}`)}
             {header('benchmark', t('dashboard.benchmark'), `${CELL_PADDING} py-2.5 ${FIELD_COLUMN}`)}
-            <th scope="col" className={`${CELL_PADDING} py-2.5 font-semibold ${FIELD_COLUMN}`}>
+            <th scope="col" className={`hidden sm:table-cell ${CELL_PADDING} py-2.5 font-semibold ${FIELD_COLUMN}`}>
               {t('reportDetail.metric')}
             </th>
             <th scope="col" className={`${CELL_PADDING} py-2.5 text-right font-semibold ${FIELD_COLUMN}`}>
@@ -260,7 +260,7 @@ export default function AggregatedResults({
                   onClick={toggle}
                   className={[
                     'cursor-pointer transition-colors',
-                    isOpen ? 'bg-[var(--bg-card2)]' : 'hover:bg-[var(--bg-card2)]',
+                    isOpen ? 'bg-[var(--accent-dim)]' : 'hover:bg-[var(--bg-card2)]',
                   ].join(' ')}
                 >
                   <td className={`${CELL_PADDING} py-2`}>
@@ -273,7 +273,7 @@ export default function AggregatedResults({
                       }}
                       aria-expanded={isOpen}
                       aria-label={t(isOpen ? 'dashboard.collapseRow' : 'dashboard.expandRow')}
-                      className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-dim)] transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                      className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                     >
                       {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                     </button>
@@ -283,25 +283,26 @@ export default function AggregatedResults({
                       <span className="shrink-0 text-[var(--text-dim)]" title={t(`dashboard.filter_${cell.kind}`)}>
                         {cell.kind === 'eval' ? <FileText size={13} /> : <Gauge size={13} />}
                       </span>
-                      <span className={`${FIELD_TYPE} truncate text-[var(--text)]`} title={cell.model}>{cell.model}</span>
+                      <span className={`${FIELD_TYPE} min-w-0 sm:truncate max-sm:whitespace-normal max-sm:break-words text-[var(--text)]`} title={cell.model}>{cell.model}</span>
                     </span>
                   </td>
                   <td className={`${CELL_PADDING} py-2 ${FIELD_COLUMN}`}>
-                    <span className={`block truncate ${FIELD_TYPE} text-[var(--text)]`} title={cell.benchmark}>
+                    <span className={`block sm:truncate max-sm:whitespace-normal max-sm:break-words ${FIELD_TYPE} font-semibold text-[var(--text)]`} title={cell.benchmark}>
                       {cell.benchmarkLabel || cell.benchmark}
                     </span>
+                    <span className="block truncate text-xs text-[var(--text-muted)] sm:hidden">{label}</span>
                   </td>
-                  <td className={`${CELL_PADDING} py-2 ${FIELD_TYPE} text-[var(--text-muted)] ${FIELD_COLUMN}`}>
+                  <td className={`hidden sm:table-cell ${CELL_PADDING} py-2 ${FIELD_TYPE} text-[var(--text-muted)] ${FIELD_COLUMN}`}>
                     <span className="block truncate" title={cell.metricName}>{label}</span>
                   </td>
                   <td
-                    className={`${CELL_PADDING} py-2 text-right ${FIELD_TYPE} font-mono font-semibold tabular-nums ${FIELD_COLUMN}`}
+                    className={`${CELL_PADDING} py-2 text-right ${FIELD_TYPE} font-semibold tabular-nums ${FIELD_COLUMN}`}
                     style={{ color: quality == null ? 'var(--text)' : scoreColor(quality) }}
                   >
                     {latest.primary}
                   </td>
                   <td
-                    className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} font-mono tabular-nums md:table-cell ${FIELD_COLUMN}`}
+                    className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} tabular-nums md:table-cell ${FIELD_COLUMN}`}
                     style={{
                       color:
                         verdict === 'better'
@@ -320,10 +321,10 @@ export default function AggregatedResults({
                       label={t('dashboard.trendLabel', { metric: label, runs: stats.runs })}
                     />
                   </td>
-                  <td className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} font-mono tabular-nums text-[var(--text-muted)] md:table-cell ${FIELD_COLUMN}`}>
+                  <td className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} tabular-nums text-[var(--text-muted)] md:table-cell ${FIELD_COLUMN}`}>
                     {stats.runs}
                   </td>
-                  <td className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} font-mono tabular-nums text-[var(--text-dim)] lg:table-cell ${FIELD_COLUMN}`}>
+                  <td className={`hidden ${CELL_PADDING} py-2 text-right ${FIELD_TYPE} tabular-nums text-[var(--text-muted)] lg:table-cell ${FIELD_COLUMN}`}>
                     {formatShortTime(lastRunAt(row), t('dashboard.today'))}
                   </td>
                 </tr>
@@ -442,7 +443,7 @@ function StatsPanel({
                   className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2 text-[var(--text-muted)] hover:text-[var(--accent)]"
                 >
                   <span className="truncate">{point.timestamp || point.runId}</span>
-                  <span className="font-mono tabular-nums">{value(point.score)}</span>
+                  <span className="tabular-nums">{value(point.score)}</span>
                 </button>
               </div>
             ))}
@@ -458,7 +459,7 @@ function StatsPanel({
           {figures.map((figure) => (
             <div key={figure.label} className="flex flex-col gap-0.5">
               <dt className="type-body-xs text-[var(--text-muted)]">{figure.label}</dt>
-              <dd className="type-body-sm font-mono tabular-nums text-[var(--text)]">{figure.text}</dd>
+              <dd className="type-body-sm tabular-nums text-[var(--text)]">{figure.text}</dd>
             </div>
           ))}
         </dl>

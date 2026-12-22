@@ -14,15 +14,16 @@ OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并�
 
 ## 主要特点
 
-- 默认运行 312 个任务，若启用代理并包含 `nogdrive` 子集则运行 361 个任务。两组均排除 Google Drive。
-- 每个任务都在全新的 E2B 桌面上开始。默认限制为每个任务 50 轮。
+- 默认运行 312 个任务，若使用代理及 `nogdrive` 子集则运行 361 个任务。两组数据均排除 Google Drive。
+- 任务文件和参考输出来自 ModelScope。每个任务都在全新的 E2B 桌面上启动。默认限制为每个任务 50 轮。
 
 ## 评估说明
 
-- 官方评估器检查最终的桌面状态。得分基于有效任务奖励（0–1）的平均值，包括部分得分。
+- 官方评估器检查最终桌面状态。得分基于有效任务奖励（0–1）的平均值，包含部分得分。
 - 如果任务无法完成，只有 `FAIL` 动作才能获得分数。
-- 需要使用支持函数调用的视觉模型和一个 E2B API 密钥。无需本地 Docker。
-  [尝试一个任务](../third_party/osworld_verified.md)。
+- 安装 `e2b>=2.63.0` 并使用支持函数调用的视觉模型。需要至少拥有两个沙箱槽位的 E2B 密钥。
+- EvalScope 在独立的 E2B 沙箱中准备官方评估器并在运行期间复用。无需本地安装 OSWorld 或 Docker。
+  [尝试单个任务](../third_party/osworld_verified.md)。
 
 
 ## 属性
@@ -30,7 +31,7 @@ OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `osworld_verified` |
-| **数据集ID** | [OSWorld](https://github.com/xlang-ai/OSWorld) |
+| **数据集ID** | [xlangai/ubuntu_osworld_file_cache](https://modelscope.cn/datasets/xlangai/ubuntu_osworld_file_cache/summary) |
 | **论文** | N/A |
 | **标签** | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | **指标** | `reward` |
@@ -43,7 +44,7 @@ OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并�
 | 指标 | 值 |
 |--------|-------|
 | 总样本数 | 312 |
-| 提示词长度 (平均值) | 167.14 字符 |
+| 提示词长度 (平均) | 167.27 字符 |
 | 提示词长度 (最小/最大) | 36 / 769 字符 |
 
 ## 样例示例
@@ -54,7 +55,7 @@ OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并�
 {
   "input": [
     {
-      "id": "1b12879d",
+      "id": "4a2739d1",
       "content": "Can you make Bing the main search engine when I look stuff up on the internet?"
     }
   ],
@@ -121,7 +122,7 @@ OSWorld-Verified 测试模型能否使用 Ubuntu 编辑文档、更改设置并�
 }
 ```
 
-*注意：为了显示方便，部分内容已截断。*
+*注意：部分内容已截断以显示。*
 
 ## 提示模板
 

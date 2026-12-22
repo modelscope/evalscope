@@ -93,6 +93,14 @@ async def statistic_benchmark_metric(
                 except asyncio.TimeoutError:
                     continue
 
+                # On Python 3.12+, wait_for() does not suspend when the queue has an item. Yield
+                # here, so that a burst of results does not block the event loop that takes the
+                # timestamps of the requests in flight. Catch up first when the queue fills: a full
+                # queue blocks finished requests and lowers the real concurrency.
+                queue_limit = benchmark_data_queue.maxsize
+                if not queue_limit or benchmark_data_queue.qsize() <= queue_limit // 2:
+                    await asyncio.sleep(0)
+
                 if benchmark_data.is_warmup:
                     benchmark_data_queue.task_done()
                     # Multi-turn: only count last turn per conversation.

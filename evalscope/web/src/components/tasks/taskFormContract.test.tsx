@@ -14,7 +14,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
+import { perfOptionsFixture } from '@/test/perfOptions'
 import { LocaleProvider } from '@/contexts/LocaleContext'
+
+vi.mock('@/api/perf', () => ({ perfOptions: vi.fn(async () => perfOptionsFixture), previewPerf: vi.fn() }))
 
 vi.mock('@/api/eval', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/eval')>()
@@ -81,6 +84,7 @@ describe.each(CASES)('$name submit contract', (formCase) => {
   it('ignores a repeat submit while pending and unlocks after completion', async () => {
     let finish!: () => void
     const onSubmit = renderForm()
+    await act(async () => {})
     onSubmit.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
     formCase.fillRequired()
     submit()
@@ -103,8 +107,9 @@ describe.each(CASES)('$name submit contract', (formCase) => {
     expect(screen.getByText('Put authentication in API Key, not in the URL.')).toBeInTheDocument()
     expect(onSubmit).not.toHaveBeenCalled()
   })
-  it('submits once every required field is filled', () => {
+  it('submits once every required field is filled', async () => {
     const onSubmit = renderForm()
+    await act(async () => {})
     formCase.fillRequired()
 
     submit()

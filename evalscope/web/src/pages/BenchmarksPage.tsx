@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useQueryParams } from '@/hooks/useQueryParams'
+import SegmentedControl from '@/components/ui/SegmentedControl'
 import { createPortal } from 'react-dom'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
@@ -8,11 +10,34 @@ import ErrorAlert from '@/components/ui/ErrorAlert'
 import Skeleton from '@/components/ui/Skeleton'
 import MarkdownRenderer from '@/components/ui/MarkdownRenderer'
 import SearchInput from '@/components/ui/SearchInput'
+import Button from '@/components/ui/Button'
+import { inputClass } from '@/components/ui/formStyles'
 import Badge from '@/components/ui/Badge'
 import Pagination from '@/components/ui/Pagination'
-import { BookOpen, X, Database, Layers, FlaskConical, Tag, ExternalLink } from 'lucide-react'
+import { Calculator, LayoutGrid, BookOpen, X, Database, Layers, FlaskConical, Tag, ExternalLink } from 'lucide-react'
 
-type TabKey = 'all' | 'text' | 'multimodal' | 'agent' | 'aigc'
+const CostEstimator = lazy(() => import('@/components/benchmarks/CostEstimator'))
+
+const categories = { text: 'llm', multimodal: 'vlm', agent: 'agent', aigc: 'aigc' } as const
+const groups = Object.keys(categories) as (keyof typeof categories)[]
+type TabKey = 'all' | keyof typeof categories
+
+// Older services expose some catalog fields only in meta.
+function normalize(entry: BenchmarkEntry, category: BenchmarkEntry['category']): BenchmarkEntry {
+  const meta: Partial<BenchmarkEntry> = entry.meta ?? {}
+  return {
+    ...entry,
+    pretty_name: entry.pretty_name || meta.pretty_name || entry.name,
+    tags: Array.isArray(entry.tags) ? entry.tags : Array.isArray(meta.tags) ? meta.tags : [],
+    category: entry.category ?? meta.category ?? category,
+    subset_list: Array.isArray(entry.subset_list) ? entry.subset_list : Array.isArray(meta.subset_list) ? meta.subset_list : [],
+    metrics: entry.metrics ?? [],
+    total_samples: entry.total_samples ?? meta.total_samples ?? 0,
+    few_shot_num: entry.few_shot_num ?? meta.few_shot_num ?? 0,
+    dataset_id: entry.dataset_id ?? meta.dataset_id ?? '',
+    paper_url: entry.paper_url ?? meta.paper_url ?? null,
+  }
+}
 
 /** Stable placeholder so an unresolved catalog does not produce a new array each render. */
 const EMPTY_BENCHMARKS: BenchmarkEntry[] = []
@@ -43,38 +68,23 @@ function stripMarkdown(md: string): string {
 
 export default function BenchmarksPage() {
   const { t, locale } = useLocale()
+  const { get, set } = useQueryParams()
+  const estimating = get('view') === 'budget'
+  const [visitedBudget, setVisitedBudget] = useState(estimating)
   const [tab, setTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [selectedEntry, setSelectedEntry] = useState<BenchmarkEntry | null>(null)
+  const [showTags, setShowTags] = useState(false)
+  const [tagSearch, setTagSearch] = useState('')
   const [page, setPage] = useState(1)
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
-
-  // Normalise a raw API entry so all new fields have safe defaults
-  // inferCategory: when the backend hasn't been restarted (no `category` field),
-  // infer from which list the item came from.
-  const normalize = (e: BenchmarkEntry, inferCategory?: BenchmarkEntry['category']): BenchmarkEntry => ({
-    ...e,
-    pretty_name: e.pretty_name ?? e.meta?.pretty_name ?? e.name,
-    tags: Array.isArray(e.tags) ? e.tags : Array.isArray((e.meta as Record<string, unknown>)?.tags) ? (e.meta as Record<string, unknown>).tags as string[] : [],
-    category: e.category ?? ((e.meta as Record<string, unknown>)?.category as string | undefined) ?? inferCategory ?? 'llm',
-    subset_list: Array.isArray(e.subset_list) ? e.subset_list : Array.isArray((e.meta as Record<string, unknown>)?.subset_list) ? (e.meta as Record<string, unknown>).subset_list as string[] : [],
-    total_samples: e.total_samples ?? (e.meta as Record<string, unknown>)?.total_samples as number ?? 0,
-    few_shot_num: e.few_shot_num ?? (e.meta as Record<string, unknown>)?.few_shot_num as number ?? 0,
-    dataset_id: e.dataset_id ?? (e.meta as Record<string, unknown>)?.dataset_id as string ?? '',
-    paper_url: e.paper_url ?? (e.meta as Record<string, unknown>)?.paper_url as string | null ?? null,
-  })
+  const closeButton = useRef<HTMLButtonElement>(null)
 
   const catalog = useAsyncResource(
     async (signal) => {
       const res = await listBenchmarks(undefined, true, signal)
-      return [
-        ...(res.text ?? []).map((e) => normalize(e, 'llm')),
-        ...(res.multimodal ?? []).map((e) => normalize(e, 'vlm')),
-        ...(res.agent ?? []).map((e) => normalize(e, 'agent')),
-        ...(res.aigc ?? []).map((e) => normalize(e, 'aigc')),
-      ]
+      return groups.flatMap(group => (res[group] ?? []).map(entry => normalize(entry, categories[group])))
     },
     [],
     { fallbackMessage: t('common.loadError') },
@@ -84,35 +94,16 @@ export default function BenchmarksPage() {
 
   // Debounce search
   useEffect(() => {
-    timerRef.current = setTimeout(() => setDebouncedSearch(search), 300)
-    return () => clearTimeout(timerRef.current)
+    const timer = setTimeout(() => setDebouncedSearch(search), 300)
+    return () => clearTimeout(timer)
   }, [search])
 
-  // Extract unique tags from all benchmarks
-  const allTags = useMemo(() => {
-    const tagSet = new Set<string>()
-    for (const b of allBenchmarks) {
-      for (const tag of b.tags ?? []) {
-        tagSet.add(tag)
-      }
-    }
-    return Array.from(tagSet).sort()
+  const allTags = useMemo(() => Array.from(new Set(allBenchmarks.flatMap(b => b.tags))).sort(), [allBenchmarks])
+  const counts = useMemo(() => {
+    const result = { llm: 0, vlm: 0, agent: 0, aigc: 0 }
+    for (const entry of allBenchmarks) result[entry.category]++
+    return result
   }, [allBenchmarks])
-
-  // Count by category
-  const textCount = useMemo(() => allBenchmarks.filter((b) => b.category === 'llm').length, [allBenchmarks])
-  const mmCount = useMemo(() => allBenchmarks.filter((b) => b.category === 'vlm').length, [allBenchmarks])
-  const agentCount = useMemo(() => allBenchmarks.filter((b) => b.category === 'agent').length, [allBenchmarks])
-  const aigcCount = useMemo(() => allBenchmarks.filter((b) => b.category === 'aigc').length, [allBenchmarks])
-
-  // Filter by tab
-  const tabFiltered = useMemo(() => {
-    if (tab === 'text') return allBenchmarks.filter((b) => b.category === 'llm')
-    if (tab === 'multimodal') return allBenchmarks.filter((b) => b.category === 'vlm')
-    if (tab === 'agent') return allBenchmarks.filter((b) => b.category === 'agent')
-    if (tab === 'aigc') return allBenchmarks.filter((b) => b.category === 'aigc')
-    return allBenchmarks
-  }, [allBenchmarks, tab])
 
   const getDescription = useCallback(
     (entry: BenchmarkEntry) => {
@@ -126,7 +117,7 @@ export default function BenchmarksPage() {
 
   // Filter by search + tags
   const items = useMemo(() => {
-    let result = tabFiltered
+    let result = tab === 'all' ? allBenchmarks : allBenchmarks.filter(entry => entry.category === categories[tab])
     if (selectedTags.length > 0) {
       result = result.filter((e) => selectedTags.some((tag) => (e.tags ?? []).includes(tag)))
     }
@@ -143,16 +134,12 @@ export default function BenchmarksPage() {
       })
     }
     return result
-  }, [tabFiltered, debouncedSearch, selectedTags, getDescription, locale])
+  }, [allBenchmarks, tab, debouncedSearch, selectedTags, getDescription, locale])
 
   // Pagination (page is reset to 1 by every filter/tab/search mutator below).
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
   const pagedItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-
-  const handleCardClick = useCallback((entry: BenchmarkEntry) => {
-    setSelectedEntry(entry)
-  }, [])
 
   const closeDetail = useCallback(() => {
     setSelectedEntry(null)
@@ -160,11 +147,27 @@ export default function BenchmarksPage() {
 
   useEffect(() => {
     if (selectedEntry == null) return
+    const previous = document.activeElement
+    const close = closeButton.current
+    close?.focus()
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeDetail()
+      if (event.key !== 'Tab') return
+      const controls = close?.closest('[role="dialog"]')?.querySelectorAll<HTMLElement>('button, a[href]')
+      if (!controls?.length) return
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        if (event.shiftKey) last.focus()
+        else first.focus()
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      if (previous instanceof HTMLElement) previous.focus()
+    }
   }, [selectedEntry, closeDetail])
 
   const toggleTag = (tag: string) => {
@@ -175,196 +178,149 @@ export default function BenchmarksPage() {
   const clearFilters = () => {
     setPage(1)
     setSelectedTags([])
+    setTab('all')
+    setTagSearch('')
     setSearch('')
+    setDebouncedSearch('')
   }
 
-  const hasActiveFilters = selectedTags.length > 0 || debouncedSearch.length > 0
+  const hasActiveFilters = selectedTags.length > 0 || debouncedSearch.length > 0 || tab !== 'all'
 
   const tabItems = [
     { key: 'all', label: `${t('benchmarks.all')} (${allBenchmarks.length})` },
-    { key: 'text', label: `${t('benchmarks.text')} (${textCount})` },
-    { key: 'multimodal', label: `${t('benchmarks.multimodal')} (${mmCount})` },
-    { key: 'agent', label: `${t('benchmarks.agent')} (${agentCount})` },
-    { key: 'aigc', label: `${t('benchmarks.aigc')} (${aigcCount})` },
+    ...groups.map(key => ({ key, label: `${t(`benchmarks.${key}`)} (${counts[categories[key]]})` })),
   ]
 
   if (loading) return <Skeleton lines={6} height={16} />
 
-  return (
-    <div className="page-enter space-y-5">
-      {/* A failed catalog read would otherwise render as "no benchmarks match". */}
-      {catalog.error && <ErrorAlert className="rounded-[var(--radius-sm)]">{catalog.error}</ErrorAlert>}
+  const heading = (
+    <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+      <h1 className="type-display-xl max-sm:text-xl">{t('benchmarks.title')}</h1>
+      <SegmentedControl<'browse' | 'budget'> className="max-sm:[&_svg]:hidden max-sm:[&_button]:px-2" ariaLabel={t('benchmarks.view')}
+        value={estimating ? 'budget' : 'browse'} onChange={v => {
+          if (estimating === (v === 'budget')) return
+          setVisitedBudget(true)
+          set('view', v === 'budget' ? v : undefined)
+        }}
+        options={[
+          { value: 'browse', label: t('benchmarks.browse'), icon: <LayoutGrid size={15} /> },
+          { value: 'budget', label: t('benchmarks.budget'), icon: <Calculator size={15} /> },
+        ]} />
+    </div>
+  )
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t('benchmarks.title')}</h1>
-        <span className="text-sm text-[var(--text-muted)]">
-          {t('benchmarks.showing', { n: items.length, total: allBenchmarks.length })}
-        </span>
-      </div>
-
-      {/* Controls row */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-          <div
-            role="toolbar"
-            aria-label={t('benchmarks.title')}
-            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-deep)] p-1"
-          >
-            {tabItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={tab === item.key}
-                onClick={() => { setTab(item.key as TabKey); setPage(1) }}
-                className={`min-h-11 shrink-0 rounded-[var(--radius-sm)] px-4 text-sm font-medium transition-all duration-[var(--transition)] ${
-                  tab === item.key
-                    ? 'bg-[var(--accent)] text-[var(--text-on-filled)] shadow-[var(--shadow-glow-soft)]'
-                    : 'bg-[var(--bg-card)] text-[var(--text-muted)] hover:bg-[var(--bg-card2)] hover:text-[var(--text)]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <SearchInput
-            value={search}
-            onChange={(v) => { setSearch(v); setPage(1) }}
-            placeholder={t('benchmarks.search')}
-            className="sm:ml-auto w-full sm:w-72"
-          />
-        </div>
-
-        {/* Tag filters */}
-        {allTags.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-              <Tag size={12} />
-              <span>{t('benchmarks.filterByTag')}</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {allTags.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => toggleTag(tag)}
-                  className={[
-                    'px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-[var(--transition)] cursor-pointer border',
-                    selectedTags.includes(tag)
-                      ? 'bg-[var(--accent)] text-[var(--text-on-filled)] border-[var(--accent)] shadow-[var(--shadow-glow-soft)]'
-                      : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border)] hover:border-[var(--accent-dim)] hover:text-[var(--accent)]',
-                  ].join(' ')}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Active filters + clear */}
-        {hasActiveFilters && (
-          <div className="flex items-center gap-2">
-            {selectedTags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-dim)] text-[var(--accent)]"
-              >
-                {tag}
-                <button onClick={() => toggleTag(tag)} className="cursor-pointer hover:text-white">
-                  <X size={10} />
-                </button>
-              </span>
-            ))}
-            {debouncedSearch && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-dim)] text-[var(--accent)]">
-                "{debouncedSearch}"
-                <button onClick={() => setSearch('')} className="cursor-pointer hover:text-white">
-                  <X size={10} />
-                </button>
-              </span>
-            )}
-            <button
-              onClick={clearFilters}
-              className="px-3 py-1.5 text-xs font-medium rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)] transition-colors cursor-pointer"
-            >
-              {t('benchmarks.clearFilters')}
+  const filters = (
+    <>
+      <SearchInput
+        value={search}
+        onChange={value => { setSearch(value); setPage(1) }}
+        placeholder={t('benchmarks.search')}
+        className="order-1 w-full sm:order-none sm:ml-auto sm:w-52 lg:w-60"
+      />
+      <select aria-label={t('benchmarks.category')} className={inputClass(undefined, 'w-auto max-w-40 text-[13px]')}
+        value={tab} onChange={event => { setTab(event.target.value as TabKey); setPage(1) }}>
+        {tabItems.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+      </select>
+      {allTags.length > 0 && (
+        <Button variant="outline" aria-expanded={showTags} onClick={() => setShowTags(!showTags)}
+          title={t('benchmarks.filterByTag')} aria-label={t('benchmarks.filterByTag')} className="px-2.5">
+          <Tag size={15} />
+          {!estimating && t('benchmarks.tags')}
+          {selectedTags.length > 0 && <span>{selectedTags.length}</span>}
+        </Button>
+      )}
+      {showTags && (
+        <div className="order-2 flex w-full flex-wrap items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-3">
+          <SearchInput value={tagSearch} onChange={setTagSearch} placeholder={t('benchmarks.searchTags')} className="w-44" />
+          {allTags.filter(tag => tag.toLowerCase().includes(tagSearch.trim().toLowerCase())).map(tag => (
+            <button key={tag} type="button" aria-pressed={selectedTags.includes(tag)} onClick={() => toggleTag(tag)}
+              className="rounded-md bg-[var(--bg-card2)] px-2.5 py-1 text-xs hover:text-[var(--accent)] aria-pressed:bg-[var(--accent-dim)] aria-pressed:text-[var(--accent)]">
+              {tag}
             </button>
-          </div>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
+      {hasActiveFilters && (
+        <div className="order-3 flex w-full flex-wrap items-center gap-2">
+          {selectedTags.map(tag => (
+            <button key={tag} type="button" onClick={() => toggleTag(tag)}
+              className="inline-flex items-center gap-2 rounded-md bg-[var(--accent-dim)] px-2 py-1 text-xs text-[var(--accent)]">
+              {tag}<X size={12} />
+            </button>
+          ))}
+          <Button size="sm" variant="ghost" onClick={clearFilters}>{t('benchmarks.clearFilters')}</Button>
+        </div>
+      )}
+    </>
+  )
 
-      {/* Cards grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {pagedItems.map((entry) => (
-          <div
-            key={entry.name}
-            onClick={() => handleCardClick(entry)}
-            className="card-hover rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-5 flex flex-col cursor-pointer"
-          >
-            {/* Card header */}
-            <div className="flex items-start gap-3 flex-1">
-              <div className="mt-0.5 shrink-0 w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--accent-dim)] flex items-center justify-center">
-                <BookOpen size={16} className="text-[var(--accent)]" />
-              </div>
-              <div className="min-w-0 flex-1">
+  return (
+    <div className="page-enter space-y-4">
+      {catalog.error && <ErrorAlert className="rounded-[var(--radius-sm)]">{catalog.error}</ErrorAlert>}
+      {(estimating || visitedBudget) && (
+        <div hidden={!estimating}>
+          <Suspense fallback={<Skeleton lines={5} />}>
+            <CostEstimator catalog={allBenchmarks} items={estimating ? items : []} openDetail={setSelectedEntry}
+              heading={estimating && heading} clearFilters={clearFilters}>
+              {estimating && filters}
+            </CostEstimator>
+          </Suspense>
+        </div>
+      )}
+      {!estimating && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {heading}
+            {filters}
+          </div>
+          <p className="text-[13px] text-[var(--text-muted)]">
+            {t('benchmarks.showing', { n: items.length, total: allBenchmarks.length })}
+          </p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {pagedItems.map(entry => (
+              <article key={entry.name}
+                className="card-hover relative flex min-w-0 flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-5">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--text)] truncate">
-                    {entry.pretty_name}
+                  <h3 className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-base font-semibold">
+                    <button type="button" className="max-w-full cursor-pointer text-left break-words after:absolute after:inset-0 hover:text-[var(--accent)]"
+                      title={entry.pretty_name} onClick={() => setSelectedEntry(entry)}>
+                      {entry.pretty_name}
+                    </button>
+                    {entry.pretty_name !== entry.name &&
+                      <code className="text-xs font-normal break-all text-[var(--text-muted)]">{entry.name}</code>}
                   </h3>
-                  {CATEGORY_BADGE[entry.category] && (
-                    <Badge variant={CATEGORY_BADGE[entry.category]!.variant} className="text-[9px] shrink-0">
-                      {CATEGORY_BADGE[entry.category]!.label}
-                    </Badge>
-                  )}
+                  <span className="rounded-md bg-[var(--bg-card2)] px-2 py-1 text-xs font-medium text-[var(--text-muted)]">
+                    {CATEGORY_BADGE[entry.category]?.label ?? entry.category}
+                  </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">{entry.name}</p>
-              </div>
-            </div>
-
-            {/* Description */}
-            <p className="text-xs text-[var(--text-muted)] mt-3 line-clamp-2 leading-relaxed">
-              {getDescription(entry)}
-            </p>
-
-            {/* Meta info row */}
-            <div className="flex items-center gap-3 mt-3 text-[11px] text-[var(--text-muted)]">
-              {entry.total_samples > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <Database size={10} />
-                  {entry.total_samples.toLocaleString()}
-                </span>
-              )}
-              {(entry.subset_list ?? []).length > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <Layers size={10} />
-                  {(entry.subset_list ?? []).length} {t('benchmarks.subsets')}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1">
-                <FlaskConical size={10} />
-                {t('benchmarks.shots', { n: entry.few_shot_num })}
-              </span>
-            </div>
-
-            {/* Tags + Metrics */}
-            <div className="flex flex-wrap gap-1 mt-2.5">
-              {(entry.tags ?? []).map((tag) => (
-                <Badge key={tag} variant="default" className="text-[9px]">
-                  {tag}
-                </Badge>
-              ))}
-              {(entry.metrics ?? []).map((m) => (
-                <Badge key={m} variant="success" className="text-[9px]">
-                  {m}
-                </Badge>
-              ))}
-            </div>
+                <p className="line-clamp-2 break-words text-[13px] leading-relaxed text-[var(--text-muted)]">
+                  {getDescription(entry)}
+                </p>
+                <div className="mt-auto flex items-center gap-3 text-xs text-[var(--text-muted)] empty:hidden">
+                  {entry.tags.length > 0 && <span className="truncate">{entry.tags.join(' · ')}</span>}
+                  {entry.metrics.length > 0 && <span className="ml-auto truncate font-mono">{entry.metrics.join(' · ')}</span>}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-muted)]">
+                  {entry.total_samples > 0 && (
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Database size={13} />{t('benchmarks.sampleCount', { n: entry.total_samples.toLocaleString() })}
+                    </span>
+                  )}
+                  {entry.subset_list.length > 0 && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Layers size={13} />{entry.subset_list.length} {t('benchmarks.subsets')}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <FlaskConical size={13} />{t('benchmarks.shots', { n: entry.few_shot_num })}
+                  </span>
+                </div>
+              </article>
+            ))}
           </div>
-        ))}
-      </div>
-
-      {/* Pagination */}
-      <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} />
+          <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} />
+        </>
+      )}
 
       {/* Detail modal */}
       {selectedEntry != null && createPortal(
@@ -381,26 +337,26 @@ export default function BenchmarksPage() {
             aria-labelledby="benchmark-detail-title"
           >
             {/* Modal header */}
-            <div className="flex items-start gap-3 p-5 pb-3 border-b border-[var(--border)]">
+            <div className="max-h-[45vh] shrink-0 overflow-y-auto flex items-start gap-3 p-5 pb-3 border-b border-[var(--border)]">
               <div className="shrink-0 w-10 h-10 rounded-[var(--radius-sm)] bg-[var(--accent-dim)] flex items-center justify-center">
                 <BookOpen size={20} className="text-[var(--accent)]" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <h2 id="benchmark-detail-title" className="text-lg font-semibold text-[var(--text)]">{selectedEntry.pretty_name}</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 id="benchmark-detail-title" className="min-w-0 break-words text-lg font-semibold text-[var(--text)]">{selectedEntry.pretty_name}</h2>
                   {CATEGORY_BADGE[selectedEntry.category] && (
-                    <Badge variant={CATEGORY_BADGE[selectedEntry.category]!.variant} className="text-[10px] shrink-0">
+                    <Badge variant={CATEGORY_BADGE[selectedEntry.category]!.variant} className="text-xs shrink-0">
                       {CATEGORY_BADGE[selectedEntry.category]!.label}
                     </Badge>
                   )}
                 </div>
-                <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">{selectedEntry.name}</p>
+                <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5 break-all">{selectedEntry.name}</p>
                 {/* Meta row */}
-                <div className="flex items-center gap-3 mt-2 text-xs text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-[var(--text-muted)]">
                   {selectedEntry.total_samples > 0 && (
                     <span className="inline-flex items-center gap-1">
                       <Database size={11} />
-                      {selectedEntry.total_samples.toLocaleString()} {t('benchmarks.samples')}
+                      {t('benchmarks.sampleCount', { n: selectedEntry.total_samples.toLocaleString() })}
                     </span>
                   )}
                   {(selectedEntry.subset_list ?? []).length > 0 && (
@@ -428,15 +384,16 @@ export default function BenchmarksPage() {
                 {/* Tags + Metrics */}
                 <div className="flex flex-wrap gap-1 mt-2">
                   {(selectedEntry.tags ?? []).map((tag) => (
-                    <Badge key={tag} variant="default" className="text-[10px]">{tag}</Badge>
+                    <Badge key={tag} variant="default" className="text-xs">{tag}</Badge>
                   ))}
                   {(selectedEntry.metrics ?? []).map((m) => (
-                    <Badge key={m} variant="success" className="text-[10px]">{m}</Badge>
+                    <Badge key={m} variant="success" className="text-xs">{m}</Badge>
                   ))}
                 </div>
               </div>
               <button
                 type="button"
+                ref={closeButton}
                 onClick={closeDetail}
                 aria-label={t('benchmarks.close')}
                 className="shrink-0 p-1.5 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-card2)] transition-colors cursor-pointer"
@@ -462,21 +419,13 @@ export default function BenchmarksPage() {
       )}
 
       {/* Empty state */}
-      {items.length === 0 && !loading && (
+      {!estimating && items.length === 0 && !catalog.error && (
         <div className="text-center py-16">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[var(--bg-deep)] mb-4">
             {/* text-dim allowed: empty-state icon (DESIGN.md §Text) */}
             <BookOpen size={24} className="text-[var(--text-dim)]" />
           </div>
           <p className="text-sm text-[var(--text-muted)]">{t('benchmarks.noResults')}</p>
-          {hasActiveFilters && (
-            <button
-              onClick={clearFilters}
-              className="mt-4 px-3 py-1.5 text-xs font-medium rounded-[var(--radius-sm)] border border-[var(--border-md)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-            >
-              {t('benchmarks.clearFilters')}
-            </button>
-          )}
         </div>
       )}
     </div>

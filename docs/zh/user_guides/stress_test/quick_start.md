@@ -223,12 +223,20 @@ Percentile results:
 
 ### Web Dashboard
 
-EvalScope Web Dashboard 会发现输出根目录下的压测结果。压测完成后启动服务，并打开**性能测试**页面：
+压测完成后，在包含 `outputs` 的目录中启动服务。已有服务时，在**性能**页扫描输出根目录即可。
 
 ```bash
-pip install 'evalscope[service]' -U
-evalscope service --outputs outputs
+pip install -U 'evalscope[service]'
+evalscope service --host 127.0.0.1 --outputs outputs
 ```
+
+在**性能**中打开报告，进入**运行明细 → 逐请求**。下图中 8 条请求都成功了，但第 2、6 条回答达到 512 Token 的上限，被截断了。
+
+![8 条成功请求中有 2 条达到输出长度上限，表格列出推理和正文 Token 数](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/requests-zh.webp)
+
+第 2 条的 512 个输出 Token 中，352 个用于推理，正文只有 160 个。回答不完整时，请检查输出上限是否包含推理 Token。表中的「—」表示该项没有记录。
+
+在[任务页创建压测](../web_tasks.md#创建性能测试)时，可以设置多档并发，[对比延迟和吞吐量](../../get_started/visualization.md#压测结果对比)。
 
 ### 使用Wandb
 

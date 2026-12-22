@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -20,6 +21,7 @@ class Text2SpeechAPI(ModelAPI):
 
     VOLCENGINE_TTS_API_BASE = 'https://openspeech.bytedance.com/api/v3/tts'
     OPENAI_TTS_API_BASE = 'https://api.openai.com/v1'
+    VOLCENGINE_SUCCESS_CODE = 20000000
     VOLCENGINE_FORMATS = {'mp3', 'wav'}
     OPENAI_FORMATS = {'mp3', 'wav', 'flac', 'opus', 'pcm', 'aac', 'm4a'}
     _TARGET_TEXT_PATTERN = re.compile(r'Target text:\s*(.*?)(?:\n\s*Return only\b|\Z)', re.DOTALL | re.IGNORECASE)
@@ -40,7 +42,7 @@ class Text2SpeechAPI(ModelAPI):
         )
 
         self.provider = (model_args.pop('provider', 'volcengine') or 'volcengine').lower()
-        self.base_url = (base_url or '').rstrip('/')
+        self.base_url = base_url or ''
         self.timeout = model_args.pop('timeout', 60)
         self.audio_format = model_args.pop('format', 'mp3')
         self.session = requests.Session()
@@ -91,7 +93,8 @@ class Text2SpeechAPI(ModelAPI):
         self.url = self._resolve_endpoint(
             base_url=self.base_url,
             default_base=self.VOLCENGINE_TTS_API_BASE,
-            endpoint='unidirectional',
+            endpoint='/unidirectional',
+            alternate_endpoint='/unidirectional/sse',
         )
         self.api_key = self._resolve_volcengine_api_key(api_key)
         self.resource_id = model_args.pop('resource_id', model_name)
@@ -111,7 +114,11 @@ class Text2SpeechAPI(ModelAPI):
             raise ValueError('text2speech output format must be "mp3" or "wav" for Volcengine.')
 
     def _init_openai(self, model_name: str, api_key: Optional[str], model_args: Dict[str, Any]) -> None:
-        self.url = self._build_openai_tts_url(self.base_url or self.OPENAI_TTS_API_BASE)
+        self.url = self._resolve_endpoint(
+            base_url=self.base_url,
+            default_base=self.OPENAI_TTS_API_BASE,
+            endpoint='/audio/speech',
+        )
         self.api_key = self._resolve_openai_api_key(api_key)
         self.voice = model_args.pop('voice', 'alloy')
         self.speed = model_args.pop('speed', None)
@@ -133,19 +140,14 @@ class Text2SpeechAPI(ModelAPI):
                 raise ValueError('model_args.speed must be in [0.25, 4.0] for OpenAI TTS.')
 
     @staticmethod
-    def _build_openai_tts_url(base_url: str) -> str:
-        base = base_url.rstrip('/')
-        if base.endswith('/audio/speech'):
-            return base
-        return f'{base}/audio/speech'
-
-    @staticmethod
-    def _resolve_endpoint(base_url: str, default_base: str, endpoint: str) -> str:
-        base = (base_url or default_base).rstrip('/')
-        suffix = endpoint.strip('/')
-        if base.endswith(f'/{suffix}'):
-            return base
-        return f'{base}/{endpoint}'
+    def _resolve_endpoint(
+        base_url: str, default_base: str, endpoint: str, alternate_endpoint: Optional[str] = None
+    ) -> str:
+        url = urlsplit(base_url or default_base)
+        path = url.path.rstrip('/')
+        if not path.endswith(endpoint) and (alternate_endpoint is None or not path.endswith(alternate_endpoint)):
+            path += endpoint
+        return url._replace(path=path).geturl()
 
     @staticmethod
     def _resolve_openai_api_key(api_key: Optional[str]) -> Optional[str]:
@@ -161,15 +163,15 @@ class Text2SpeechAPI(ModelAPI):
 
     def _generate_volcengine_audio(self, input: List[ChatMessage], timeout: float) -> tuple[bytes, Dict[str, Any]]:
         payload = self._volcengine_payload(input)
-        response = self.session.post(
+        with self.session.post(
             self.url,
             headers=self._volcengine_headers(),
             json=payload,
             stream=True,
             timeout=timeout,
-        )
-        response.raise_for_status()
-        return self._collect_volcengine_audio(response)
+        ) as response:
+            response.raise_for_status()
+            return self._collect_volcengine_audio(response)
 
     def _generate_openai_audio(
         self,
@@ -263,18 +265,22 @@ class Text2SpeechAPI(ModelAPI):
             'log_id': response.headers.get('X-Tt-Logid') or response.headers.get('x-tt-logid'),
         }
 
+        completed = False
         for event in self._decode_volcengine_events(response):
             code = event.get('code')
-            if code not in (None, 0, 20000000):
+            if code not in (None, 0, self.VOLCENGINE_SUCCESS_CODE):
                 raise RuntimeError(f'Volcengine TTS error: code={code}, message={event.get("message")}')
             data = event.get('data')
             if isinstance(data, str) and data:
                 audio_chunks.append(base64.b64decode(data))
-            if code == 20000000:
+            if code == self.VOLCENGINE_SUCCESS_CODE:
+                completed = True
                 metadata['usage'] = event.get('usage')
 
         if not audio_chunks:
             raise ValueError('No audio data found in Volcengine TTS response.')
+        if not completed:
+            raise RuntimeError('Volcengine TTS response ended before synthesis completed (code 20000000).')
         return b''.join(audio_chunks), metadata
 
     @staticmethod

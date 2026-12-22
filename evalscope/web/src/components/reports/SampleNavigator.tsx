@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
@@ -12,16 +12,14 @@ interface SampleNavigatorProps {
   /** Extra content between the arrows, e.g. the sample's own index. */
   children?: ReactNode
   className?: string
+  disabled?: boolean
 }
 
 /**
  * Previous / next navigation for a one-sample-at-a-time view.
  *
- * Both prediction surfaces — the single-report tab and the side-by-side compare
- * tab — step through samples one at a time, so the arrows, the `n / total`
- * readout and the Left/Right keyboard shortcuts live here once. The shortcuts are
- * ignored while a text field has focus, otherwise typing in a search box would
- * page the view out from under the user.
+ * Shared by diagnosis, single-report samples and side-by-side comparisons.
+ * Only the visible reader should respond to keyboard shortcuts.
  *
  * The arrows are primary navigation controls, so they carry the R-TOUCH 44 × 44
  * hit-area floor at every size.
@@ -32,27 +30,34 @@ export default function SampleNavigator({
   onPageChange,
   children,
   className,
+  disabled = false,
 }: SampleNavigatorProps) {
   const { t } = useLocale()
 
+  const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (disabled || total < 2) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Never steal arrow keys from a field the user is typing in.
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (container.current?.closest('[hidden]')) return
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+        event.target.closest('input, textarea, select, [role="tablist"], [role="slider"]'))) return
       if (event.key === 'ArrowLeft' && page > 1) onPageChange(page - 1)
       else if (event.key === 'ArrowRight' && page < total) onPageChange(page + 1)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [page, total, onPageChange])
+  }, [page, total, onPageChange, disabled])
 
-  const atStart = page <= 1
-  const atEnd = page >= total
+  if (!total) return null
+
+  const atStart = disabled || page <= 1
+  const atEnd = disabled || page >= total
   const arrowClass =
-    'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[var(--border)] bg-transparent text-[var(--text)] transition-colors'
+    'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text)] transition-colors'
 
   return (
-    <div className={cn('flex items-center gap-3', className)}>
+    <div ref={container} className={cn('flex items-center gap-3', className)}>
       <button
         type="button"
         aria-label={t('prediction.previousSample')}

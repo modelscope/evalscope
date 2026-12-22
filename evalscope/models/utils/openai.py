@@ -4,11 +4,12 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterable, Iterable
+from contextlib import nullcontext
 from copy import copy
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union, cast
 from urllib.parse import urlsplit
 
-from openai import APIStatusError, OpenAIError
+from openai import APIStatusError, AsyncStream, OpenAIError, Stream
 from openai.types.chat import (
     ChatCompletion,
     ChatCompletionAssistantMessageParam,
@@ -98,8 +99,8 @@ _NON_RETRYABLE_GATEWAY_CODES = {'400', '401', '402', '403', '404', '422'}
 
 
 def raise_if_error_payload(completion: ChatCompletion) -> None:
-    """Reject an error payload that the SDK deserialized as a completion."""
-    if completion.choices is not None:
+    """Reject a completion with no choices before converting it to model output."""
+    if completion.choices:
         return
     error = (completion.model_extra or {}).get('error')
     detail = f': {error}' if error else ' (no error detail in body)'
@@ -925,6 +926,22 @@ def _stream_tool_call_key(calls: Dict[Any, Dict[str, Any]], tool_call: Any) -> A
     return last_key + 1 if starts_new_call else last_key
 
 
+def requested_choice_count(request: Dict[str, Any]) -> Optional[int]:
+    extra_body = request.get('extra_body') or {}
+    expected = extra_body.get('n', request.get('n'))
+    return expected if isinstance(expected, int) and expected >= 1 else None
+
+
+def require_stream_choices(completion: ChatCompletion, expected: Optional[int]) -> None:
+    if expected is None:
+        return
+    received = {choice.index for choice in completion.choices if 0 <= choice.index < expected}
+    if len(received) != expected:
+        raise RuntimeError(
+            f'Stream ended before sending all {expected} requested choices (received indices {sorted(received)})'
+        )
+
+
 def collect_stream_response(
     response_stream: Iterable[ChatCompletionChunk],
     request_start: Optional[float] = None,
@@ -954,6 +971,15 @@ def collect_stream_response(
     Raises:
         RuntimeError: If the stream is empty or any choice lacks a finish reason.
     """
+    with response_stream if isinstance(response_stream, Stream) else nullcontext():
+        return _collect_stream_response(response_stream, request_start, finish_reason_chunks)
+
+
+def _collect_stream_response(
+    response_stream: Iterable[ChatCompletionChunk],
+    request_start: Optional[float],
+    finish_reason_chunks: Optional[List[ChatCompletionChunk]],
+) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
     collected_reasoning = defaultdict(list)
@@ -1097,6 +1123,15 @@ async def async_collect_stream_response(
     Raises:
         RuntimeError: If the stream is empty or any choice lacks a finish reason.
     """
+    async with response_stream if isinstance(response_stream, AsyncStream) else nullcontext():
+        return await _async_collect_stream_response(response_stream, request_start, finish_reason_chunks)
+
+
+async def _async_collect_stream_response(
+    response_stream: AsyncIterable[ChatCompletionChunk],
+    request_start: Optional[float],
+    finish_reason_chunks: Optional[List[ChatCompletionChunk]],
+) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
     collected_reasoning = defaultdict(list)

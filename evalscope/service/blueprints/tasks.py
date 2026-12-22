@@ -6,10 +6,12 @@ from datetime import datetime
 from heapq import nlargest
 from urllib.parse import quote, urlencode
 
+import yaml
 from flask import Blueprint, jsonify
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 
+from evalscope.config import load_task_config_snapshot
 from evalscope.report.data_frames import scan_report_refs
 from evalscope.service.api_models import ActiveTaskInfo, ListActiveTasksResponse, ListRecentTasksResponse
 from evalscope.service.api_models.common import TaskConfigSummary
@@ -18,6 +20,7 @@ from evalscope.utils.uri_utils import sanitize_endpoint
 
 from ..responses import json_response
 from ..utils import OUTPUT_DIR, list_active_tasks, read_task_manifest, task_file_path, validate_task_id
+from ..utils.log import eval_config_details
 
 logger = get_logger()
 
@@ -129,6 +132,19 @@ def get_task(task_id: str) -> ResponseReturnValue:
         info = _saved_task_info(task_id, manifest)
     except ValidationError:
         return jsonify({'error': 'Task metadata is unreadable'}), 400
+    if info.kind == 'eval' and info.config and not info.config.model_id:
+        # Older manifests omit the execution details. Only read the snapshot on the detail route.
+        try:
+            snapshot = load_task_config_snapshot(task_file_path(task_id, 'configs/task_config.yaml'))
+            if snapshot:
+                info.config = TaskConfigSummary.model_validate(
+                    {
+                        **eval_config_details(snapshot),
+                        **info.config.model_dump(exclude_none=True),
+                    }
+                )
+        except (OSError, ValueError, TypeError, yaml.YAMLError):
+            pass
     info.percent = _read_progress_percent(task_id, info.kind)
     _set_report_links(info, run_dir)
     return json_response(ActiveTaskInfo, info.model_dump(mode='json'))

@@ -476,6 +476,39 @@ class PercentileResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+def response_details(messages: object) -> dict[str, str | int]:
+    """Read reported counts and finish reasons, which may arrive in separate stream chunks."""
+    details = {}
+    for message in messages if isinstance(messages, list) else [messages]:
+        if not isinstance(message, dict):
+            continue
+        response = message.get('response') or message
+        if not isinstance(response, dict):
+            continue
+        usage = response.get('usage')
+        if isinstance(usage, dict):
+            tokens = usage.get('completion_tokens_details') or usage.get('output_tokens_details')
+            if isinstance(tokens, dict):
+                for key in ('reasoning_tokens', 'text_tokens'):
+                    count = tokens.get(key)
+                    if type(count) is int and 0 <= count < 2**63:
+                        details[key] = count
+        incomplete = response.get('incomplete_details')
+        reason = incomplete.get('reason') if isinstance(incomplete, dict) else response.get('stop_reason')
+        if response.get('type') == 'message_delta' and isinstance(response.get('delta'), dict):
+            reason = response['delta'].get('stop_reason')
+        choices = response.get('choices')
+        reasons = [reason]
+        if isinstance(choices, list):
+            reasons.extend(c.get('finish_reason') for c in choices if isinstance(c, dict))
+        for reason in reasons:
+            if reason in ('length', 'max_tokens', 'max_output_tokens'):
+                details['finish_reason'] = 'length'
+            elif reason in ('stop', 'end_turn', 'tool_calls', 'content_filter', 'tool_use'):
+                details.setdefault('finish_reason', reason)
+    return details
+
+
 class RequestRecord(BaseModel):
     """A single benchmark request record loaded from the SQLite DB."""
 
@@ -488,6 +521,9 @@ class RequestRecord(BaseModel):
     inter_token_latencies: List[float] = Field(default_factory=list)
     time_per_output_token: Optional[float] = None
     success: bool = False
+    finish_reason: Optional[str] = None
+    reasoning_tokens: Optional[int] = None
+    text_tokens: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------

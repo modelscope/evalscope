@@ -114,6 +114,7 @@ class WideSearchAdapter(AgentLoopAdapter):
     scoring_policy = ScoringPolicy.JUDGE_ONLY
 
     strategy_name = 'function_calling'
+    provides_agent_environment = True
     max_steps_default = 50
     command_timeout_default = 120.0
     docker_image_default = 'python:3.11-slim'

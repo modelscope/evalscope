@@ -91,7 +91,7 @@ run_task(task_cfg="config.json")
 
 先看终端报告中 `gsm8k` 的 `main` 行。5 道题都完成评分时，`Num` 是 5。比如答对 2 道，正确率就是 40%。这只能帮你检查流程，不足以判断模型在整个数据集上的表现。
 
-默认结果保存在 `outputs/<时间戳>/` 下。打开 `reports/` 查看汇总，在 `reviews/` 对照参考答案查看逐题评分，或[在网页中查看样本](visualization.md)。
+默认结果保存在 `outputs/<时间戳>/` 下。打开 `reports/` 查看汇总，在 `reviews/` 对照参考答案查看逐题评分，或[在网页中查看样本](visualization.md#安装与启动)。
 
 **一起评测多个数据集时**，把命令中的 `--datasets gsm8k` 换成 `--datasets gsm8k arc`，保留 `--limit 5`。ARC 有两个子集，所以这次共取 15 题。下面是一次本地运行的结果，模型版本和生成设置可能影响分数。
 

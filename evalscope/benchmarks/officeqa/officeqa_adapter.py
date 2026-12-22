@@ -94,6 +94,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
 )
 class OfficeQAAdapter(AgentLoopAdapter):
     strategy_name: str = 'function_calling'
+    provides_agent_environment = True
     max_steps_default: int = 15
 
     def __init__(self, **kwargs: Any) -> None:

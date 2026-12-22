@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useQueryParams } from '@/hooks/useQueryParams'
@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import ActiveTasksPanel from '@/components/tasks/ActiveTasksPanel'
 import EvalConfigForm from '@/components/eval/EvalConfigForm'
 import PerfConfigForm from '@/components/perf/PerfConfigForm'
+import { usePerfSelection } from '@/components/tasks/usePerfSelection'
 import { useEvalSelection } from '@/components/tasks/useEvalSelection'
 import ModelConnectionEditor from '@/components/tasks/ModelConnectionEditor'
 import PresetToolbar from '@/components/tasks/PresetToolbar'
@@ -49,8 +50,21 @@ export default function TasksPage() {
   const previousTaskId = useRef(taskId)
   const [submissions, setSubmissions] = useState<Record<string, Submission>>({})
   const submission = taskId ? submissions[taskId] : undefined
-  const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(get('model'), get('dataset'))
+  const { workspace, setWorkspace, message, setMessage, commit, clear } = useTaskWorkspace(
+    get('model'), get('dataset'), location.state?.budget,
+  )
+  // After any draft edit (including chip removal), reload from the saved draft.
+  const [initialDraft] = useState(workspace.eval)
+  useEffect(() => {
+    if (location.state?.budget && workspace.eval !== initialDraft) {
+      navigate(location.search, { replace: true })
+    }
+  }, [initialDraft, workspace.eval, location.state, location.search, navigate])
+
   const selection = useEvalSelection(workspace.eval, !taskId && tab === 'eval')
+  const evalDisabled = selection.pending || workspace.connection.api === 'local'
+  const perfSelection = usePerfSelection(workspace.connection.api, workspace.perf, !taskId && tab === 'perf')
+  const submitDisabled = tab === 'eval' ? evalDisabled : !perfSelection.option
   const [connectionErrors, setConnectionErrors] = useState<FieldErrors>({})
   useLayoutEffect(() => {
     if (previousTaskId.current && !taskId) {
@@ -68,8 +82,9 @@ export default function TasksPage() {
     if (clear()) setConnectionErrors({})
   }
 
-  function checkConnection() {
+  function checkConnection(skipModel = false) {
     const errors = validateConnection(workspace.connection)
+    if (skipModel) delete errors.model
     setConnectionErrors(errors)
     return Object.fromEntries(Object.entries(errors).map(([field, error]) => [`connection-${field}`, error]))
   }
@@ -133,7 +148,7 @@ export default function TasksPage() {
   }
 
   function savePerf(name: string, asNew: boolean): boolean {
-    if (Object.keys(validatePerfDraft(workspace.perf)).length) {
+    if (!perfSelection.option || Object.keys(validatePerfDraft(workspace.perf, perfSelection.option)).length) {
       setMessage('invalidTemplate')
       return false
     }
@@ -230,6 +245,7 @@ export default function TasksPage() {
   }
 
   async function submit(payload: Record<string, unknown>) {
+    if (submitDisabled) return
     const suffix = crypto.getRandomValues(new Uint32Array(2)).join('_')
     const id = `${tab}_${Date.now()}_${suffix}`
     const invoke = tab === 'perf' ? submitPerfTask : submitEvalTask
@@ -256,6 +272,26 @@ export default function TasksPage() {
     return <Navigate replace to={`?tab=${tab}`} state={submission} />
   }
 
+  const headingElement = (
+    <h1 ref={heading} tabIndex={-1} className="type-display-xl max-sm:text-xl">
+      {t(taskId ? 'tasks.detailsTitle' : 'tasks.newTask')}
+    </h1>
+  )
+  const actions = (
+    <div className="flex flex-wrap items-start gap-2">
+      {!taskId && (
+        <ConfigLibraryTools
+          menuGroup={headerMenuGroup}
+          library={workspace}
+          onImport={(incoming) => commit(mergeLibrary(workspace, incoming))}
+          onClear={clearWorkspace}
+          onUpdatePreset={updatePreset}
+        />
+      )}
+      <ActiveTasksPanel menuGroup={headerMenuGroup} onAdopt={openTask} selectedTaskId={taskId} />
+    </div>
+  )
+
   const tabs = [
     { key: 'eval', label: t('tasks.evalTab'), panelId: 'tasks-eval-panel' },
     { key: 'perf', label: t('tasks.perfTab'), panelId: 'tasks-perf-panel' },
@@ -266,27 +302,9 @@ export default function TasksPage() {
       className="page-enter flex min-w-0 flex-col gap-3 sm:gap-4"
       onChangeCapture={rejection ? () => navigate(location.search, { replace: true }) : undefined}
     >
-      <div className="relative flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">
-            {t(taskId ? 'tasks.detailsTitle' : 'tasks.newTask')}
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          {!taskId && (
-            <ConfigLibraryTools
-              menuGroup={headerMenuGroup}
-              library={workspace}
-              onImport={(incoming) => commit(mergeLibrary(workspace, incoming))}
-              onClear={clearWorkspace}
-              onUpdatePreset={updatePreset}
-            />
-          )}
-          <ActiveTasksPanel menuGroup={headerMenuGroup} onAdopt={openTask} selectedTaskId={taskId} />
-        </div>
-      </div>
       {taskId ? (
         <>
+          <div className="relative flex flex-wrap items-center justify-between gap-3">{headingElement}{actions}</div>
           <button type="button" className="self-start text-sm text-[var(--accent)] hover:underline" onClick={() => set('task', undefined)}>
             {t('tasks.backToCreate')}
           </button>
@@ -312,8 +330,11 @@ export default function TasksPage() {
             </p>
           )}
           <Tabs
+            heading={headingElement}
+            actions={actions}
             beforePanels={
               <ModelConnectionEditor
+                trace={tab === 'perf' && perfSelection.option?.trace}
                 connection={workspace.connection}
                 entries={workspace.connections}
                 selectedId={workspace.selectedConnection}
@@ -356,6 +377,7 @@ export default function TasksPage() {
               ),
               'tasks-perf-panel': (
                 <PerfConfigForm
+                  selection={perfSelection}
                   formId={taskFormId}
                   draft={workspace.perf}
                   connection={workspace.connection}
@@ -367,18 +389,18 @@ export default function TasksPage() {
               ),
             }}
           />
-          <div className="sticky bottom-0 z-20 flex flex-row-reverse justify-start gap-2 border-t border-[var(--border)] bg-[var(--bg)] py-2">
+          <div className="sticky bottom-2 z-20 flex flex-row-reverse justify-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] px-4 py-2 shadow-[var(--shadow-sm)]">
             <Button
               type="submit"
               form={taskFormId}
               variant="primary"
-              disabled={tab === 'eval' && workspace.connection.api === 'local'}
-              className="btn-glow flex-1 sm:flex-none"
+              disabled={submitDisabled}
+              className="flex-1 sm:flex-none"
             >
               {t(tab === 'eval' ? 'eval.startEval' : 'perf.task.startPerf')}
             </Button>
             {tab === 'eval' && <Button type="submit" value="preview" form={taskFormId} variant="outline"
-              disabled={workspace.connection.api === 'local'}>{t('eval.preview')}</Button>}
+              disabled={evalDisabled}>{t('eval.preview')}</Button>}
           </div>
         </>
       )}

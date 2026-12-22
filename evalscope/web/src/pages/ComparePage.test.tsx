@@ -2,11 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import type { LoadReportResponse, ReportData } from '@/api/types'
+import { loadFixture } from '@/test/loadFixture'
+import { getPredictions } from '@/api/reports'
+import type { LoadReportResponse, PredictionsResponse, ReportData } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 
 const useScanMock = vi.hoisted(() => vi.fn())
 const useReportCacheMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/api/reports', async (original) => ({
+  ...(await original<typeof import('@/api/reports')>()),
+  getPredictions: vi.fn(),
+}))
 
 vi.mock('@/contexts/ReportsContext', () => ({
   useScan: useScanMock,
@@ -108,6 +115,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.mocked(getPredictions).mockReset()
   vi.clearAllMocks()
   localStorage.clear()
 })
@@ -135,6 +143,10 @@ describe('ComparePage', () => {
     expect(screen.getAllByRole('group', { name: /^Filter: / })).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }))
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Above filter' })[0])
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'All Below' }))
     expect(screen.getByRole('button', { name: 'All Below' })).toHaveAttribute('aria-pressed', 'true')
     screen.getAllByRole('button', { name: 'Below filter' }).forEach((button) => {
@@ -162,21 +174,68 @@ describe('ComparePage', () => {
     expect(screen.getAllByRole('checkbox').filter((checkbox) => checkbox.getAttribute('aria-checked') === 'true')).toHaveLength(3)
   })
 
+  it('switches to shared datasets and subsets and clears old predictions after a failed read', async () => {
+    const dataset = (run: number, name: string, subsets: string[]) => {
+      const report = makeReport(runNames[run], 1)
+      report.dataset_name = name
+      report.metrics[0].categories = [{
+        name: ['default'], score: 1, num: 1,
+        subsets: subsets.map(name => ({ name, score: 1, num: 1 })),
+      }]
+      return { ...report, _reportRef: runNames[run] }
+    }
+    const groups = runNames.map((_, i) => i < 2
+      ? [dataset(i, 'gsm8k', ['test', 'main']), dataset(i, 'gpqa', ['default'])]
+      : [dataset(i, 'gsm8k', ['main'])])
+    useReportCacheMock.mockReturnValue({
+      loadMultiReports: vi.fn(async () => groups.flat()),
+      loading: false,
+      reportCache: Object.fromEntries(groups.map((group, i) => [
+        runNames[i], { report_list: group, datasets: group.map(r => r.dataset_name) },
+      ])),
+    })
+    const read = vi.mocked(getPredictions)
+    read.mockResolvedValue(loadFixture<PredictionsResponse>('predictions-tool-trace'))
+    await renderPage()
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    expect(screen.getAllByText('Prediction')).toHaveLength(3)
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
+    fireEvent.click(screen.getByRole('tab', { name: /Score Comparison/ }))
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    expect(read).toHaveBeenCalledTimes(3)
+    const third = screen.getByRole('checkbox', { name: /Prediction Comparison: DeepSeek/ })
+    fireEvent.click(third)
+    await act(async () => { fireEvent.change(screen.getByLabelText('Select Dataset'), { target: { value: 'gpqa' } }) })
+    expect(screen.getAllByText('Prediction')).toHaveLength(2)
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('default')
+    read.mockClear()
+    read.mockRejectedValue(new Error('Predictions unavailable'))
+    await act(async () => { fireEvent.click(third) })
+    expect(screen.getByText('Predictions unavailable')).toBeVisible()
+    expect(screen.getByLabelText('Select Dataset')).toHaveValue('gsm8k')
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
+    expect(read.mock.calls.map(([, , ds, subset]) => ds + '/' + subset)).toEqual(Array(3).fill('gsm8k/main'))
+    expect(screen.queryByText('Prediction')).toBeNull()
+  })
+
   it('shows full model labels and recomputes signed baseline deltas', async () => {
     await renderPage()
 
     const longLabel = 'Qwen3-235B-A22B-Thinking-2507 · gsm8k'
     expect(screen.getAllByTitle(longLabel).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 better · 0 tied · 0 worse')).toHaveLength(2)
     const positiveDelta = screen.getAllByText('+10 pp')[0]
     expect(positiveDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
     expect(screen.getByText('Baseline mode')).toBeInTheDocument()
     expect(screen.getByLabelText('Higher is better')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[1] } })
+    expect(screen.getAllByText('0 better · 0 tied · 1 worse')).toHaveLength(3)
     expect(screen.getAllByText('-10 pp').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Absolute' }))
     expect(screen.getByLabelText('Baseline')).toBeDisabled()
+    expect(screen.queryByText(/better ·/)).toBeNull()
   })
 
   it('colors a lower-is-better decrease as an improvement', async () => {
@@ -197,6 +256,7 @@ describe('ComparePage', () => {
     await renderPage()
 
     const improvedDelta = screen.getAllByText('-10 pp')[0]
+    expect(improvedDelta.closest('tr')).toHaveTextContent('1 better · 0 tied · 0 worse')
     expect(improvedDelta).toHaveClass('text-[var(--success)]')
     expect(improvedDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
   })
@@ -224,6 +284,7 @@ describe('ComparePage', () => {
     expect(screen.getByRole('columnheader', { name: /gsm8k.*WER ↓/ })).toBeInTheDocument()
     expect(screen.getByText('20%')).toBeInTheDocument()
     expect(screen.getByText('10%')).toBeInTheDocument()
+    expect(screen.getAllByText(/better ·/)).toHaveLength(1)
     expect(screen.queryByText(/80 pp/)).not.toBeInTheDocument()
     expect(screen.queryByText('0 pp')).not.toBeInTheDocument()
   })

@@ -20,7 +20,7 @@ Two extension modes are supported:
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from evalscope.agent.tools.bash import apply_bash_command_timeout_defaults
-from evalscope.api.agent import AgentLoopResult, NativeAgentConfig, prepare_environment, run_agent_loop
+from evalscope.api.agent import AgentLoopResult, BaseAgentConfig, NativeAgentConfig, prepare_environment, run_agent_loop
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.messages import ChatMessageUser
 from evalscope.api.registry import get_strategy, resolve_tool_infos, resolve_tools
@@ -53,6 +53,15 @@ class AgentLoopAdapter(AgentAdapter):
     :func:`run_agent_loop` helper.
     """
 
+    # Static constraints used before a sample or a runtime environment exists.
+    FIXED_TOOLS = ('tools', 'mcp_servers', 'kwargs')
+    fixed_agent_fields: tuple[str, ...] = ()
+    provides_agent_environment: bool = False
+    single_judge: bool = False
+    e2b_official_only: bool = False
+    sandbox_template_pattern: str | None = None
+    sandbox_default_fields: tuple[str, ...] | None = None
+
     #: Default strategy name used when :meth:`build_strategy` is not
     #: overridden. Subclasses can change this (e.g.
     #: ``'swe_bench_toolcall'``).
@@ -74,6 +83,17 @@ class AgentLoopAdapter(AgentAdapter):
     # ------------------------------------------------------------------
     # Build hooks
     # ------------------------------------------------------------------
+
+    @classmethod
+    def accepts_agent_config(cls, agent: BaseAgentConfig | None) -> bool:
+        """Check fixed native protocols before loading a dataset or provisioning its environment."""
+        if agent is None or not cls.fixed_agent_fields:
+            return True
+        return (
+            isinstance(agent, NativeAgentConfig)
+            and ('strategy' not in agent.model_fields_set or agent.strategy == cls.strategy_name)
+            and not any(getattr(agent, field) for field in cls.fixed_agent_fields)
+        )
 
     def build_strategy(self, sample: Any) -> Any:
         """Return the :class:`AgentStrategy` instance for this sample.
