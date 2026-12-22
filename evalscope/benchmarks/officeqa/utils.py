@@ -93,6 +93,30 @@ def extract_final_answer(text: str) -> str:
     return text.strip()
 
 
+def _matches_compact_list(expected: list, predicted: str, tolerance: float) -> bool:
+    """Try comma boundaries without discarding thousands separators inside a value."""
+    chunks = normalize_text(predicted).strip('[]').split(',')
+    starts = {0}
+    for index, (target, _) in enumerate(expected):
+        ends = set()
+        # Leave at least one chunk for each remaining value.
+        last = len(chunks) - (len(expected) - index - 1)
+        for start in starts:
+            for end in range(start + 1, last + 1):
+                item = ','.join(chunks[start:end]).strip()
+                if not re.fullmatch(rf'-?(?:{_NUMBER_BODY})%?', item):
+                    break
+                value = float(item.rstrip('%').replace(',', ''))
+                if abs(value - target) <= abs(target) * tolerance:
+                    ends.add(end)
+                elif abs(value) > abs(target):
+                    break
+        if not ends:
+            return False
+        starts = ends
+    return len(chunks) in starts
+
+
 def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_TOLERANCE) -> float:
     """
     Score predicted answer against ground truth using official OfficeQA scoring.
@@ -117,6 +141,8 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
             # List positions correspond to different quantities in the question.
             if not any(is_year(value) for value, _ in gt_numbers):
                 pred_numbers = [item for item in pred_numbers if not is_year(item[0])]
+            if len(pred_numbers) < len(gt_numbers) and _BRACKETED_NUMBERS_RE.fullmatch(predicted.strip()):
+                return float(_matches_compact_list(gt_numbers, predicted, tolerance))
             if len(gt_numbers) != len(pred_numbers):
                 return 0.0
             return float(
