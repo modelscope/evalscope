@@ -349,6 +349,30 @@ class PercentileResult(BaseModel):
     # -----------------------------------------------------------------------
 
     @classmethod
+    def average(cls, results: List[PercentileResult]) -> PercentileResult:
+        """Average matching percentile labels across responding repeats.
+
+        A missing measurement in any repeat leaves that percentile unmeasured.
+        Preserve the first table's order even when archives use different row orders.
+        """
+        if not results:
+            return cls()
+        tables = [{row.percentile: row for row in result.rows} for result in results]
+        rows = []
+        for label in tables[0]:
+            if not all(label in table for table in tables):
+                continue
+            means = {}
+            for field in PercentileRow.model_fields:
+                if field == 'percentile':
+                    continue
+                values = [getattr(table[label], field) for table in tables]
+                if all(value is not None and math.isfinite(value) for value in values):
+                    means[field] = sum(values) / len(values)
+            rows.append(PercentileRow(percentile=label, **means))
+        return cls(rows=rows)
+
+    @classmethod
     def from_transposed(cls, d: dict) -> 'PercentileResult':
         """Construct from the *transposed* dict produced by ``get_percentile_results``.
 

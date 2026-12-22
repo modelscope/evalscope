@@ -319,7 +319,7 @@ def build_run_summary(rel_path: str, abs_path: str) -> Optional[dict]:
     total_succeed = sum(r.summary.succeed_requests for r in runs)
     success_rate = round(total_succeed / total_requests * 100, 1) if total_requests else 0.0
     best_rps = max(r.summary.request_throughput for r in runs)
-    valid_lat = [r.summary.avg_latency for r in runs if r.summary.avg_latency >= 0]
+    valid_lat = [value for r in runs if (value := r.summary.measured_average('avg_latency')) is not None]
     best_latency = min(valid_lat) if valid_lat else 0.0
     avg_input_tokens, avg_output_tokens = _weighted_avg_tokens(abs_path, runs)
 

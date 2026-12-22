@@ -136,6 +136,17 @@ def test_normal_perf_directory_is_unchanged(tmp_path) -> None:
     assert _success_trace(chart)['customdata'] == ['OK']
 
 
+def test_incomplete_probe_cannot_win_best_latency(tmp_path: Path) -> None:
+    tuning = tmp_path / 'task' / 'sla_tuning'
+    for parallel, repeat, latency in [(1, 0, 0.2), (1, 1, -1.0), (2, 0, 0.4)]:
+        _write_probe(
+            str(tuning), f'sla_parallel_{parallel}_run_{repeat}',
+            parallel=parallel, number=2, rps=1.0, latency=latency,
+        )
+    [summary] = list_run_summaries(str(tmp_path))
+    assert summary['best_latency'] == 0.4
+
+
 def test_sla_summary_without_probe_artifacts_is_not_listed(tmp_path) -> None:
     perf_dir = tmp_path / 'only-summary' / 'perf'
     perf_dir.mkdir(parents=True)

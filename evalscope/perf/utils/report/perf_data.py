@@ -21,7 +21,6 @@ import re
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
-from evalscope.perf.utils.perf_constants import PercentileMetrics
 from evalscope.perf.utils.perf_models import (
     BenchmarkSummary,
     PercentileResult,
@@ -153,12 +152,6 @@ def _sla_identity(dir_name: str, args: Dict, summary: BenchmarkSummary) -> Optio
     return 0 if parallel is None else parallel, number, value
 
 
-def _summary_alias(attr: str) -> str:
-    """JSON key for a :class:`BenchmarkSummary` attribute."""
-    field = BenchmarkSummary.model_fields[attr]
-    return str(field.alias or attr)
-
-
 def _finite_number(value: object) -> Optional[float]:
     """Return *value* as a finite float, or None when it is not a real measurement."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -167,16 +160,6 @@ def _finite_number(value: object) -> Optional[float]:
     if not math.isfinite(number):
         return None
     return number
-
-
-def _recorded_summary(summary: BenchmarkSummary) -> Dict[str, object]:
-    """Copy only fields that were present in the source summary."""
-    payload: Dict[str, object] = {}
-    for name, field in BenchmarkSummary.model_fields.items():
-        if name not in summary.model_fields_set:
-            continue
-        payload[str(field.alias or name)] = getattr(summary, name)
-    return payload
 
 
 def _sum_attr(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
@@ -194,84 +177,11 @@ def _sum_attr(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
     return total
 
 
-def _mean_throughput(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
-    """Mean throughput across repeats.
-
-    A repeat with no successful request contributes 0. A negative recorded value
-    (``-1``, unmeasured) is not a throughput and is treated the same way. Returns
-    None when a successful repeat did not record a usable value.
-    """
-    if not any(attr in summary.model_fields_set for summary in summaries):
-        return None
-    values: List[float] = []
-    for summary in summaries:
-        if summary.succeed_requests <= 0:
-            values.append(0.0)
-            continue
-        if attr not in summary.model_fields_set:
-            return None
-        number = _finite_number(getattr(summary, attr))
-        if number is None or number < 0:
-            return None
-        values.append(number)
-    if not values:
-        return None
-    return sum(values) / len(values)
-
-
-def _mean_successful(summaries: List[BenchmarkSummary], attr: str) -> Optional[float]:
-    """Mean of a latency or per-request field over repeats that had a success.
-
-    Failed repeats record ``-1`` for unmeasured latencies. Averaging those in
-    would make the point look faster than any successful repeat.
-    """
-    values: List[float] = []
-    for summary in summaries:
-        if summary.succeed_requests <= 0 or attr not in summary.model_fields_set:
-            continue
-        number = _finite_number(getattr(summary, attr))
-        if number is None or number < 0:
-            continue
-        values.append(number)
-    if not values:
-        return None
-    return sum(values) / len(values)
-
-
 def _request_gate_passed(summaries: List[BenchmarkSummary]) -> bool:
     """Match the SLA request gate: every repeat must count and fully succeed."""
     return all(
         summary.total_requests > 0 and summary.succeed_requests == summary.total_requests for summary in summaries
     )
-
-
-def _average_percentiles(results: List[PercentileResult]) -> PercentileResult:
-    """Average percentile rows that share a label. Rows come from successful repeats."""
-    if len(results) == 1:
-        return results[0]
-    width = min(len(result.rows) for result in results)
-    merged_rows: List[dict] = []
-    for index in range(width):
-        template = results[0].rows[index]
-        merged: Dict[str, object] = {PercentileMetrics.PERCENTILES: template.percentile}
-        totals: Dict[str, float] = {}
-        counts: Dict[str, int] = {}
-        for result in results:
-            row = result.rows[index]
-            if row.percentile != template.percentile:
-                continue
-            for key, value in row.to_dict().items():
-                if key == PercentileMetrics.PERCENTILES:
-                    continue
-                number = _finite_number(value)
-                if number is None:
-                    continue
-                totals[key] = totals.get(key, 0.0) + number
-                counts[key] = counts.get(key, 0) + 1
-        for key, total in totals.items():
-            merged[key] = total / counts[key]
-        merged_rows.append(merged)
-    return PercentileResult.from_list(merged_rows)
 
 
 _SUM_FIELDS = (
@@ -319,64 +229,33 @@ def _aggregate_sla_repeats(repeats: List[RunData]) -> RunData:
     are averaged only over repeats that produced a success.
     """
     summaries = [run.summary for run in repeats]
-    payload = _recorded_summary(summaries[0])
+    payload = summaries[0].model_dump(exclude_unset=True)
     for attr in _SUM_FIELDS:
         total = _sum_attr(summaries, attr)
         if total is not None:
-            payload[_summary_alias(attr)] = total
-    total_requests = _sum_attr(summaries, 'total_requests')
-    succeed_requests = _sum_attr(summaries, 'succeed_requests')
-    if total_requests is not None and succeed_requests is not None:
-        payload[_summary_alias('failed_requests')] = total_requests - succeed_requests
+            payload[attr] = total
+    if 'total_requests' in payload and 'succeed_requests' in payload:
+        payload['failed_requests'] = payload['total_requests'] - payload['succeed_requests']
+
+    responding = [run for run in repeats if run.summary.succeed_requests > 0]
     for attr in _THROUGHPUT_FIELDS:
-        mean = _mean_throughput(summaries, attr)
-        if mean is not None:
-            payload[_summary_alias(attr)] = mean
+        if not any(attr in summary.model_fields_set for summary in summaries):
+            continue
+        values = [run.summary.measured_average(attr) for run in responding]
+        if None in values:
+            payload.pop(attr, None)
+        else:
+            # A failed repeat contributes zero throughput.
+            payload[attr] = sum(values) / len(repeats)
     for attr in _SUCCESS_MEAN_FIELDS:
-        mean = _mean_successful(summaries, attr)
-        if mean is not None:
-            payload[_summary_alias(attr)] = mean
+        values = [run.summary.measured_average(attr) for run in responding]
+        measured = [value for value in values if value is not None]
+        if attr in ('avg_latency', 'avg_ttft', 'avg_tpot') and len(measured) != len(responding):
+            payload.pop(attr, None)
+        elif measured:
+            payload[attr] = sum(measured) / len(measured)
 
-    # Match the SLA tuner: a responding repeat with no decode interval leaves TPOT
-    # unmeasured for the whole point, so it is not averaged from the other repeats.
-    responding = [summary for summary in summaries if summary.succeed_requests > 0]
-    tpot_measured = bool(responding) and all(
-        'avg_tpot' in summary.model_fields_set
-        and _finite_number(summary.avg_tpot) is not None
-        and summary.avg_tpot >= 0
-        for summary in responding
-    )
-    if responding and not tpot_measured:
-        payload.pop(_summary_alias('avg_tpot'), None)
-    # Same rule for TTFT: a responding repeat with no observed first token (for example an
-    # SSE stream that only sent the finish event and usage) leaves the point's TTFT unmeasured.
-    ttft_measured = bool(responding) and all(
-        'avg_ttft' in summary.model_fields_set
-        and _finite_number(summary.avg_ttft) is not None
-        and summary.avg_ttft >= 0
-        for summary in responding
-    )
-    if responding and not ttft_measured:
-        payload.pop(_summary_alias('avg_ttft'), None)
-
-    successful_percentiles = [
-        run.percentiles for run in repeats if run.summary.succeed_requests > 0 and run.percentiles.rows
-    ]
-    percentiles = _average_percentiles(successful_percentiles) if successful_percentiles else repeats[0].percentiles
-    if successful_percentiles and not all(
-        any(row.tpot is not None and _finite_number(row.tpot) is not None for row in result.rows)
-        for result in successful_percentiles
-    ):
-        percentiles = percentiles.model_copy(
-            update={'rows': [row.model_copy(update={'tpot': None}) for row in percentiles.rows]}
-        )
-    if successful_percentiles and not all(
-        any(row.ttft is not None and _finite_number(row.ttft) is not None for row in result.rows)
-        for result in successful_percentiles
-    ):
-        percentiles = percentiles.model_copy(
-            update={'rows': [row.model_copy(update={'ttft': None}) for row in percentiles.rows]}
-        )
+    percentiles = PercentileResult.average([run.percentiles for run in responding])
     requests: List[RequestRecord] = []
     for run in repeats:
         requests.extend(run.requests)

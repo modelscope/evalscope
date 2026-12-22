@@ -296,6 +296,20 @@ def _two_repeats(tmp_path) -> str:
     return str(tuning)
 
 
+def test_repeats_match_percentiles_by_label(tmp_path) -> None:
+    tuning = _two_repeats(tmp_path)
+    for index, labels in enumerate([['95%', '99%'], ['99%', '95%']]):
+        run_dir = os.path.join(tuning, f'sla_parallel_1_run_{index}')
+        rows = [
+            {PercentileMetrics.PERCENTILES: label, PercentileMetrics.LATENCY: (2 if label == '99%' else 1) + index}
+            for label in labels
+        ]
+        _write_json(os.path.join(run_dir, 'benchmark_percentile.json'), rows)
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+    assert point.get_p99('latency') == 2.5
+
+
 def test_repeat_without_first_token_leaves_point_ttft_unmeasured(tmp_path) -> None:
     """The second repeat only sent a finish event and usage: the tuner omits TTFT, so the point must too."""
     tuning = _two_repeats(tmp_path)

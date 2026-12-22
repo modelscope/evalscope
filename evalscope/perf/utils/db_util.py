@@ -408,7 +408,7 @@ def speed_benchmark_result(result_db_path: str):
     write_json_file(data, os.path.join(result_path, 'speed_benchmark.json'))
 
 
-def average_results(results_list: List[Dict]):
+def average_results(results_list: List[Dict]) -> Dict:
     """Average a list of per-run result dicts.
 
     Each element may be either:
@@ -420,50 +420,23 @@ def average_results(results_list: List[Dict]):
     if not results_list:
         return {}
 
-    # Normalise entries: unwrap BenchmarkSummary / PercentileResult to dicts if needed
-    def _to_metrics_dict(m):
-        if isinstance(m, BenchmarkSummary):
-            return m.to_dict()
-        return dict(m) if m else {}
-
-    def _to_perc_columns(p):
-        if isinstance(p, PercentileResult):
-            return p.to_columns()
-        return dict(p) if p else {}
-
     avg_metrics: Dict = {}
-    avg_perc: Dict = {}
+    metric_dicts = []
+    percentiles = []
+    for result in results_list:
+        metrics = result.get('metrics', result.get('summary')) or {}
+        if isinstance(metrics, BenchmarkSummary):
+            metrics = metrics.model_dump(by_alias=True, exclude_unset=True)
+        metric_dicts.append(metrics)
+        if metrics.get(Metrics.SUCCEED_REQUESTS) == 0:
+            continue
+        table = result.get('percentiles') or {}
+        percentiles.append(table if isinstance(table, PercentileResult) else PercentileResult.from_transposed(table))
 
-    # --- Metrics averaging ---
-    metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
-    metric_keys = metric_dicts[0].keys() if metric_dicts else []
-    for k in metric_keys:
+    for k in metric_dicts[0]:
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:
             avg_metrics[k] = sum(vals) / len(vals)
 
-    # --- Percentile averaging ---
-    first_perc_raw = results_list[0].get('percentiles', {})
-    if first_perc_raw:
-        perc_col_dicts = [_to_perc_columns(r.get('percentiles', {})) for r in results_list]
-        for k in perc_col_dicts[0].keys():
-            if k == PercentileMetrics.PERCENTILES:
-                avg_perc[k] = perc_col_dicts[0][k]
-                continue
-            # A repeat without an observed first token cannot supply an SLA percentile.
-            if k == PercentileMetrics.TTFT and any(not columns.get(k) for columns in perc_col_dicts):
-                continue
-            lists = [d.get(k, []) for d in perc_col_dicts]
-            avg_list = []
-            if lists and lists[0]:
-                length = len(lists[0])
-                for i in range(length):
-                    col_vals = []
-                    for lst in lists:
-                        if i < len(lst) and isinstance(lst[i], (int, float)):
-                            col_vals.append(lst[i])
-                    avg_list.append(sum(col_vals) / len(col_vals) if col_vals else 0)
-            avg_perc[k] = avg_list
-
-    return {'metrics': avg_metrics, 'percentiles': avg_perc}
+    return {'metrics': avg_metrics, 'percentiles': PercentileResult.average(percentiles).to_columns()}
