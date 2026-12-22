@@ -223,6 +223,26 @@ In multi-turn mode, two additional tables are output: **Per-Trace Metrics** (tra
 
 ## Visualizing Test Results
 
+### View a performance report offline
+
+By default, `perf_report.html` loads Plotly.js from a CDN. To save a separate copy with interactive charts, point
+`output_dir` at the directory containing the `parallel_*` or `rate_*` subdirectories of a completed test.
+
+```python
+from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+gen_perf_html_report(
+    output_dir='outputs/<timestamp>/<model>',
+    results={},
+    args=None,
+    output_html_name='perf_report_offline.html',
+    offline=True,
+)
+```
+
+This reads the saved results without rerunning the test. Embedding Plotly.js once adds a few MB. Copy just
+`perf_report_offline.html` to the offline machine and open it in a browser. No server is needed.
+
 ### Web Dashboard
 
 After the test, start the service from the directory containing `outputs`. If it is already running, scan the output root in **Performance**.
