@@ -340,7 +340,14 @@ class OpenaiPlugin(DefaultApiPlugin):
                         return True
         return False
 
-    def _collect_delta_contents(self, responses: List[Dict]) -> Dict[int, List[str]]:
+    @staticmethod
+    def _choice_key(choice: Dict[str, Any], position: int) -> Any:
+        index = choice.get('index')
+        if index is not None:
+            return index
+        return ('unindexed', position)
+
+    def _collect_delta_contents(self, responses: List[Dict]) -> Dict[Any, List[str]]:
         delta_contents = defaultdict(list)
         for response in responses:
             if 'object' in response:
@@ -349,31 +356,34 @@ class OpenaiPlugin(DefaultApiPlugin):
                 self.__process_no_object(response, delta_contents)
         return delta_contents
 
-    def __process_response_object(self, response, delta_contents):
+    def __process_response_object(self, response: Dict[str, Any], delta_contents: Dict[Any, List[str]]) -> None:
         if not response.get('choices'):
             return
         if response['object'] == 'chat.completion':
-            for choice in response['choices']:
-                # Reasoning is generated text too (it already counts for TTFT/ITL).
-                delta_contents[choice['index']] = [_parse_chat_delta(choice['message'])[0]]
+            for position, choice in enumerate(response['choices']):
+                if 'message' in choice:
+                    # Reasoning is generated text too (it already counts for TTFT/ITL).
+                    delta_contents[self._choice_key(choice, position)] = [_parse_chat_delta(choice['message'])[0]]
         elif response['object'] == 'text_completion':
-            for choice in response['choices']:
-                if 'text' in choice and 'index' in choice:
-                    delta_contents[choice['index']].append(choice.get('text') or '')
+            for position, choice in enumerate(response['choices']):
+                if 'text' in choice:
+                    delta_contents[self._choice_key(choice, position)].append(choice.get('text') or '')
         elif response['object'] == 'chat.completion.chunk':
-            for choice in response['choices']:
-                if 'delta' in choice and 'index' in choice:
-                    delta_contents[choice['index']].append(_parse_chat_delta(choice['delta'])[0])
+            for position, choice in enumerate(response['choices']):
+                if 'delta' in choice:
+                    delta_contents[self._choice_key(choice, position)].append(_parse_chat_delta(choice['delta'])[0])
 
-    def __process_no_object(self, response, delta_contents):
-        #  assume the response is a single choice
+    def __process_no_object(self, response: Dict[str, Any], delta_contents: Dict[Any, List[str]]) -> None:
         if not response.get('choices'):
             return
-        for choice in response['choices']:
+        for position, choice in enumerate(response['choices']):
+            key = self._choice_key(choice, position)
             if 'delta' in choice:
-                delta_contents[choice['index']].append(_parse_chat_delta(choice['delta'])[0])
-            else:
-                delta_contents[choice['index']] = [_parse_chat_delta(choice['message'])[0]]
+                delta_contents[key].append(_parse_chat_delta(choice['delta'])[0])
+            elif 'message' in choice:
+                delta_contents[key] = [_parse_chat_delta(choice['message'])[0]]
+            elif 'text' in choice:
+                delta_contents[key].append(choice.get('text') or '')
 
     def __calculate_tokens_from_content(self, request, content):
         input_tokens = output_tokens = 0

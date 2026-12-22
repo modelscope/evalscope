@@ -6,12 +6,18 @@ block (e.g. Vertex AI's Gemini 2.5 reasoning mode omits
 ``completion_tokens`` from ``usage`` when ``max_tokens`` is reached
 with only reasoning tokens emitted).
 """
+import asyncio
+import copy
+import json
 import unittest
 
 import pytest
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
 
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
+from evalscope.perf.utils.benchmark_util import MetricsAccumulator
 
 
 @pytest.fixture
@@ -328,3 +334,312 @@ def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin):
     with unittest.TestCase().assertLogs('evalscope', level='WARNING') as cm:
         assert plugin.parse_responses(responses) == (7180, 0)
     assert any('completion_tokens' in msg for msg in cm.output)
+
+
+class _MergeSensitiveTokenizer:
+    """Tokenizer that merges 'AB' into a single token, exposing accidental candidate splicing or per-chunk encoding."""
+
+    def __init__(self):
+        self.calls: list[str] = []
+
+    def apply_chat_template(self, *args, **kwargs):
+        return [11, 12]
+
+    def encode(self, text: str, add_special_tokens: bool = False):
+        self.calls.append(text)
+        tokens = []
+        i = 0
+        while i < len(text):
+            if text[i : i + 2] == 'AB':
+                tokens.append('AB')
+                i += 2
+            else:
+                tokens.append(text[i])
+                i += 1
+        return tokens
+
+
+@pytest.mark.parametrize(
+    'responses',
+    [
+        pytest.param(
+            [{'object': 'chat.completion', 'choices': [{'index': 0, 'message': {'content': 'ABC'}}]}],
+            id='non_stream_indexed',
+        ),
+        pytest.param(
+            [{'object': 'chat.completion', 'choices': [{'message': {'content': 'ABC'}}]}],
+            id='non_stream_unindexed',
+        ),
+        pytest.param(
+            [
+                {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'role': 'assistant'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'A'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {'content': 'BC'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]},
+            ],
+            id='stream_indexed',
+        ),
+        pytest.param(
+            [
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {'role': 'assistant'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'A'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'BC'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {}, 'finish_reason': 'stop'}]},
+            ],
+            id='stream_unindexed',
+        ),
+        pytest.param(
+            [
+                {'choices': [{'delta': {'content': 'A'}}]},
+                {'choices': [{'delta': {'content': 'BC'}}]},
+                {'choices': [{'finish_reason': 'stop'}]},
+            ],
+            id='no_object_delta_unindexed',
+        ),
+        pytest.param(
+            [{'choices': [{'message': {'content': 'ABC'}}]}],
+            id='no_object_message_unindexed',
+        ),
+        pytest.param(
+            [{'object': 'text_completion', 'choices': [{'text': 'ABC'}]}],
+            id='text_completion_unindexed',
+        ),
+    ],
+)
+def test_parse_responses_single_choice_indexed_and_unindexed_match(responses):
+    """Single-choice responses produce the same token count with or without `index`, encoding full joined text."""
+    tok = _MergeSensitiveTokenizer()
+    plug = OpenaiPlugin(Arguments(model='test-model', api='openai'), tokenizer=tok)
+
+    # 'A' + 'BC' joined -> 'ABC' -> ['AB', 'C'] (2 tokens), whereas per-chunk encoding would give 3.
+    assert plug.parse_responses(responses, request='{}') == (0, 2)
+    assert tok.calls == ['ABC']
+
+
+def test_parse_responses_unindexed_stream_counts_reasoning_and_content(plugin_with_tokenizer):
+    """Unindexed streaming chunks count both reasoning and visible content."""
+    responses = [
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {'role': 'assistant'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {'reasoning_content': 'think'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'ok'}}]},
+        {'object': 'chat.completion.chunk', 'choices': [{'delta': {}, 'finish_reason': 'stop'}]},
+    ]
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (0, 7)
+
+
+def test_parse_responses_unindexed_without_tokenizer_still_raises(plugin):
+    """Without usage or a tokenizer, unindexed responses still raise ValueError."""
+    responses = [{'object': 'chat.completion', 'choices': [{'message': {'content': 'ABC'}}]}]
+    with pytest.raises(ValueError, match='Unable to retrieve usage information'):
+        plugin.parse_responses(responses, request='{}')
+
+
+@pytest.mark.parametrize(
+    'responses,expected',
+    [
+        pytest.param(
+            [
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'ABC'}}]},
+                {
+                    'object': 'chat.completion.chunk',
+                    'choices': [],
+                    'usage': {'prompt_tokens': 10, 'completion_tokens': 99},
+                },
+            ],
+            (10, 99),
+            id='full_usage_overrides_tokenizer',
+        ),
+        pytest.param(
+            [
+                {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'ABC'}}]},
+                {'object': 'chat.completion.chunk', 'choices': [], 'usage': {'prompt_tokens': 10}},
+            ],
+            (10, 3),
+            id='partial_usage_stream_unindexed_fallback',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [{'message': {'content': 'ABC'}}],
+                    'usage': {'prompt_tokens': 10, 'completion_tokens': None},
+                }
+            ],
+            (10, 3),
+            id='partial_usage_non_stream_unindexed_null_completion_fallback',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [{'message': {'content': 'ABC'}}],
+                    'usage': {'prompt_tokens': 10, 'total_tokens': 17},
+                }
+            ],
+            (10, 7),
+            id='partial_usage_total_tokens_derivation_preserved',
+        ),
+    ],
+)
+def test_parse_responses_unindexed_usage_precedence_and_partial_fallback(plugin_with_tokenizer, responses, expected):
+    """Server usage remains authoritative; partial usage falls back to tokenizer for unindexed choices."""
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == expected
+
+
+@pytest.mark.parametrize(
+    'responses',
+    [
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [
+                        {'index': 0, 'message': {'content': 'A'}},
+                        {'index': 1, 'message': {'content': 'B'}},
+                    ],
+                }
+            ],
+            id='non_stream_indexed_0_1',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [
+                        {'index': 1, 'message': {'content': 'B'}},
+                        {'index': 0, 'message': {'content': 'A'}},
+                    ],
+                }
+            ],
+            id='non_stream_indexed_1_0',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [
+                        {'message': {'content': 'A'}},
+                        {'index': 0, 'message': {'content': 'B'}},
+                    ],
+                }
+            ],
+            id='non_stream_unindexed_and_explicit_zero',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion',
+                    'choices': [
+                        {'message': {'content': 'A'}},
+                        {'message': {'content': 'B'}},
+                    ],
+                }
+            ],
+            id='non_stream_two_unindexed',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion.chunk',
+                    'choices': [
+                        {'delta': {'content': 'A'}},
+                        {'index': 0, 'delta': {'content': 'B'}},
+                    ],
+                }
+            ],
+            id='stream_unindexed_and_explicit_zero',
+        ),
+        pytest.param(
+            [
+                {
+                    'object': 'chat.completion.chunk',
+                    'choices': [
+                        {'delta': {'content': 'A'}},
+                        {'delta': {'content': 'B'}},
+                    ],
+                }
+            ],
+            id='stream_two_unindexed',
+        ),
+    ],
+)
+def test_parse_responses_multi_choice_not_overwritten_or_spliced(responses):
+    """Distinct candidates must neither overwrite each other nor be spliced before tokenization."""
+    tok = _MergeSensitiveTokenizer()
+    plug = OpenaiPlugin(Arguments(model='test-model', api='openai'), tokenizer=tok)
+
+    # Separate encoding: 'A' (1) + 'B' (1) = 2 tokens. Splicing 'AB' or overwriting would yield 1.
+    assert plug.parse_responses(responses, request='{}') == (0, 2)
+
+
+def test_unindexed_chat_choices_end_to_end_metrics_pipeline():
+    """End-to-end HTTP -> BenchmarkData.finalize -> MetricsAccumulator pipeline for unindexed choices."""
+
+    class _LocalTokenizer:
+        def apply_chat_template(self, *args, **kwargs):
+            return [11, 12]
+
+        def encode(self, text: str, add_special_tokens: bool = False):
+            return list(text.encode())
+
+    async def _run():
+        plug = OpenaiPlugin(Arguments(model='offline', api='openai'), tokenizer=_LocalTokenizer())
+
+        async def handle(req: web.Request):
+            body = await req.json()
+            stream = body['stream']
+            mode = req.match_info['mode']
+            if stream:
+                chunks = [
+                    {'object': 'chat.completion.chunk', 'choices': [{'delta': {'role': 'assistant'}}]},
+                    {'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'A'}}]},
+                    {
+                        'object': 'chat.completion.chunk',
+                        'choices': [{'delta': {'content': 'BC'}, 'finish_reason': 'stop'}],
+                    },
+                ]
+                if mode == 'indexed':
+                    for chunk in chunks:
+                        chunk['choices'][0]['index'] = 0
+                if mode == 'usage':
+                    chunks.append(
+                        {
+                            'object': 'chat.completion.chunk',
+                            'choices': [],
+                            'usage': {'prompt_tokens': 2, 'completion_tokens': 3},
+                        }
+                    )
+                sse = ''.join(f'data: {json.dumps(chunk)}\n\n' for chunk in chunks) + 'data: [DONE]\n\n'
+                return web.Response(text=sse, content_type='text/event-stream')
+
+            choice = {'message': {'role': 'assistant', 'content': 'ABC'}, 'finish_reason': 'stop'}
+            if mode == 'indexed':
+                choice['index'] = 0
+            payload = {'object': 'chat.completion', 'choices': [choice]}
+            if mode == 'usage':
+                payload['usage'] = {'prompt_tokens': 2, 'completion_tokens': 3}
+            return web.json_response(payload)
+
+        app = web.Application()
+        app.router.add_post('/{mode}', handle)
+        async with TestServer(app, host='127.0.0.1') as server, ClientSession() as session:
+            for stream in (True, False):
+                for mode in ('indexed', 'unindexed', 'usage'):
+                    req_body = plug.build_request({'messages': [{'role': 'user', 'content': 'Hi'}], 'stream': stream})
+                    data = await plug.process_request(session, str(server.make_url(f'/{mode}')), {}, req_body)
+                    raw_snapshot = copy.deepcopy(data.response_messages)
+
+                    acc = MetricsAccumulator(concurrency=1)
+                    acc.update(data, plug)
+                    result = acc.to_result()
+
+                    assert data.success is True
+                    assert data.generated_text == 'ABC'
+                    assert data.prompt_tokens == 2
+                    assert data.completion_tokens == 3
+                    assert acc.total_completion_tokens == 3
+                    assert result.avg_completion_tokens == 3
+                    assert result.avg_output_token_throughput > 0
+                    assert data.response_messages == raw_snapshot
+
+    asyncio.run(_run())
