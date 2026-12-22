@@ -77,6 +77,10 @@ class MathVistaAdapter(ImageChoiceAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'MathVista shuffle_choices must be a boolean. Set the top-level seed to control shuffling.'
+            )
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         content_list, answers_list = MathVistaAdapter.create_content_and_answers_list(record)
@@ -91,7 +95,7 @@ class MathVistaAdapter(ImageChoiceAdapter):
                     'question_type': record['question_type'],
                     'answer_type': record['answer_type'],
                     **record['metadata'],
-                    **({'question': record['question']} if self._shuffle_choices_enabled else {}),
+                    **({'question': record['question']} if self.shuffle_choices else {}),
                 },
             )
         elif record['question_type'] == 'free_form':

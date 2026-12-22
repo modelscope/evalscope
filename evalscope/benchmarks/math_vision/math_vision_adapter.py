@@ -76,6 +76,10 @@ class MathVisionAdapter(ImageChoiceAdapter):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'MathVision shuffle_choices must be a boolean. Set the top-level seed to control shuffling.'
+            )
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
@@ -93,7 +97,7 @@ class MathVisionAdapter(ImageChoiceAdapter):
             'subject': record['subject'],
         }
         if question_type == 'multi_choice':
-            if self._shuffle_choices_enabled:
+            if self.shuffle_choices:
                 metadata['question'] = record['question']
             label_answer = record['answer']
             return Sample(

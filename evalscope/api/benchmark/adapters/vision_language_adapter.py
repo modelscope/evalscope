@@ -419,14 +419,9 @@ class ImageChoiceAdapter(VisionLanguageAdapter):
     # Mixed benchmarks use a different default prompt for their open questions.
     choice_prompt_template: Optional[str] = None
 
-    @property
-    def _shuffle_choices_enabled(self) -> bool:
-        # A loader can take an explicit shuffle seed of zero.
-        return self.shuffle_choices is not False and self.shuffle_choices is not None
-
     def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
         messages = super().process_sample_messages_input(sample, subset)
-        if not sample.choices or not self._shuffle_choices_enabled:
+        if not sample.choices or self.shuffle_choices is False or self.shuffle_choices is None:
             return messages
 
         from evalscope.utils.multi_choices import prompt

@@ -76,6 +76,15 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
 
 
 @pytest.mark.parametrize('name', ['math_vista', 'math_vision'])
+@pytest.mark.parametrize('value', [0, 1, 7, 'true', None, 1.0])
+def test_math_shuffle_rejects_non_boolean_switches(name: str, value: object) -> None:
+    # The loader treats 0 and 1 as seeds, but the cache identity treats them as False and True.
+    config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': value}}, seed=42)
+    with pytest.raises(ValueError, match='shuffle_choices.*boolean.*seed'):
+        get_benchmark(name, config)
+
+
+@pytest.mark.parametrize('name', ['math_vista', 'math_vision'])
 def test_shuffle_preserves_free_form_math_prompt(name: str) -> None:
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': True}})
     adapter = get_benchmark(name, config)
