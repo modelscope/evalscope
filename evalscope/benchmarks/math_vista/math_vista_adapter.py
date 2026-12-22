@@ -2,7 +2,8 @@
 import re
 from typing import Any, Dict
 
-from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
@@ -30,7 +31,7 @@ OPEN_TYPE = 'free_form'
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='math_vista',
         pretty_name='MathVista',
         dataset_id='evalscope/MathVista',
@@ -70,11 +71,16 @@ MathVista is a comprehensive benchmark for mathematical reasoning in visual cont
         prompt_template=OPEN_PROMPT,
     )
 )
-class MathVistaAdapter(VisionLanguageAdapter):
+class MathVistaAdapter(ImageChoiceAdapter):
+    choice_prompt_template = MULT_CHOICE_PROMPT
     answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(
+                'MathVista shuffle_choices must be a boolean. Set the top-level seed to control shuffling.'
+            )
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         content_list, answers_list = MathVistaAdapter.create_content_and_answers_list(record)
@@ -89,6 +95,7 @@ class MathVistaAdapter(VisionLanguageAdapter):
                     'question_type': record['question_type'],
                     'answer_type': record['answer_type'],
                     **record['metadata'],
+                    **({'question': record['question']} if self.shuffle_choices else {}),
                 },
             )
         elif record['question_type'] == 'free_form':

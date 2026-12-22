@@ -416,14 +416,21 @@ class ImageChoiceAdapter(VisionLanguageAdapter):
     the dataset loader permutes the choices and their target label.
     """
 
+    # Mixed benchmarks use a different default prompt for their open questions.
+    choice_prompt_template: Optional[str] = None
+
     def process_sample_messages_input(self, sample: Sample, subset: str) -> List[ChatMessage]:
         messages = super().process_sample_messages_input(sample, subset)
-        if self.shuffle_choices is False or self.shuffle_choices is None:
+        if not sample.choices or self.shuffle_choices is False or self.shuffle_choices is None:
             return messages
 
         from evalscope.utils.multi_choices import prompt
 
         user = messages[-1]
-        text = prompt(question=sample.metadata['question'], choices=sample.choices, template=self.prompt_template)
+        text = prompt(
+            question=sample.metadata['question'],
+            choices=sample.choices,
+            template=self.choice_prompt_template or self.prompt_template,
+        )
         messages[-1] = user.model_copy(update={'content': [ContentText(text=text), *user.content[1:]]})
         return messages
