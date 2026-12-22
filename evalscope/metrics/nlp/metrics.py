@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from typing import TYPE_CHECKING, List
 
 from evalscope.api.metric import Metric, SingletonMetric
@@ -13,6 +14,13 @@ if TYPE_CHECKING:
 # ##################
 # NLP Metrics ######
 # ##################
+
+_LABEL_SEPARATOR_RE = re.compile(r'[\s,，、/;；]+')
+
+
+def _answer_labels(value: str) -> set[str]:
+    """Labels of a choice answer, without the separators written between them."""
+    return set(_LABEL_SEPARATOR_RE.sub('', value).upper())
 
 
 @register_metric(name='exact_match')
@@ -96,8 +104,8 @@ class MultiChoiceAcc(Metric):
         """
         res = []
         for prediction, reference in zip(predictions, references):
-            prediction = set(prediction.strip().upper())
-            reference = set(reference.strip().upper())
+            prediction = _answer_labels(prediction)
+            reference = _answer_labels(reference)
             # if the prediction has answer that not in reference, it is wrong
             if not prediction.issubset(reference):
                 res.append(0.0)
