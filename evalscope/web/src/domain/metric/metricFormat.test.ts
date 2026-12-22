@@ -66,6 +66,16 @@ describe('formatMetricIdentityLabel', () => {
 })
 
 describe('metricIdentityKey', () => {
+  it('matches the backend ASCII order for digit and underscore dimension keys', () => {
+    const identity = {
+      name: 'accuracy',
+      aggregation: 'mean',
+      dimensions: { top_k: 5, top2: true },
+    }
+    // The backend's dataset frame uses this key to recover the metric's label and semantics.
+    expect(metricIdentityKey(identity)).toBe('accuracy:mean[top2=true,top_k=5]')
+  })
+
   it('preserves dimension types and delimiter boundaries', () => {
     const numeric = metricIdentityKey({ name: 'accuracy', aggregation: 'mean', dimensions: { k: 1 } })
     const text = metricIdentityKey({ name: 'accuracy', aggregation: 'mean', dimensions: { k: '1' } })

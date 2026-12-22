@@ -18,7 +18,8 @@ export interface MetricIdentity {
 
 export function metricIdentityKey(identity: MetricIdentity): string {
   const dimensions = Object.entries(identity.dimensions)
-    .sort(([left], [right]) => left.localeCompare(right))
+    // Metric dimension names are canonical ASCII; match Python's key order to look up report rows.
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
     .join(',')
   return `${identity.name}:${identity.aggregation}${dimensions ? `[${dimensions}]` : ''}`
