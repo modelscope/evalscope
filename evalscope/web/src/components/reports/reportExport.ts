@@ -24,6 +24,11 @@ interface ExportCopy {
   outputRoot: string
   datasets: string
   totalSamples: string
+  requestedSamples: string
+  scoredSamples: string
+  incompleteTitle: string
+  incompleteBody: string
+  incompleteFlag: string
   exportedAt: string
   summaryTitle: string
   dataset: string
@@ -45,6 +50,12 @@ const COPY: Record<Locale, ExportCopy> = {
     outputRoot: 'Output Root',
     datasets: 'Datasets',
     totalSamples: 'Total Samples',
+    requestedSamples: 'Requested samples',
+    scoredSamples: 'Scored samples',
+    incompleteTitle: 'Incomplete evaluation',
+    incompleteBody:
+      'Some requests did not complete successfully. Check the scored sample count for each primary metric.',
+    incompleteFlag: 'Incomplete',
     exportedAt: 'Exported At',
     summaryTitle: 'Dataset Summary',
     dataset: 'Dataset',
@@ -64,6 +75,11 @@ const COPY: Record<Locale, ExportCopy> = {
     outputRoot: '输出根目录',
     datasets: '数据集数',
     totalSamples: '总样本数',
+    requestedSamples: '请求样本数',
+    scoredSamples: '已评分样本数',
+    incompleteTitle: '评测未完成',
+    incompleteBody: '部分请求未成功完成，请查看各主指标的已评分样本数。',
+    incompleteFlag: '未完成',
     exportedAt: '导出时间',
     summaryTitle: '数据集汇总',
     dataset: '数据集',
@@ -126,6 +142,15 @@ function formatCount(value: number | null | undefined, locale: Locale): string {
   return value.toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US')
 }
 
+function requestedSampleCount(report: ReportData): number | null {
+  const count = report.execution_summary?.requested
+  return typeof count === 'number' && Number.isFinite(count) ? count : null
+}
+
+function isIncompleteReport(report: ReportData): boolean {
+  return report.execution_summary?.incomplete === true
+}
+
 interface SubsetRow {
   subset: string
   metricLabel: string
@@ -163,7 +188,13 @@ function collectSubsetRows(report: ReportData, labelsByMetric: Record<string, st
   return { rows, hasCorrect }
 }
 
-function renderSummaryRow(report: ReportData, locale: Locale): string {
+function renderIncompleteFlag(report: ReportData, copy: ExportCopy): string {
+  return isIncompleteReport(report)
+    ? ` <span class="flag flag-warning">${escapeHtml(copy.incompleteFlag)}</span>`
+    : ''
+}
+
+function renderSummaryRow(report: ReportData, copy: ExportCopy, locale: Locale, showRequested: boolean): string {
   const primary: ReportMetric | null = primaryMetricOf(report)
   const labels = formatMetricLabels(
     report.metrics.map((metric) => ({
@@ -176,14 +207,16 @@ function renderSummaryRow(report: ReportData, locale: Locale): string {
     ? (labels[metricIdentityKey(primary.identity)] ?? primary.legacy_name ?? primary.identity.name)
     : MISSING_PLACEHOLDER
   const scoreText = primary ? formatMetric(primary.score, primary.semantics).primary : MISSING_PLACEHOLDER
-  const samplesText = formatCount(reportSampleCount(report), locale)
+  const scoredText = formatCount(primary?.num, locale)
   const displayName = datasetLabel(report)
 
+
   return `<tr>
-    <td>${escapeHtml(displayName)}${displayName !== report.dataset_name ? `<div class="muted mono">${escapeHtml(report.dataset_name)}</div>` : ''}</td>
+    <td>${escapeHtml(displayName)}${renderIncompleteFlag(report, copy)}${displayName !== report.dataset_name ? `<div class="muted mono">${escapeHtml(report.dataset_name)}</div>` : ''}</td>
     <td>${escapeHtml(primaryLabel)}</td>
     <td class="num score">${escapeHtml(scoreText)}</td>
-    <td class="num muted">${escapeHtml(samplesText)}</td>
+    <td class="num muted">${escapeHtml(scoredText)}</td>
+    ${showRequested ? `<td class="num muted">${escapeHtml(formatCount(requestedSampleCount(report), locale))}</td>` : ''}
   </tr>`
 }
 
@@ -197,11 +230,17 @@ function renderDatasetSection(report: ReportData, copy: ExportCopy, locale: Loca
   )
   const { rows, hasCorrect } = collectSubsetRows(report, labels, locale)
   const displayName = datasetLabel(report)
-  const sampleCount = formatCount(reportSampleCount(report), locale)
+  const primary = primaryMetricOf(report)
+  const requested = requestedSampleCount(report)
+  const headerStats =
+    requested !== null
+      ? `${copy.requestedSamples}: ${formatCount(requested, locale)} · ${copy.scoredSamples}: ${formatCount(primary?.num, locale)}`
+      : `${copy.samples}: ${formatCount(reportSampleCount(report), locale)}`
+
 
   const header = `<div class="dataset-header">
-    <h2>${escapeHtml(displayName)}</h2>
-    <span class="muted">${escapeHtml(copy.samples)}: ${escapeHtml(sampleCount)}</span>
+    <h2>${escapeHtml(displayName)}${renderIncompleteFlag(report, copy)}</h2>
+    <span class="muted">${escapeHtml(headerStats)}</span>
   </div>`
 
   if (rows.length === 0) {
@@ -260,7 +299,17 @@ export function renderSingleReportHtml(options: SingleReportExportOptions): stri
   const copy = COPY[locale]
   const displayModel = modelName || reportRef || 'EvalScope'
   const totalSamples = reportList.reduce((sum, report) => sum + reportSampleCount(report), 0)
+  const showRequested = reportList.some((report) => requestedSampleCount(report) !== null)
+  const allRequested = showRequested && reportList.every((report) => requestedSampleCount(report) !== null)
+  const hasIncompleteReport = reportList.some(isIncompleteReport)
   const timestamp = formatTimestamp(exportedAt, locale)
+
+  const incompleteNotice = hasIncompleteReport
+    ? `<div class="notice notice-warning" role="note">
+        <strong>${escapeHtml(copy.incompleteTitle)}</strong>
+        <p>${escapeHtml(copy.incompleteBody)}</p>
+      </div>`
+    : ''
 
   const summaryContent =
     reportList.length === 0
@@ -272,20 +321,22 @@ export function renderSingleReportHtml(options: SingleReportExportOptions): stri
                 <th>${escapeHtml(copy.dataset)}</th>
                 <th>${escapeHtml(copy.metric)}</th>
                 <th class="num">${escapeHtml(copy.score)}</th>
-                <th class="num">${escapeHtml(copy.samples)}</th>
+                <th class="num">${escapeHtml(copy.scoredSamples)}</th>
+                ${showRequested ? `<th class="num">${escapeHtml(copy.requestedSamples)}</th>` : ''}
               </tr>
             </thead>
             <tbody>
-              ${reportList.map((report) => renderSummaryRow(report, locale)).join('\n')}
+              ${reportList.map((report) => renderSummaryRow(report, copy, locale, showRequested)).join('\n')}
             </tbody>
           </table>
         </div>`
 
   const detailSections = reportList.map((report) => renderDatasetSection(report, copy, locale)).join('\n')
 
+  const sampleMetaLabel = allRequested ? copy.requestedSamples : copy.totalSamples
   const metaItems: Array<[string, string, boolean]> = [
     [copy.datasets, formatCount(reportList.length, locale), false],
-    [copy.totalSamples, formatCount(totalSamples, locale), false],
+    [sampleMetaLabel, formatCount(totalSamples, locale), false],
     [copy.reportRef, reportRef || MISSING_PLACEHOLDER, true],
     [copy.outputRoot, rootPath || MISSING_PLACEHOLDER, true],
     [copy.exportedAt, timestamp, false],
@@ -323,6 +374,7 @@ export function renderSingleReportHtml(options: SingleReportExportOptions): stri
 
     <section class="card">
       <h2>${escapeHtml(copy.summaryTitle)}</h2>
+      ${incompleteNotice}
       ${summaryContent}
     </section>
 

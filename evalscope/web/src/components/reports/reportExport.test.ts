@@ -73,7 +73,195 @@ function makeReport(overrides: Partial<ReportData> = {}): ReportData {
 
 const FIXED_DATE = new Date('2026-12-22T04:30:00Z')
 
+function parseHtml(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html')
+}
+
+function metaEntries(doc: Document): Record<string, string> {
+  const entries: Record<string, string> = {}
+  for (const item of doc.querySelectorAll('.meta-item')) {
+    const label = item.querySelector('.meta-label')?.textContent?.trim() ?? ''
+    const value = item.querySelector('.meta-value')?.textContent?.trim() ?? ''
+    entries[label] = value
+  }
+  return entries
+}
+
+function readTable(table: Element | null | undefined): { headers: string[]; rows: string[][] } {
+  if (!table) throw new Error('expected table in export')
+  return {
+    headers: Array.from(table.querySelectorAll('thead th'), (th) => th.textContent?.trim() ?? ''),
+    rows: Array.from(table.querySelectorAll('tbody tr'), (tr) =>
+      Array.from(tr.querySelectorAll('td'), (td) => td.textContent?.trim() ?? ''),
+    ),
+  }
+}
+
+function summaryTable(doc: Document): Element {
+  const table = doc.querySelector('section.card table')
+  if (!table) throw new Error('expected dataset summary table')
+  return table
+}
+
+function detailSection(doc: Document): Element {
+  const section = doc.querySelectorAll('section.card')[1]
+  if (!section) throw new Error('expected dataset detail section')
+  return section
+}
+
+function renderExport(report: ReportData | ReportData[], locale: 'en' | 'zh' = 'en'): string {
+  return renderSingleReportHtml({
+    reportList: Array.isArray(report) ? report : [report],
+    modelName: 'qwen-plus',
+    reportRef: '20261222_120000/qwen-plus',
+    rootPath: './outputs',
+    locale,
+    theme: 'dark',
+    exportedAt: FIXED_DATE,
+  })
+}
+
+function makeIncompleteReport(overrides: Partial<ReportData> = {}): ReportData {
+  return makeReport({
+    num: 1,
+    metrics: [
+      {
+        identity: { name: 'acc', aggregation: 'mean', dimensions: {} },
+        legacy_name: 'acc',
+        score: 1,
+        num: 1,
+        num_correct: 1,
+        semantics: ACC_SEMANTICS,
+        categories: [
+          {
+            name: ['default'],
+            score: 1,
+            num: 1,
+            num_correct: 1,
+            subsets: [{ name: 'main', score: 1, num: 1, num_correct: 1 }],
+          },
+        ],
+      },
+    ],
+    execution_summary: { requested: 10, succeeded: 1, errored: 9, incomplete: true },
+    ...overrides,
+  })
+}
+
 describe('single report offline HTML export', () => {
+  it('keeps the incomplete run score at 100% while separating requested and scored counts', () => {
+    const html = renderExport(makeIncompleteReport())
+    const doc = parseHtml(html)
+
+    const meta = metaEntries(doc)
+    expect(meta['Requested samples']).toBe('10')
+    expect(meta['Total Samples']).toBeUndefined()
+
+    const summary = readTable(summaryTable(doc))
+    expect(summary.headers).toEqual(['Dataset', 'Metric', 'Score', 'Scored samples', 'Requested samples'])
+    expect(summary.rows).toHaveLength(1)
+    expect(summary.rows[0][2]).toBe('100%')
+    expect(summary.rows[0][3]).toBe('1')
+
+    const notice = doc.querySelector('.notice-warning')
+    expect(notice).not.toBeNull()
+    expect(notice?.textContent).toContain('Incomplete evaluation')
+    expect(summary.rows[0][4]).toBe('10')
+
+    const detail = detailSection(doc)
+    expect(detail.querySelector('.dataset-header .muted')?.textContent).toBe(
+      'Requested samples: 10 · Scored samples: 1',
+    )
+    const subsetTable = readTable(detail.querySelector('table'))
+    expect(subsetTable.headers).toEqual(['Subset', 'Metric', 'Score', 'Samples', 'Correct'])
+    expect(subsetTable.rows).toHaveLength(1)
+    expect(subsetTable.rows[0][0]).toBe('main')
+    expect(subsetTable.rows[0][2]).toBe('100%')
+    expect(subsetTable.rows[0][3]).toBe('1')
+    expect(html).not.toMatch(/<script\b/i)
+    expect(html).not.toMatch(/https?:\/\//i)
+  })
+
+  it('renders the incomplete labels in Chinese', () => {
+    const doc = parseHtml(renderExport(makeIncompleteReport(), 'zh'))
+
+    expect(metaEntries(doc)['请求样本数']).toBe('10')
+    expect(readTable(summaryTable(doc)).headers).toEqual(['数据集', '指标', '得分', '已评分样本数', '请求样本数'])
+    expect(doc.querySelector('.notice-warning')?.textContent).toContain('评测未完成')
+    expect(detailSection(doc).querySelector('.dataset-header .muted')?.textContent).toBe(
+      '请求样本数: 10 · 已评分样本数: 1',
+    )
+  })
+
+  it('does not flag a completed run and keeps both counts equal', () => {
+    const report = makeReport({
+      execution_summary: { requested: 10, succeeded: 10, errored: 0, incomplete: false },
+    })
+    const doc = parseHtml(renderExport(report))
+
+    expect(metaEntries(doc)['Requested samples']).toBe('10')
+    const summary = readTable(summaryTable(doc))
+    expect(summary.headers).toEqual(['Dataset', 'Metric', 'Score', 'Scored samples', 'Requested samples'])
+    expect(summary.rows[0][2]).toBe('85%')
+    expect(summary.rows[0][3]).toBe('10')
+    expect(doc.querySelector('.notice-warning')).toBeNull()
+    expect(detailSection(doc).querySelector('.dataset-header .muted')?.textContent).toBe(
+      'Requested samples: 10 · Scored samples: 10',
+    )
+  })
+
+  it('keeps legacy reports without execution metadata free of fabricated requested counts', () => {
+    const doc = parseHtml(renderExport(makeReport()))
+    expect(metaEntries(doc)['Total Samples']).toBe('10')
+    expect(metaEntries(doc)['Requested samples']).toBeUndefined()
+    const summary = readTable(summaryTable(doc))
+    expect(summary.headers).toEqual(['Dataset', 'Metric', 'Score', 'Scored samples'])
+    expect(summary.rows[0].slice(2)).toEqual(['85%', '10'])
+    expect(doc.querySelector('.notice-warning')).toBeNull()
+  })
+
+  it('keeps counts and incomplete flags specific to each dataset in a mixed report', () => {
+    const legacy = makeReport({ dataset_name: 'legacy', dataset_pretty_name: 'Legacy' })
+    const doc = parseHtml(renderExport([makeIncompleteReport(), legacy]))
+    expect(metaEntries(doc)['Requested samples']).toBeUndefined()
+    const { rows } = readTable(summaryTable(doc))
+    expect(rows[0][0]).toContain('Incomplete')
+    expect(rows[1][0]).not.toContain('Incomplete')
+    expect(rows.map((row) => row.slice(2))).toEqual([['100%', '1', '10'], ['85%', '10', '—']])
+  })
+
+  it.each([
+    { requested: 0, scored: 0, score: 0, incomplete: false },
+    { requested: 10, scored: 0, score: 0, incomplete: true },
+    { requested: 10, scored: 8, score: 0.75, incomplete: false },
+    { requested: undefined, scored: 3, score: 1, incomplete: true },
+  ])('handles requested=$requested, scored=$scored and incomplete=$incomplete', ({
+    requested, scored, score, incomplete,
+  }) => {
+    const report = makeReport({
+      num: scored,
+      execution_summary: { requested, incomplete },
+    })
+    report.metrics[0] = { ...report.metrics[0], score, num: scored, categories: [] }
+    const doc = parseHtml(renderExport(report))
+    const meta = metaEntries(doc)
+    expect(meta['Requested samples']).toBe(requested?.toString())
+    if (requested === undefined) expect(meta['Total Samples']).toBe('3')
+    const { rows } = readTable(summaryTable(doc))
+    expect(rows[0][2]).toBe(`${score * 100}%`)
+    expect(rows[0][3]).toBe(String(scored))
+    expect(Boolean(doc.querySelector('.notice-warning'))).toBe(incomplete)
+  })
+
+  it('never substitutes requested or report totals for an unavailable primary count', () => {
+    const report = makeIncompleteReport()
+    Reflect.deleteProperty(report.metrics[0], 'num')
+    const html = renderExport(report)
+    const { rows } = readTable(summaryTable(parseHtml(html)))
+    expect(rows[0].slice(2)).toEqual(['100%', '—', '10'])
+    expect(html).not.toMatch(/\b(undefined|null|NaN)\b/)
+  })
+
   it('renders English light-theme HTML with summary, subsets, metadata and zero external resources', () => {
     const html = renderSingleReportHtml({
       reportList: [makeReport()],
@@ -276,7 +464,20 @@ describe('single report offline HTML export', () => {
 
   it('keeps standalone stylesheet tokens aligned with src/index.css', () => {
     const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf-8')
-    const sharedTokens = ['--bg', '--bg-card', '--bg-card2', '--text', '--text-muted', '--border', '--border-md', '--accent']
+    const sharedTokens = [
+      '--bg',
+      '--bg-card',
+      '--bg-card2',
+      '--text',
+      '--text-muted',
+      '--border',
+      '--border-md',
+      '--accent',
+      '--warning-color',
+      '--warning-bg',
+      '--warning-border',
+      '--warning-text',
+    ]
     const darkStart = indexCss.indexOf('[data-theme="dark"] {')
     const lightStart = indexCss.indexOf('[data-theme="light"] {')
     const darkBlock = indexCss.slice(darkStart, lightStart)

@@ -15,6 +15,10 @@ export const SINGLE_REPORT_EXPORT_CSS = `
   --border: #2d3b4f;
   --border-md: #40516a;
   --accent: #b7aaff;
+  --warning-color: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.08);
+  --warning-border: rgba(245, 158, 11, 0.20);
+  --warning-text: #ffd08b;
   --radius: 12px;
   --radius-sm: 8px;
 }
@@ -29,6 +33,10 @@ export const SINGLE_REPORT_EXPORT_CSS = `
   --border: #dfe5ed;
   --border-md: #ccd6e2;
   --accent: #5c48ce;
+  --warning-color: #d97706;
+  --warning-bg: rgba(217, 119, 6, 0.08);
+  --warning-border: rgba(217, 119, 6, 0.22);
+  --warning-text: #92400e;
 }
 
 *, *::before, *::after {
@@ -190,6 +198,50 @@ tbody tr:hover {
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+.notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-md);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.notice strong {
+  display: block;
+}
+
+.notice p {
+  margin: 4px 0 0;
+}
+
+.notice-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.notice-warning strong {
+  color: var(--warning-color);
+}
+
+.flag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-md);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.flag-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
 }
 
 .dataset-header {
