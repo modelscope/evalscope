@@ -176,7 +176,8 @@ class OpenLoopStrategy(BenchmarkStrategy):
                         sleep_s = min(sleep_s, deadline - time.perf_counter())
                     if sleep_s > 0:
                         await asyncio.sleep(sleep_s)
-                    if deadline is not None and time.perf_counter() >= deadline:
+                    # A sleep capped at the deadline can return before the clock reaches it.
+                    if deadline is not None and (target_times[i] >= deadline or time.perf_counter() >= deadline):
                         logger.info(
                             f'Duration deadline reached after dispatching {i}/{n} requests; '
                             'stopping further dispatches.'
