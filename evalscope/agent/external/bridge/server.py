@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 from aiohttp import web
 from pydantic import FiniteFloat, TypeAdapter, ValidationError
 
-from evalscope.api.model import GenerateConfig, Model, ResponseSchema
+from evalscope.api.model import GenerateConfig, Model, ModelOutput, ResponseSchema
 from evalscope.api.model.generate_config import RawResponseSchema
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, cancel_and_wait
 from evalscope.utils.logger import get_logger
@@ -155,6 +155,20 @@ class _ProxyPhase(Enum):
 
 class _ProxyClosingError(RuntimeError):
     pass
+
+
+class _ToolCallParseError(ValueError):
+    """The upstream model returned tool arguments that could not be parsed."""
+
+
+async def _generate_for_bridge(model: Model, **kwargs: Any) -> ModelOutput:
+    output = await model.generate_async(**kwargs)
+    # A parse failure leaves {} just like a valid no-argument call. Check the entire
+    # first choice before the bridge emits or records any of its parallel calls.
+    if output.choices and any(call.parse_error for call in output.message.tool_calls or []):
+        # parse_error can include the raw arguments. Keep them out of replies and traces.
+        raise _ToolCallParseError('Failed to parse model tool call arguments')
+    return output
 
 
 async def _finish_generation_task(task: 'asyncio.Task[Any]', *, failure_handled: bool) -> None:
@@ -487,7 +501,8 @@ class ModelProxyServer:
     ) -> web.StreamResponse:
         started = time.monotonic()
         try:
-            output = await session.model.generate_async(
+            output = await _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -527,7 +542,8 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            session.model.generate_async(
+            _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -605,7 +621,8 @@ class ModelProxyServer:
     ) -> web.StreamResponse:
         started = time.monotonic()
         try:
-            output = await session.model.generate_async(
+            output = await _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -653,7 +670,8 @@ class ModelProxyServer:
         started = time.monotonic()
         client_disconnected = False
         try:
-            output = await session.model.generate_async(
+            output = await _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -742,7 +760,8 @@ class ModelProxyServer:
     ) -> web.StreamResponse:
         started = time.monotonic()
         try:
-            output = await session.model.generate_async(
+            output = await _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -783,7 +802,8 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            session.model.generate_async(
+            _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 tool_choice=tool_choice,
@@ -828,7 +848,8 @@ class ModelProxyServer:
     ) -> web.StreamResponse:
         started = time.monotonic()
         try:
-            output = await session.model.generate_async(
+            output = await _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 config=gen_config,
@@ -872,7 +893,8 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            session.model.generate_async(
+            _generate_for_bridge(
+                session.model,
                 input=chat_messages,
                 tools=tool_infos or None,
                 config=gen_config,
@@ -976,6 +998,7 @@ class _BridgeAuthError(Exception):
 #: take a hard dependency on the ``anthropic`` package at import time.
 _UPSTREAM_BUSINESS_ERRORS = frozenset(
     {
+        _ToolCallParseError.__name__,
         'APIError',
         'APIStatusError',
         'APIConnectionError',
