@@ -23,6 +23,8 @@ pip install -e '.[perf]'
 :::
 ::::
 
+For high-concurrency runs, use Python 3.12 or later when possible. Record the Python and `aiohttp` versions for each run when comparing results. EvalScope measures time to first token (TTFT) on the client, so task scheduling and request upload can contribute to the reported time.
+
 ## Basic Usage
 
 The example uses Qwen2.5-0.5B-Instruct served by vLLM on an A100, with 1,024 input and 1,024 output tokens. Start an OpenAI-compatible service and set the URL, model name and tokenizer path to match it. If the service requires authentication, set the API key as described in the [parameters guide](./parameters.md).
