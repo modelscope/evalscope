@@ -1,6 +1,9 @@
 import json
+import re
 
 from evalscope.metrics import compute_rouge_score_one_sample
+
+_ACTION_BLOCK_RE = re.compile(r'^[ \t]*Action:[ \t]*([^\r\n]+?)\s+Action Input:[ \t]*', re.MULTILINE)
 
 
 def evaluate_rougel(cand_list: list, ref_list: list):
@@ -85,7 +88,13 @@ def evaluate_action_input_f1(action_pred: list, action_ref: list, cand_list: lis
     return easy_f1_avg, hard_f1_avg, f1_avg
 
 
-def parse_action(text):
+def parse_action(text: str) -> tuple[str, str]:
+    blocks = list(_ACTION_BLOCK_RE.finditer(text))
+    if blocks:
+        block = blocks[-1]
+        return block.group(1).strip(), text[block.end() :].strip()
+
+    # Keep the existing fallback for incomplete or nonstandard responses.
     action = 'None'
     action_input = '{}'
     if 'Action Input:' in text:

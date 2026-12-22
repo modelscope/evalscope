@@ -42,4 +42,4 @@ def test_emitted_metric_keys_cover_declared_metric_list():
 
 
 def test_evaluation_version():
-    assert BENCHMARK_REGISTRY['tool_bench'].evaluation_version == 'v1.2'
+    assert BENCHMARK_REGISTRY['tool_bench'].evaluation_version == 'v1.3'
