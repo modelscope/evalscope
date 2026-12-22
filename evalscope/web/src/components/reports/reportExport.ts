@@ -26,7 +26,6 @@ interface ExportCopy {
   totalSamples: string
   exportedAt: string
   summaryTitle: string
-  datasetBreakdownTitle: string
   dataset: string
   subset: string
   metric: string
@@ -48,7 +47,6 @@ const COPY: Record<Locale, ExportCopy> = {
     totalSamples: 'Total Samples',
     exportedAt: 'Exported At',
     summaryTitle: 'Dataset Summary',
-    datasetBreakdownTitle: 'Subset Breakdown',
     dataset: 'Dataset',
     subset: 'Subset',
     metric: 'Metric',
@@ -68,7 +66,6 @@ const COPY: Record<Locale, ExportCopy> = {
     totalSamples: '总样本数',
     exportedAt: '导出时间',
     summaryTitle: '数据集汇总',
-    datasetBreakdownTitle: '子集明细',
     dataset: '数据集',
     subset: '子集',
     metric: '指标',
@@ -148,7 +145,8 @@ function collectSubsetRows(report: ReportData, labelsByMetric: Record<string, st
     const label = labelsByMetric[metricIdentityKey(metric.identity)] ?? metric.legacy_name ?? metric.identity.name
     for (const category of metric.categories ?? []) {
       for (const subset of category.subsets ?? []) {
-        const hasSubsetCorrect = subset.num_correct !== null && subset.num_correct !== undefined
+        if (subset.is_aggregate) continue
+        const hasSubsetCorrect = typeof subset.num_correct === 'number' && Number.isFinite(subset.num_correct)
         if (hasSubsetCorrect) hasCorrect = true
         const formatted = formatMetric(subset.score, metric.semantics)
         rows.push({
@@ -328,7 +326,7 @@ export function renderSingleReportHtml(options: SingleReportExportOptions): stri
       ${summaryContent}
     </section>
 
-    ${reportList.length > 0 ? `<div class="container">${detailSections}</div>` : ''}
+    ${detailSections}
 
     <footer class="footer">
       ${escapeHtml(copy.footer)}${reportRef ? ` · <span class="mono">${escapeHtml(reportRef)}</span>` : ''}

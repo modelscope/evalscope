@@ -224,6 +224,49 @@ describe('single report offline HTML export', () => {
     expect(missingHtml).toContain('No subset-level scores were recorded for this dataset.')
   })
 
+  it('excludes derived aggregate subsets while keeping leaf subsets in synthetic categories', () => {
+    const polyMathReport = makeReport({
+      dataset_name: 'poly_math',
+      dataset_pretty_name: 'PolyMath',
+      metrics: [
+        {
+          identity: { name: 'accuracy', aggregation: 'weighted_mean', dimensions: { weighting: 'difficulty' } },
+          score: 0.75,
+          num: 30,
+          semantics: ACC_SEMANTICS,
+          categories: [
+            {
+              name: ['-'],
+              score: 0.75,
+              num: 30,
+              subsets: [
+                { name: 'en', score: 0.8, num: 15, num_correct: Number.NaN },
+                { name: 'zh', score: 0.7, num: 15 },
+                { name: 'OVERALL', score: 0.75, num: 30, is_aggregate: true },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    const html = renderSingleReportHtml({
+      reportList: [polyMathReport],
+      modelName: 'qwen-plus',
+      reportRef: '20261222_120000/qwen-plus',
+      rootPath: './outputs',
+      locale: 'en',
+      theme: 'light',
+      exportedAt: FIXED_DATE,
+    })
+
+    expect(html).toContain('<td>en</td>')
+    expect(html).toContain('<td>zh</td>')
+    expect(html).not.toContain('OVERALL')
+    expect(html).not.toContain('>Correct<')
+    expect(html).not.toContain('<div class="container">')
+  })
+
   it('sanitizes exported filenames across invalid characters and edge cases', () => {
     expect(sanitizeExportFilename('org/model:v1*?"<>| test')).toBe('org-model-v1-test')
     expect(sanitizeExportFilename('  ...  ')).toBe('evalscope-report')
