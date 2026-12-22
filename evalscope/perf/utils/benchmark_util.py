@@ -99,6 +99,10 @@ class BenchmarkData:
     """Average decoded tokens per iteration: (completion_tokens - 1) / (n_chunks - 1).
     Approximates speculative decoding acceptance length L."""
 
+    # --- Conversation history ---
+    assistant_content: Optional[str] = None
+    """Reply without separate reasoning. None reuses generated_text for the next turn. An empty string stays empty."""
+
     def finalize(self, api_plugin, enable_pd_metrics: bool = False) -> None:
         """Parse token counts and compute all derived timing metrics.
 
