@@ -21,8 +21,8 @@ UTTERANCES = [
 ]
 CASES = {
     'librispeech': ({}, 'v1.4'),
-    'fleurs': ({'lang_id': 'en'}, 'v1.4'),
-    'common_voice_15': ({'locale': 'en'}, 'v1.3'),
+    'fleurs': ({'lang_id': 'en'}, 'v1.5'),
+    'common_voice_15': ({'locale': 'en'}, 'v1.4'),
 }
 
 
