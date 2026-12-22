@@ -86,3 +86,36 @@ def test_foundation_reply_without_letter(reply: str, choices: dict, expected: st
 )
 def test_foundation_answer_marker(reply: str, choices: dict, expected: str) -> None:
     test_foundation_reply_without_letter(reply, choices, expected)
+
+
+YES_NO = {'A': 'yes', 'B': 'no', 'C': 'five', 'D': 'three'}
+FAKE_REAL = {'A': 'fake', 'B': 'real', 'C': None, 'D': None}
+GENRE = {'A': 'Hip-Hop', 'B': 'Classical', 'C': 'Instrumental', 'D': 'Electronic'}
+
+
+@pytest.mark.parametrize(
+    ('reply', 'choices', 'expected'),
+    [
+        # Saved Qwen2-Audio replies (uniq_id 23685 and 10939): neither chooses an option.
+        (
+            'Therefore, the answer could be either A (yes) or B (no), depending on the interpretation of the music.',
+            YES_NO,
+            '',
+        ),
+        ('The speech does not have the warmth typically associated with Real.', FAKE_REAL, ''),
+        # Other alternatives: letters joined by "or"/"and"/"nor", or an option offered next to another reading.
+        ('Therefore, the answer is (B) and (C).', SCENE, ''),
+        ('My best guess would be A. bus or D. street.', SCENE, ''),
+        ('Therefore, neither A nor C is the correct answer.', SCENE, ''),
+        ('It may lean towards either electronic or experimental music.', GENRE, ''),
+        # An explicit marker still wins over alternatives offered later.
+        ('Answer: B, though it could be A or C.', SCENE, 'B'),
+        # A single choice is unaffected by a negation or a second letter elsewhere.
+        ('B. It sounds like a subway, not A.', SCENE, 'B'),
+        ('No.', YES_NO, 'B'),
+        ('The speech is real, not fake.', FAKE_REAL, ''),
+        ('It is real.', FAKE_REAL, 'B'),
+    ],
+)
+def test_foundation_alternatives_and_negation(reply: str, choices: dict, expected: str) -> None:
+    test_foundation_reply_without_letter(reply, choices, expected)

@@ -38,6 +38,17 @@ QUESTION_PROMPT = (
 
 VALID_LETTERS = ('A', 'B', 'C', 'D')
 
+# Two different choice letters offered as alternatives: "A (yes) or B (no)", "either A or C", "(B) and (C)",
+# "A. cafe or D. restaurant". Up to 12 words of option text may sit between them, with no "." "!" or "?" in them.
+ALTERNATIVE_LETTERS = re.compile(
+    r'\b([ABCD])\b(?:\s*[.):]?(?:\s+[^\s.!?]+){0,12}?)?\s*,?\s+(?:or|and|nor)\s+(?:either\s+)?(?:option\s+)?'
+    r'\(?(?!\1)([ABCD])\b'
+)
+# Cues that a clause negates an option or offers it as one of several alternatives.
+NEGATION_CUE = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot)\b|n't\b")
+ALTERNATIVE_CUE = re.compile(r'\b(?:or|either|nor)\b')
+CLAUSE_BREAK = re.compile(r'[.,;:!?\n]')
+
 
 @register_benchmark(
     BenchmarkMeta(
@@ -288,6 +299,10 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             return (match.group(1) or match.group(2)).upper()
         match = re.search(r'\b([ABCD])\b', prediction)
         if match:
+            # Without an explicit marker, a reply that offers two letters as alternatives ("either A (yes)
+            # or B (no)") has not chosen one, so it stays unparsed instead of taking the first letter.
+            if ALTERNATIVE_LETTERS.search(prediction):
+                return ''
             return match.group(1).upper()
         # A lone lowercase letter such as "b", "(c)" or "d." is still a choice. The marker must not
         # be followed by a letter, so an abbreviation such as "a.k.a." is not read as A.
@@ -322,8 +337,23 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
                 for s, e in other_spans
             )
 
-        named = [letter for letter, found in spans.items() if any(not inside_other(letter, *span) for span in found)]
-        return named[0] if len(named) == 1 else ''
+        kept = {letter: [span for span in found if not inside_other(letter, *span)] for letter, found in spans.items()}
+        named = [(letter, found) for letter, found in kept.items() if found]
+        if len(named) != 1:
+            return ''
+
+        # A mention in a clause that negates it ("does not have the warmth associated with Real") or offers it
+        # as one of several alternatives ("either electronic or experimental") does not choose that option.
+        def hedged(start: int, end: int) -> bool:
+            breaks_before = [m.end() for m in CLAUSE_BREAK.finditer(reply, 0, start)]
+            clause_start = breaks_before[-1] if breaks_before else 0
+            next_break = CLAUSE_BREAK.search(reply, end)
+            clause_end = next_break.start() if next_break else len(reply)
+            before, after = reply[clause_start:start], reply[end:clause_end]
+            return bool(NEGATION_CUE.search(before) or ALTERNATIVE_CUE.search(before + ' ' + after))
+
+        letter, found = named[0]
+        return '' if any(hedged(*span) for span in found) else letter
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
