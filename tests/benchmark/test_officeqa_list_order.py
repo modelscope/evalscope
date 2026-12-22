@@ -39,3 +39,10 @@ def test_ambiguous_comma_is_specific_to_lists() -> None:
     assert score_answer('[8, 152260]', '[8,152,260]') == 1.0
     assert score_answer('8152260', '8,152,260') == 1.0
     assert score_answer('[8, 152260]', '[8, 152, 260]') == 0.0
+
+
+def test_currency_symbols_do_not_change_list_boundaries() -> None:
+    gold = '[374,443, 381,327, 401,845]'
+    assert score_answer(gold, '[$374,443, $381,327, $401,845]') == 1.0
+    assert score_answer(gold, '[$374,443,$381,327,$401,845]') == 1.0
+    assert score_answer(gold, '[$381,327,$374,443,$401,845]') == 0.0

@@ -95,7 +95,10 @@ def extract_final_answer(text: str) -> str:
 
 def _matches_compact_list(expected: list, predicted: str, tolerance: float) -> bool:
     """Try comma boundaries without discarding thousands separators inside a value."""
-    chunks = normalize_text(predicted).strip('[]').split(',')
+    text = _normalize_numeric_formatting(normalize_text(predicted))
+    if not _BRACKETED_NUMBERS_RE.fullmatch(text):
+        return False
+    chunks = text[1:-1].split(',')
     starts = {0}
     for index, (target, _) in enumerate(expected):
         ends = set()
@@ -141,7 +144,7 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
             # List positions correspond to different quantities in the question.
             if not any(is_year(value) for value, _ in gt_numbers):
                 pred_numbers = [item for item in pred_numbers if not is_year(item[0])]
-            if len(pred_numbers) < len(gt_numbers) and _BRACKETED_NUMBERS_RE.fullmatch(predicted.strip()):
+            if len(pred_numbers) < len(gt_numbers):
                 return float(_matches_compact_list(gt_numbers, predicted, tolerance))
             if len(gt_numbers) != len(pred_numbers):
                 return 0.0
