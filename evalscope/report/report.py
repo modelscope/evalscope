@@ -453,9 +453,6 @@ class Report(BaseModel):
         Returns:
             pd.DataFrame: The report as a pandas DataFrame.
         """
-        if not self.metrics:
-            return pd.DataFrame()
-
         table = defaultdict(list)
         for metric in self.metrics:
             metric_count = 0
@@ -487,6 +484,8 @@ class Report(BaseModel):
             # NOTE: only flatten metrics if needed, use the first metric by default
             if not flatten_metrics:
                 break
+        if not table:
+            return pd.DataFrame()
         df = pd.DataFrame.from_dict(table, orient='columns')
         if ReportKey.num_correct in df:
             df[ReportKey.num_correct] = df[ReportKey.num_correct].astype('Int64')

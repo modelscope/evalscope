@@ -74,6 +74,20 @@ def test_generator_preserves_scores() -> None:
     assert [metric.score for metric in report.metrics] == [0.8, 0.75]
 
 
+def test_report_to_dataframe_can_exclude_all_aggregate_subsets() -> None:
+    report = _report()
+    for metric in report.metrics:
+        for category in metric.categories:
+            for subset in category.subsets:
+                subset.is_aggregate = True
+
+    reloaded = Report.from_dict(report.to_dict())
+    assert reloaded.to_dataframe().empty
+    included = reloaded.to_dataframe(include_aggregate=True)
+    assert included['Subset'].tolist() == ['test', 'test']
+    assert included['Score'].tolist() == [0.8, 0.75]
+
+
 def test_collection_report_keeps_mixed_metrics_without_primary() -> None:
     report = ReportGenerator.gen_collection_report(
         pd.DataFrame([
