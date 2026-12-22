@@ -108,8 +108,13 @@ def load_instance_resources(repo_path: str, instance_id: str) -> Dict[str, str]:
                 f'Missing {key} for {instance_id}: {path}. '
                 f'Is the SWE-bench_Pro-os clone at the pinned commit ({PINNED_COMMIT})?'
             )
-        out[key] = path.read_text()
+        out[key] = path.read_text(encoding='utf-8')
     return out
+
+
+def _write_text(path: Path, text: str) -> None:
+    """Write UTF-8 text without newline translation: bash and git in the container reject CRLF files."""
+    path.write_text(text, encoding='utf-8', newline='\n')
 
 
 def strip_binary_hunks(patch: str) -> str:
@@ -212,11 +217,11 @@ def eval_instance(
         'entryscript.sh': build_entry_script(metadata, resources),
     }
     for name, content in files.items():
-        (workspace / name).write_text(content if content is not None else '')
+        _write_text(workspace / name, content if content is not None else '')
 
     test_patch_dir = workspace_root / 'tests'
     test_patch_dir.mkdir(parents=True, exist_ok=True)
-    (test_patch_dir / 'test_patch.patch').write_text(metadata.get('test_patch') or '')
+    _write_text(test_patch_dir / 'test_patch.patch', metadata.get('test_patch') or '')
 
     completed = False
     resolved = False
@@ -250,7 +255,7 @@ def eval_instance(
             for name in ('stdout.log', 'stderr.log'):
                 log = await env.exec(['cat', f'/workspace/{name}'])
                 if log.returncode == 0:
-                    (workspace / name).write_text(log.stdout)
+                    _write_text(workspace / name, log.stdout)
             output = await env.exec(['cat', '/workspace/output.json'])
             if output.returncode != 0:
                 raise RuntimeError(f'Could not read /workspace/output.json: {output.stderr}')
@@ -262,13 +267,13 @@ def eval_instance(
         logger.info(f'Running container for {instance_id} on image {image}...')
         container_log, output_text = AsyncioLoopRunner.run(_run(), timeout=timeout + 60)
         try:
-            (workspace_root / 'container.log').write_text(container_log)
+            _write_text(workspace_root / 'container.log', container_log)
         except Exception:
             pass
 
         output_path = workspace / 'output.json'
         if output_text is not None:
-            output_path.write_text(output_text)
+            _write_text(output_path, output_text)
             output_json = json.loads(output_text)
             completed = True
 
