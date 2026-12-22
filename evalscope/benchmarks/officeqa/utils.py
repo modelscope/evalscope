@@ -115,6 +115,8 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
     if gt_numbers and pred_numbers:
         if len(gt_numbers) > 1 and _BRACKETED_NUMBERS_RE.fullmatch(ground_truth.strip()):
             # List positions correspond to different quantities in the question.
+            if not any(is_year(value) for value, _ in gt_numbers):
+                pred_numbers = [item for item in pred_numbers if not is_year(item[0])]
             if len(gt_numbers) != len(pred_numbers):
                 return 0.0
             return float(
