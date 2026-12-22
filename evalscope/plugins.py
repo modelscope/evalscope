@@ -22,8 +22,6 @@ A run's cache identity includes only the plugins that provide a component the ru
 
 import argparse
 import importlib.metadata
-import inspect
-import re
 import sys
 import threading
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Sequence, Set, Tuple, Union
@@ -207,20 +205,23 @@ def _select_entry_point(
 
 
 def _tracked_registries() -> List[Tuple[str, MutableMapping[str, Any]]]:
-    """Every registry a plugin may write to, with the kind label used in records.
-
-    Collected from :mod:`evalscope.api.registry` (its upper-case dict globals) rather than
-    listed by hand, so a registry added there is tracked without changing this module.
-    """
+    """Use stable cache keys independent of display labels and unrelated module globals."""
     from evalscope.api import registry
 
-    tracked: List[Tuple[str, MutableMapping[str, Any]]] = []
-    for attr, mapping in vars(registry).items():
-        if not attr.isupper() or not isinstance(mapping, dict):
-            continue
-        label = mapping.kind if isinstance(mapping, registry.Registry) else attr.replace('_REGISTRY', '')
-        tracked.append((re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_'), mapping))
-    return tracked
+    return [
+        ('benchmark', registry.BENCHMARK_REGISTRY),
+        ('model_api', registry.MODEL_APIS),
+        ('metric', registry.METRIC_REGISTRY),
+        ('filter', registry.FILTER_REGISTRY),
+        ('aggregation_function', registry.AGGREGATION_REGISTRY),
+        ('evaluator', registry.EVALUATOR_REGISTRY),
+        ('agent_strategy', registry.STRATEGY_REGISTRY),
+        ('agent_environment', registry.ENVIRONMENT_REGISTRY),
+        ('agent_tool', registry.AGENT_TOOL_REGISTRY),
+        ('agent_tool_info', registry.AGENT_TOOL_INFO_REGISTRY),
+        ('agent_runner', registry.RUNNER_REGISTRY),
+        ('trace_signal_provider', registry.TRACE_SIGNAL_PROVIDER_REGISTRY),
+    ]
 
 
 def _snapshot(tracked: List[Tuple[str, MutableMapping[str, Any]]]) -> Dict[str, Dict[str, Any]]:
@@ -228,30 +229,21 @@ def _snapshot(tracked: List[Tuple[str, MutableMapping[str, Any]]]) -> Dict[str, 
     return {kind: dict.copy(mapping) for kind, mapping in tracked}
 
 
-def _owner_module(tracked: List[Tuple[str, MutableMapping[str, Any]]], kind: str, key: str, value: Any) -> str:
-    """Return the module that registered an entry (the adapter class's module for a benchmark)."""
-    target = getattr(value, 'data_adapter', None) or value
-    if inspect.isclass(target) or inspect.isroutine(target):
-        return getattr(target, '__module__', None) or ''
-    # A schema such as an agent tool's ToolInfo has no module of its own: it belongs to the
-    # module that registered the handler under the same name.
-    for other_kind, mapping in tracked:
-        other = dict.get(mapping, key, _MISSING)
-        if other_kind != kind and (inspect.isclass(other) or inspect.isroutine(other)):
-            return getattr(other, '__module__', None) or ''
-    return ''
+def _owner_module(kind: str, key: str, value: Any) -> str:
+    """Resolve metadata through the component that registered it in its own registry."""
+    if kind == 'benchmark':
+        value = getattr(value, 'data_adapter', None)
+    elif kind == 'agent_tool_info':
+        from evalscope.api.registry import AGENT_TOOL_REGISTRY
+
+        value = AGENT_TOOL_REGISTRY.get(key)
+    return getattr(value, '__module__', None) or ''
 
 
-def _is_builtin_side_effect(
-    tracked: List[Tuple[str, MutableMapping[str, Any]]], kind: str, key: str, value: Any, new_modules: Set[str]
-) -> bool:
-    """Whether an entry was registered by an EvalScope module that the plugin import loaded.
-
-    A plugin that imports a built-in module (a benchmark adapter it subclasses, for example)
-    makes that module register its own names. Python caches the module, so it never registers
-    them again: those entries must stay registered and do not belong to the plugin.
-    """
-    module = _owner_module(tracked, kind, key, value)
+def _is_builtin_side_effect(kind: str, key: str, value: Any, new_modules: Set[str]) -> bool:
+    # A plugin may import a lazy built-in adapter. Its module stays cached even on failure,
+    # so its registrations must survive rollback.
+    module = _owner_module(kind, key, value)
     return (module == 'evalscope' or module.startswith('evalscope.')) and module in new_modules
 
 
@@ -289,8 +281,7 @@ def _registered_names(
         added = sorted(
             key
             for key in dict.keys(mapping)
-            if key not in before[kind]
-            and not _is_builtin_side_effect(tracked, kind, key, dict.get(mapping, key), new_modules)
+            if key not in before[kind] and not _is_builtin_side_effect(kind, key, dict.get(mapping, key), new_modules)
         )
         if added:
             registrations[kind] = added
@@ -322,7 +313,7 @@ def _names_defined_in(tracked: List[Tuple[str, MutableMapping[str, Any]]], packa
     names: Dict[str, List[str]] = {}
     for kind, mapping in tracked:
         for key in dict.keys(mapping):
-            module = _owner_module(tracked, kind, key, dict.get(mapping, key))
+            module = _owner_module(kind, key, dict.get(mapping, key))
             if module == package or module.startswith(f'{package}.'):
                 names.setdefault(kind, []).append(key)
     return names

@@ -144,10 +144,22 @@ class FakeTraceSignalProvider:
 
 def test_every_registry_in_the_registry_module_is_tracked() -> None:
     tracked = dict(plugins._tracked_registries())
-    expected = [value for attr, value in vars(registry).items() if attr.isupper() and isinstance(value, dict)]
+    expected = [value for value in vars(registry).values() if isinstance(value, registry.Registry)]
+    expected.append(AGENT_TOOL_INFO_REGISTRY)
     assert sorted(map(id, tracked.values())) == sorted(map(id, expected))
     assert tracked['agent_tool_info'] is AGENT_TOOL_INFO_REGISTRY
     assert tracked['trace_signal_provider'] is TRACE_SIGNAL_PROVIDER_REGISTRY
+
+
+def test_preimported_tool_schema_belongs_to_its_handler_even_with_a_same_named_model(fake_plugins) -> None:
+    name = fake_plugins.prefix
+    fake_plugins.install('model', _model_api_source(f'{name}_tool'))
+    load_plugins('model')
+    module = fake_plugins.install('tools', TOOL_PLUGIN.replace('{name}', name))
+    importlib.import_module(module)
+
+    [tools] = load_plugins('tools')
+    assert tools.registrations['agent_tool_info'] == [f'{name}_tool']
 
 
 def test_agent_tool_info_and_trace_providers_are_recorded_and_rolled_back(fake_plugins) -> None:
