@@ -350,3 +350,43 @@ def test_model_id_is_the_last_path_component(model: str, expected: str) -> None:
     config = TaskConfig.from_dict({'model': model, 'eval_type': 'mock_llm'})
 
     assert config.model_id == expected
+
+
+@pytest.mark.parametrize('backend', ['OpenCompass', 'VLMEvalKit'])
+def test_non_native_backend_requires_eval_config(tmp_path: Path, backend: str) -> None:
+    """Missing eval_config must fail fast with an actionable error, not a TypeError."""
+    from evalscope.run import run_task
+
+    with pytest.raises(ValueError) as error:
+        run_task(
+            {
+                'model': 'dummy',
+                'datasets': ['mmlu'],
+                'eval_backend': backend,
+                'work_dir': str(tmp_path),
+                'no_timestamp': True,
+            }
+        )
+
+    assert 'eval_config' in str(error.value)
+    assert backend in str(error.value)
+
+
+@pytest.mark.parametrize('backend', ['OpenCompass', 'VLMEvalKit'])
+def test_non_native_backend_rejects_empty_eval_config(tmp_path: Path, backend: str) -> None:
+    """An empty dict would pass the subscript but crash deeper; reject it too."""
+    from evalscope.run import run_task
+
+    with pytest.raises(ValueError) as error:
+        run_task(
+            {
+                'model': 'dummy',
+                'datasets': ['mmlu'],
+                'eval_backend': backend,
+                'eval_config': {},
+                'work_dir': str(tmp_path),
+                'no_timestamp': True,
+            }
+        )
+
+    assert 'eval_config' in str(error.value)
