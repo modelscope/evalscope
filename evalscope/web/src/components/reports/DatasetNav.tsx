@@ -29,7 +29,7 @@ export default function DatasetNav({ reports, active, onChange }: Props) {
             aria-pressed={report.dataset_name === active}
             onClick={() => onChange(report.dataset_name)}
             className={cn(
-              'min-h-11 rounded-[var(--radius-sm)] px-3 py-2.5 text-left transition-colors',
+              'min-h-11 shrink-0 rounded-[var(--radius-sm)] px-3 py-2.5 text-left transition-colors',
               report.dataset_name === active
                 ? 'bg-[var(--accent-dim)] text-[var(--accent)]'
                 : 'text-[var(--text)] hover:bg-[var(--bg-card2)]',
