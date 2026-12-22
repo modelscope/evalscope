@@ -38,6 +38,25 @@ def test_inclusion_matches_one_complete_normalized_answer(
     assert Accuracy(allow_inclusion=True).apply([prediction], [reference]) == [expected]
 
 
+@pytest.mark.parametrize(
+    ('prediction', 'reference', 'expected'),
+    [
+        ('AC', 'AC', 1.0),
+        ('A,C', 'AC', 1.0),
+        ('A C', 'AC', 1.0),
+        ('AC', 'A, C', 1.0),
+        ('A', 'AC', 0.5),
+        ('A', 'C', 0.0),
+        ('ABCD', 'AC', 0.0),
+        ('', 'AC', 0.0),
+    ],
+)
+def test_multi_choice_accuracy_ignores_the_separators_between_labels(
+    prediction: str, reference: str, expected: float
+) -> None:
+    assert MultiChoiceAcc().apply([prediction], [reference]) == [expected]
+
+
 def test_inclusion_scores_mixed_reference_types_in_order() -> None:
     assert Accuracy(allow_inclusion=True).apply(
         [' PARIS ', 'York', ' b '], [['London', 'Paris'], 'New York', ['A', 'B']]
