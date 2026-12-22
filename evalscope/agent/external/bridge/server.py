@@ -14,7 +14,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from enum import Enum
-from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, Literal, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from aiohttp import web
@@ -163,13 +163,26 @@ class _ToolCallParseError(ValueError):
     """The upstream model returned tool arguments that could not be parsed."""
 
 
-async def _generate_for_bridge(model: Model, **kwargs: Any) -> ModelOutput:
-    output = await model.generate_async(**kwargs)
+async def _generate_for_bridge(
+    model: Model,
+    chat_messages: list,
+    tool_infos: list,
+    tool_choice: Optional[ToolChoice],
+    gen_config: GenerateConfig,
+    *,
+    mode: Literal['json', 'stream'],
+) -> ModelOutput:
+    output = await model.generate_async(
+        input=chat_messages, tools=tool_infos or None, tool_choice=tool_choice, config=gen_config
+    )
     # A parse failure leaves {} just like a valid no-argument call. Check the entire
     # first choice before the bridge emits or records any of its parallel calls.
     if output.choices and any(call.parse_error for call in output.message.tool_calls or []):
         # parse_error can include the raw arguments. Keep them out of replies and traces.
         raise _ToolCallParseError('Failed to parse model tool call arguments')
+    # Reject JSON errors before recording a turn. Streaming uses protocol-specific error frames.
+    if mode == 'json' and output.error is not None:
+        raise RuntimeError(output.error)
     return output
 
 
@@ -507,14 +520,8 @@ class ModelProxyServer:
         started = time.monotonic()
         try:
             output = await _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
+                session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='json'
             )
-            if output.error is not None:
-                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -547,13 +554,7 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
-            )
+            _generate_for_bridge(session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='stream')
         )
         failure_handled = False
         client_disconnected = False
@@ -627,14 +628,8 @@ class ModelProxyServer:
         started = time.monotonic()
         try:
             output = await _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
+                session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='json'
             )
-            if output.error is not None:
-                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -676,11 +671,7 @@ class ModelProxyServer:
         client_disconnected = False
         try:
             output = await _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
+                session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='stream'
             )
             latency_ms = (time.monotonic() - started) * 1000
             session.recorder.record_responses_turn(body, output, latency_ms=latency_ms)
@@ -766,14 +757,8 @@ class ModelProxyServer:
         started = time.monotonic()
         try:
             output = await _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
+                session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='json'
             )
-            if output.error is not None:
-                raise RuntimeError(output.error)
         except Exception as exc:
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -807,13 +792,7 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
-            )
+            _generate_for_bridge(session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='stream')
         )
         failure_handled = False
         client_disconnected = False
@@ -855,14 +834,8 @@ class ModelProxyServer:
         started = time.monotonic()
         try:
             output = await _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
+                session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='json'
             )
-            if output.error is not None:
-                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -901,13 +874,7 @@ class ModelProxyServer:
 
         started = time.monotonic()
         generate_task = asyncio.create_task(
-            _generate_for_bridge(
-                session.model,
-                input=chat_messages,
-                tools=tool_infos or None,
-                tool_choice=tool_choice,
-                config=gen_config,
-            )
+            _generate_for_bridge(session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='stream')
         )
         failure_handled = False
         client_disconnected = False

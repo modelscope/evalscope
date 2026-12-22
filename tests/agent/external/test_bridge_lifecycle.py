@@ -288,9 +288,12 @@ def test_stream_disconnect_observes_already_failed_generation_task(
 
 @pytest.mark.parametrize('stream', [False, True], ids=['json', 'sse'])
 @pytest.mark.parametrize('protocol', ['openai', 'responses', 'anthropic', 'gemini'])
-def test_malformed_tool_arguments_fail_the_turn_before_any_call_is_sent(protocol: str, stream: bool) -> None:
+@pytest.mark.parametrize('upstream_error', [None, 'private details'])
+def test_malformed_tool_arguments_fail_the_turn_before_any_call_is_sent(
+    protocol: str, stream: bool, upstream_error: str | None
+) -> None:
     valid = ModelOutput.for_tool_call('test-model', 'get_time', {}, content='')
-    malformed = valid.model_copy(deep=True)
+    malformed = valid.model_copy(deep=True, update={'error': upstream_error})
     malformed.message.tool_calls.append(parse_tool_call('bad', 'get_weather', '{"city":"private'))
     model = SimpleNamespace(name='test-model', generate_async=AsyncMock(side_effect=[malformed, valid]))
 
