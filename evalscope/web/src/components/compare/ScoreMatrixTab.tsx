@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
@@ -19,6 +19,79 @@ const deltaTextClass = {
   success: 'text-[var(--success)]',
   danger: 'text-[var(--danger)]',
   'text-muted': 'text-[var(--text-muted)]',
+}
+
+function downloadHtml(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  try {
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+  } finally {
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
+function RadarExportButton({ url, empty }: { url: string; empty: boolean }) {
+  const { t } = useLocale()
+  const [status, setStatus] = useState<'idle' | 'pending' | 'empty' | 'error'>('idle')
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function handleExport(): Promise<void> {
+    const controller = new AbortController()
+    request.current = controller
+    const timeout = window.setTimeout(() => controller.abort(), 30000)
+    setStatus('pending')
+    try {
+      const response = await fetch(url, { signal: controller.signal })
+      if (response.status === 422) {
+        setStatus('empty')
+        return
+      }
+      // An older service may ignore the offline parameter and return the CDN-backed iframe.
+      if (!response.ok || !response.headers.get('content-disposition')?.startsWith('attachment')) {
+        setStatus('error')
+        return
+      }
+      const blob = await response.blob()
+      if (controller.signal.aborted) return
+      if (!blob.size || !blob.type.startsWith('text/html')) {
+        setStatus('error')
+        return
+      }
+      downloadHtml(blob, 'evalscope-radar.html')
+      setStatus('idle')
+    } catch {
+      setStatus('error')
+    } finally {
+      window.clearTimeout(timeout)
+      request.current = null
+    }
+  }
+
+  const pending = status === 'pending'
+  const message = empty || status === 'empty' ? t('compare.noRadarData')
+    : status === 'error' ? t('compare.radarExportFailed') : null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {message && <span role="alert" className="type-body-sm text-[var(--text-muted)]">{message}</span>}
+      <Button
+        variant="outline"
+        size="sm"
+        className="pointer-coarse:min-h-11"
+        disabled={empty || pending}
+        aria-busy={pending}
+        onClick={handleExport}
+      >
+        <Download size={14} aria-hidden="true" />
+        {pending ? t('compare.exportingRadar') : t('compare.exportRadar')}
+      </Button>
+    </div>
+  )
 }
 
 export default function ScoreMatrixTab({
@@ -56,22 +129,14 @@ export default function ScoreMatrixTab({
   }), [scoreTableData, reportKeys, scoreSemantics, displayNames, displayLabels, comparisonMode, baselineReport, t])
 
   const isMatrixEmpty = matrix.columns.length === 0 || matrix.rows.length === 0
+  const radarUrl = getCompareChartUrl(rootPath, reportNames, 'radar')
+  const exportUrl = `${radarUrl}&offline=1&theme=${theme}&lang=${locale}`
 
   function handleExport(): void {
     if (isMatrixEmpty) return
     const date = new Date()
     const html = scoreMatrixHtml(matrix, locale, theme, date, t)
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
-    const link = document.createElement('a')
-    try {
-      link.href = url
-      link.download = scoreMatrixFilename(date)
-      document.body.appendChild(link)
-      link.click()
-    } finally {
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    }
+    downloadHtml(new Blob([html], { type: 'text/html;charset=utf-8' }), scoreMatrixFilename(date))
   }
 
   return (
@@ -213,7 +278,8 @@ export default function ScoreMatrixTab({
         )}
       </div>
       <PlotlyChart
-        src={getCompareChartUrl(rootPath, reportNames, 'radar')}
+        src={radarUrl}
+        action={<RadarExportButton key={exportUrl} url={exportUrl} empty={isMatrixEmpty} />}
         fallbackTable={{
           columns: ['dataset', 'metric', ...reportKeys],
           rows: scoreTableData,

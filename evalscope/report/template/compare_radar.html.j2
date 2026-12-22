@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% set title = '模型对比雷达' if lang == 'zh' else 'Model Comparison Radar' %}
+  <title>{{ title }} · EvalScope</title>
+  <style>
+    :root { color-scheme: light; --bg-card: #ffffff; --text: #18253b; --text-muted: #57677b; }
+    [data-theme="dark"] { color-scheme: dark; --bg-card: #182231; --text: #edf2fa; --text-muted: #b1bfd1; }
+    body { margin: 0; background: var(--bg-card); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    header { padding: 1.5rem 1rem 0; text-align: center; overflow-wrap: anywhere; }
+    h1 { margin: 0; font-size: 1.25rem; }
+    p { margin: .35rem 0; color: var(--text-muted); font-size: .875rem; }
+  </style>
+  {% include 'partials/plotly_license.html' %}
+</head>
+<body>
+  <header>
+    <h1>{{ title }}</h1>
+    <p>{{ refs | join(' · ') }}</p>
+    {% if lang == 'zh' %}
+    <p>半径表示标准化质量值（0–1），越大越好。悬停查看指标，点击图例显示或隐藏模型。</p>
+    {% else %}
+    <p>Radius shows normalized quality (0–1). Higher is better. Hover for metrics or click a legend entry to toggle a model.</p>
+    {% endif %}
+  </header>
+  <main>{{ chart | safe }}</main>
+</body>
+</html>
