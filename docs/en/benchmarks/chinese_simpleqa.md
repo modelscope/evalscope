@@ -33,7 +33,7 @@ Chinese SimpleQA is a Chinese question-answering dataset designed to evaluate th
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `chinese_simpleqa` |
-| **Dataset ID** | [AI-ModelScope/Chinese-SimpleQA](https://modelscope.cn/datasets/AI-ModelScope/Chinese-SimpleQA/summary) |
+| **Dataset ID** | [evalscope/Chinese-SimpleQA](https://modelscope.cn/datasets/evalscope/Chinese-SimpleQA/summary) |
 | **Paper** | N/A |
 | **Tags** | `Chinese`, `Knowledge`, `QA` |
 | **Metrics** | `is_correct`, `is_incorrect`, `is_not_attempted` |

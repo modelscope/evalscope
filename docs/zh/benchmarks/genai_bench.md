@@ -32,7 +32,7 @@ GenAI-Bench 是一个全面的文本到图像基准测试，包含 1600 个提�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `genai_bench` |
-| **数据集ID** | [AI-ModelScope/T2V-Eval-Prompts](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary) |
+| **数据集ID** | [evalscope/T2V-Eval-Prompts](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary) |
 | **论文** | N/A |
 | **标签** | `TextToImage` |
 | **指标** | `VQAScore` |

@@ -125,7 +125,7 @@
 - 🔥 **[2025.07.14]** Support for "Humanity's Last Exam" ([Humanity's-Last-Exam](https://modelscope.cn/datasets/cais/hle)).
 - 🔥 **[2025.07.03]** Refactored Arena Mode.
 - 🔥 **[2025.06.28]** Optimized custom dataset evaluation; enhanced LLM judge usage.
-- 🔥 **[2025.06.19]** Added support for the [BFCL-v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3) benchmark.
+- 🔥 **[2025.06.19]** Added support for the [BFCL-v3](https://modelscope.cn/datasets/evalscope/bfcl_v3) benchmark.
 - 🔥 **[2025.06.02]** Added support for the Needle-in-a-Haystack test.
 - 🔥 **[2025.05.29]** Added support for two long document evaluation benchmarks: DocMath and FRAMES.
 - 🔥 **[2025.05.16]** Model service performance stress testing now supports setting various levels of concurrency.

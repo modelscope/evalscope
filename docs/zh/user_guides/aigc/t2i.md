@@ -270,7 +270,7 @@ run_task(task_cfg=task_cfg)
 
 ### 自定义benchmark评测
 
-要用自己的图片评测 EvalMuse，请从 [ModelScope](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/files) 下载 `eval_muse_format.jsonl`。保留每条记录的 `id`、`prompt` 和 `tags`，将 `image_path` 指向该提示词生成的图片。把修改后的清单放到运行目录，按下面的格式检查第一条记录。
+要用自己的图片评测 EvalMuse，请从 [ModelScope](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/files) 下载 `eval_muse_format.jsonl`。保留每条记录的 `id`、`prompt` 和 `tags`，将 `image_path` 指向该提示词生成的图片。把修改后的清单放到运行目录，按下面的格式检查第一条记录。
 
 ```json
 {"id":"EvalMuse_1","prompt":"cartoon die cut sticker of hotdog with white border on gray background","tags":["cartoon (attribute)","die cut sticker (object)","hotdog (food)","white (object)","border (object)","gray (color)","background (attribute)"], "image_path":"/path/to/generated/image1.jpg"}

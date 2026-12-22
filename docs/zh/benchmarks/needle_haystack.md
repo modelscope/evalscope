@@ -35,7 +35,7 @@ Needle in a Haystack 是一个专注于评估长上下文场景中信息检索�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `needle_haystack` |
-| **数据集ID** | [AI-ModelScope/Needle-in-a-Haystack-Corpus](https://modelscope.cn/datasets/AI-ModelScope/Needle-in-a-Haystack-Corpus/summary) |
+| **数据集ID** | [evalscope/Needle-in-a-Haystack-Corpus](https://modelscope.cn/datasets/evalscope/Needle-in-a-Haystack-Corpus/summary) |
 | **论文** | N/A |
 | **标签** | `LongContext`, `Retrieval` |
 | **指标** | `accuracy` |

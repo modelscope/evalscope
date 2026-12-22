@@ -33,7 +33,7 @@ GSM8K (Grade School Math 8K) is a high-quality dataset of 8.5K linguistically di
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `gsm8k` |
-| **Dataset ID** | [AI-ModelScope/gsm8k](https://modelscope.cn/datasets/AI-ModelScope/gsm8k/summary) |
+| **Dataset ID** | [evalscope/gsm8k](https://modelscope.cn/datasets/evalscope/gsm8k/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2110.14168) |
 | **Tags** | `Math`, `Reasoning` |
 | **Metrics** | `accuracy` |

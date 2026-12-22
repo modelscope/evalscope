@@ -16,7 +16,7 @@ class MMMUMultiImageDatasetPlugin(DatasetPluginBase):
     """Build real multi-image stress-test requests from the MMMU validation set."""
 
     dataset_source = DatasetSource(
-        dataset_id='AI-ModelScope/MMMU',
+        dataset_id='evalscope/MMMU',
         hf_dataset_id='MMMU/MMMU',
         hf_dataset_revision='21d1d90a93c7450d30bddb579d7b510c00b8a9ab',
     )

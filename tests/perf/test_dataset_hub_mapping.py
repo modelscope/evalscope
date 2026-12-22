@@ -78,15 +78,24 @@ def test_same_repo_id_loads_from_huggingface_without_mapping(monkeypatch: pytest
     assert calls['version'] is None
 
 
-def test_mmmu_maps_matching_hf_revision(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ('source', 'dataset_id', 'revision'),
+    [
+        ('modelscope', 'evalscope/MMMU', None),
+        ('huggingface', 'MMMU/MMMU', '21d1d90a93c7450d30bddb579d7b510c00b8a9ab'),
+    ],
+)
+def test_mmmu_maps_dataset_and_revision(
+    monkeypatch: pytest.MonkeyPatch, source: str, dataset_id: str, revision: str | None
+) -> None:
     calls: Dict[str, Any] = {}
     monkeypatch.setattr(base, 'load_dataset_from_hub', lambda **kwargs: calls.update(kwargs) or [])
 
-    plugin = MMMUMultiImageDatasetPlugin(_args(dataset='mmmu_multi_image', data_source='huggingface'))
+    plugin = MMMUMultiImageDatasetPlugin(_args(dataset='mmmu_multi_image', data_source=source))
     plugin.load_hub_dataset(split='validation', subset='Accounting')
 
-    assert calls['data_id_or_path'] == 'MMMU/MMMU'
-    assert calls['version'] == '21d1d90a93c7450d30bddb579d7b510c00b8a9ab'
+    assert calls['data_id_or_path'] == dataset_id
+    assert calls['version'] == revision
     assert calls['split'] == 'validation'
     assert calls['subset'] == 'Accounting'
 

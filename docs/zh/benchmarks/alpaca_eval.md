@@ -32,7 +32,7 @@ AlpacaEval 2.0 是一个用于评估指令遵循语言模型的框架，它使�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `alpaca_eval` |
-| **数据集ID** | [AI-ModelScope/alpaca_eval](https://modelscope.cn/datasets/AI-ModelScope/alpaca_eval/summary) |
+| **数据集ID** | [evalscope/alpaca_eval](https://modelscope.cn/datasets/evalscope/alpaca_eval/summary) |
 | **论文** | N/A |
 | **标签** | `Arena`, `InstructionFollowing` |
 | **指标** | `win_rate` |
@@ -88,6 +88,7 @@ evalscope eval \
     --api-url OPENAI_API_COMPAT_URL \
     --api-key EMPTY_TOKEN \
     --datasets alpaca_eval \
+    --judge '{"strategy":"llm","models":[{"model_id":"YOUR_JUDGE_MODEL"}]}' \
     --limit 10  # 正式评估时请删除此行
 ```
 
@@ -102,6 +103,7 @@ task_cfg = TaskConfig(
     api_url='OPENAI_API_COMPAT_URL',
     api_key='EMPTY_TOKEN',
     datasets=['alpaca_eval'],
+    judge={'strategy': 'llm', 'models': [{'model_id': 'YOUR_JUDGE_MODEL'}]},
     limit=10,  # 正式评估时请删除此行
 )
 

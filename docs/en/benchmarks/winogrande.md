@@ -34,7 +34,7 @@ Winogrande is a large-scale benchmark for commonsense reasoning, specifically de
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `winogrande` |
-| **Dataset ID** | [AI-ModelScope/winogrande_val](https://modelscope.cn/datasets/AI-ModelScope/winogrande_val/summary) |
+| **Dataset ID** | [evalscope/winogrande_val](https://modelscope.cn/datasets/evalscope/winogrande_val/summary) |
 | **Paper** | N/A |
 | **Tags** | `MCQ`, `Reasoning` |
 | **Metrics** | `accuracy` |

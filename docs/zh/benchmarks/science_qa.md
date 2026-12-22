@@ -36,7 +36,7 @@ ScienceQA 是一个多模态基准测试，包含来自小学和高中课程的�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `science_qa` |
-| **数据集ID** | [AI-ModelScope/ScienceQA](https://modelscope.cn/datasets/AI-ModelScope/ScienceQA/summary) |
+| **数据集ID** | [evalscope/ScienceQA](https://modelscope.cn/datasets/evalscope/ScienceQA/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `MCQ`, `MultiModal` |
 | **指标** | `accuracy` |

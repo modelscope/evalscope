@@ -39,7 +39,7 @@ IQuiz is a Chinese benchmark for evaluating AI models on intelligence quotient (
 - Evaluates on **test** split
 - Metadata includes difficulty level information
 """,  # noqa: E501
-        dataset_id='AI-ModelScope/IQuiz',
+        dataset_id='evalscope/IQuiz',
         metric_list=['acc'],
         subset_list=['IQ', 'EQ'],
         few_shot_num=0,

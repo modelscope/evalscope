@@ -10,7 +10,7 @@
 
 ## 数据集
 
-数据集[链接](https://modelscope.cn/datasets/AI-ModelScope/ToolBench-Static/summary)
+数据集[链接](https://modelscope.cn/datasets/evalscope/ToolBench-Static/summary)
 
 - 数据集统计信息：
   - 域内数量：1588

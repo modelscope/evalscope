@@ -74,7 +74,7 @@ ArenaHard is a challenging benchmark that evaluates language models through comp
 - Reports win rate and Elo-based scores
 - Note: Style-controlled win rate not currently supported
 """,
-        dataset_id='AI-ModelScope/arena-hard-auto-v0.1',
+        dataset_id='evalscope/arena-hard-auto-v0.1',
         metric_list=['win_rate'],
         aggregation='elo',
         few_shot_num=0,

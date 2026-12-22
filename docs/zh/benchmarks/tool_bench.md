@@ -33,7 +33,7 @@ ToolBench-Static 是一个用于评估 AI 模型在静态评测环境下使用�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `tool_bench` |
-| **数据集 ID** | [AI-ModelScope/ToolBench-Static](https://modelscope.cn/datasets/AI-ModelScope/ToolBench-Static/summary) |
+| **数据集 ID** | [evalscope/ToolBench-Static](https://modelscope.cn/datasets/evalscope/ToolBench-Static/summary) |
 | **论文** | N/A |
 | **标签** | `FunctionCalling`, `Reasoning` |
 | **指标** | `Act.EM`, `Plan.EM`, `f1`, `HalluRate`, `Rouge-L` |

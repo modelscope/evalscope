@@ -35,7 +35,7 @@ IQuiz is a Chinese benchmark for evaluating AI models on intelligence quotient (
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `iquiz` |
-| **Dataset ID** | [AI-ModelScope/IQuiz](https://modelscope.cn/datasets/AI-ModelScope/IQuiz/summary) |
+| **Dataset ID** | [evalscope/IQuiz](https://modelscope.cn/datasets/evalscope/IQuiz/summary) |
 | **Paper** | N/A |
 | **Tags** | `Chinese`, `Knowledge`, `MCQ` |
 | **Metrics** | `accuracy` |

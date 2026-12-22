@@ -73,7 +73,7 @@ OlympiadBench is an Olympiad-level bilingual multimodal scientific benchmark fea
 - **Note**: `TP` (Theorem Proving) subsets cannot be auto-evaluated currently
 - Supports numerical precision/error thresholds for approximate answers
 """,
-        dataset_id='AI-ModelScope/OlympiadBench',
+        dataset_id='evalscope/OlympiadBench',
         hf_dataset_id='Hothan/OlympiadBench',
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
