@@ -68,7 +68,7 @@ class BenchmarkSummary(BaseModel):
     avg_pd_handoff_overhead: Optional[float] = Field(None, alias=Metrics.AVERAGE_PD_HANDOFF_OVERHEAD)
     avg_output_tokens: float = Field(0.0, alias=Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST)
 
-    # --- Embedding / Rerank-specific ---
+    # --- Input throughput (all API types) ---
     input_token_throughput: float = Field(0.0, alias=Metrics.INPUT_TOKEN_THROUGHPUT)
 
     # --- Multi-turn (optional) ---
