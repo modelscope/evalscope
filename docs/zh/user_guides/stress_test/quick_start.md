@@ -221,6 +221,24 @@ Percentile results:
 
 ## 可视化测试结果
 
+### 离线查看单份性能报告
+
+默认生成的 `perf_report.html` 从 CDN 加载 Plotly.js。要另存一份可离线交互的报告，请将 `output_dir` 替换为本次压测中直接包含 `parallel_*` 或 `rate_*` 子目录的路径。
+
+```python
+from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+gen_perf_html_report(
+    output_dir='outputs/<timestamp>/<model>',
+    results={},
+    args=None,
+    output_html_name='perf_report_offline.html',
+    offline=True,
+)
+```
+
+这段代码读取已有结果，无需重新压测。报告只嵌入一份 Plotly.js，文件会增大几 MB。将 `perf_report_offline.html` 单独复制到断网电脑，用浏览器打开即可查看表格和交互式图表，无需启动服务。
+
 ### Web Dashboard
 
 压测完成后，在包含 `outputs` 的目录中启动服务。已有服务时，在**性能**页扫描输出根目录即可。
