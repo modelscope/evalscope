@@ -22,6 +22,7 @@ from evalscope.api.metric import Score, SingletonMetric
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.constants import EvalType, FileConstants, ModelTask, ScoreStatus
+from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, build_benchmark_identity
 from evalscope.metrics.vision.soft_tifa_scoring import (
     answer_variants,
     prompt_score,
@@ -561,3 +562,89 @@ def _load_official_evaluation(repo: Path):
             else:
                 sys.modules[name] = original
     return module
+
+
+class TestSavedDatasetIdentity:
+    """The persisted spec must carry the hub/revision the load actually uses.
+
+    Regression for the second #2389 review round: ``ResolvedBenchmarkSpec``
+    used the declared ModelScope hub (no revision) while ``RemoteDataLoader``
+    received the pinned Hugging Face mirror, so a mirror revision change was
+    invisible to the persisted configuration and the cache fingerprint.
+    """
+
+    def _capture_loader(self, monkeypatch):
+        from evalscope.api.dataset.loader import RemoteDataLoader
+        from evalscope.benchmarks.text2image import geneval2_adapter
+
+        captured = {}
+        rows = [
+            json.loads(line)
+            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
+        ]
+
+        def fake_load(self):
+            captured['data_id'] = self.data_id_or_path
+            captured['data_source'] = self.data_source
+            captured['version'] = self.version
+            return geneval2_adapter.DictDataLoader(
+                dict_list=rows,
+                subset=self.subset,
+                sample_fields=self.sample_fields,
+            ).load()
+
+        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
+        return captured, geneval2_adapter
+
+    def test_saved_identity_matches_actual_load(self, monkeypatch):
+        from evalscope.constants import HubType
+
+        captured, module = self._capture_loader(monkeypatch)
+        task_config = TaskConfig(model='test', eval_type='mock_llm')
+        adapter = get_benchmark('geneval2', task_config)
+        adapter.load_dataset()
+
+        spec = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
+        assert spec.dataset_id == module._HF_DATASET_ID
+        assert spec.dataset_hub == HubType.HUGGINGFACE
+        assert spec.dataset_revision == module._HF_DATASET_REVISION
+        # The spec must agree with what RemoteDataLoader received.
+        assert (spec.dataset_id, spec.dataset_hub, spec.dataset_revision) == (
+            captured['data_id'], captured['data_source'], captured['version'],
+        )
+
+    def test_custom_modelscope_override_keeps_declared_source(self, monkeypatch):
+        from evalscope.constants import HubType
+
+        captured, _ = self._capture_loader(monkeypatch)
+        task_config = TaskConfig(
+            model='test', eval_type='mock_llm',
+            dataset_args={'geneval2': {'dataset_id': 'myteam/CustomData'}})
+        adapter = get_benchmark('geneval2', task_config)
+        adapter.load_dataset()
+
+        spec = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
+        assert spec.dataset_id == 'myteam/CustomData'
+        assert spec.dataset_hub == HubType.MODELSCOPE
+        assert spec.dataset_revision is None
+        assert (spec.dataset_id, spec.dataset_hub, spec.dataset_revision) == (
+            captured['data_id'], captured['data_source'], captured['version'],
+        )
+
+    def test_mirror_revision_change_is_visible_to_cache_fingerprint(self, monkeypatch):
+        from evalscope.benchmarks.text2image import geneval2_adapter
+
+        self._capture_loader(monkeypatch)
+        task_config = TaskConfig(model='test', eval_type='mock_llm')
+        adapter = get_benchmark('geneval2', task_config)
+        baseline = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
+        first = build_benchmark_identity(baseline, 'v1.0', task_config)
+
+        # The revision is baked into the registered meta; patch it there.
+        monkeypatch.setattr(adapter._benchmark_meta, 'hf_dataset_revision', '0' * 40)
+        rebased = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
+        second = build_benchmark_identity(rebased, 'v1.0', task_config)
+
+        assert rebased.dataset_revision == '0' * 40
+        assert first.fingerprint != second.fingerprint
+

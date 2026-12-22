@@ -107,6 +107,23 @@ class DataAdapter(LLMJudgeMixin, ABC):
         """
         return {}
 
+    def effective_dataset_source(self, task_config: 'TaskConfig') -> tuple:
+        """Return the ``(dataset_id, hub, revision)`` this adapter actually loads with.
+
+        The default mirrors the standard resolution used by the shared loaders:
+        the declared dataset source resolved against the configured hub.
+        Adapters that reroute a specific source to a different hub or pinned
+        revision (for example a benchmark whose default mirror only exists on
+        Hugging Face) must override this together with their loading path, so
+        the persisted spec and cache fingerprints match the actual load.
+        """
+        source = self._benchmark_meta.dataset_source
+        return (
+            source.resolve_dataset_id(task_config.dataset_hub),
+            task_config.dataset_hub,
+            source.resolve_revision(task_config.dataset_hub),
+        )
+
     @abstractmethod
     def load_dataset(self) -> DatasetDict:
         pass

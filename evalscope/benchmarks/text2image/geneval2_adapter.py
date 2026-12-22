@@ -106,17 +106,51 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
 
     corpus_metrics = {'soft_tifa_score': 'components'}
 
+    def _loads_builtin_pinned_source(self, task_config) -> bool:
+        """Whether the default load is the pinned Hugging Face mirror.
+
+        True only for the built-in default source on a hub that has no mirror
+        (the declared default ModelScope hub): any explicit dataset override,
+        a local path, or an explicit Hugging Face hub setting loads through
+        the standard resolution instead. ``effective_dataset_source`` and
+        ``load_subset`` share this predicate so the persisted spec and the
+        actual load can never disagree.
+        """
+        return (
+            self.dataset_id == _HF_DATASET_ID
+            and not os.path.exists(self.dataset_id)
+            and task_config.dataset_hub != HubType.HUGGINGFACE
+        )
+
+    def effective_dataset_source(self, task_config) -> tuple:
+        """Report the hub/revision the default load actually uses (issue #2389 review).
+
+        The built-in source is loaded from the pinned Hugging Face mirror even
+        though the declared hub is ModelScope; the persisted spec must carry
+        those effective values or a mirror revision change would be invisible
+        to the cache fingerprint.
+        """
+        if self._loads_builtin_pinned_source(task_config):
+            source = self.benchmark_meta.dataset_source
+            return (
+                source.resolve_dataset_id(HubType.HUGGINGFACE),
+                HubType.HUGGINGFACE,
+                source.resolve_revision(HubType.HUGGINGFACE),
+            )
+        return super().effective_dataset_source(task_config)
+
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
         """Load through the shared dataset loader, honoring explicit dataset overrides.
 
         Only the built-in default source is re-routed: no ModelScope mirror of the
         official data exists, so the default ``dataset_id`` is loaded through the
         shared loader from the pinned Hugging Face revision via a temporary hub
-        switch — the resolved id, hub, and revision stay consistent with the
-        actual load. A local official ``geneval2_data.jsonl``
-        (``dataset_args.dataset_id``) is converted in memory without any hub
-        download, and any other explicit dataset id keeps the selected hub and
-        revision through the base shared loader.
+        switch — the same predicate drives ``effective_dataset_source``, keeping
+        the resolved id, hub, and revision consistent with the actual load. A
+        local official ``geneval2_data.jsonl`` (``dataset_args.dataset_id``) is
+        converted in memory without any hub download, and any other explicit
+        dataset id keeps the selected hub and revision through the base shared
+        loader.
         """
         if os.path.isfile(self.dataset_id) and self.dataset_id.lower().endswith('.jsonl'):
             return DictDataLoader(
@@ -129,14 +163,16 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
                 seed=self.seed,
                 filter_func=self.sample_filter,
             ).load()
-        if self.dataset_id != _HF_DATASET_ID:
-            # An explicit dataset override: load exactly what the user selected.
-            return super().load_subset(subset, data_loader)
+        if self._loads_builtin_pinned_source(self._task_config):
+            # Built-in default source: resolve the pinned Hugging Face mirror
+            # through the standard base flow so id/hub/revision all match the
+            # actual load.
+            with self._temporary_attribute('dataset_hub', HubType.HUGGINGFACE):
+                return super().load_subset(subset, data_loader)
 
-        # Built-in default source: resolve the pinned Hugging Face mirror through
-        # the standard base flow so id/hub/revision all match the actual load.
-        with self._temporary_attribute('dataset_hub', HubType.HUGGINGFACE):
-            return super().load_subset(subset, data_loader)
+        # An explicit dataset override or an explicit Hugging Face hub: load
+        # exactly what the standard resolution selects.
+        return super().load_subset(subset, data_loader)
 
     @thread_safe
     def match_score(self, original_prediction: str, filtered_prediction: str, reference: str, task_state) -> Score:

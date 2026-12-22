@@ -69,7 +69,7 @@ class ResolvedBenchmarkSpec(BaseModel):
     def from_adapter(cls, adapter: 'DataAdapter', task_config: 'TaskConfig') -> 'ResolvedBenchmarkSpec':
         """Resolve an adapter and its actual member benchmarks before validating cached reviews."""
         members = adapter.evaluation_dependencies()
-        spec = cls.from_meta(adapter.benchmark_meta, task_config)
+        spec = cls.from_meta(adapter.benchmark_meta, task_config, adapter=adapter)
         spec.answer_parser_version = adapter.answer_parser_version
         spec.dependencies = {
             name: ResolvedBenchmarkDependency(
@@ -81,16 +81,31 @@ class ResolvedBenchmarkSpec(BaseModel):
         return spec
 
     @classmethod
-    def from_meta(cls, meta: 'BenchmarkMeta', task_config: 'TaskConfig') -> 'ResolvedBenchmarkSpec':
+    def from_meta(
+        cls,
+        meta: 'BenchmarkMeta',
+        task_config: 'TaskConfig',
+        adapter: Optional['DataAdapter'] = None,
+    ) -> 'ResolvedBenchmarkSpec':
         primary_metric = meta.primary_metric
         if primary_metric is not None and hasattr(primary_metric, 'model_dump'):
             primary_metric = primary_metric.model_dump(mode='json')
-        dataset_source = meta.dataset_source
+        # Adapters may reroute a declared source to another hub/revision when
+        # loading (issue mirrors that only exist on one hub). The effective
+        # values — not the declared ones — belong in the persisted spec, or a
+        # mirror revision change would be invisible to the cache fingerprint.
+        if adapter is not None:
+            dataset_id, dataset_hub, dataset_revision = adapter.effective_dataset_source(task_config)
+        else:
+            dataset_source = meta.dataset_source
+            dataset_id = dataset_source.resolve_dataset_id(task_config.dataset_hub)
+            dataset_hub = task_config.dataset_hub
+            dataset_revision = dataset_source.resolve_revision(task_config.dataset_hub)
         return cls(
             name=meta.name,
-            dataset_id=dataset_source.resolve_dataset_id(task_config.dataset_hub),
-            dataset_hub=task_config.dataset_hub,
-            dataset_revision=dataset_source.resolve_revision(task_config.dataset_hub),
+            dataset_id=dataset_id,
+            dataset_hub=dataset_hub,
+            dataset_revision=dataset_revision,
             eval_split=meta.eval_split,
             train_split=meta.train_split,
             subset_list=list(meta.subset_list),
