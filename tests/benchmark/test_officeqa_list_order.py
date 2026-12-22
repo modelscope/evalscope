@@ -1,4 +1,5 @@
 import pytest
+
 from evalscope.benchmarks.officeqa.utils import extract_final_answer, score_answer
 
 
