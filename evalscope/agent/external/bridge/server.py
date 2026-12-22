@@ -493,6 +493,8 @@ class ModelProxyServer:
                 tool_choice=tool_choice,
                 config=gen_config,
             )
+            if output.error is not None:
+                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -609,6 +611,8 @@ class ModelProxyServer:
                 tool_choice=tool_choice,
                 config=gen_config,
             )
+            if output.error is not None:
+                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -744,6 +748,8 @@ class ModelProxyServer:
                 tool_choice=tool_choice,
                 config=gen_config,
             )
+            if output.error is not None:
+                raise RuntimeError(output.error)
         except Exception as exc:
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -827,6 +833,8 @@ class ModelProxyServer:
                 tools=tool_infos or None,
                 config=gen_config,
             )
+            if output.error is not None:
+                raise RuntimeError(output.error)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
