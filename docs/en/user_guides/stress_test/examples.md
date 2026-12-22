@@ -352,7 +352,7 @@ evalscope perf \
 
 ### Production Traffic Replay
 
-The `workload_trace` dataset replays recorded production traffic verbatim following its **original arrival timing**, closely matching real-world load — bursty arrivals, heterogeneous request shapes, and multi-model routing that synthetic datasets (`random`, `openqa`, etc.) cannot reproduce. It builds on open-loop scheduling, but arrival times come from the trace's `timestamp` field, so **no `--rate` is needed**.
+The `workload_trace` dataset replays recorded production traffic following its **original arrival timing**, closely matching real-world load — bursty arrivals, heterogeneous request shapes, and multi-model routing that synthetic datasets (`random`, `openqa`, etc.) cannot reproduce. It builds on open-loop scheduling, but arrival times come from the trace's `timestamp` field, so **no `--rate` is needed**.
 
 Prepare a JSONL trace file (one request record per line); field reference is in [Parameters · Production Traffic Replay](./parameters.md#production-traffic-replay):
 
@@ -363,7 +363,7 @@ Prepare a JSONL trace file (one request record per line); field reference is in 
 
 These commands use `--no-test-connection` to skip the extra probe and send the recorded model names directly. Make sure the endpoint serves those names or use the mapping below.
 
-**Basic replay**: replay the whole trace verbatim following the original timestamps.
+**Basic replay**: replay the whole trace following the original timestamps.
 
 ```bash
 evalscope perf \
@@ -373,6 +373,22 @@ evalscope perf \
   --url http://127.0.0.1:8000/v1/chat/completions \
   --open-loop
 ```
+
+**Mixed protocol replay**
+
+Save these rows as `mixed.jsonl`. The first inherits Chat from the command line. The second targets Responses 0.25 seconds later.
+
+```jsonl
+{"timestamp":0,"request_id":"c1","body":{"model":"demo","messages":[{"role":"user","content":"Hi"}],"stream":true}}
+{"timestamp":0.25,"api":"openai_responses","request_id":"r1","body":{"model":"demo","input":"Hi","stream":false}}
+```
+
+```bash
+evalscope perf --dataset workload_trace --dataset-path mixed.jsonl \
+  --api openai --url http://127.0.0.1:8000/v1 --open-loop --no-test-connection
+```
+
+Replace `demo` with the served model name. Both protocols share the arrival schedule, connection pool and configured tokenizer. Each plugin still adds its own generation defaults. The top-level `api` stays out of the HTTP body. Group by `api` in the `result` table of `benchmark_data.db` for a breakdown. The summary combines both protocols.
 
 **Speed-up + model mapping**: replay at 2× rate, map `qwen-plus` in the trace to a local `qwen-max`, and match the recorded output lengths (requires `ignore_eos` support, e.g. vLLM).
 

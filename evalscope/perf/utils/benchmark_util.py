@@ -99,6 +99,9 @@ class BenchmarkData:
     """Average decoded tokens per iteration: (completion_tokens - 1) / (n_chunks - 1).
     Approximates speculative decoding acceptance length L."""
 
+    api: Optional[str] = None
+    """Effective protocol for per-record routing, including failed requests."""
+
     def finalize(self, api_plugin, enable_pd_metrics: bool = False) -> None:
         """Parse token counts and compute all derived timing metrics.
 

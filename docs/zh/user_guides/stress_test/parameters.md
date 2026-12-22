@@ -153,7 +153,7 @@ SLA自动调优功能使用详见[自动调优指南](./sla_auto_tune.md)。
 
 | 模式 | 说明 | 支持dataset-path |
 |------|------|------------------|
-| `workload_trace` | 回放录制的生产流量 JSONL：按原始时间戳、请求体、headers 逐字重放，贴近真实负载（突发流量、异构请求、多模型路由）<br>每条请求自带 `model`，保留多模型混合路由<br>**必需 `--open-loop` 和 `--dataset-path`**；`--model`/`--number` 可选（trace 自带模型与条数） | ✓（必需） |
+| `workload_trace` | 回放录制的生产流量 JSONL：按原始到达节奏重放请求，贴近真实负载（突发流量、异构请求、多模型路由）<br>每条请求自带 `model`，保留多模型混合路由<br>**必需 `--open-loop` 和 `--dataset-path`**；`--model`/`--number` 可选（trace 自带模型与条数） | ✓（必需） |
 
 ## 输入构造
 
@@ -258,7 +258,7 @@ evalscope perf \
 
 ## 生产流量回放
 
-用 `--dataset workload_trace` 把录制的生产流量按**原始到达节奏**逐字回放，贴近真实负载。**必需 `--open-loop`**，无需 `--rate`（到达时刻由 trace 时间戳决定）。完整示例见[生产流量回放](./examples.md#生产流量回放)。
+用 `--dataset workload_trace` 把录制的生产流量按**原始到达节奏**回放，贴近真实负载。**必需 `--open-loop`**，无需 `--rate`（到达时刻由 trace 时间戳决定）。完整示例见[生产流量回放](./examples.md#生产流量回放)。
 
 trace 文件为 JSONL，每行一条请求记录：
 
@@ -269,11 +269,14 @@ trace 文件为 JSONL，每行一条请求记录：
 
 | 字段 | 必需 | 说明 |
 |------|------|------|
-| `body` | ✓ | 完整请求体（dict 或 JSON 字符串），原样发送 |
+| `body` | ✓ | 完整请求体（dict 或 JSON 字符串），API 插件仍会补齐默认参数 |
 | `timestamp` | ✓ | 到达时刻（数字或 ISO-8601 字符串），仅相对间隔有意义，须单调不减 |
 | `headers` | | 该请求专属 HTTP 头（与 CLI headers 合并，CLI 优先；hop-by-hop 头会被剔除） |
 | `request_id` | | 透传到结果，用于与原始请求关联 |
+| `api` | | 可选的逐请求协议，支持 `openai` 和 `openai_responses`。省略时沿用 `--api` |
 | `completion_tokens` | | 配合 `match_output_length` 使用 |
+
+只要文件中有一行指定顶层 `api`，回放前就会校验所有行。Chat 需要非空 `messages` 对象数组，Responses 需要字符串或数组形式的 `input`。两者不能同时出现。Responses 也接受 `responses` 和 `openai_response` 两个别名。空值、未知协议、字段冲突会报行号。逐行指定协议时不支持 `--query-template` 或 `--tokenize-prompt`，含 Responses 的回放也不支持 `match_output_length`。全文件省略 `api` 时沿用原有单协议逻辑。
 
 回放行为通过 `--dataset-args` 调整：
 

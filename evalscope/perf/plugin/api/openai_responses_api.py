@@ -25,12 +25,11 @@ logger = get_logger()
 class OpenAIResponsesPlugin(DefaultApiPlugin):
     """OpenAI official Responses API plugin."""
 
-    def __init__(self, param: Arguments):
+    def __init__(self, param: Arguments, *, tokenizer: Any = None):
         super().__init__(param=param)
-        if param.tokenizer_path is not None:
+        self.tokenizer = tokenizer
+        if tokenizer is None and param.tokenizer_path is not None:
             self.tokenizer = load_tokenizer(param.tokenizer_path)
-        else:
-            self.tokenizer = None
 
     def build_request(self, messages: Union[List[Dict], str, Dict], param: Arguments = None) -> Dict:
         param = param or self.param

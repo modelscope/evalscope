@@ -6,6 +6,7 @@ from evalscope.perf.core.metrics_consumer import statistic_benchmark_metric
 from evalscope.utils.asyncio_runtime import cancel_and_wait
 
 if TYPE_CHECKING:
+    from evalscope.perf.core.trace_router import TraceRouter
     from evalscope.perf.plugin.api.base import ApiPluginBase
     from evalscope.perf.utils.benchmark_util import MetricsAccumulator
     from evalscope.perf.utils.trace_metrics import TraceLevelSummary
@@ -16,7 +17,7 @@ async def run_benchmark_pipeline(
     producer: Coroutine[Any, Any, None],
     benchmark_data_queue: asyncio.Queue,
     args: Arguments,
-    api_plugin: 'ApiPluginBase',
+    api_plugin: 'ApiPluginBase | TraceRouter',
 ) -> Tuple['MetricsAccumulator', 'TraceLevelSummary', 'WorkloadTimeline', str]:
     """Run one producer and its metrics consumer with coordinated cleanup."""
     completed_event = asyncio.Event()

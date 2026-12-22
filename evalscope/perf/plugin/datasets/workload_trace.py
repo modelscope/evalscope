@@ -5,11 +5,12 @@ from typing import Any, Dict, Iterator, List, Optional
 import numpy as np
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from evalscope.perf.arguments import Arguments
+from evalscope.perf.arguments import _OPENAI_RESPONSES_APIS, Arguments
 from evalscope.perf.plugin.datasets.base import DatasetPluginBase
 from evalscope.perf.plugin.datasets.dataset_args import BaseDatasetArgs
 from evalscope.perf.plugin.registry import register_dataset
 from evalscope.perf.utils.body_meta import (
+    BODY_META_API,
     BODY_META_ARRIVAL_OFFSET,
     BODY_META_HEADERS,
     BODY_META_IS_WARMUP,
@@ -19,7 +20,9 @@ from evalscope.utils.logger import get_logger
 
 logger = get_logger()
 
-RESERVED_BODY_KEYS = frozenset({BODY_META_HEADERS, BODY_META_REQUEST_ID, BODY_META_ARRIVAL_OFFSET, BODY_META_IS_WARMUP})
+RESERVED_BODY_KEYS = frozenset(
+    {BODY_META_API, BODY_META_HEADERS, BODY_META_REQUEST_ID, BODY_META_ARRIVAL_OFFSET, BODY_META_IS_WARMUP}
+)
 
 # When match_output_length is enabled, ignore_eos=true is injected into the
 # request body.  This is unsafe for requests that use constrained decoding
@@ -73,6 +76,15 @@ def _normalise_timestamp(v: Any) -> float:
     raise TypeError(f'timestamp must be a number or ISO-8601 string, got {type(v).__name__}')
 
 
+def canonical_trace_api(api: str) -> str:
+    """Normalize Responses aliases without inferring the protocol from the payload."""
+    if api in _OPENAI_RESPONSES_APIS:
+        return 'openai_responses'
+    if api == 'openai':
+        return api
+    raise ValueError('trace api must be openai or openai_responses')
+
+
 class TraceRecord(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -81,6 +93,13 @@ class TraceRecord(BaseModel):
     headers: Optional[Dict[str, str]] = None
     request_id: Optional[str] = None
     completion_tokens: Optional[int] = None
+    api: Optional[str] = None
+
+    @field_validator('api', mode='before')
+    @classmethod
+    def _validate_api(cls, value: Any) -> str:
+        # Omission inherits --api. An explicit null or empty string is an error.
+        return canonical_trace_api(value)
 
     @field_validator('completion_tokens')
     @classmethod
@@ -123,6 +142,7 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
 
     - ``body`` (dict or JSON string, required): Complete request body.
     - ``timestamp`` (number or ISO-8601 string, required): Arrival time.
+    - ``api`` (str, optional): Override the global OpenAI protocol for this request.
     - ``headers`` (dict, optional): Per-request HTTP headers.
     - ``request_id`` (str, optional): ID for result correlation.
 
@@ -142,6 +162,7 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
         if not query_parameters.dataset_path:
             raise ValueError('workload_trace requires --dataset-path pointing to a JSONL trace file.')
 
+        self.apis: List[str] = []
         self._records: List[TraceRecord] = []
         self._load_and_validate()
         self._schedule = self._compute_schedule()
@@ -153,6 +174,9 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
             n = min(query_parameters._current_number(), n)
             self._records = self._records[:n]
             self._schedule = self._schedule[:n]
+        if self._per_record_api:
+            fallback = canonical_trace_api(query_parameters.api)
+            self.apis = list(dict.fromkeys(r.api or fallback for r in self._records))
         query_parameters.number = n
 
         # --model does NOT rewrite trace bodies (issue #1489): each record
@@ -186,6 +210,8 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
     def _load_and_validate(self) -> None:
         errors: List[str] = []
         path = self.query_parameters.dataset_path
+        # Retain source locations only until validation, before sorting by time.
+        line_numbers = []
 
         with open(path, 'r', encoding='utf-8') as f:
             for line_num, raw_line in enumerate(f, start=1):
@@ -205,8 +231,35 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
 
                 try:
                     self._records.append(TraceRecord(**data))
+                    line_numbers.append(line_num)
                 except Exception as e:
                     errors.append(f'line {line_num}: {e}')
+
+        self._per_record_api = any(r.api is not None for r in self._records)
+        if self._per_record_api:
+            args = self.query_parameters
+            default_api = canonical_trace_api(args.api)
+            if args.query_template is not None or args.tokenize_prompt:
+                raise ValueError('Per-record api is incompatible with --query-template and --tokenize-prompt')
+            for line_num, record in zip(line_numbers, self._records):
+                api = record.api or default_api
+                body = record.body
+                if api == 'openai':
+                    messages = body.get('messages')
+                    if (
+                        'input' in body
+                        or not isinstance(messages, list)
+                        or not messages
+                        or not all(isinstance(m, dict) for m in messages)
+                    ):
+                        errors.append(
+                            f'line {line_num}: openai requires a non-empty list of message objects and no input'
+                        )
+                else:
+                    if 'messages' in body or not isinstance(body.get('input'), (str, list)):
+                        errors.append(f'line {line_num}: openai_responses requires string/list input and no messages')
+                    if self.dataset_args.match_output_length:
+                        errors.append(f'line {line_num}: match_output_length does not support Responses')
 
         if errors:
             raise ValueError(f'workload_trace validation failed ({len(errors)} error(s)):\n' + '\n'.join(errors))
@@ -281,6 +334,8 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
             body[BODY_META_ARRIVAL_OFFSET] = float(self._schedule[i])
             if i < self._warmup_count:
                 body[BODY_META_IS_WARMUP] = True
+            if self.apis:
+                body[BODY_META_API] = record.api or canonical_trace_api(self.query_parameters.api)
             if record.headers:
                 body[BODY_META_HEADERS] = dict(record.headers)
             if record.request_id:
