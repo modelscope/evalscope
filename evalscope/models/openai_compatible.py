@@ -39,6 +39,8 @@ from .utils.openai import (
     openai_completion_params,
     openai_handle_bad_request,
     raise_if_error_payload,
+    requested_choice_count,
+    require_stream_choices,
 )
 
 logger = get_logger()
@@ -159,7 +161,9 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return collect_stream_response(raw_completion, request_start=t_start)
+                completion, ttft = collect_stream_response(raw_completion, request_start=t_start)
+                require_stream_choices(completion, requested_choice_count(request))
+                return completion, ttft
 
             completion, ttft = retry_call(
                 _create_and_collect,
@@ -245,7 +249,9 @@ class OpenAICompatibleAPI(ModelAPI):
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
-                return await async_collect_stream_response(raw_completion, request_start=t_start)
+                completion, ttft = await async_collect_stream_response(raw_completion, request_start=t_start)
+                require_stream_choices(completion, requested_choice_count(request))
+                return completion, ttft
 
             completion, ttft = await async_retry_call(
                 _create_and_collect,

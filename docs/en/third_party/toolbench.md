@@ -10,7 +10,7 @@ For more details, please refer to: [Small LLMs Are Weak Tool Learners: A Multi-L
 
 ## Dataset
 
-Dataset [link](https://modelscope.cn/datasets/AI-ModelScope/ToolBench-Static/summary)
+Dataset [link](https://modelscope.cn/datasets/evalscope/ToolBench-Static/summary)
 
 - Dataset Statistics:
   - In-domain count: 1588

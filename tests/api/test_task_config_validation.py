@@ -126,6 +126,13 @@ def test_every_remote_api_eval_type_gets_the_concurrent_default(eval_type: str) 
     assert config.eval_batch_size == DEFAULT_API_EVAL_BATCH_SIZE
 
 
+@pytest.mark.parametrize('eval_type', ['openai_api', 'openai_responses_api'])
+def test_api_temperature_defaults_to_provider(eval_type: str) -> None:
+    config = TaskConfig(model='x', eval_type=eval_type)
+
+    assert config.generation_config.temperature is None
+
+
 @pytest.mark.parametrize('eval_type', ['llm_ckpt', 'mock_llm', 'text2image'])
 def test_local_eval_types_keep_the_serial_default(eval_type: str) -> None:
     config = TaskConfig.from_dict({'model': 'x', 'eval_type': eval_type})

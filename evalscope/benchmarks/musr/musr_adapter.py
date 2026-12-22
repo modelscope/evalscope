@@ -42,7 +42,7 @@ MuSR (Multistep Soft Reasoning) is a benchmark for evaluating complex reasoning 
 - Simple accuracy metric
 - Challenging benchmark requiring careful reading
 """,
-        dataset_id='AI-ModelScope/MuSR',
+        dataset_id='evalscope/MuSR',
         hf_dataset_id='TAUR-Lab/MuSR',
         metric_list=['acc'],
         subset_list=['murder_mysteries', 'object_placements', 'team_allocation'],

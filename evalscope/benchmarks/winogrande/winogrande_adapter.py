@@ -40,7 +40,7 @@ Winogrande is a large-scale benchmark for commonsense reasoning, specifically de
 - Simple accuracy metric for evaluation
 - Commonly used for commonsense reasoning assessment
 """,
-        dataset_id='AI-ModelScope/winogrande_val',
+        dataset_id='evalscope/winogrande_val',
         hf_dataset_id='liyucheng/winogrande_val',
         metric_list=['acc'],
         few_shot_num=0,

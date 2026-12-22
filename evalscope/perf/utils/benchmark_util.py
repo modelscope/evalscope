@@ -43,7 +43,8 @@ class BenchmarkData:
 
     # --- Derived timing (populated by finalize) ---
     query_latency: float = 0.0
-    first_chunk_latency: float = 0.0
+    first_chunk_latency: Optional[float] = None
+    """Seconds to the first output, or ``None`` if it was never observed."""
     time_per_output_token: float = 0.0
     inter_chunk_latency: List[float] = field(default_factory=list)
     pd_handoff_latency: Optional[float] = None
@@ -98,6 +99,9 @@ class BenchmarkData:
     """Average decoded tokens per iteration: (completion_tokens - 1) / (n_chunks - 1).
     Approximates speculative decoding acceptance length L."""
 
+    api: Optional[str] = None
+    """Effective protocol for per-record routing, including failed requests."""
+
     def finalize(self, api_plugin, enable_pd_metrics: bool = False) -> None:
         """Parse token counts and compute all derived timing metrics.
 
@@ -110,7 +114,7 @@ class BenchmarkData:
             )
 
         # tpot = (latency - ttft) / (output_len - 1)
-        if self.completion_tokens and self.completion_tokens > 1:
+        if self.first_chunk_latency is not None and self.completion_tokens and self.completion_tokens > 1:
             self.time_per_output_token = (self.query_latency - self.first_chunk_latency) / (self.completion_tokens - 1)
 
         # Derive inter-chunk latencies from chunk timestamps when not already set
@@ -189,6 +193,7 @@ class MetricsAccumulator:
     # --- Cumulative sums (all use total_ prefix) ---
     total_latency: float = 0.0
     total_first_chunk_latency: float = 0.0
+    n_first_chunk_latency: int = 0
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     total_time_per_output_token: float = 0.0
@@ -209,6 +214,7 @@ class MetricsAccumulator:
     n_stream_total: int = 0
     n_non_stream_total: int = 0
     total_first_chunk_latency_stream: float = 0.0
+    n_first_chunk_latency_stream: int = 0
     total_time_per_output_token_stream: float = 0.0
     n_stream_tpot: int = 0  # streamed replies with a decode phase (> 1 token)
 
@@ -270,7 +276,6 @@ class MetricsAccumulator:
             data.finalize(api_plugin, enable_pd_metrics=self.enable_pd_metrics)
 
             self.total_latency += data.query_latency
-            self.total_first_chunk_latency += data.first_chunk_latency
             self.total_prompt_tokens += data.prompt_tokens
             self.total_completion_tokens += data.completion_tokens
             self.total_time_per_output_token += data.time_per_output_token
@@ -289,18 +294,23 @@ class MetricsAccumulator:
 
             if data.is_stream:
                 self.n_stream_success += 1
-                self.total_first_chunk_latency_stream += data.first_chunk_latency
-                # A one-token reply has no decode phase, so no TPOT to average.
-                if data.completion_tokens and data.completion_tokens > 1:
-                    self.total_time_per_output_token_stream += data.time_per_output_token
-                    self.n_stream_tpot += 1
+
+            if data.first_chunk_latency is not None:
+                self.total_first_chunk_latency += data.first_chunk_latency
+                self.n_first_chunk_latency += 1
+                if data.is_stream:
+                    self.total_first_chunk_latency_stream += data.first_chunk_latency
+                    self.n_first_chunk_latency_stream += 1
+                    # A one-token reply has no decode phase, so no TPOT to average.
+                    if data.completion_tokens and data.completion_tokens > 1:
+                        self.total_time_per_output_token_stream += data.time_per_output_token
+                        self.n_stream_tpot += 1
 
             # Multi-turn specific
             if data.input_num_turns > 0:
                 self.total_input_turns += data.input_num_turns
-                # Bucket TTFT by turn position so cold prefill vs warm prefix-cache
-                # turns can be reported separately. Single-turn runs (input_num_turns
-                # == 0) are skipped to keep cold/warm distinction meaningful.
+            # Bucket measured TTFT by turn position for cold and warm prefill.
+            if data.input_num_turns > 0 and data.first_chunk_latency is not None:
                 if data.is_first_turn:
                     self.total_first_turn_ttft += data.first_chunk_latency
                     self.n_first_turn += 1
@@ -364,10 +374,12 @@ class MetricsAccumulator:
             # the full query latency and whose TPOT is 0). Pure non-stream runs
             # fall back to the all-request computation so their values are unchanged.
             if self.n_stream_success > 0:
-                avg_first_chunk_latency = _safe_div(self.total_first_chunk_latency_stream, self.n_stream_success)
+                avg_first_chunk_latency = _safe_div(
+                    self.total_first_chunk_latency_stream, self.n_first_chunk_latency_stream
+                )
                 avg_time_per_output_token = _safe_div(self.total_time_per_output_token_stream, self.n_stream_tpot)
             else:
-                avg_first_chunk_latency = _safe_div(self.total_first_chunk_latency, n)
+                avg_first_chunk_latency = _safe_div(self.total_first_chunk_latency, self.n_first_chunk_latency)
                 avg_time_per_output_token = _safe_div(self.total_time_per_output_token, n)
             avg_prompt_tokens = _safe_div(self.total_prompt_tokens, n)
             avg_completion_tokens = _safe_div(self.total_completion_tokens, n)
@@ -393,7 +405,7 @@ class MetricsAccumulator:
                 else -1
             )
             qps = _safe_div(n, t)
-            # Deliberately population-wide: only used by embedding/rerank APIs
+            # Deliberately population-wide, for all API types.
             # Use wall_time (t) as denominator ? total_first_chunk_latency is the sum of
             # per-request latencies, which grows with concurrency and would make throughput
             # appear to decrease as parallelism increases (10x deviation at concurrency 10).
@@ -607,6 +619,7 @@ class BenchmarkMetrics:
     def _build_llm_fields(self, r: int, enable_pd_metrics: bool = False) -> dict:
         """Additional fields for LLM text-generation APIs."""
         fields = {
+            Metrics.INPUT_TOKEN_THROUGHPUT: round(self.avg_input_token_throughput, r),
             Metrics.OUTPUT_TOKEN_THROUGHPUT: round(self.avg_output_token_throughput, r),
             Metrics.TOTAL_TOKEN_THROUGHPUT: round(self.avg_total_token_throughput, r),
             Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: round(self.avg_completion_tokens, r),

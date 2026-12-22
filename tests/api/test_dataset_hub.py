@@ -541,9 +541,9 @@ def test_native_gsm8k_uses_sdk_cache_without_dataset_id(
 
     cache_root = tmp_path / 'modelscope'
     if cache_layout == 'snapshot':
-        snapshot = cache_root / 'datasets' / 'AI-ModelScope--gsm8k' / 'snapshots' / 'master'
+        snapshot = cache_root / 'datasets' / 'evalscope--gsm8k' / 'snapshots' / 'master'
     else:
-        snapshot = cache_root / 'datasets' / 'AI-ModelScope' / 'gsm8k'
+        snapshot = cache_root / 'datasets' / 'evalscope' / 'gsm8k'
     snapshot.mkdir(parents=True)
     records = '\n'.join(json.dumps({'question': 'What is 1+1?', 'answer': '1+1=2 #### 2'}) for _ in range(4))
     test_file = 'test-00000-of-00002.jsonl' if missing_shard else 'test.jsonl'
@@ -569,7 +569,7 @@ def test_native_gsm8k_uses_sdk_cache_without_dataset_id(
         assert missing_shard
         assert kwargs['split'] in ['test', 'train']
         assert kwargs == {
-            'dataset_name': 'AI-ModelScope/gsm8k', 'split': kwargs['split'], 'subset_name': 'main',
+            'dataset_name': 'evalscope/gsm8k', 'split': kwargs['split'], 'subset_name': 'main',
             'trust_remote_code': True,
         }
         return HFDataset.from_list([json.loads(record) for record in records.splitlines()])
@@ -582,7 +582,7 @@ def test_native_gsm8k_uses_sdk_cache_without_dataset_id(
 
     dataset = benchmark.load_dataset()
 
-    assert benchmark.dataset_id == 'AI-ModelScope/gsm8k'
+    assert benchmark.dataset_id == 'evalscope/gsm8k'
     assert list(dataset.keys()) == ['main']
     assert len(dataset['main']) == (4 if missing_shard else 1)
     assert dataset['main'][0].target == '2'
@@ -596,7 +596,7 @@ def test_benchmark_dataset_source_defaults_to_modelscope_without_task_config() -
     benchmark = get_benchmark('gsm8k')
 
     assert benchmark.dataset_hub == HubType.MODELSCOPE
-    assert benchmark.dataset_id == 'AI-ModelScope/gsm8k'
+    assert benchmark.dataset_id == 'evalscope/gsm8k'
     assert benchmark.dataset_revision is None
 
 
@@ -627,7 +627,7 @@ def test_hf_dataset_id_mapping_resolves_on_huggingface_hub(tmp_path) -> None:
     benchmark._benchmark_meta.hf_dataset_id = 'openai/gsm8k'
     benchmark._benchmark_meta.hf_dataset_revision = 'refs/convert/parquet'
 
-    assert benchmark.dataset_id == 'AI-ModelScope/gsm8k'
+    assert benchmark.dataset_id == 'evalscope/gsm8k'
     assert benchmark.dataset_revision is None
 
     benchmark.dataset_hub = HubType.HUGGINGFACE
@@ -649,7 +649,7 @@ def test_hf_dataset_mapping_falls_back_without_mapping(tmp_path, monkeypatch) ->
     warnings = []
     monkeypatch.setattr(benchmark_module.logger, 'warning', lambda message: warnings.append(message))
 
-    assert benchmark.dataset_id == 'AI-ModelScope/gsm8k'
+    assert benchmark.dataset_id == 'evalscope/gsm8k'
     assert any('no hf_dataset_id mapping' in message for message in warnings)
 
 
@@ -663,7 +663,7 @@ def test_hf_dataset_mapping_ignored_for_local_and_modelscope_hubs(tmp_path) -> N
 
     for hub in [HubType.MODELSCOPE, HubType.LOCAL]:
         benchmark.dataset_hub = hub
-        assert benchmark.dataset_id == 'AI-ModelScope/gsm8k'
+        assert benchmark.dataset_id == 'evalscope/gsm8k'
 
 
 def test_local_path_override_clears_hf_mapping(tmp_path) -> None:

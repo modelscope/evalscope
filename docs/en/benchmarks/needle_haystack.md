@@ -35,7 +35,7 @@ Needle in a Haystack is a benchmark focused on evaluating information retrieval 
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `needle_haystack` |
-| **Dataset ID** | [AI-ModelScope/Needle-in-a-Haystack-Corpus](https://modelscope.cn/datasets/AI-ModelScope/Needle-in-a-Haystack-Corpus/summary) |
+| **Dataset ID** | [evalscope/Needle-in-a-Haystack-Corpus](https://modelscope.cn/datasets/evalscope/Needle-in-a-Haystack-Corpus/summary) |
 | **Paper** | N/A |
 | **Tags** | `LongContext`, `Retrieval` |
 | **Metrics** | `accuracy` |

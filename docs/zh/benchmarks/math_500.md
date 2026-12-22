@@ -32,7 +32,7 @@ MATH-500 是从 MATH 基准测试中精心挑选出的 500 道题目组成的子
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `math_500` |
-| **数据集ID** | [AI-ModelScope/MATH-500](https://modelscope.cn/datasets/AI-ModelScope/MATH-500/summary) |
+| **数据集ID** | [evalscope/MATH-500](https://modelscope.cn/datasets/evalscope/MATH-500/summary) |
 | **论文** | N/A |
 | **标签** | `Math`, `Reasoning` |
 | **指标** | `accuracy` |

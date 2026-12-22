@@ -1,152 +1,83 @@
-# RAG Evaluation Reference
+# RAG and retrieval quality
 
-RAG evaluation uses `eval_backend: 'RAGEval'` with a Python dict config (not CLI flags). Three tools available.
+Install `'evalscope[rag]'`. Use `RAGEval` for quality metrics. Use [perf](perf-reference.md) for embedding or reranking latency.
 
-Requires: `pip install 'evalscope[rag]'`
+The JSON blocks below are **backend configurations**. Save one as `backend.json`. Check it without starting a model:
 
-## Tool: RAGAS
-
-RAG quality evaluation using RAGAS 0.4.x. Two modes: testset generation and evaluation.
-
-### Testset Generation
-
-```python
-from evalscope import run_task
-run_task({
-    'eval_backend': 'RAGEval',
-    'eval_config': {
-        'tool': 'RAGAS',
-        'testset_generation': {
-            'docs': ['path/to/doc1.md', 'path/to/doc2.pdf'],
-            'test_size': 10,
-            'output_file': 'outputs/testset.json',
-            'generator_llm': {
-                'model_name': 'qwen-plus',
-                'provider': 'openai',        # default: 'openai'
-                'api_base': 'http://localhost:8000/v1',
-                'api_key': 'EMPTY',
-            },
-            'embeddings': {
-                'model_name_or_path': 'AI-ModelScope/bge-large-zh',
-                'provider': 'huggingface',   # default: 'huggingface'
-            },
-            'language': 'chinese',           # default: 'english'
-        },
-    },
-})
+```bash
+evalscope eval --eval-backend RAGEval --eval-config backend.json --dry-run
 ```
 
-### Evaluation
+Remove `--dry-run` to execute. In Python, pass the same object as `eval_config` to
+`TaskConfig(eval_backend='RAGEval', eval_config=config)` and call `run_task`.
+Use an environment variable when supplying real API keys in Python. Avoid committing credentials in configuration files.
 
-```python
-run_task({
-    'eval_backend': 'RAGEval',
-    'eval_config': {
-        'tool': 'RAGAS',
-        'eval': {
-            'testset_file': 'outputs/testset_with_answer.json',
-            'critic_llm': {
-                'model_name': 'qwen-plus',
-                'api_base': 'http://localhost:8000/v1',
-                'api_key': 'EMPTY',
-            },
-            'embeddings': {
-                'model_name_or_path': 'AI-ModelScope/bge-large-zh',
-            },
-            'metrics': [
-                'Faithfulness',
-                'AnswerRelevancy',
-                'ContextPrecision',
-                'AnswerCorrectness',
-            ],
-            'language': 'chinese',
-        },
-    },
-})
+## MTEB
+
+For retrieval, choose the task and corpus before selecting an encoder. The following small ModelScope run uses a local or downloadable model.
+
+```json
+{
+  "tool": "MTEB",
+  "models": [
+    {"model_name_or_path": "AI-ModelScope/m3e-base", "encode_kwargs": {"batch_size": 32}}
+  ],
+  "eval": {"task_names": ["T2Retrieval"], "top_k": 10, "limits": 100, "overwrite_results": false}
+}
 ```
 
-Multimodal metrics: `MultiModalFaithfulness`, `MultiModalRelevance`.
+- The keys are `models` and `eval.task_names`. A small `limits` value can reduce both query and candidate counts.
+  Remove it for a full run and compare only equivalent corpora.
+- For an embedding API, replace the encoder with a model entry containing `model_name`, `api_base`,
+  `api_key` and, when required, `dimensions`. Set `encode_kwargs.batch_size` within provider limits.
+- For two-stage retrieval, put the encoder first and append a second model with `is_cross_encoder: true`.
+  Report the candidate depth (`top_k`) with the reranker score.
 
-## Tool: MTEB
+See [MTEB](https://evalscope.readthedocs.io/en/latest/user_guides/backend/rageval_backend/mteb.html) for task lists, custom data and API settings.
 
-Embedding model evaluation using MTEB 2.7+. Supports local models, API models, and two-stage retrieval (encoder + reranker).
+## RAGAS
 
-### Single Model
+Supply the RAG system’s own answers and retrieved passages. The input file is a JSON array of objects with
+`user_input`, `response`, `retrieved_contexts` (a list of strings) and `reference` for metrics that require a reference.
 
-```python
-run_task({
-    'eval_backend': 'RAGEval',
-    'eval_config': {
-        'tool': 'MTEB',
-        'model': [{
-            'model_name_or_path': 'AI-ModelScope/bge-large-zh',
-            'pooling_mode': 'cls',
-            'max_seq_length': 512,
-            'prompt': '为这个句子生成表示以用于检索相关文章：',
-            'encode_kwargs': {'batch_size': 512},
-        }],
-        'eval': {
-            'tasks': ['MedicalRetrieval', 'T2Retrieval'],
-            'overwrite_results': True,
-            'top_k': 10,
-            'limits': 1000,    # None for no limit
-        },
-    },
-})
+```json
+{
+  "tool": "RAGAS",
+  "eval": {
+    "testset_file": "outputs/rag_predictions.json",
+    "critic_llm": {"model_name": "qwen3.8-flash", "api_base": "http://127.0.0.1:8000/v1", "api_key": "EMPTY"},
+    "embeddings": {"provider": "openai", "model_name_or_path": "embedding-model", "api_base": "http://127.0.0.1:8001/v1", "api_key": "EMPTY"},
+    "metrics": ["Faithfulness", "ContextPrecision"],
+    "raise_exceptions": true
+  }
+}
 ```
 
-### API Embedding Model
+Replace the example endpoints and models. `EMPTY` assumes a local service without authentication.
+The critic must support structured output. The configuration requires `embeddings` even for metrics that do not call it.
+Use a working embedding service for `AnswerRelevancy` or `AnswerCorrectness`.
 
-```python
-'model': [{
-    'model_name': 'text-embedding-v3',
-    'api_base': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    'api_key': 'xxx',
-    'dimensions': 1024,
-    'encode_kwargs': {'batch_size': 10},
-}]
+`Faithfulness` checks whether the retrieved passages support the answer. `ContextPrecision` checks their ranking.
+If starting from source documents, use `testset_generation` with `docs`, `test_size`, `output_file`, `generator_llm`
+and `embeddings`. Run the target pipeline on the generated questions before evaluating its answers.
+See [RAGAS](https://evalscope.readthedocs.io/en/latest/user_guides/backend/rageval_backend/ragas.html).
+
+## CLIP and captioning
+
+```json
+{
+  "tool": "clip_benchmark",
+  "eval": {
+    "models": [{"model_name": "AI-ModelScope/chinese-clip-vit-large-patch14-336px"}],
+    "dataset_name": ["muge"],
+    "task": "zeroshot_retrieval",
+    "split": "test",
+    "batch_size": 2,
+    "limit": 10
+  }
+}
 ```
 
-### Two-Stage Retrieval (Encoder + Reranker)
-
-```python
-'model': [
-    {  # Stage 1: encoder
-        'model_name_or_path': 'AI-ModelScope/m3e-base',
-        'is_cross_encoder': False,
-        'max_seq_length': 512,
-    },
-    {  # Stage 2: reranker
-        'model_name_or_path': 'OpenBMB/MiniCPM-Reranker',
-        'is_cross_encoder': True,
-        'max_seq_length': 512,
-    },
-]
-```
-
-## Tool: clip_benchmark
-
-Multimodal retrieval evaluation (CLIP models or API VLMs).
-
-```python
-run_task({
-    'eval_backend': 'RAGEval',
-    'eval_config': {
-        'tool': 'clip_benchmark',
-        'eval': {
-            'models': [{
-                'model_name': 'internvl2-8b',
-                'api_base': 'http://localhost:8008/v1',
-                'prompt': '简要描述这张图片',
-            }],
-            'dataset_name': ['muge'],
-            'split': 'test',
-            'task': 'image_caption',  # or zeroshot_classification, zeroshot_retrieval
-            'batch_size': 2,
-            'limit': 10,
-        },
-    },
-})
-```
-
-Tasks: `image_caption`, `zeroshot_classification`, `zeroshot_retrieval`.
+Here `models` lives inside `eval`. Use `zeroshot_retrieval` for image/text retrieval or `zeroshot_classification`
+for classification. For an API vision-language model, use `image_caption` with `api_base`, `model_name` and a prompt.
+See [CLIP benchmark](https://evalscope.readthedocs.io/en/latest/user_guides/backend/rageval_backend/clip_benchmark.html) for supported datasets.

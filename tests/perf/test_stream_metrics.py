@@ -178,6 +178,13 @@ class TestAccumulatorBucketing(unittest.TestCase):
         self.assertAlmostEqual(result.avg_time_per_output_token, (2.0 - 1.5) / 49)
         self.assertEqual(result.avg_inter_token_latency, -1)
 
+    def test_generation_summary_reports_input_throughput(self):
+        acc = MetricsAccumulator()
+        acc.update(_make(), _DummyPlugin(10, 50))
+        summary = BenchmarkSummary.model_validate(acc.to_result().create_message(api_type='openai'))
+        self.assertEqual(summary.input_token_throughput, 10.0)
+        self.assertEqual(summary.output_token_throughput, 50.0)
+
 
 class TestPdMetrics(unittest.TestCase):
 
@@ -194,6 +201,40 @@ class TestPdMetrics(unittest.TestCase):
         con.commit()
         con.close()
         return db
+
+    def test_anthropic_stream_keeps_the_same_finish_reason_as_a_message(self) -> None:
+        from evalscope.perf.utils.perf_models import response_details
+
+        for reason, expected in [('max_tokens', 'length'), ('end_turn', 'end_turn'), ('tool_use', 'tool_use')]:
+            message = {'type': 'message', 'stop_reason': reason}
+            events = [
+                {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': 'ok'}},
+                {'type': 'message_delta', 'delta': {'stop_reason': reason}},
+                {'type': 'message_stop'},
+            ]
+            self.assertEqual(response_details(message), {'finish_reason': expected})
+            self.assertEqual(response_details(events), response_details(message))
+
+    def test_request_details_survive_without_archived_response(self) -> None:
+        from evalscope.perf.utils.report.perf_data import RunLoader
+
+        sample = _make(completion_tokens=625)
+        sample.response_messages = [
+            {'choices': [{'finish_reason': 'length'}]},
+            {'usage': {'completion_tokens_details': {'reasoning_tokens': 495, 'text_tokens': 129}}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            with sqlite3.connect(os.path.join(directory, 'benchmark_data.db')) as db:
+                create_result_table(db.cursor())
+                insert_benchmark_data(db.cursor(), sample)
+                insert_benchmark_data(db.cursor(), _make(success=False))
+                db.execute('UPDATE result SET response_messages = NULL')
+            rows, total = RunLoader.query_requests(directory)
+            self.assertEqual(total, 2)
+            self.assertEqual((rows[0].finish_reason, rows[0].reasoning_tokens, rows[0].text_tokens), ('length', 495, 129))
+            self.assertEqual(rows[0].completion_tokens, 625)
+            self.assertIsNone(rows[1].reasoning_tokens)
+            self.assertFalse(rows[1].success)
 
     def test_multi_interval_stream_summary_and_percentiles(self):
         acc = MetricsAccumulator(enable_pd_metrics=True)

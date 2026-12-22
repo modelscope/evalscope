@@ -161,11 +161,15 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **A:** 支持断点续评。使用 `--use-cache` 参数并指定上次评测的输出目录路径，即可重用已完成的模型预测和评估结果。
 
-**Q: `evalscope service` 可视化界面无法访问或图表显示异常？**
+**Q: WebUI 无法访问、找不到报告或缺少功能怎么办？**
 
-**A:**
-- **无法访问**：请确认服务已启动，浏览器打开打印的 Dashboard URL。如端口被占用，使用 `--port` 指定其他端口。
-- **图表异常**：尝试升级 `plotly` 版本。
+| 现象 | 处理方法 |
+|---|---|
+| 打不开页面 | 打开启动日志中的网址。端口被占用时加上 `--port 9001`。 |
+| 从源码启动后返回 404 | 按[安装指南](installation.md)运行 `make web-build`，重启服务。 |
+| 报告列表为空 | 在**评估**或**性能**中扫描输出根目录，如 `outputs`。仓库示例在 `examples/viz`。 |
+| 找不到**费用估算**或**有分歧** | 在服务端运行 `evalscope --version`。1.16.0 没有这两个入口，可以[分别筛选两个模型](visualization.md#快速体验)。更新主分支源码后需重新构建前端。 |
+| 图表加载失败 | 点击重试，或在表格中查看数据。 |
 
 **Q: 本地加载模型时报错 `Expected all tensors to be on the same device`？**
 
@@ -277,7 +281,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: 压测结果如何可视化？**
 
-**A:** 使用包含 `perf` 结果的输出根目录（默认：`outputs/`）启动 `evalscope service`，然后在 Web Dashboard 中打开**性能测试**页面。也可以将结果发送到 `wandb`、`swanlab` 或 `clearml`。请参考[压测结果可视化指南](../user_guides/stress_test/quick_start.md#可视化测试结果)。
+**A:** 使用包含 `perf` 结果的输出根目录（默认：`outputs/`）启动 `evalscope service`，然后在 Web Dashboard 中打开**性能**页面。也可以将结果发送到 `wandb`、`swanlab` 或 `clearml`。请参考[压测结果可视化指南](../user_guides/stress_test/quick_start.md#可视化测试结果)。
 
 ## 引用我们
 

@@ -7,7 +7,7 @@ from rich.console import Console
 
 from evalscope.metrics.semantics import format_perf_value
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
-from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, PercentileRow
+from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, PercentileRow, RunData
 from evalscope.perf.utils.rich_display import (
     AnalysisResult,
     DualConsole,
@@ -305,18 +305,14 @@ class TestWorkloadThroughput(unittest.TestCase):
         self.assertNotIn('Workload Throughput', text)
 
 
-class _RunStub:
-    """Minimal run object accepted by build_summary_table."""
-
-    def __init__(self, summary):
-        self.summary = summary
-        self.success_rate = 1.0
-        self.number = 1
-        self.parallel = 1
-        self.args = None
-
-    def get_p99(self, metric):
-        return None
+def _make_run(summary: BenchmarkSummary) -> RunData:
+    return RunData(
+        dir_name='parallel_1_number_1',
+        number=1,
+        parallel=1,
+        summary=summary,
+        percentiles=PercentileResult(),
+    )
 
 
 class TestGenerationCompareColumns(unittest.TestCase):
@@ -325,7 +321,7 @@ class TestGenerationCompareColumns(unittest.TestCase):
     def test_contains_avg_input_and_output_tokens(self):
         from evalscope.perf.utils.report.summary import build_summary_table
 
-        runs = [_RunStub(_make_summary(concurrency=2))]
+        runs = [_make_run(_make_summary(concurrency=2))]
         columns, _ = build_summary_table(runs, is_embedding_flag=False)
         keys = {c['key'] for c in columns}
         self.assertIn('avg_input_tokens', keys)
@@ -334,7 +330,7 @@ class TestGenerationCompareColumns(unittest.TestCase):
     def test_values_are_projected_onto_columns(self):
         from evalscope.perf.utils.report.summary import build_summary_table
 
-        runs = [_RunStub(_make_summary(concurrency=2, avg_input_tokens=500.0, avg_output_tokens=100.0))]
+        runs = [_make_run(_make_summary(concurrency=2, avg_input_tokens=500.0, avg_output_tokens=100.0))]
         columns, rows = build_summary_table(runs, is_embedding_flag=False)
         values = rows[0]['values']
         self.assertEqual(values['avg_input_tokens'], 500.0)
@@ -360,7 +356,7 @@ class TestGenerationCompareColumns(unittest.TestCase):
             avg_latency=1.5,
         )
         self.assertNotIn('avg_input_tokens', legacy.model_fields_set)
-        columns, rows = build_summary_table([_RunStub(legacy)], is_embedding_flag=False)
+        columns, rows = build_summary_table([_make_run(legacy)], is_embedding_flag=False)
         keys = {c['key'] for c in columns}
         self.assertNotIn('avg_input_tokens', keys)
         self.assertNotIn('avg_output_tokens', keys)
@@ -382,7 +378,7 @@ class TestGenerationCompareColumns(unittest.TestCase):
             avg_input_tokens=0.0,
             avg_output_tokens=0.0,
         )
-        columns, rows = build_summary_table([_RunStub(zero)], is_embedding_flag=False)
+        columns, rows = build_summary_table([_make_run(zero)], is_embedding_flag=False)
         keys = {c['key'] for c in columns}
         self.assertIn('avg_input_tokens', keys)
         self.assertIn('avg_output_tokens', keys)
@@ -411,7 +407,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         from evalscope.perf.utils.report.summary import build_summary_table
 
         runs = [
-            _RunStub(_make_summary(concurrency=2, avg_tpot=20.0, avg_itl=18.0, avg_steady_itl=15.0))
+            _make_run(_make_summary(concurrency=2, avg_tpot=20.0, avg_itl=18.0, avg_steady_itl=15.0))
         ]
         columns, rows = build_summary_table(runs, is_embedding_flag=False)
         keys = [column['key'] for column in columns]
@@ -434,7 +430,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         legacy = _make_legacy_summary()
         self.assertNotIn('avg_itl', legacy.model_fields_set)
         self.assertIsNone(legacy.avg_tpot)
-        columns, rows = build_summary_table([_RunStub(legacy)], is_embedding_flag=False)
+        columns, rows = build_summary_table([_make_run(legacy)], is_embedding_flag=False)
         keys = {column['key'] for column in columns}
         self.assertNotIn('avg_itl', keys)
         self.assertNotIn('decode_throughput', keys)
@@ -448,13 +444,13 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         # exists (pure non-stream, one-token replies, all-failed). A genuine
         # 0 ms average is impossible, so the sentinel must not surface as a
         # real measurement - it renders as missing with a zero sample count.
-        sentinel_only = [_RunStub(_make_summary(concurrency=2, avg_itl=0.0))]
+        sentinel_only = [_make_run(_make_summary(concurrency=2, avg_itl=0.0))]
         columns, rows = build_summary_table(sentinel_only, is_embedding_flag=False)
         self.assertNotIn('avg_itl', {column['key'] for column in columns})
 
         measured = _make_summary(concurrency=1, avg_itl=18.0)
         sentinel = _make_summary(concurrency=2, avg_itl=0.0)
-        columns, rows = build_summary_table([_RunStub(measured), _RunStub(sentinel)], is_embedding_flag=False)
+        columns, rows = build_summary_table([_make_run(measured), _make_run(sentinel)], is_embedding_flag=False)
         self.assertIn('avg_itl', {column['key'] for column in columns})
         self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
         self.assertEqual([row['sample_counts']['avg_itl'] for row in rows], [20, 0])
@@ -463,7 +459,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         from evalscope.perf.utils.report.summary import build_summary_table
 
         # A recorded zero TPOT means no decode phase, so no decode speed exists.
-        runs = [_RunStub(_make_summary(concurrency=2, avg_tpot=0.0))]
+        runs = [_make_run(_make_summary(concurrency=2, avg_tpot=0.0))]
         columns, rows = build_summary_table(runs, is_embedding_flag=False)
         keys = {column['key'] for column in columns}
         self.assertIn('avg_tpot', keys)
@@ -475,7 +471,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
 
         measured = _make_summary(concurrency=1, avg_itl=18.0, avg_tpot=20.0)
         unmeasured = _make_legacy_summary(avg_tpot=25.0)
-        columns, rows = build_summary_table([_RunStub(measured), _RunStub(unmeasured)], is_embedding_flag=False)
+        columns, rows = build_summary_table([_make_run(measured), _make_run(unmeasured)], is_embedding_flag=False)
         keys = {column['key'] for column in columns}
         self.assertIn('avg_itl', keys)
         self.assertEqual([row['values']['avg_itl'] for row in rows], [18.0, None])
@@ -489,7 +485,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
         # One run without TPOT removes the whole TPOT column group, decode included.
         measured = _make_summary(concurrency=1, avg_itl=18.0, avg_tpot=20.0)
         unmeasured = _make_legacy_summary(avg_itl=15.0)
-        columns, _ = build_summary_table([_RunStub(measured), _RunStub(unmeasured)], is_embedding_flag=False)
+        columns, _ = build_summary_table([_make_run(measured), _make_run(unmeasured)], is_embedding_flag=False)
         keys = {column['key'] for column in columns}
         for key in ('avg_tpot', 'p99_tpot', 'decode_throughput'):
             self.assertNotIn(key, keys)
@@ -498,7 +494,7 @@ class TestItlAndDecodeCompareColumns(unittest.TestCase):
     def test_embedding_table_has_no_generation_columns(self):
         from evalscope.perf.utils.report.summary import build_summary_table
 
-        runs = [_RunStub(_make_summary(concurrency=2))]
+        runs = [_make_run(_make_summary(concurrency=2))]
         columns, _ = build_summary_table(runs, is_embedding_flag=True)
         keys = {column['key'] for column in columns}
         self.assertNotIn('avg_itl', keys)

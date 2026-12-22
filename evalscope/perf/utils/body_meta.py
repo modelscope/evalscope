@@ -1,4 +1,5 @@
 BODY_META_PREFIX = '__evalscope_'
+BODY_META_API = '__evalscope_api'
 BODY_META_HEADERS = '__evalscope_headers'
 BODY_META_REQUEST_ID = '__evalscope_request_id'
 BODY_META_ARRIVAL_OFFSET = '__evalscope_arrival_offset'

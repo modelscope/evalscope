@@ -72,7 +72,7 @@ export default function ConfigLibraryTools({ menuGroup, library, onImport, onCle
 
   return (
     <DismissibleDetails name={menuGroup}>
-      <summary className="coarse-target cursor-pointer rounded border border-[var(--border)] px-3 py-2 text-sm">
+      <summary className="coarse-target cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm hover:border-[var(--accent)]">
         {t('tasks.library.manage')}
       </summary>
       <div className="absolute right-0 top-full z-30 mt-2 max-h-[65dvh] w-full max-w-[23rem] space-y-3 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--bg-card)] p-3 shadow-[var(--shadow)]">

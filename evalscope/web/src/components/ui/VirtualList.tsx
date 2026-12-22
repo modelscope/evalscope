@@ -132,18 +132,22 @@ export default function VirtualList<T>({
     return () => ro.disconnect()
   }, [active, maxHeight])
 
-  // Measure mounted items. The ResizeObserver delivers an initial notification
-  // for every observed target, so this covers both the first measurement after
-  // render and later async growth (Markdown / image load, disclosure toggling).
-  // Re-observes when the mounted set or measured heights change; scoping the
-  // dependencies keeps scroll ticks (which only update scrollTop) from
-  // needlessly tearing down and recreating the observer on every frame.
+  const { offsets, totalHeight, startIndex, endIndex } = computeVirtualWindow({
+    heights: active ? items.map((_, i) => heights[i] ?? estimateHeight) : [],
+    gap,
+    scrollTop,
+    viewportHeight: viewportHeight || maxHeight,
+    overscan,
+  })
+
+  // Scrolling can mount new rows without changing the data or measured heights.
+  // Observe the rendered range so each row gets an initial measurement and later resize updates.
   useEffect(() => {
     if (!active) return
     const ro = new ResizeObserver(() => measure())
     itemEls.current.forEach((el) => ro.observe(el))
     return () => ro.disconnect()
-  }, [active, measure, heights, items])
+  }, [active, measure, items, startIndex, endIndex])
 
   if (!active) {
     // Short list (or no ResizeObserver): render everything in normal flow.
@@ -155,15 +159,6 @@ export default function VirtualList<T>({
       </div>
     )
   }
-
-  const resolvedHeights = items.map((_, i) => heights[i] ?? estimateHeight)
-  const { offsets, totalHeight, startIndex, endIndex } = computeVirtualWindow({
-    heights: resolvedHeights,
-    gap,
-    scrollTop,
-    viewportHeight: viewportHeight || maxHeight,
-    overscan,
-  })
 
   const visible: ReactNode[] = []
   for (let i = startIndex; i < endIndex; i++) {

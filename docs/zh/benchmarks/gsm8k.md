@@ -31,7 +31,7 @@ GSM8K（Grade School Math 8K）是一个高质量的数据集，包含由人工�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `gsm8k` |
-| **数据集ID** | [AI-ModelScope/gsm8k](https://modelscope.cn/datasets/AI-ModelScope/gsm8k/summary) |
+| **数据集ID** | [evalscope/gsm8k](https://modelscope.cn/datasets/evalscope/gsm8k/summary) |
 | **论文** | [Paper](https://arxiv.org/abs/2110.14168) |
 | **标签** | `Math`, `Reasoning` |
 | **指标** | `accuracy` |

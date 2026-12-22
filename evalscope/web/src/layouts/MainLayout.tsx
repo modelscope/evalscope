@@ -7,7 +7,11 @@ import { useScan } from '@/contexts/ReportsContext'
 import { useLocale } from '@/contexts/LocaleContext'
 
 // Result routes share a single global "scan this directory" control.
-const SCAN_ROUTES = new Set(['/dashboard', '/reports', '/performance'])
+const SCAN_ROUTES: Record<string, string> = {
+  '/dashboard': 'nav.dashboard',
+  '/reports': 'reports.title',
+  '/performance': 'nav.performance',
+}
 
 export default function MainLayout() {
   const location = useLocation()
@@ -41,21 +45,24 @@ export default function MainLayout() {
     }
   }, [location.pathname])
 
-  const showPathBar = SCAN_ROUTES.has(location.pathname)
+  const titleKey = SCAN_ROUTES[location.pathname]
 
   return (
     <div className="flex flex-col min-h-screen">
       <TopNav />
-      <main className="flex-1 max-w-[1600px] mx-auto w-full px-4 py-5 flex flex-col gap-4">
-        {showPathBar && (
-          <PathBar
-            value={pathInput}
-            onChange={setPathInput}
-            onSubmit={() => triggerScan(pathInput.trim())}
-            placeholder={t('reports.pathLabel')}
-            submitLabel={t('reports.scan')}
-            scanningLabel={t('reports.scanning')}
-          />
+      <main className="console-width flex-1 py-4 flex flex-col gap-4">
+        {titleKey && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="type-display-xl max-sm:text-xl">{t(titleKey)}</h1>
+            <PathBar
+              value={pathInput}
+              onChange={setPathInput}
+              onSubmit={() => triggerScan(pathInput.trim())}
+              placeholder={t('reports.pathLabel')}
+              submitLabel={t('reports.scan')}
+              scanningLabel={t('reports.scanning')}
+            />
+          </div>
         )}
         <div
           key={location.pathname}

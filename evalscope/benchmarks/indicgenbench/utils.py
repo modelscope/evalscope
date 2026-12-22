@@ -2,6 +2,10 @@
 """Shared loading, prompting and scoring for the IndicGenBench adapters (Singh et al., ACL 2024)."""
 
 import json
+import re
+import string
+import unicodedata
+from collections import Counter
 from typing import Any, Dict, List, Optional, Type, Union
 
 from evalscope.api.benchmark import DefaultDataAdapter
@@ -73,8 +77,51 @@ def sentence_chrf(hypothesis: str, reference: str) -> float:
     return CHRF(**CHRF_SETTINGS).sentence_score(hypothesis, [reference]).score / 100.0
 
 
-class IndicGenBenchAdapter(DefaultDataAdapter):
-    """Read released JSON files and score the paper's generation tasks with corpus chrF.
+# Token-F1 normalizations. The paper says "SQuAD-style Token-F1" without giving one; `squad` is the default.
+SQUAD = 'squad'
+MLQA = 'mlqa'
+NORMALIZATIONS = [SQUAD, MLQA]
+
+NORMALIZATION_PARAM = {
+    'normalization': {
+        'type': 'str',
+        'description': 'Answer normalization of Token-F1. `squad` removes ASCII punctuation (SQuAD v1.1). `mlqa` '
+        'removes all Unicode punctuation, such as a trailing danda; its scores are not comparable with the paper.',
+        'value': SQUAD,
+        'choices': NORMALIZATIONS,
+    }
+}
+
+
+def answer_tokens(text: str, language: str, normalization: str = SQUAD) -> List[str]:
+    """Tokens of an answer in `language`, normalized as in the official SQuAD v1.1 or MLQA evaluation script.
+
+    Both lowercase and split on whitespace. SQuAD v1.1 removes ASCII punctuation and English articles whatever the
+    language. MLQA removes every Unicode punctuation character, and English articles from English answers only.
+    """
+    text = ''.join(char for char in text.lower() if char not in string.punctuation)
+    if normalization == MLQA:
+        text = ''.join(char for char in text if not unicodedata.category(char).startswith('P'))
+    if normalization == SQUAD or language == 'en':
+        text = re.sub(r'\b(a|an|the)\b', ' ', text)
+    return text.split()
+
+
+def token_f1(prediction: str, references: List[str], language: str, normalization: str = SQUAD) -> float:
+    """SQuAD-style Token-F1 in [0, 1] of a prediction against its best-matching reference."""
+    predicted = answer_tokens(prediction, language, normalization)
+    best = 0.0
+    for reference in references:
+        expected = answer_tokens(reference, language, normalization)
+        common = sum((Counter(predicted) & Counter(expected)).values())
+        if common:
+            precision, recall = common / len(predicted), common / len(expected)
+            best = max(best, 2 * precision * recall / (precision + recall))
+    return best
+
+
+class IndicGenBenchDataAdapter(DefaultDataAdapter):
+    """Read released JSON files and build the paper's n-shot prompts.
 
     Every IndicGenBench file keeps its rows under a top-level `examples` key, next to a canary string, so the files
     are read directly. An n-shot example uses the same template as the test item followed by its reference, and
@@ -137,6 +184,10 @@ class IndicGenBenchAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         return first_line(prediction)
 
+
+class IndicGenBenchAdapter(IndicGenBenchDataAdapter):
+    """Score the paper's generation tasks with corpus chrF."""
+
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
     ) -> Score:
@@ -165,3 +216,32 @@ class IndicGenBenchAdapter(DefaultDataAdapter):
                 metadata={'type': 'sacrebleu-corpus-chrf', **CHRF_SETTINGS},
             )
         ]
+
+
+class IndicGenBenchQAAdapter(IndicGenBenchDataAdapter):
+    """Score the paper's question answering tasks with Token-F1, averaged over the questions of a subset.
+
+    Samples hold a list of reference answers, and their language in `metadata['answer_language']`.
+    """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.normalization = self.extra_params.get('normalization', SQUAD)
+
+    def sample_to_fewshot(self, sample: Sample) -> str:
+        return f'{self.format_prompt_template(sample)} {sample.target[0]}'
+
+    def match_score(
+        self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
+    ) -> Score:
+        # `reference` joins all accepted answers for display; `target_values` keeps them apart.
+        f1 = token_f1(
+            filtered_prediction, task_state.target_values, task_state.metadata['answer_language'], self.normalization
+        )
+        return Score(
+            value={'f1': f1},
+            prediction=original_prediction,
+            extracted_prediction=filtered_prediction,
+            main_score_name='f1',
+            metadata={'normalization': self.normalization},
+        )

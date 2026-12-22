@@ -75,6 +75,19 @@ def test_missing_percentile_fails_without_turning_into_zero() -> None:
     assert check_sla(_result(0.0), parse_sla_params([{'p99_ttft': '<=10ms'}]))
 
 
+@pytest.mark.parametrize(('field', 'name'), [(PercentileMetrics.TTFT, 'p99_ttft'), (PercentileMetrics.TPOT, 'p99_tpot')])
+def test_later_repeat_without_measurement_keeps_percentile_out_of_saved_result(field: str, name: str) -> None:
+    measured, missing = _result(5.0), _result(5.0, percentile=False)
+    measured['percentiles'][field] = [5.0]
+    runs = iter([measured, missing])
+    rules = [{name: '<=10ms'}]
+    result = _tune({1: lambda: next(runs)}, rules, runs=2)
+
+    assert result.selections[0].selected_value is None
+    assert name not in get_metric_values(result['parallel_1'])
+    assert not check_sla(result['parallel_1'], parse_sla_params(rules))
+
+
 def _streamed_run(replies: list[tuple[int, float]]) -> dict:
     accumulator = MetricsAccumulator(concurrency=1)
     for start, (tokens, decode_seconds) in enumerate(replies):
@@ -249,6 +262,17 @@ def test_zero_success_has_no_timing_but_measured_zero_is_valid(metric: str) -> N
     assert result.selections[0].selected_value is None
     assert metric not in get_metric_values(result['parallel_1'])
     assert get_metric_values(result['parallel_1'])['rps'] == 0.0
+
+
+def test_failed_repeat_contributes_zero_throughput_to_selection_and_saved_summary() -> None:
+    measured, failed = _result(0.2), _result(0.2, succeeded=0)
+    measured['metrics'][Metrics.OUTPUT_TOKEN_THROUGHPUT] = 50
+    failed['metrics'][Metrics.OUTPUT_TOKEN_THROUGHPUT] = -1
+    runs = iter([measured, failed])
+    rules = [{'success_rate': '>=50%', 'tps': '>=25'}]
+    result = _tune({1: lambda: next(runs)}, rules, runs=2)
+    assert result.selections[0].selected_value == 1
+    assert get_metric_values(result['parallel_1'])['tps'] == 25
 
 
 def test_missing_latency_in_a_successful_run_stays_missing_in_the_summary() -> None:

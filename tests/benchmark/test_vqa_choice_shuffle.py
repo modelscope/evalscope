@@ -17,6 +17,8 @@ from evalscope.config import TaskConfig
         ('a_okvqa', 7),
         ('ai2d', 0),
         ('seed_bench_2_plus', 0),
+        ('math_vista', 0),
+        ('math_vision', 0),
         ('micro_vqa', 7),
         ('cc_bench', 7),
         ('mm_bench', 7),
@@ -48,14 +50,24 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
             'fixture',
         ))
         record.update(answer='A', question_image_type='chart')
-    if name in ('cc_bench', 'mm_bench'):
+    elif name in ('cc_bench', 'mm_bench'):
         record['answer'] = 'A'
+    elif name == 'math_vista':
+        record.update(
+            decoded_image=record['image'], answer='red', question_type='multi_choice', answer_type='text', metadata={}
+        )
+    elif name == 'math_vision':
+        record.update(
+            decoded_image=record['image'], answer='A', image='square.png', id='1', level=1, subject='geometry', solution=''
+        )
 
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': shuffle}}, seed=seed)
     adapter = get_benchmark(name, config)
     sample = DictDataLoader(
         [record], sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=config.seed
     ).load()[0]
+    if name in ('math_vista', 'math_vision') and not shuffle:
+        assert 'question' not in sample.metadata
     original_text, original_image = sample.input[0].content
     sample.input = adapter.process_sample_messages_input(sample, sample.subset_key or 'default')
     text, picture = sample.input[-1].content
@@ -78,3 +90,25 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
             model='mock', sample=sample, output=ModelOutput.from_content('mock', f'ANSWER: {letter}'), completed=True
         )
         assert adapter.calculate_metrics(state).score.main_value == float(choice == 'red')
+
+
+@pytest.mark.parametrize('name', ['math_vista', 'math_vision'])
+@pytest.mark.parametrize('value', [0, 1, 7, 'true', None, 1.0])
+def test_math_shuffle_rejects_non_boolean_switches(name: str, value: object) -> None:
+    # The loader treats 0 and 1 as seeds, but the cache identity treats them as False and True.
+    config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': value}}, seed=42)
+    with pytest.raises(ValueError, match='shuffle_choices.*boolean.*seed'):
+        get_benchmark(name, config)
+
+
+@pytest.mark.parametrize('name', ['math_vista', 'math_vision'])
+def test_shuffle_preserves_free_form_math_prompt(name: str) -> None:
+    config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': True}})
+    adapter = get_benchmark(name, config)
+    record = {'question': 'How many sides does a square have?', 'decoded_image': None, 'answer': '4'}
+    if name == 'math_vista':
+        record.update(question_type='free_form', answer_type='integer', precision=None, metadata={})
+    else:
+        record.update(options=[], id='1', image='square.png', level=1, subject='geometry', solution='')
+    sample = adapter.record_to_sample(record)
+    assert adapter.process_sample_messages_input(sample, sample.subset_key or 'default') == sample.input

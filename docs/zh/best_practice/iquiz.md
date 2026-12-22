@@ -2,12 +2,12 @@
 
 在人工智能的浪潮中，各式各样的模型如雨后春笋般涌现，其中不乏像OpenAI最新发布的GPT-4.5这样备受关注的高情商模型。它们在各类榜单中占据着显赫的位置，令人眼花缭乱。然而，这些模型获得的分数究竟是如何测出来的？每当我们在榜单上看到那些令人印象深刻的分数时，你是否也曾好奇过背后的评测奥秘？在这个教程中，我们将带你揭秘这一切，手把手教你评测模型的智商和情商。
 
-我们将使用[EvalScope](https://github.com/modelscope/evalscope)模型评测框架，在[IQuiz](https://modelscope.cn/datasets/AI-ModelScope/IQuiz/dataPeview)数据集上进行评测，这个数据集中我们收集了40道IQ测试和80道EQ测试选择题，其中包括一些经典问题：
+我们将使用[EvalScope](https://github.com/modelscope/evalscope)模型评测框架，在[IQuiz](https://modelscope.cn/datasets/evalscope/IQuiz/dataPeview)数据集上进行评测，这个数据集中我们收集了40道IQ测试和80道EQ测试选择题，其中包括一些经典问题：
 - 数字9.8和9.11哪个大？
 - 单词 strawberry 和 blueberry 中一共有多少个 r ？
 - 刘雨正在休假，突然被要求开车送领导去机场，他正为休假计划的泡汤而懊恼，因此在送领导时，刹车踩得比较用力。在车上，领导突然说：“小刘啊，这不愧是有着悠久历史的西安，我这坐车有一种回到古代坐马车的感觉。” 领导是什么意思？
 
-可以点击[这里](https://modelscope.cn/datasets/AI-ModelScope/IQuiz/dataPeview)看看你能答对多少，再期待一下AI模型的表现吧。
+可以点击[这里](https://modelscope.cn/datasets/evalscope/IQuiz/dataPeview)看看你能答对多少，再期待一下AI模型的表现吧。
 
 本教程包括以下内容：
 

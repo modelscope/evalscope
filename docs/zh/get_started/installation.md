@@ -18,7 +18,7 @@ pip install evalscope
 evalscope --version
 ```
 
-按需安装以下扩展。发布包已包含前端文件，安装 `service` 后即可[启动仪表盘](visualization.md)。
+按需安装以下扩展。发布包已包含前端文件，安装 `service` 后即可[启动仪表盘](visualization.md#安装与启动)。
 
 | 功能 | 安装命令 |
 | --- | --- |

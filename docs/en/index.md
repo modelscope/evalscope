@@ -6,14 +6,14 @@
 
 ## Getting Started Guide
 
-New to EvalScope? [Install EvalScope](get_started/installation.md), follow the [quick start](get_started/basic_usage.md) to evaluate five GSM8K math problems, then [open the dashboard](get_started/visualization.md) to inspect each answer and score.
+[Introduction](get_started/introduction.md) · [Installation](get_started/installation.md) · [Sample reports (no API key required)](get_started/visualization.md#compare-the-sample-reports)
 
-Read the [introduction](get_started/introduction.md) for an overview or choose a task below.
+- Try five GSM8K questions from the [command line](get_started/basic_usage.md), or estimate costs and start a task in the [WebUI](user_guides/web_tasks.md).
+- [Compare saved reports](get_started/visualization.md#multi-model-comparison) or use [Arena](user_guides/arena.md) to have a judge compare two models’ answers.
+- [Measure latency and throughput](user_guides/stress_test/index.md) at different concurrency levels.
+- Use a [custom dataset](advanced_guides/custom_dataset/index.md) or [connect your own model](advanced_guides/custom_model.md).
 
-- **Compare models** with [Arena](user_guides/arena.md) on the same questions or choose [another evaluation backend](user_guides/backend/index.md).
-- **Test a model service** with a [load test](user_guides/stress_test/index.md) to measure latency and throughput at different concurrency levels.
-- **Use your own data or model** by preparing a [custom dataset](advanced_guides/custom_dataset/index.md) or [connecting a custom model](advanced_guides/custom_model.md).
-- **Use other tools** such as [ToolBench](third_party/toolbench.md) from the [third-party directory](third_party/index.md), or explore [best practices](best_practice/index.md) such as [Swift integration](best_practice/swift_integration.md).
+[Evaluation backends](user_guides/backend/index.md) · [Third-party tools](third_party/index.md) · [ToolBench](third_party/toolbench.md) · [Swift integration](best_practice/swift_integration.md) · [Best practices](best_practice/index.md)
 
 :::{toctree}
 :hidden:
@@ -31,6 +31,7 @@ get_started/faq.md
 :::{toctree}
 :hidden:
 :caption: 🔧 Tutorials
+user_guides/web_tasks.md
 user_guides/backend/index.md
 user_guides/stress_test/index.md
 user_guides/aigc/index.md
@@ -49,6 +50,7 @@ advanced_guides/collection/index.md
 advanced_guides/custom_dataset/index.md
 advanced_guides/custom_model.md
 advanced_guides/add_benchmark.md
+advanced_guides/plugins.md
 advanced_guides/sandbox.md
 :::
 

@@ -33,7 +33,7 @@ DROP（Discrete Reasoning Over Paragraphs，段落离散推理）是一个具有
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `drop` |
-| **数据集ID** | [AI-ModelScope/DROP](https://modelscope.cn/datasets/AI-ModelScope/DROP/summary) |
+| **数据集ID** | [evalscope/DROP](https://modelscope.cn/datasets/evalscope/DROP/summary) |
 | **论文** | N/A |
 | **标签** | `Reasoning` |
 | **指标** | `exact_match`, `f1` |

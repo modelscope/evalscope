@@ -1,10 +1,14 @@
+from types import SimpleNamespace
 from typing import Any, List
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
 
 from evalscope.api.messages import ChatMessageUser, ContentImage, ContentText
-from evalscope.api.model import GenerateConfig
+from evalscope.api.model import GenerateConfig, get_model_with_task_config
+from evalscope.config import TaskConfig
+from evalscope.constants import EvalType, ModelTask
 from evalscope.models.image_edit_model import ImageEditAPI
 from evalscope.models.text2image_model import Text2ImageAPI
 from evalscope.models.utils.openai import openai_chat_completion_part
@@ -12,7 +16,6 @@ from evalscope.utils.io_utils import PIL_to_base64
 
 
 class _FakePipelineResult:
-
     def __init__(self, image: Image.Image) -> None:
         self.images = [image]
 
@@ -24,7 +27,6 @@ def _install_fake_pipeline(
     on_call: Any = None,
 ) -> None:
     class FakePipeline:
-
         @classmethod
         def from_pretrained(cls, *args: Any, **kwargs: Any) -> 'FakePipeline':
             return cls()
@@ -75,10 +77,12 @@ def test_image_edit_output_is_usable_as_openai_chat_input(monkeypatch: Any) -> N
     api = ImageEditAPI(model_name='Qwen-Image-Edit-test')
     output = api.generate(
         input=[
-            ChatMessageUser(content=[
-                ContentText(text='make it blue'),
-                ContentImage(image=source_image),
-            ])
+            ChatMessageUser(
+                content=[
+                    ContentText(text='make it blue'),
+                    ContentImage(image=source_image),
+                ]
+            )
         ],
         tools=[],
         tool_choice='none',
@@ -126,10 +130,12 @@ def test_image_edit_time_is_elapsed_seconds(monkeypatch: Any) -> None:
     api = ImageEditAPI(model_name='Qwen-Image-Edit-test')
     output = api.generate(
         input=[
-            ChatMessageUser(content=[
-                ContentText(text='make it blue'),
-                ContentImage(image=source_image),
-            ])
+            ChatMessageUser(
+                content=[
+                    ContentText(text='make it blue'),
+                    ContentImage(image=source_image),
+                ]
+            )
         ],
         tools=[],
         tool_choice='none',
@@ -138,3 +144,38 @@ def test_image_edit_time_is_elapsed_seconds(monkeypatch: Any) -> None:
 
     # elapsed seconds since generate() started, not a wall-clock epoch timestamp
     assert output.time == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    'generation_options',
+    [
+        {},
+        {'height': 640, 'width': 960, 'guidance_scale': 0.0, 'num_inference_steps': 5, 'negative_prompt': 'red'},
+        {'num_inference_steps': 5, 'negative_prompt': 'red'},
+    ],
+    ids=['defaults', 'explicit-size-and-guidance', 'steps-and-extra-only'],
+)
+def test_image_edit_passes_requested_generation_options(
+    monkeypatch: pytest.MonkeyPatch, generation_options: dict
+) -> None:
+    image = Image.new('RGB', (8, 8), color='blue')
+    _install_fake_pipeline(monkeypatch, 'QwenImageEditPipeline', image)
+    monkeypatch.setattr('evalscope.models.model_apis.check_import', lambda *args, **kwargs: None)
+    model = get_model_with_task_config(
+        TaskConfig(
+            model='Qwen-Image-Edit-test',
+            model_task=ModelTask.IMAGE_GENERATION,
+            eval_type=EvalType.IMAGE_EDITING,
+            generation_config=generation_options,
+        )
+    )
+    pipeline = Mock(return_value=SimpleNamespace(images=[image]))
+    monkeypatch.setattr(model.api, 'model', pipeline)
+    input_image = PIL_to_base64(image, format='PNG', add_header=True)
+
+    model.generate([ChatMessageUser(content=[ContentText(text='make it green'), ContentImage(image=input_image)])])
+
+    arguments = pipeline.call_args.kwargs
+    assert arguments.pop('image').size == (8, 8)
+    expected = generation_options or {'num_inference_steps': 50}
+    assert arguments == {'prompt': 'make it green', **expected}

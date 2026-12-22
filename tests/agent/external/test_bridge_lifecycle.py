@@ -11,6 +11,7 @@ from evalscope.agent.external.bridge import ModelProxyServer, sse_anthropic, sse
 from evalscope.agent.external.bridge.trace_recorder import BridgeTraceRecorder
 from evalscope.api.agent.trace import EventType
 from evalscope.api.model import GenerateConfig, ModelOutput
+from evalscope.api.tool import parse_tool_call
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
 
@@ -283,6 +284,63 @@ def test_stream_disconnect_observes_already_failed_generation_task(
     asyncio.run(run())
 
     assert unhandled_contexts == []
+
+
+@pytest.mark.parametrize('stream', [False, True], ids=['json', 'sse'])
+@pytest.mark.parametrize('protocol', ['openai', 'responses', 'anthropic', 'gemini'])
+@pytest.mark.parametrize('upstream_error', [None, 'private details'])
+def test_malformed_tool_arguments_fail_the_turn_before_any_call_is_sent(
+    protocol: str, stream: bool, upstream_error: str | None
+) -> None:
+    valid = ModelOutput.for_tool_call('test-model', 'get_time', {}, content='')
+    malformed = valid.model_copy(deep=True, update={'error': upstream_error})
+    malformed.message.tool_calls.append(parse_tool_call('bad', 'get_weather', '{"city":"private'))
+    model = SimpleNamespace(name='test-model', generate_async=AsyncMock(side_effect=[malformed, valid]))
+
+    async def run() -> None:
+        proxy = await ModelProxyServer.get_or_start()
+        try:
+            async with proxy.trial_session(model=model, framework='test') as session, aiohttp.ClientSession() as client:
+                body: dict[str, Any] = {'model': model.name, 'stream': stream}
+                if protocol == 'gemini':
+                    method = 'streamGenerateContent' if stream else 'generateContent'
+                    path = f'/gemini/v1beta/models/{model.name}:{method}'
+                    body = {'contents': [{'role': 'user', 'parts': [{'text': 'test'}]}]}
+                elif protocol == 'responses':
+                    path = '/openai/v1/responses'
+                    body['input'] = 'test'
+                else:
+                    path = '/anthropic/v1/messages' if protocol == 'anthropic' else '/openai/v1/chat/completions'
+                    body['messages'] = [{'role': 'user', 'content': 'test'}]
+                headers = {'Authorization': f'Bearer {session.token}'}
+                async with client.post(proxy.base_url + path, headers=headers, json=body) as response:
+                    text = await response.text()
+                    assert response.status == (200 if stream else 502)
+                    assert '"error"' in text
+                    assert 'tool call arguments' in text
+                    assert 'private' not in text
+                    assert 'get_time' not in text and 'get_weather' not in text
+
+                recorder = session.recorder
+                (failure,) = recorder.snapshot().events
+                assert failure.type == EventType.ERROR
+                assert failure.step == 0 and recorder.current_step == -1
+                assert failure.payload['mode'] == ('stream' if stream else 'json')
+                assert 'private' not in failure.payload['message']
+                assert not recorder.messages()
+
+                # A retry with a genuine empty argument object must succeed on the same step.
+                async with client.post(proxy.base_url + path, headers=headers, json=body) as response:
+                    assert response.status == 200
+                    assert 'get_time' in await response.text()
+                assert recorder.current_step == 0
+                assert [event.type for event in recorder.snapshot().events] == [
+                    EventType.ERROR, EventType.MODEL_GENERATE, EventType.TOOL_CALL
+                ]
+        finally:
+            await proxy.shutdown()
+
+    asyncio.run(run())
 
 
 def test_streaming_upstream_failure_returns_complete_error_response() -> None:

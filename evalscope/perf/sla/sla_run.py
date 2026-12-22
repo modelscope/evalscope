@@ -55,6 +55,7 @@ _PERCENTILE_METRICS = {
 }
 _EMBEDDING_RERANK_METRICS = {'avg_latency', 'p99_latency', 'p95_latency', 'rps', 'success_rate'}
 _MEAN_RESPONSE_TIMES = {'avg_latency', 'avg_ttft', 'avg_tpot'}
+_MEAN_METRICS = _MEAN_RESPONSE_TIMES | {'rps', 'tps'}
 _RESPONSE_TIMES = _MEAN_RESPONSE_TIMES | _PERCENTILE_METRICS.keys()
 _RECOMMENDED_MIN_RUNS = 5
 _COUNT_FIELDS = (
@@ -132,7 +133,12 @@ def get_metric_values(results: Dict[str, Any]) -> Dict[str, float]:
         value = raw_metrics.get(field) if isinstance(raw_metrics, dict) else None
         if not _is_finite_number(value):
             continue
-        if name in _MEAN_RESPONSE_TIMES and (value < 0 or raw_metrics.get(Metrics.SUCCEED_REQUESTS) == 0):
+        if raw_metrics.get(Metrics.SUCCEED_REQUESTS) == 0:
+            # No successful requests means zero throughput and no response timings.
+            if name in ('rps', 'tps'):
+                values[name] = 0.0
+            continue
+        if value < 0:
             continue
         values[name] = float(value)
 
@@ -319,7 +325,7 @@ class SLAAutoTuner:
             selections=self.selections,
         )
         self._save_summary(results)
-        print_summary(results, self.args)
+        print_summary(results, self.args, averaged_percentiles=self.args.sla_num_runs > 1)
         logger.info('SLA Auto-tune Summary:\n' + format_sla_tables(results, tablefmt='simple_grid'))
         return results
 
@@ -413,20 +419,15 @@ class SLAAutoTuner:
         averaged_metrics = avg_result.get('metrics', {})
         # Only runs with a successful response can measure latency, TTFT or TPOT.
         response_runs = [values for values in run_values if values.get('success_rate') != 0]
-        response_results = [
-            result for result, values in zip(run_results, run_values) if values.get('success_rate') != 0
-        ]
-        if response_results:
-            avg_result['percentiles'] = average_results(response_results)['percentiles']
         summaries = {}
-        for metric in self.metric_names | _MEAN_RESPONSE_TIMES:
+        for metric in self.metric_names | _MEAN_METRICS:
             runs = response_runs if metric in _RESPONSE_TIMES else run_values
             if all(metric in values for values in runs):
                 summary = summarize_runs([values[metric] for values in runs])
                 if summary is not None:
                     summaries[metric] = summary
-        # A responding run without a decode interval cannot contribute a zero to the probe's TPOT.
-        for metric in _MEAN_RESPONSE_TIMES:
+        # Persist exactly the means used for selection, including missing measurements.
+        for metric in _MEAN_METRICS:
             field = SLA_METRIC_FIELDS[metric]
             if metric in summaries:
                 averaged_metrics[field] = summaries[metric].mean
@@ -761,7 +762,7 @@ def format_run_statistics(result: SLAResult, tablefmt: str = 'pipe') -> str:
             rows.append(
                 [
                     probe.value,
-                    metric,
+                    f'Per-run {metric}' if metric.startswith('p99_') else metric,
                     f'{stats.mean:.4g} ± {stats.std:.4g}',
                     f'[{stats.ci_low:.4g}, {stats.ci_high:.4g}]' if stats.ci_low is not None else '-',
                     stats.n,

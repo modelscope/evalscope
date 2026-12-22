@@ -29,6 +29,8 @@ function sampleNumber(value: string | null): number | undefined {
   return value !== null && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined
 }
 
+const PANEL_CLASS = 'mt-3 min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-3 sm:p-4'
+
 export default function ReportDetailPage() {
   const { runId, modelId } = useParams<{ runId: string; modelId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -163,23 +165,23 @@ export default function ReportDetailPage() {
       <div className="page-enter p-6">
         <Breadcrumb
           items={[
-            { label: 'Reports', href: `/reports?root_path=${encodeURIComponent(rootPath)}` },
+            { label: t('reports.title'), href: `/reports?root_path=${encodeURIComponent(rootPath)}` },
             { label: breadcrumbLabel || 'Detail' },
           ]}
         />
         <ErrorAlert className="mt-6 p-6 border-[var(--danger)]">
-          <p className="text-sm">Failed to load report: {error}</p>
+          <p className="text-sm">{t('common.loadError')} · {error}</p>
         </ErrorAlert>
       </div>
     )
   }
 
   return (
-    <div className="page-enter flex flex-col gap-3 px-4">
+    <div className="page-enter flex min-w-0 flex-col gap-4">
       {/* Breadcrumb */}
       <Breadcrumb
         items={[
-          { label: 'Reports', href: `/reports?root_path=${encodeURIComponent(rootPath)}` },
+          { label: t('reports.title'), href: `/reports?root_path=${encodeURIComponent(rootPath)}` },
           { label: breadcrumbLabel },
         ]}
       />
@@ -195,13 +197,13 @@ export default function ReportDetailPage() {
       />
       <div className="flex min-w-0 items-start gap-4">
         {datasets.length > 1 && (
-          <div className="hidden self-stretch lg:block">
+          <div className="hidden shrink-0 self-stretch lg:block">
             <DatasetNav reports={reportList} active={activeDataset} onChange={handleDatasetChange} />
           </div>
         )}
-        <div className="min-w-0 flex-1 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]">
+        <div className="min-w-0 flex-1">
           {datasets.length > 1 && (
-            <div className="border-b border-[var(--border)] p-4 lg:hidden">
+            <div className="mb-3 lg:hidden">
               <Select
                 label={t('reportDetail.datasets')}
                 value={activeDataset}
@@ -215,10 +217,9 @@ export default function ReportDetailPage() {
             tabs={tabs}
             activeKey={activeTab}
             onChange={(key) => setActiveTab(key as TabKey)}
-            className="min-w-0 flex-1 justify-start overflow-x-auto rounded-b-none border-0 border-b border-[var(--border)] bg-[var(--bg-card)] px-2 py-2 sm:px-4 [&>button]:min-h-9 [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-3"
             actions={activeTab === 'predictions' ? <button type="button" onClick={() => setActiveTab('diagnosis')} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm text-[var(--accent)]"><ArrowLeft size={14} />{t('reportDetail.backToDiagnosis')}</button> : undefined}
             beforePanels={activeTab === 'predictions' || (activeTab === 'diagnosis' && datasets.length > 1) ? undefined :
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <h2 className="break-words text-lg font-semibold" title={activeDataset}>
                   {datasetLabels[activeDataset] || activeDataset}
                 </h2>
@@ -236,7 +237,7 @@ export default function ReportDetailPage() {
             }
             panels={{
               'report-results-panel': (
-                <div className="p-4">
+                <div className={PANEL_CLASS}>
                   <ResultsTab
                     key={`${rootPath}/${reportName}/${activeDataset}`}
                     reportName={reportName}
@@ -253,7 +254,7 @@ export default function ReportDetailPage() {
                 </div>
               ),
               'report-diagnosis-panel': (
-                <div className="p-4">
+                <div className={PANEL_CLASS}>
                   <DiagnosisTab
                     key={`${rootPath}/${reportName}/${activeDataset}`}
                     rootPath={rootPath}
@@ -273,9 +274,9 @@ export default function ReportDetailPage() {
                 </div>
               ),
               'report-predictions-panel': (
-                <div className="p-4">
+                <div className={PANEL_CLASS}>
                   <PredictionsTab
-                    key={`${rootPath}/${reportName}/${activeDataset}/${initialSubset ?? ''}`}
+                    key={`${rootPath}/${reportName}/${activeDataset}`}
                     reportName={reportName}
                     datasetName={activeDataset}
                     rootPath={rootPath}

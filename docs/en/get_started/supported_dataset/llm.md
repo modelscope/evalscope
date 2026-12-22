@@ -184,6 +184,8 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `winogrande` | [Winogrande](../../benchmarks/winogrande.md) | `MCQ`, `Reasoning` |
 | `wmt24pp` | [WMT2024++](../../benchmarks/wmt24pp.md) | `MachineTranslation`, `MultiLingual` |
 | `wnut2017` | [WNUT2017](../../benchmarks/wnut2017.md) | `Knowledge`, `NER` |
+| `xorqa_in` | [XorQA-IN](../../benchmarks/xorqa_in.md) | `MultiLingual`, `ReadingComprehension` |
+| `xquad_in` | [XQuAD-IN](../../benchmarks/xquad_in.md) | `MultiLingual`, `ReadingComprehension` |
 | `xstest` | [XSTest](../../benchmarks/xstest.md) | `QA`, `Safety` |
 | `zebralogicbench` | [ZebraLogicBench](../../benchmarks/zebralogicbench.md) | `Reasoning` |
 
@@ -371,6 +373,8 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/winogrande.md
 ../../benchmarks/wmt24pp.md
 ../../benchmarks/wnut2017.md
+../../benchmarks/xorqa_in.md
+../../benchmarks/xquad_in.md
 ../../benchmarks/xstest.md
 ../../benchmarks/zebralogicbench.md
 :::

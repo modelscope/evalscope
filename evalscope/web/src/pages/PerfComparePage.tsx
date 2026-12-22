@@ -270,9 +270,9 @@ export default function PerfComparePage() {
         ]}
       />
 
-      <div className="flex items-start gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-5">
+      <div className="flex items-center gap-3">
         <span className="mt-0.5 shrink-0 text-[var(--accent)]"><GitCompareArrows size={20} /></span>
-        <h1 className="type-title-md min-w-0 text-[var(--text)]">{t('perf.archive.comparing', { n: paths.length })}</h1>
+        <h1 className="type-display-xl min-w-0 max-sm:text-xl">{t('perf.archive.comparing', { n: paths.length })}</h1>
       </div>
 
       {details === null ? (
@@ -326,7 +326,7 @@ export default function PerfComparePage() {
             <Card title={t('perf.archive.performanceSummary')}>
               <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
                 <div>
-                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="mb-1.5 text-sm font-medium text-[var(--text-muted)]">
                     {t('perf.archive.comparisonMode')}
                   </div>
                   <SegmentedControl
@@ -345,7 +345,7 @@ export default function PerfComparePage() {
                   options={details.map((run, index) => ({ value: run.path, label: `R${index + 1} · ${runSecondary(run)}` }))}
                   value={model.baselineId}
                   onChange={(value) => set('baseline', value)}
-                  className="min-w-56"
+                  className="min-w-0 max-w-full sm:min-w-56"
                 />
               </div>
               <p className="type-body-xs mb-3 text-[var(--text-muted)]">{t('perf.archive.performanceSummaryHint')}</p>
@@ -400,7 +400,7 @@ export default function PerfComparePage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse" data-testid="run-config-table">
-                  <thead>
+                  <thead className="bg-[var(--bg-card2)]">
                     <tr>
                       <th className="border-b border-[var(--border)] px-3 py-2 text-left type-table-xs">
                         {t('perf.archive.configKeyCol')}

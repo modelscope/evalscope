@@ -23,6 +23,8 @@ pip install -e '.[perf]'
 :::
 ::::
 
+高并发压测建议使用 Python 3.12 或更高版本。比较不同轮次的结果时，请记录每轮使用的 Python 和 `aiohttp` 版本。EvalScope 在客户端测量首个 token 的等待时间（TTFT），因此客户端任务调度和请求上传也可能计入 TTFT。
+
 ## 基本使用
 
 示例使用在 A100 上通过 vLLM 部署的 Qwen2.5-0.5B-Instruct，输入和输出各设为 1,024 个 token。请先启动兼容 OpenAI 的模型服务，将 `url`、`model` 和 `tokenizer_path` 换成实际配置。若服务需要认证，请按[参数说明](./parameters.md)设置 API 密钥。
@@ -221,14 +223,40 @@ Percentile results:
 
 ## 可视化测试结果
 
+### 离线查看单份性能报告
+
+默认生成的 `perf_report.html` 从 CDN 加载 Plotly.js。要另存一份可离线交互的报告，请将 `output_dir` 替换为本次压测中直接包含 `parallel_*` 或 `rate_*` 子目录的路径。
+
+```python
+from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+gen_perf_html_report(
+    output_dir='outputs/<timestamp>/<model>',
+    results={},
+    args=None,
+    output_html_name='perf_report_offline.html',
+    offline=True,
+)
+```
+
+这段代码读取已有结果，无需重新压测。报告只嵌入一份 Plotly.js，文件会增大几 MB。将 `perf_report_offline.html` 单独复制到断网电脑，用浏览器打开即可查看表格和交互式图表，无需启动服务。
+
 ### Web Dashboard
 
-EvalScope Web Dashboard 会发现输出根目录下的压测结果。压测完成后启动服务，并打开**性能测试**页面：
+压测完成后，在包含 `outputs` 的目录中启动服务。已有服务时，在**性能**页扫描输出根目录即可。
 
 ```bash
-pip install 'evalscope[service]' -U
-evalscope service --outputs outputs
+pip install -U 'evalscope[service]'
+evalscope service --host 127.0.0.1 --outputs outputs
 ```
+
+在**性能**中打开报告，进入**运行明细 → 逐请求**。下图中 8 条请求都成功了，但第 2、6 条回答达到 512 Token 的上限，被截断了。
+
+![8 条成功请求中有 2 条达到输出长度上限，表格列出推理和正文 Token 数](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/requests-zh.webp)
+
+第 2 条的 512 个输出 Token 中，352 个用于推理，正文只有 160 个。回答不完整时，请检查输出上限是否包含推理 Token。表中的「—」表示该项没有记录。
+
+在[任务页创建压测](../web_tasks.md#创建性能测试)时，可以设置多档并发，[对比延迟和吞吐量](../../get_started/visualization.md#压测结果对比)。
 
 ### 使用Wandb
 

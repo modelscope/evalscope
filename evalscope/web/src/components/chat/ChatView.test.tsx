@@ -128,10 +128,41 @@ describe('ChatView rendering modes', () => {
     expect(screen.getByText('The customer receives 29 dollars in change.')).toBeInTheDocument()
   })
 
+  it('shows model, message ID and performance without opening a disclosure in the embedded reader', () => {
+    const prediction: PredictionRow = {
+      ...tracedPrediction, AgentTrace: null,
+      Messages: [{ role: 'assistant', model: 'chat-model', id: 'answer-123', content: 'The answer is 42.',
+        perf_metrics: { latency: 2, ttft: 0.25, tpot: 0.02, input_tokens: 24, output_tokens: 6 } }],
+    }
+    render(<LocaleProvider><ChatView prediction={prediction} navigation="toolbar" /></LocaleProvider>)
+    for (const label of ['chat-model', 'answer-123', 'in 24', 'out 6', /^TTFT/, /^TPOT/, 'Evaluation Result']) {
+      expect(screen.getByText(label)).toBeVisible()
+    }
+    expect(screen.queryByText('Record details')).not.toBeInTheDocument()
+  })
+
+  it('labels a terminal error without an assistant turn in both step controls', () => {
+    const prediction = structuredClone(miniwobPrediction)
+    prediction.AgentTrace!.events.push({
+      type: 'error', step: 1, timestamp: 1_700_000_003, payload: { message: 'max_steps_exceeded' },
+    })
+    renderChatView(prediction)
+    const outline = screen.getByRole('navigation', { name: 'Sample contents' })
+    expect(within(outline).getByText('Step 1').closest('button')).toHaveTextContent('Error')
+    expect(screen.getByRole('button', { name: 'Step 1 Error', pressed: false })).toBeVisible()
+    expect(screen.getByText('Maximum steps exceeded')).toBeVisible()
+  })
+
   it('renders BrowserGym reset observations and screenshots in the traced timeline', () => {
     const { container } = renderChatView(miniwobPrediction)
 
-    expect(screen.getByText('Environment Reset')).toBeInTheDocument()
+    const step = screen.getByRole('button', { name: 'Step 0 browser_action' })
+    expect(step).toHaveTextContent('Environment Reset')
+    expect(step).toHaveTextContent('Tool Result')
+    expect(screen.getByText(/Reward: 1.0/)).toBeVisible()
+    fireEvent.click(step)
+    expect(step).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/Reward: 1.0/)).toBeVisible()
     const observation = screen.getByText(/Goal: Click OK/)
     const modelResponse = screen.getByText('I will click the OK button.')
     expect(observation.compareDocumentPosition(modelResponse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -89,7 +89,7 @@ export default function ActiveTasksPanel({ menuGroup, onAdopt, selectedTaskId }:
 
   return (
     <DismissibleDetails name={menuGroup} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="coarse-target flex cursor-pointer items-center gap-2 rounded border border-[var(--border)] px-3 py-2 text-sm">
+      <summary className="coarse-target flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm hover:border-[var(--accent)]">
         <Activity size={15} aria-hidden="true" />
         {t('tasks.runningCount', { count: active.error ? '—' : active.data?.total ?? '—' })}
       </summary>

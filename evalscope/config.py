@@ -23,6 +23,7 @@ from evalscope.constants import (
     JudgeStrategy,
     ModelTask,
 )
+from evalscope.plugins import loaded_plugin_records
 from evalscope.utils.argument_utils import BaseArgument, parse_dataset_limit
 from evalscope.utils.deprecation_utils import deprecated_warning
 from evalscope.utils.import_utils import check_import
@@ -72,9 +73,7 @@ DEFAULT_TEXT_GEN_CHECKPOINT_CONFIG = {
     'n': 1,
 }
 
-DEFAULT_TEXT_GEN_SERVICE_CONFIG = {
-    'temperature': 0.0,
-}
+DEFAULT_TEXT_GEN_SERVICE_CONFIG: Dict[str, Any] = {}
 
 DEFAULT_MODEL_ARGS_CHECKPOINT = {
     'revision': 'master',
@@ -618,9 +617,11 @@ class TaskConfig(BaseArgument):
 
     def _get_default_generation_config(self) -> Dict:
         if self.model_task == ModelTask.IMAGE_GENERATION:
+            if self.eval_type == EvalType.IMAGE_EDITING:
+                # Keep the historical step count and leave image size and guidance to the editing pipeline.
+                return {'num_inference_steps': DEFAULT_IMAGE_GEN_CONFIG['num_inference_steps']}
             if self.eval_type == EvalType.TEXT2IMAGE and self.api_url is not None:
                 # Diffusion-only knobs are not OpenAI Images API fields; services opt in explicitly.
-                # Other image eval types keep the local pipeline defaults, since they ignore api_url.
                 return {key: DEFAULT_IMAGE_GEN_CONFIG[key] for key in ('height', 'width')}
             return DEFAULT_IMAGE_GEN_CONFIG.copy()
 
@@ -819,6 +820,10 @@ class TaskConfig(BaseArgument):
         try:
             logger.info(f'Dump task config to {task_cfg_file}')
             payload = self.to_dict()
+            # Plugins loaded in this process can affect the run, so record their package versions.
+            plugin_packages = loaded_plugin_records()
+            if plugin_packages:
+                payload['plugin_packages'] = plugin_packages
             if generated_metadata:
                 payload.update(generated_metadata)
             os.makedirs(output_dir, exist_ok=True)
@@ -840,6 +845,7 @@ def _strip_generated_evaluation_metadata(task_cfg: Dict[str, Any]) -> Dict[str, 
     result = copy.deepcopy(task_cfg)
     result.pop('resolved_benchmarks', None)
     result.pop('evaluation_identity', None)
+    result.pop('plugin_packages', None)
     return result
 
 

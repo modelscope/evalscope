@@ -40,6 +40,7 @@ export interface FieldProps {
    */
   error?: string
   hintKey?: string
+  description?: ReactNode
   /** Stable control name. */
   name: string
   /** Autocomplete hint forwarded to the control. */
@@ -69,6 +70,7 @@ export default function Field({
   required,
   error,
   hintKey,
+  description,
   name,
   autoComplete,
   className,
@@ -86,7 +88,7 @@ export default function Field({
     'aria-labelledby': labelId,
     'aria-invalid': Boolean(error),
     // Only associate the error element when an error is actually present.
-    ...(error || hintKey ? { 'aria-describedby': [hintKey ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') } : {}),
+    ...(error || hintKey || description ? { 'aria-describedby': [description ? id + '-description' : null, hintKey ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') } : {}),
     ...(autoComplete ? { autoComplete } : {}),
   }
 
@@ -104,6 +106,7 @@ export default function Field({
         )}
       </div>
       {children(ariaProps)}
+      {description && <div id={id + '-description'} className="mt-1 break-words text-xs leading-5 text-[var(--text-muted)]">{description}</div>}
       {hintKey && <span id={hintId} className="sr-only">{t(hintKey)}</span>}
       {/*
         Error container doubles as a live region so the form layer can announce

@@ -5,7 +5,7 @@
 The Berkeley Function Calling Leaderboard (BFCL) is specifically designed to evaluate the **function-calling capabilities** of large language models (LLMs). Unlike previous assessments, BFCL considers various forms of function calls, diverse scenarios, and executability. This benchmark is widely used by multiple research teams (such as Llama, Qwen, etc.) and has been tested on several large language models.
 
 - For detailed information, refer to the related [Blog](https://gorilla.cs.berkeley.edu/blogs/13_bfcl_v3_multi_turn.html)
-- Dataset link and preview: [AI-ModelScope/bfcl_v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3/summary)
+- Dataset link and preview: [evalscope/bfcl_v3](https://modelscope.cn/datasets/evalscope/bfcl_v3/summary)
 
 This benchmark consists of 17 tasks, covering a wide range of function-calling scenarios, as illustrated in the diagram below:
 

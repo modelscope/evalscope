@@ -12,8 +12,13 @@
 {% include 'css/base.css' %}
 {% include 'css/perf_extra.css' %}
   </style>
+  {%- if plotly_js %}
+  {% include 'partials/plotly_license.html' %}
+  <script>{{ plotly_js | safe }}</script>
+  {%- elif plotly_cdn_url %}
   <!-- Plotly.js via CDN -->
-  <script src="{{ plotly_cdn_url }}" charset="utf-8"></script>
+  <script src="{{ plotly_cdn_url | e }}" charset="utf-8"></script>
+  {%- endif %}
 </head>
 <body>
 

@@ -77,7 +77,7 @@ OmniDocBench v1.6 evaluates end-to-end document parsing for text, formulas, tabl
         metric_list=[*PAGE_METRICS, 'normalized_score'],
         primary_metric='normalized_score',
         eval_split='test',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         prompt_template=PROMPT_TEMPLATE,
         review_timeout=REVIEW_TIMEOUT,
         sandbox_config=DEFAULT_SANDBOX_CONFIG,
@@ -148,7 +148,7 @@ class OmniDocBenchV16Adapter(CodeExecutionSandboxMixin, VisionLanguageAdapter):
         if not isinstance(annotation, dict) or not image_name:
             raise ValueError('OmniDocBench v1.6 scoring requires a page annotation and image_name metadata.')
 
-        program = build_scoring_program(annotation, image_name, original_prediction)
+        program = build_scoring_program(annotation, image_name, filtered_prediction)
         result = self.execute_code_in_sandbox(program, timeout=int(self.review_timeout), language='python')
         metrics = parse_scoring_result(result)
         score = Score(

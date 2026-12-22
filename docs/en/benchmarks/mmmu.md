@@ -34,7 +34,7 @@ MMMU (Massive Multi-discipline Multimodal Understanding) is a comprehensive benc
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `mmmu` |
-| **Dataset ID** | [AI-ModelScope/MMMU](https://modelscope.cn/datasets/AI-ModelScope/MMMU/summary) |
+| **Dataset ID** | [evalscope/MMMU](https://modelscope.cn/datasets/evalscope/MMMU/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `MultiModal`, `QA` |
 | **Metrics** | `accuracy` |

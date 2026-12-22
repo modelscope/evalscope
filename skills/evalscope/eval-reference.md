@@ -1,151 +1,94 @@
-# Eval Parameter Reference
+# Model and agent evaluation
 
-Complete parameter reference for `evalscope eval`. All parameters can also be discovered via `evalscope eval --help`.
+## Choose the interface
 
-## Model Parameters
+Use `evalscope eval` with `--datasets` (plural). Run `evalscope eval --help` for the installed options.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--model` | str | (required) | Model ID on ModelScope/HuggingFace, or local model directory path |
-| `--model-id` | str | None | Custom model name for display in reports |
-| `--model-args` | str | None | Model init args as JSON or `key=value,key=value` format |
-| `--model-task` | str | `text_generation` | Task type: `text_generation` or `image_generation` |
-| `--chat-template` | str | None | Custom Jinja2 chat template for prompt formatting |
+| Model or service | Configuration |
+| --- | --- |
+| OpenAI-compatible chat | `--model MODEL --api-url http://127.0.0.1:8000/v1` selects `openai_api` for text generation |
+| OpenAI Responses | `--eval-type openai_responses_api` with the service API root |
+| Anthropic Messages | `--eval-type anthropic_api` with the provider’s base URL |
+| LiteLLM | `--eval-type litellm --model provider/model` |
+| Local weights or hub ID | `--eval-type llm_ckpt --model PATH_OR_ID`. Check memory, device and download requirements |
+| Pipeline check | `--model mock --eval-type mock_llm`. Dataset loading and scoring can still run |
+| Image or speech generation | Select the compatible benchmark and `text2image`, `image_editing` or `text2speech` |
 
-## Dataset Parameters
+`--model` is the request model name. `--model-id` labels the run in reports. Keep IDs distinct when comparing deployments.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--datasets` | str (multiple) | (required) | Space-separated list of dataset names (e.g. `gsm8k arc mmlu`) |
-| `--dataset-args` | JSON str | `{}` | Per-dataset configuration as JSON |
-| `--dataset-dir` | str | None | Local dataset cache directory |
-| `--dataset-hub` | str | None | Dataset source: `modelscope` or `huggingface` |
-
-### Dataset Args Format
-
-`--dataset-args` accepts a JSON string with per-dataset configuration:
+## Select samples and generation settings
 
 ```bash
---dataset-args '{
-  "gsm8k": {"few_shot_num": 4, "few_shot_random": false},
-  "arc": {"subset_list": ["ARC-Challenge"]},
-  "ifeval": {"filters": {"remove_until": "</think>"}}
-}'
+evalscope eval --model qwen3.8-flash --api-url http://127.0.0.1:8000/v1 \
+  --datasets gsm8k arc --limit 5 \
+  --dataset-args '{"gsm8k":{"few_shot_num":0},"arc":{"subset_list":["ARC-Challenge"]}}' \
+  --generation-config '{"temperature":0,"max_tokens":1024,"timeout":120}' \
+  --dry-run
 ```
 
-Common per-dataset options:
-- `few_shot_num`: Number of few-shot examples (overrides benchmark default)
-- `few_shot_random`: Whether to randomly select few-shot examples (default: false)
-- `subset_list`: List of subsets to evaluate (default: all subsets)
-- `filters`: Output filters (e.g. remove thinking tokens)
-- `dataset_id`: Override the default dataset source path
+This selects up to ten items, five from GSM8K and five from ARC-Challenge. Remove `--dry-run` to execute.
+For authenticated services, pass `--api-key "$MODEL_API_KEY"` using the environment variable set for that endpoint.
 
-## Evaluation Control
+- A positive integer `--limit` caps each subset. A fraction such as `0.1` samples a share of each subset.
+  Set `--repeats` for repeated attempts. Record the seed, subset selection and generation settings when comparing runs.
+- Set `--eval-batch-size` to control evaluation parallelism. The default depends on the model interface.
+- Put timeout and streaming under `--generation-config`. Check finish reasons before treating truncated responses as reasoning failures.
+- For local data, use `--dataset-args` keyed by benchmark ID with `local_path` and the format expected by the adapter.
+  For non-native suites, choose `--eval-backend OpenCompass`, `VLMEvalKit` or `RAGEval` and pass the backend configuration via `--eval-config`.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--eval-type` | str | auto | Evaluation type (see below) |
-| `--eval-backend` | str | `Native` | Backend: `Native`, `OpenCompass`, `VLMEvalKit`, `RAGEval` |
-| `--eval-config` | str | None | Config file path for non-Native backends |
-| `--eval-batch-size` | int | 1 | Batch size for evaluation |
-| `--limit` | float | None | Max samples per subset (int for count, float < 1 for fraction) |
-| `--repeats` | int | 1 | Repeat dataset N times (for k-metrics calculation) |
+## Scoring and diagnosis
 
-### Eval Types
-
-| Value | When to Use |
-|-------|-------------|
-| `llm_ckpt` (checkpoint) | Local model weights (auto-detected when --model is a path) |
-| `openai_api` | OpenAI-compatible API endpoint (auto-detected when --api-url is set) |
-| `openai_responses_api` | OpenAI Responses API (stateful conversations) |
-| `anthropic_api` | Anthropic Claude API |
-| `litellm` | LiteLLM multi-provider routing (100+ providers, use `provider/model` naming) |
-| `mock_llm` | Pipeline testing without a real model |
-| `text2image` | Image generation models |
-| `text2speech` | Text-to-speech evaluation |
-| `image_editing` | Image editing evaluation |
-| `custom` | Custom evaluation type |
-
-### Eval Backends
-
-| Backend | Use Case | Extra Install |
-|---------|----------|---------------|
-| `Native` | Default, built-in evaluation | None |
-| `OpenCompass` | Use OpenCompass evaluation suite | `pip install 'evalscope[opencompass]'` |
-| `VLMEvalKit` | Multimodal model evaluation | `pip install 'evalscope[vlmeval]'` |
-| `RAGEval` | RAG pipeline evaluation (RAGAS, MTEB) | `pip install 'evalscope[rag]'` |
-
-## Generation Configuration
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--generation-config` | str | None | Generation params as JSON or `key=value` format |
-
-Accepts JSON or comma-separated key=value pairs:
+Check the benchmark’s scoring policy first. The default `auto` follows the adapter.
+For a benchmark requiring a judge, provide a separate judge connection. This example assumes a local service without authentication.
 
 ```bash
-# JSON format
---generation-config '{"temperature": 0.7, "max_tokens": 2048, "top_p": 0.9}'
-
-# Key=value format
---generation-config "temperature=0.7,max_tokens=2048,top_p=0.9"
+evalscope eval --model model-A --api-url http://127.0.0.1:8000/v1 \
+  --datasets simple_qa --limit 3 \
+  --judge '{"strategy":"llm","models":{"model_id":"model-B","api_url":"http://127.0.0.1:8001/v1"}}' \
+  --dry-run
 ```
 
-Common generation parameters: `temperature`, `max_tokens`, `top_p`, `top_k`, `do_sample`, `repetition_penalty`.
+A judge can use a different endpoint and key. For authenticated judges, construct `TaskConfig.judge` in Python using
+an environment variable for `models.api_key`. Check judge repeats and position swaps when estimating cost.
+On benchmarks using the judge contract, invalid or failed judge calls can exclude samples from a metric.
+Compare each metric’s count with the expected count and inspect the reviews.
 
-## API Connection
+`--analysis-report` generates a basic analysis after evaluation. To investigate a completed run, use
+[offline diagnosis](SKILL.md#reports-and-diagnosis). Diagnosis does not rescore answers.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--api-url` | str | None | API endpoint URL (setting this auto-selects `openai_api` eval type) |
-| `--api-key` | str | `EMPTY` | API authentication key |
+## Agents and code execution
 
-Set request timeout and streaming behavior through `--generation-config`; the
-legacy `--timeout` and `--stream` flags are deprecated.
+Check whether the benchmark already supplies its own tools and environment. For an ordinary benchmark,
+`--agent-config` can add a native tool loop or select an external agent CLI.
 
-## Judge / LLM Review
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--judge` | JSON str | None | Typed judge configuration, including strategy and model connection details |
-| `--analysis-report` | flag | false | Generate analysis report using judge model |
-
-### Judge Strategy
-
-Pass the strategy through `--judge`. The legacy `--judge-strategy` and
-`--judge-model-args` flags are deprecated.
-
-Example with LLM judge:
 ```bash
-evalscope eval \
-  --model qwen-plus \
-  --datasets arena_hard \
-  --api-url http://localhost:8000/v1/chat/completions \
-  --judge '{"strategy":"llm","models":{"model_id":"gpt-4","api_url":"https://api.openai.com/v1/chat/completions","api_key":"sk-xxx"}}'
+evalscope eval --model model-A --api-url http://127.0.0.1:8000/v1 \
+  --datasets gsm8k --limit 1 \
+  --agent-config '{"mode":"native","tools":["python_exec"],"environment":"docker","max_steps":5}' \
+  --dry-run
 ```
 
-## Cache and Output
+- A native loop needs a model that supports the chosen tool protocol. The example executes generated Python in Docker.
+- For an external CLI, set `mode` to `external` and specify the `framework`. Check the CLI installation, permissions,
+  bridge protocol and environment in the [Agent Bridge guide](https://evalscope.readthedocs.io/en/latest/user_guides/agent/bridge.html).
+- For benchmarks that run generated code during scoring, use the benchmark’s supported sandbox. For example,
+  HumanEval accepts `--sandbox '{"enabled":true,"engine":"docker"}'`. Check Docker availability before running.
+  Host execution runs model-generated code directly. Some benchmarks require a sandbox or manage their own containers.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--work-dir` | str | `./outputs` | Root output directory |
-| `--use-cache` | str | None | Path to reuse cached results from a previous run |
-| `--rerun-review` | flag | false | Re-run the review/judge step when using cache |
-| `--no-timestamp` | flag | false | Don't add timestamp subdirectory (overwrite previous results) |
-| `--enable-progress-tracker` | flag | false | Write progress.json for tracking |
+## Saved runs and agent traces
 
-## Debug and Runtime
+| Goal | Action |
+| --- | --- |
+| Continue an interrupted evaluation | Repeat the original command with `--use-cache "$RUN_DIR"`. Missing predictions can trigger new inference |
+| Change the scoring rule | Add `--rerun-review` to `--use-cache "$RUN_DIR"`. Preserve the original run if old reviews are needed |
+| Inspect failures without rescoring | Run `evalscope analyze --run-dir "$RUN_DIR" --level facts` |
+| Score recorded tool calls | Import the trace with a matching case file and scoring rule |
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--debug` | flag | false | Verbose debug output |
-| `--seed` | int | 42 | Random seed for reproducibility |
-| `--ignore-errors` | flag | false | Continue evaluation even if some items fail |
+Cache lookup uses sample IDs. Check the input data, model, prompt, sampling and generation settings before reuse.
+For offline rescoring, verify the predictions cover the intended samples. Recomputing reviews can invoke a judge or sandbox.
 
-## Sandbox
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `--use-sandbox` | flag | false | Run evaluation in sandboxed environment |
-| `--sandbox-type` | str | `docker` | Sandbox type: `docker` or `volcengine` |
-| `--sandbox-manager-config` | JSON str | `{}` | Sandbox configuration |
+In a repository checkout, `python examples/agent/otel_trace_import.py` scores two bundled cases without invoking an agent.
+For your own recordings, supply `--data cases.jsonl --traces traces.jsonl`. The example checks the reference against
+the final answer and a tool result. Adapt that rule to the task. To change only the rule, the **example script** accepts
+`--rerun-review "$RUN_DIR"`, whereas the **eval CLI** takes the path on `--use-cache`.
+See [Offline agent evaluation](https://evalscope.readthedocs.io/en/latest/advanced_guides/custom_dataset/recorded_agent.html) for the trace and case formats.

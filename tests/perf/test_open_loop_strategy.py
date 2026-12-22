@@ -21,9 +21,22 @@ class FakeClient:
 
 
 @pytest.mark.parametrize('use_trace_offsets', [True, False], ids=['trace', 'poisson'])
+@pytest.mark.parametrize(
+    ('duration', 'wake_offset', 'expected_ids'),
+    [
+        pytest.param(0.5, 0.0, [1], id='on-time'),
+        pytest.param(0.5, -0.0005, [1], id='early-wake-after-deadline'),
+        pytest.param(1.0, -0.0005, [1], id='early-wake-at-deadline'),
+        pytest.param(1.5, -0.0005, [1, 2], id='early-wake-in-window'),
+        pytest.param(1.5, 0.6, [1], id='late-wake'),
+    ],
+)
 def test_schedule_stops_dispatching_at_duration_deadline(
     monkeypatch: pytest.MonkeyPatch,
     use_trace_offsets: bool,
+    duration: float,
+    wake_offset: float,
+    expected_ids: List[int],
 ) -> None:
     current_time = 0.0
 
@@ -32,7 +45,7 @@ def test_schedule_stops_dispatching_at_duration_deadline(
 
     async def sleep(seconds: float) -> None:
         nonlocal current_time
-        current_time += seconds
+        current_time += max(0, seconds + wake_offset)
 
     async def request_generator(requests: List[dict]) -> AsyncIterator[Tuple[dict, bool]]:
         for request in requests:
@@ -47,8 +60,9 @@ def test_schedule_stops_dispatching_at_duration_deadline(
             monkeypatch.setattr(
                 open_loop.np.random, 'exponential', lambda *args, **kwargs: open_loop.np.array([0.0, 1.0])
             )
-        args = Arguments(model='m', api='openai', open_loop=True, rate=1.0, number=2, duration=0.5)
-        args.rate = 1.0
+        # Poisson offsets are rescaled to n / rate. Both schedules target 0 s and 1 s.
+        args = Arguments(model='m', api='openai', open_loop=True, rate=2.0, number=2, duration=duration)
+        args.rate = 2.0
         args.number = 2
         client = FakeClient()
         strategy = OpenLoopStrategy(args, None, client, asyncio.Queue(), request_generator(requests))
@@ -58,7 +72,7 @@ def test_schedule_stops_dispatching_at_duration_deadline(
     monkeypatch.setattr(open_loop.time, 'perf_counter', perf_counter)
     monkeypatch.setattr(open_loop.asyncio, 'sleep', sleep)
 
-    assert asyncio.run(run()) == [1]
+    assert asyncio.run(run()) == expected_ids
 
 
 @pytest.mark.parametrize('warmup_count', [0, 2])

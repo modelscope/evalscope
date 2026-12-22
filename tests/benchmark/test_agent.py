@@ -43,7 +43,7 @@ from evalscope.benchmarks.claw_eval.utils import (
     run_claw_eval_task,
     validate_claw_eval_private_api,
 )
-from evalscope.benchmarks.toolathlon.toolathlon_adapter import ToolathlonAdapter
+from evalscope.benchmarks.toolathlon.toolathlon_adapter import DEFAULT_TASK_LIST, ToolathlonAdapter
 from evalscope.config import SandboxTaskConfig, TaskConfig
 from evalscope.constants import EvalType, JudgeStrategy, OutputType
 from evalscope.models.mockllm import MockLLM
@@ -85,6 +85,55 @@ def _fake_claw_eval_cli_modules(run_single_task) -> dict[str, ModuleType]:
         'claw_eval': claw_eval,
         'claw_eval.cli': cli,
     }
+
+
+@pytest.mark.parametrize(
+    'limit,count',
+    [(None, 4), (0, 0), (0.0, 0), (0.1, 0), (0.25, 1), (0.5, 2), (0.75, 3), (1, 1), (1.0, 4), (2, 2), (10, 4)],
+)
+def test_toolathlon_task_limit(limit, count):
+    tasks = ['delta', 'alpha', 'charlie', 'bravo']
+    original = tasks.copy()
+    config = TaskConfig(
+        datasets=['toolathlon'],
+        dataset_args={'toolathlon': {'extra_params': {'task_list': tasks}}},
+        limit=limit,
+    )
+    datasets, _ = get_benchmark('toolathlon', config).load()
+    jobs = [sample.metadata['task_list'] for sample in datasets['default']]
+    assert jobs == ([original[:count]] if count else [])
+    assert tasks == original
+
+
+def test_toolathlon_default_task_limit():
+    config = TaskConfig(datasets=['toolathlon'], limit=0.5)
+    datasets, _ = get_benchmark('toolathlon', config).load()
+    assert datasets['default'][0].metadata['task_list'] == DEFAULT_TASK_LIST[:len(DEFAULT_TASK_LIST) // 2]
+
+
+@pytest.mark.parametrize('limit,expected', [(0.1, []), (0.5, ['delta', 'alpha'])])
+def test_toolathlon_task_file_limit(tmp_path, limit, expected):
+    task_file = tmp_path / 'tasks.txt'
+    task_file.write_text('delta\n\n alpha \ncharlie\nbravo\n', encoding='utf-8')
+    params = {'task_list_file': str(task_file), 'task_list': ['ignored']}
+    config = TaskConfig(
+        model='offline',
+        eval_type='mock_llm',
+        api_url='http://localhost:8000/v1',
+        datasets=['toolathlon'],
+        dataset_args={'toolathlon': {'extra_params': params}},
+        limit=limit,
+        work_dir=str(tmp_path),
+    )
+    with patch.object(ToolathlonAdapter, 'client_cls') as client:
+        client.return_value.run_private.return_value = {'job_id': 'offline', 'acc': 1.0}
+        run_task(config)
+    if expected:
+        client.assert_called_once()
+        assert client.call_args.args[0].task_list == expected
+        client.return_value.run_private.assert_called_once_with()
+    else:
+        client.assert_not_called()
 
 
 class TestAgentBenchmark(TestBenchmark):

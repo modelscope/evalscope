@@ -65,6 +65,7 @@ class MiniWobAdapter(BrowserGymAdapter):
     browsergym_action_subset = 'miniwob_all'
     browsergym_system_prompt = MINIWOB_SYSTEM_PROMPT
     strategy_name = 'function_calling'
+    fixed_agent_fields = BrowserGymAdapter.FIXED_TOOLS + ('environment', 'environment_extra')
     max_steps_default = MINIWOB_MAX_STEPS
     validate_browser_action = staticmethod(validate_miniwob_action)
 

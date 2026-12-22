@@ -281,7 +281,7 @@ def _request(
     path = target / 'cache' / f'{key}.json'
     if not force and path.is_file():
         try:
-            parsed = contract.parse(path.read_text())
+            parsed = contract.parse(path.read_text(encoding='utf-8'))
             if parsed.ok and (cache_accepts is None or cache_accepts(parsed.value)):
                 return parsed.value, 'ok', {'cached_calls': 1}
         except OSError:
@@ -398,7 +398,7 @@ def enrich(
             'types': ISSUE_DEFINITIONS,
             'language': config.language if config.language != 'auto' else DEFAULT_LANGUAGE,
         }
-        prompts.append(PROMPT.read_text() + '\n' + json.dumps(payload, ensure_ascii=False))
+        prompts.append(PROMPT.read_text(encoding='utf-8') + '\n' + json.dumps(payload, ensure_ascii=False))
     report.cost.estimated_calls = len(prompts) + bool(prompts)
     report.cost.estimated_input_tokens = sum(len(p) // 3 for p in prompts)
     logger.info(

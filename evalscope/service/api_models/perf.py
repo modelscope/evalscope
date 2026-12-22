@@ -15,6 +15,31 @@ MetricValue = Annotated[Optional[float], AfterValidator(_finite_or_none)]
 TableCell = Union[str, MetricValue]
 
 
+class PerfDatasetOption(ApiResponseModel):
+    fields: List[str]
+    required: List[str]
+    arguments: List[str]
+    defaults: Dict[str, str | int | float | bool | None]
+    multi_turn: bool
+    choices: Dict[str, List[str]]
+    requires: Dict[str, str]
+    excluded_by: Dict[str, str]
+    tokenizer_without_file: bool
+    trace: bool
+    vision: bool
+
+
+class PerfOptionsResponse(ApiResponseModel):
+    datasets: Dict[str, PerfDatasetOption]
+    default_dataset: str
+
+
+class PerfPreviewResponse(ApiResponseModel):
+    dataset: str
+    values: Dict[str, str | int | float | bool | List[int | float] | None]
+    supplied: List[str]
+
+
 class PerfRunSummary(ApiResponseModel):
     path: str
     model: str

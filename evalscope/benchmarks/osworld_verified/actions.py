@@ -52,6 +52,13 @@ DESKTOP_TOOL = ToolInfo(
 )
 
 
+ASK_USER_TOOL = ToolInfo(
+    name='ask_user',
+    description='Ask the simulated user for missing information about this task. Use one tool per turn.',
+    parameters=ToolParams(properties={'question': JSONSchema(type='string')}, required=['question']),
+)
+
+
 class DesktopAction(BaseModel):
     """Validate untrusted model arguments before dispatch to PyAutoGUI."""
 

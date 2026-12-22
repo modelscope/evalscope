@@ -34,7 +34,7 @@ ArenaHard is a challenging benchmark that evaluates language models through comp
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `arena_hard` |
-| **Dataset ID** | [AI-ModelScope/arena-hard-auto-v0.1](https://modelscope.cn/datasets/AI-ModelScope/arena-hard-auto-v0.1/summary) |
+| **Dataset ID** | [evalscope/arena-hard-auto-v0.1](https://modelscope.cn/datasets/evalscope/arena-hard-auto-v0.1/summary) |
 | **Paper** | N/A |
 | **Tags** | `Arena`, `InstructionFollowing` |
 | **Metrics** | `win_rate` |

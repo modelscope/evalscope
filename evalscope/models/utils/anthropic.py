@@ -30,6 +30,7 @@ from anthropic.types import (
     ToolUseBlock,
     ToolUseBlockParam,
 )
+from pydantic import Field
 
 from evalscope.api.messages import (
     ChatMessage,
@@ -43,7 +44,7 @@ from evalscope.api.messages import (
     ContentText,
 )
 from evalscope.api.model import ChatCompletionChoice, GenerateConfig, ModelOutput, ModelUsage, StopReason
-from evalscope.api.tool import ToolCall, ToolChoice, ToolFunction, ToolInfo, parse_tool_call
+from evalscope.api.tool import ToolCall, ToolChoice, ToolFunction, ToolInfo, parse_tool_call, tool_parse_error_message
 from evalscope.utils import get_secret_value
 from evalscope.utils.uri_utils import data_uri_mime_type, data_uri_to_base64, file_as_data_uri, is_http_url
 
@@ -565,6 +566,12 @@ def chat_message_assistant_from_anthropic(model: str, message: Message, tools: L
     )
 
 
+class _MalformedToolUseBlock(ToolUseBlock):
+    """Carry a stream parse error without adding it to the SDK response payload."""
+
+    parse_error: str = Field(exclude=True)
+
+
 def _content_and_tool_calls_from_blocks(
     content_blocks: Sequence[ContentBlock], tools: List[ToolInfo]
 ) -> Tuple[Union[str, List[Content]], Optional[List[ToolCall]]]:
@@ -578,14 +585,15 @@ def _content_and_tool_calls_from_blocks(
                 content.append(ContentText(text=block.text))
         elif isinstance(block, ToolUseBlock):
             tool_calls = tool_calls or []
-            tool_calls.append(
-                parse_tool_call(
-                    block.id,
-                    block.name,
-                    json.dumps(block.input) if isinstance(block.input, dict) else str(block.input),
-                    tools,
-                )
+            call = parse_tool_call(
+                block.id,
+                block.name,
+                json.dumps(block.input) if isinstance(block.input, dict) else str(block.input),
+                tools,
             )
+            if isinstance(block, _MalformedToolUseBlock):
+                call.parse_error = block.parse_error
+            tool_calls.append(call)
         elif isinstance(block, ThinkingBlock):
             content.append(ContentReasoning(reasoning=block.thinking, signature=block.signature))
         elif isinstance(block, RedactedThinkingBlock):
@@ -903,8 +911,17 @@ def _append_content_block(
         # Tool use block
         try:
             input_data = json.loads(tool_input) if tool_input else {}
-        except json.JSONDecodeError:
-            input_data = {}
+        except json.JSONDecodeError as exc:
+            content_blocks.append(
+                _MalformedToolUseBlock(
+                    type='tool_use',
+                    id=tool_id,
+                    name=tool_name,
+                    input={},
+                    parse_error=tool_parse_error_message(tool_input, exc),
+                )
+            )
+            return
         content_blocks.append(ToolUseBlock(type='tool_use', id=tool_id, name=tool_name, input=input_data))
     elif text:
         # Text block

@@ -133,6 +133,36 @@ class TestPerfReportLoader(unittest.TestCase):
         self.assertNotIn('nan', cells)
         self.assertNotIn('inf', cells)
 
+    def test_offline_report_embeds_plotly_once_before_all_charts(self) -> None:
+        from plotly.offline import get_plotlyjs
+
+        from evalscope.constants import PLOTLY_CDN_URL
+        from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+        default = gen_perf_html_report(self.tmp, {}, args=None)
+        offline = gen_perf_html_report(self.tmp, {}, args=None, output_html_name='offline.html', offline=True)
+        bundle = get_plotlyjs()
+        default_html = Path(default).read_text(encoding='utf-8')
+        self.assertEqual(default_html.count(f'src="{PLOTLY_CDN_URL}"'), 1)
+        self.assertEqual(default_html.count(bundle), 0)
+
+        html = Path(offline).read_text(encoding='utf-8')
+        self.assertEqual(html.count(bundle), 1)
+        # The bundle itself can contain examples of Plotly.newPlot calls.
+        before, after = html.split(bundle)
+        self.assertNotRegex(before + after, r'<script\b[^>]*\bsrc\s*=')
+        self.assertNotIn('Plotly.newPlot(', before)
+        self.assertIn('Plotly.newPlot(', after)
+        self.assertIn('id="chart-latency"', after)
+        self.assertIn('id="chart-rps"', after)
+
+    def test_offline_report_skips_empty_directory(self) -> None:
+        from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+        with tempfile.TemporaryDirectory() as empty:
+            self.assertEqual(gen_perf_html_report(empty, {}, args=None, offline=True), '')
+            self.assertEqual(os.listdir(empty), [])
+
 
 if __name__ == '__main__':
     unittest.main()

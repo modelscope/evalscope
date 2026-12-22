@@ -16,7 +16,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='evalmuse',
         pretty_name='EvalMuse',
-        dataset_id='AI-ModelScope/T2V-Eval-Prompts',
+        dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
 ## Overview
 

@@ -8,6 +8,7 @@ from tqdm import tqdm as tqdm_std
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.core.http_client import test_connection
+from evalscope.perf.core.trace_router import TraceRouter
 from evalscope.perf.utils.benchmark_util import Metrics, MetricsAccumulator
 from evalscope.perf.utils.db_util import create_result_table, get_result_db_path, insert_benchmark_data
 from evalscope.perf.utils.handler import exception_handler
@@ -27,7 +28,7 @@ logger = get_logger()
 async def statistic_benchmark_metric(
     benchmark_data_queue: asyncio.Queue,
     args: Arguments,
-    api_plugin: 'ApiPluginBase',
+    api_plugin: 'ApiPluginBase | TraceRouter',
     completed_event: asyncio.Event,
 ) -> Tuple['MetricsAccumulator', 'TraceLevelSummary', 'WorkloadTimeline', str]:
     """Consume benchmark results from the queue, update metrics, and persist to DB.
@@ -93,6 +94,14 @@ async def statistic_benchmark_metric(
                 except asyncio.TimeoutError:
                     continue
 
+                # On Python 3.12+, wait_for() does not suspend when the queue has an item. Yield
+                # here, so that a burst of results does not block the event loop that takes the
+                # timestamps of the requests in flight. Catch up first when the queue fills: a full
+                # queue blocks finished requests and lowers the real concurrency.
+                queue_limit = benchmark_data_queue.maxsize
+                if not queue_limit or benchmark_data_queue.qsize() <= queue_limit // 2:
+                    await asyncio.sleep(0)
+
                 if benchmark_data.is_warmup:
                     benchmark_data_queue.task_done()
                     # Multi-turn: only count last turn per conversation.
@@ -111,9 +120,10 @@ async def statistic_benchmark_metric(
                             _warmup_pbar = None
                     continue
 
+                plugin = api_plugin.plugins[benchmark_data.api] if isinstance(api_plugin, TraceRouter) else api_plugin
                 if benchmark_data.is_transition:
                     if benchmark_data.success:
-                        benchmark_data.finalize(api_plugin, enable_pd_metrics=args.enable_pd_metrics)
+                        benchmark_data.finalize(plugin, enable_pd_metrics=args.enable_pd_metrics)
                     insert_benchmark_data(cursor, benchmark_data, table='transition')
                     transition_count += 1
                     processed_since_commit += 1
@@ -124,7 +134,7 @@ async def statistic_benchmark_metric(
                     continue
 
                 # Update accumulator and write to DB immediately.
-                accumulator.update(benchmark_data, api_plugin)
+                accumulator.update(benchmark_data, plugin)
                 # Feed the per-trace accumulator *after* MetricsAccumulator.update
                 # so finalize() has populated prompt/completion tokens (idempotent).
                 # Single-turn items (trace_id is None) are silently skipped inside.

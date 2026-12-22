@@ -33,7 +33,7 @@ GPQA（Graduate-Level Google-Proof Q&A）Diamond 是一个极具挑战性的基�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `gpqa_diamond` |
-| **数据集 ID** | [AI-ModelScope/gpqa_diamond](https://modelscope.cn/datasets/AI-ModelScope/gpqa_diamond/summary) |
+| **数据集 ID** | [evalscope/gpqa_diamond](https://modelscope.cn/datasets/evalscope/gpqa_diamond/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `MCQ` |
 | **指标** | `accuracy` |

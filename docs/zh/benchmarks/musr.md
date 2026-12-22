@@ -32,7 +32,7 @@ MuSR（Multistep Soft Reasoning，多步软推理）是一个通过基于叙事�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `musr` |
-| **数据集ID** | [AI-ModelScope/MuSR](https://modelscope.cn/datasets/AI-ModelScope/MuSR/summary) |
+| **数据集ID** | [evalscope/MuSR](https://modelscope.cn/datasets/evalscope/MuSR/summary) |
 | **论文** | N/A |
 | **标签** | `MCQ`, `Reasoning` |
 | **指标** | `accuracy` |

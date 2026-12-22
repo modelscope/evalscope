@@ -1,3 +1,4 @@
+import { stepLabel } from './roleConfig'
 import { scrollToContent } from './scrollToContent'
 import { useState, useCallback, useMemo, useRef, useId, useEffect } from 'react'
 import { AlertCircle, Flag, List, User, Star } from 'lucide-react'
@@ -153,23 +154,23 @@ export default function ChatView({
   const steps = stepGroups?.filter((g) => g.step >= 0) ?? []
   const answerStep = steps.filter((g) => g.assistant && contentToText(g.assistant.content).trim()).at(-1)?.step
 
-  const toolbar = navigation === 'toolbar'
-  const navButtonClass = `flex items-center gap-2 rounded p-2 text-left hover:bg-[var(--accent-dim)] ${toolbar ? 'shrink-0' : 'w-full'}`
+  const toolbar = navigation === 'toolbar' || !steps.length
+  const navButtonClass = `flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-2 text-left font-medium text-[var(--text-muted)] hover:bg-[var(--accent-dim)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)] ${toolbar ? 'shrink-0' : 'w-full'}`
 
   return (
     <EvidenceByMessage.Provider value={evidenceByMessage}>
       <div data-sample-scroll
-        className={`grid max-h-[var(--sample-reader-height,calc(100vh-360px))] ${toolbar ? 'grid-cols-1 gap-3' : 'grid-cols-[150px_minmax(0,1fr)] gap-4'} items-start overflow-auto ${toolbar ? 'pb-2' : 'py-2'}`} ref={readerRef}>
+        className={`grid max-h-[var(--sample-reader-height,max(22rem,calc(100dvh-360px)))] ${toolbar ? 'grid-cols-1 gap-3' : 'grid-cols-1 gap-2 md:grid-cols-[150px_minmax(0,1fr)] md:gap-4'} items-start overflow-auto ${toolbar ? 'pb-2' : 'py-2'}`} ref={readerRef}>
         <nav
           aria-label={t('trace.readingOutline')}
           data-reader-toolbar={toolbar || undefined}
           className={toolbar
-            ? 'sticky top-0 z-10 flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-card)] py-2 text-xs'
-            : 'sticky top-0 max-h-[var(--sample-reader-height,calc(100vh-380px))] space-y-1 overflow-auto border-r border-[var(--border)] pr-3 text-xs'}
+            ? 'sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-1 border-b border-[var(--border)] bg-[var(--bg-card)] py-1.5 text-[13px]'
+            : 'sticky top-0 z-10 flex max-h-[var(--sample-reader-height,max(22rem,calc(100dvh-380px)))] overflow-auto border-[var(--border)] bg-[var(--bg-card)] text-xs max-md:border-b max-md:[&>button]:w-auto max-md:[&>button]:max-w-36 max-md:[&>button]:shrink-0 md:block md:space-y-1 md:border-r md:pr-3'}
         >
           {diagnosis && (diagnosis.task_success !== null || !isUsableStatus(diagnosis.score_status)) && (
             <div
-              className={`text-sm font-medium ${diagnosis.task_success === false || !isUsableStatus(diagnosis.score_status) ? 'text-[var(--danger)]' : 'text-[var(--success)]'}`}
+              className={`mr-1 shrink-0 rounded-md bg-[var(--bg-card2)] px-2 py-1 text-xs font-semibold ${diagnosis.task_success === false || !isUsableStatus(diagnosis.score_status) ? 'text-[var(--danger)]' : 'text-[var(--success)]'}`}
             >
               {t(
                 !isUsableStatus(diagnosis.score_status)
@@ -189,7 +190,7 @@ export default function ChatView({
           </button>
           {toolbar && steps.length > 0 && <select
             aria-label={t('trace.locateStep')}
-            className="ml-auto max-w-64 rounded border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-sm"
+            className="order-last ml-auto min-w-0 max-w-full sm:max-w-64 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm"
             value={highlightedStep == null ? '' : String(highlightedStep)}
             onChange={event => {
               const step = Number(event.target.value)
@@ -199,15 +200,11 @@ export default function ChatView({
           >
             <option value="" disabled>{t('trace.locateStep')}</option>
             {steps.map(group => <option key={group.step} value={group.step}>
-              {t('trace.step')} {group.step} · {group.assistant?.tool_calls?.map(call => call.function).join(', ')
-                || group.traceEvents.filter(event => event.type === 'tool_call').map(event => String(event.payload.name ?? '')).join(', ')
-                || t('trace.assistant')}
+              {t('trace.step')} {group.step} · {stepLabel(group, t)}
             </option>)}
           </select>}
           {!toolbar && steps.map((g) => {
-            const calls =
-              g.assistant?.tool_calls?.map((c) => c.function) ??
-              g.traceEvents.filter((e) => e.type === 'tool_call').map((e) => String(e.payload.name ?? ''))
+            const label = stepLabel(g, t)
             const flagged = diagnosis?.findings?.some((f) =>
               f.call_ids?.some(
                 (id) =>
@@ -229,8 +226,8 @@ export default function ChatView({
                   {flagged ? <AlertCircle size={13} /> : <List size={13} />}
                   {t('trace.step')} {g.step}
                 </span>
-                <span className="mt-1 block truncate pl-5 font-mono" title={calls.join(', ')}>
-                  {calls.join(', ') || t('trace.assistant')}
+                <span className="mt-1 block truncate pl-5 font-mono" title={label}>
+                  {label}
                 </span>
               </button>
             )
@@ -260,7 +257,7 @@ export default function ChatView({
             </button>
           )}
         </nav>
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
           {presentation === 'traced' && stepGroups && messages && agentTrace ? (
             <TracedTimeline
               groups={stepGroups}
@@ -296,7 +293,6 @@ export default function ChatView({
             threshold={threshold}
             showPred={!!showPred}
             metrics={metrics}
-            compact={toolbar}
             recordedError={diagnosis?.recorded_error}
           />
 

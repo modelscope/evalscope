@@ -161,11 +161,15 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 
 **A:** Checkpoint resumption is supported. Use the `--use-cache` parameter and specify the output directory path from the previous evaluation to reuse completed model predictions and evaluation results.
 
-**Q: `evalscope service` visualization interface is inaccessible or charts display abnormally?**
+**Q: Why can’t I open the WebUI or find my reports?**
 
-**A:**
-- **Inaccessible**: Make sure the service is running and open the Dashboard URL printed on startup in your browser. If the port is in use, specify another port with `--port`.
-- **Chart anomalies**: Try upgrading `plotly` to the latest version.
+| Symptom | What to check |
+|---|---|
+| Page won’t open | Open the URL in the startup log. If the port is busy, add `--port 9001`. |
+| 404 after a source installation | Run `make web-build` as described in [Installation](installation.md) and restart the service. |
+| Empty report list | In **Evaluations** or **Performance**, scan the output root, such as `outputs`. For bundled reports, scan `examples/viz`. |
+| Missing **Cost estimate** or **Split** | Run `evalscope --version` on the server. Version 1.16.0 lacks both controls. You can [filter each model separately](visualization.md#compare-the-sample-reports). Rebuild the frontend after updating a source checkout. |
+| Chart fails to load | Retry or view the data in the table. |
 
 **Q: Error when loading models locally: `Expected all tensors to be on the same device`?**
 

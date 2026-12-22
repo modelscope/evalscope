@@ -33,7 +33,7 @@ MMMU（Massive Multi-discipline Multimodal Understanding，大规模多学科多
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `mmmu` |
-| **数据集ID** | [AI-ModelScope/MMMU](https://modelscope.cn/datasets/AI-ModelScope/MMMU/summary) |
+| **数据集ID** | [evalscope/MMMU](https://modelscope.cn/datasets/evalscope/MMMU/summary) |
 | **论文** | N/A |
 | **标签** | `Knowledge`, `MultiModal`, `QA` |
 | **指标** | `accuracy` |

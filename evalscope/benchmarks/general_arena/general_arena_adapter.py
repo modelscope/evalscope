@@ -48,7 +48,7 @@ GRADER_TEMPLATE = "<|User Prompt|>\n{question}\n\n<|The Start of Assistant A's A
 @register_benchmark(
     BenchmarkMeta(
         name='general_arena',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         pretty_name='GeneralArena',
         tags=[Tags.CUSTOM, Tags.ARENA],
         description="""
@@ -462,7 +462,7 @@ class GeneralArenaAdapter(DefaultDataAdapter):
             for model_name, score_val in models.items():
                 if model_name == self.baseline:
                     continue
-                agg_scores.append(AggScore(score=score_val, metric_name=metric_name, num=len(sample_scores)))
+                agg_scores.append(AggScore(score=score_val, metric_name=metric_name, num=len(scored)))
 
         return agg_scores
 
@@ -484,8 +484,10 @@ class GeneralArenaAdapter(DefaultDataAdapter):
         # Convert report to dataframe
         df = report.to_dataframe()
 
-        # Filter for win-rate related metrics
-        winrate_df = df[df[ReportKey.metric_name].str.contains('win_rate')].copy()
+        # Report tables use full metric keys (e.g. win_rate:identity). Pivot on the underlying names.
+        names = {metric.name: metric.identity.name for metric in report.metrics}
+        df[ReportKey.metric_name] = df[ReportKey.metric_name].map(names)
+        winrate_df = df[df[ReportKey.metric_name].isin(['win_rate', 'win_rate_lower', 'win_rate_upper'])]
 
         if winrate_df.empty:
             logger.warning('No winrate data found in the report.')

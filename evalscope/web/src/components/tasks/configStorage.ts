@@ -1,5 +1,6 @@
 import {
   datasetEnvironment,
+  e2bProvider,
   DEFAULT_CONNECTION,
   DEFAULT_EVAL,
   DEFAULT_PERF,
@@ -85,6 +86,14 @@ function parseDraft<T extends object>(value: unknown, defaults: T): T {
   return result
 }
 
+function parsePerf(value: unknown): PerfDraft {
+  const draft = parseDraft(value, DEFAULT_PERF)
+  if (!isObject(draft.extra) || Object.entries(draft.extra).some(([key, v]) =>
+    !/^[a-z][a-z0-9_]*$/.test(key) || typeof v !== 'string' || (key !== 'chars_per_token' && /token$|key$|password|secret|authorization/.test(key))))
+    throw new Error('Invalid dataset options')
+  return draft
+}
+
 function parseConnection(value: unknown): ModelConnection {
   const connection = parseDraft(value, DEFAULT_CONNECTION)
   if (!isConnectionApi(connection.api)) throw new Error('Invalid protocol')
@@ -92,7 +101,8 @@ function parseConnection(value: unknown): ModelConnection {
 }
 
 function parseEval(value: unknown): EvalDraft {
-  const draft = parseDraft(value, DEFAULT_EVAL)
+  const { customE2B, ...fields } = object(value)
+  const draft = parseDraft(fields, DEFAULT_EVAL)
   if (
     !['count', 'percent', 'all'].includes(draft.limitMode) ||
     !GROUPS.every((group) => isObject(draft[group])) ||
@@ -102,7 +112,9 @@ function parseEval(value: unknown): EvalDraft {
     throw new Error('Invalid evaluation draft')
   }
   const manager = objectField(draft.sandbox.manager_config)
-  if (draft.sandbox.engine === 'e2b' && (manager.api_url || manager.domain)) draft.customE2B = true
+  if (draft.sandbox.engine === 'e2b') {
+    draft.e2bProvider = customE2B === true || draft.e2bProvider === 'custom' ? 'custom' : e2bProvider(manager)
+  }
   return persistableEvalDraft(draft)
 }
 
@@ -134,7 +146,7 @@ function parseLibrary(raw: Record<string, unknown>): ConfigLibrary {
     version: 2,
     connections,
     evalTemplates: parsePresets(raw.evalTemplates, parseEval),
-    perfTemplates: parsePresets(raw.perfTemplates, (value) => parseDraft(value, DEFAULT_PERF)),
+    perfTemplates: parsePresets(raw.perfTemplates, parsePerf),
   }
 }
 
@@ -170,7 +182,7 @@ export function readWorkspace(): StorageResult<Workspace> {
         ...library,
         connection: parseConnection(raw.connection),
         eval: parseEval(raw.eval),
-        perf: parseDraft(raw.perf, DEFAULT_PERF),
+        perf: parsePerf(raw.perf),
         selectedConnection: '',
         selectedEval: '',
         selectedPerf: '',
@@ -235,18 +247,20 @@ export function persistableEvalDraft(draft: EvalDraft): EvalDraft {
       'retries',
     ]),
     sandbox: pick(sandbox, ['enabled', 'engine', 'pool_size']),
-    judge: pick(judge, ['strategy', 'aggregation']),
-    agent_config: pick(agent, ['mode', 'strategy', 'framework', 'max_steps']),
+    judge: pick(judge, ['strategy', 'aggregation', 'position_swap', 'repeats', 'min_valid_judges']),
+    agent_config: pick(agent, ['mode', 'strategy', 'framework', 'max_steps', 'environment', 'timeout']),
     model_args: {},
     dataset_args: {},
   }
+  if (Array.isArray(agent.tools) && agent.tools.every(tool => typeof tool === 'string')) saved.agent_config.tools = agent.tools
   if (Array.isArray(judge.models) && judge.models.length === 1) {
     saved.judge.models = [pick(objectField(judge.models[0]), ['model_id', 'api_url'])]
   }
   for (const name of Object.keys(draft.dataset_args)) {
     const choice = datasetEnvironment(draft.dataset_args, name)
-    if (['docker', 'daytona', 'e2b', 'modal'].includes(choice) && /^[a-zA-Z0-9][\w.-]*$/.test(name))
-      saved.dataset_args[name] = { extra_params: { environment_type: choice } }
+    const extra = pick(objectField(objectField(draft.dataset_args[name]).extra_params), ['grader_template', 'agent_template', 'grader_timeout'])
+    if (['docker', 'daytona', 'e2b', 'modal'].includes(choice)) extra.environment_type = choice
+    if (Object.keys(extra).length && /^[a-zA-Z0-9][\w.-]*$/.test(name)) saved.dataset_args[name] = { extra_params: extra }
   }
   const thinking = objectField(generation.extra_body).enable_thinking
   if (typeof thinking === 'boolean') saved.generation_config.extra_body = { enable_thinking: thinking }

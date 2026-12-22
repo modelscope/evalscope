@@ -22,6 +22,8 @@ from .perf import (
     DeletePerfRunResponse,
     ListPerfRunsResponse,
     PerfDetailResponse,
+    PerfOptionsResponse,
+    PerfPreviewResponse,
     PerfRequestsResponse,
     PerfRunItem,
     PerfRunsListResponse,
@@ -88,6 +90,8 @@ class WebApiContracts(BaseModel):
     analysis_response: AnalysisResponse
     perf_run_summary: PerfRunSummary
     list_perf_runs_response: ListPerfRunsResponse
+    perf_options_response: PerfOptionsResponse
+    perf_preview_response: PerfPreviewResponse
     perf_detail_response: PerfDetailResponse
     perf_run_item: PerfRunItem
     perf_runs_list_response: PerfRunsListResponse
@@ -125,6 +129,8 @@ __all__ = [
     'LoadReportResponse',
     'LogResponse',
     'PerfDetailResponse',
+    'PerfOptionsResponse',
+    'PerfPreviewResponse',
     'PerfRequestsResponse',
     'PerfRunsListResponse',
     'PredictionsResponse',

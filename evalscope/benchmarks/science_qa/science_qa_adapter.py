@@ -1,18 +1,20 @@
+from functools import partial
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
 from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import DataLoader, Dataset, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
-from evalscope.constants import Tags
+from evalscope.constants import HubType, Tags
 from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
 from evalscope.utils.multi_choices import MultipleChoiceTemplate, answer_character, parse_answers, prompt
 
 logger = get_logger()
 
+MODELSCOPE_DATASET_ID = 'evalscope/ScienceQA'
 MULT_CHOICE_PROMPT = MultipleChoiceTemplate.SINGLE_ANSWER_COT
 
 
@@ -20,7 +22,7 @@ MULT_CHOICE_PROMPT = MultipleChoiceTemplate.SINGLE_ANSWER_COT
     BenchmarkMeta(
         name='science_qa',
         pretty_name='ScienceQA',
-        dataset_id='AI-ModelScope/ScienceQA',
+        dataset_id=MODELSCOPE_DATASET_ID,
         hf_dataset_id='derek-thomas/ScienceQA',
         tags=[Tags.KNOWLEDGE, Tags.MULTIPLE_CHOICE, Tags.MULTI_MODAL],
         description="""
@@ -62,6 +64,13 @@ ScienceQA is a multimodal benchmark consisting of multiple-choice science questi
 class ScienceQAAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
+        """Select the requested Parquet split on the built-in ModelScope mirror."""
+        if self.dataset_hub == HubType.MODELSCOPE and self.dataset_id == MODELSCOPE_DATASET_ID:
+            # Without explicit file patterns the SDK discovers all splits but verifies only the requested one.
+            data_loader = partial(data_loader, data_files={self.eval_split: f'data/{self.eval_split}-*.parquet'})
+        return super().load_subset(subset, data_loader)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question: str = record.get('question', '')
