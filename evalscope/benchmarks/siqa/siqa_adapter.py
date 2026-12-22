@@ -36,6 +36,7 @@ SIQA (Social Interaction QA) is a benchmark for evaluating social commonsense in
 @register_benchmark(
     BenchmarkMeta(
         name='siqa',
+        evaluation_version='v1.1',
         pretty_name='SIQA',
         tags=[Tags.COMMONSENSE, Tags.REASONING, Tags.MULTIPLE_CHOICE],
         description=DESCRIPTION.strip(),
@@ -54,7 +55,7 @@ class SIQAAdapter(MultiChoiceAdapter):
 
     def record_to_sample(self, record) -> Sample:
         return Sample(
-            input=record['question'],
+            input=f'{record["context"]}\n{record["question"]}',
             choices=record['choices'],
             target=record['answer'],
             metadata={},
