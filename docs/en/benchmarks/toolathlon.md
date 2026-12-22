@@ -31,7 +31,7 @@ not a local reimplementation of the MCP environments or official evaluator.
 - Aggregate scores are read from official statistics, including `average_success_rate`, with count and per-task
   fallbacks for compatible service outputs
 - Missing, non-finite, or out-of-range scores fail validation instead of being silently reported as zero
-- EvalScope evaluation semantics are versioned as `v1.1`; the wrapper follows Toolathlon service protocol `1.3`
+- EvalScope evaluation semantics are versioned as `v1.2`; the wrapper follows Toolathlon service protocol `1.3`
 - Runtime requires `httpx`, `websockets`, and an OpenAI-compatible endpoint reachable from the EvalScope process
 - The shared public service has queue and IP-based usage limits; use a dedicated or self-hosted service for sustained
   evaluation
