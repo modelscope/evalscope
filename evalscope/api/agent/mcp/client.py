@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import inspect
+import json
 from contextlib import AsyncExitStack
 from types import TracebackType
 from typing import Any, Dict, List, Optional, Tuple, Type
@@ -159,11 +160,13 @@ class MCPServer:
     async def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> str:
         """Invoke a tool and return a flat text observation.
 
-        Concatenates all ``TextContent`` parts from the result; non-text
-        content blocks are summarised by their ``type``.  When the MCP
-        server signals an error (``CallToolResult.isError``), the textual
-        error body is returned with an ``[error]`` prefix so the agent
-        can react to it just like a normal tool failure.
+        Concatenates all ``TextContent`` and text ``EmbeddedResource`` parts
+        from the result; non-text content blocks are summarised by their
+        ``type``.  Appends ``CallToolResult.structuredContent`` as JSON unless
+        an existing text block already represents the same structured payload.
+        When the MCP server signals an error (``CallToolResult.isError``),
+        the textual error body is returned with an ``[error]`` prefix so the
+        agent can react to it just like a normal tool failure.
         """
         body, is_error = await self._call_tool(name, arguments)
         return f'[error] {body}' if is_error else body
@@ -179,16 +182,89 @@ class MCPServer:
             read_timeout_seconds=datetime.timedelta(seconds=self._call_timeout),
         )
 
-        text_parts: List[str] = []
-        for block in result.content or []:
-            block_type = getattr(block, 'type', None)
-            if block_type == 'text':
-                text_parts.append(getattr(block, 'text', '') or '')
-            else:
-                text_parts.append(f'[{block_type or "non-text"} content omitted]')
-
-        body = '\n'.join(p for p in text_parts if p) or '(empty MCP response)'
+        body = _format_call_tool_result(result)
         return body, bool(result.isError)
+
+
+def _canonical_json(value: Any) -> Optional[str]:
+    """Serialize a JSON value canonically, or return ``None`` if it cannot be serialized."""
+    try:
+        return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False, default=str)
+    except (ValueError, TypeError, RecursionError):
+        return None
+
+
+def _text_matches_json(text: str, target_canonical: Optional[str]) -> bool:
+    """Return True when ``text`` parses as JSON semantically equal to ``target_canonical``."""
+    if target_canonical is None:
+        return False
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return _canonical_json(parsed) == target_canonical
+
+
+def _structured_content_is_redundant(text_blocks: List[str], structured: Any) -> bool:
+    """Return True when ``text_blocks`` already convey ``structured`` completely."""
+    if not text_blocks:
+        return False
+
+    # Check FastMCP's ``{"result": value}`` wrapper before attempting JSON parsing
+    # on large or deeply nested plain-text payloads.
+    if isinstance(structured, dict) and list(structured.keys()) == ['result']:
+        wrapped = structured['result']
+        if isinstance(wrapped, str) and text_blocks == [wrapped]:
+            return True
+        if isinstance(wrapped, list) and len(text_blocks) == len(wrapped):
+            if all(
+                (text == item if isinstance(item, str) else _text_matches_json(text, _canonical_json(item)))
+                for text, item in zip(text_blocks, wrapped)
+            ):
+                return True
+
+    canonical_structured = _canonical_json(structured)
+    if any(_text_matches_json(text, canonical_structured) for text in text_blocks):
+        return True
+
+    if isinstance(structured, dict) and list(structured.keys()) == ['result']:
+        canonical_wrapped = _canonical_json(structured['result'])
+        return any(_text_matches_json(text, canonical_wrapped) for text in text_blocks)
+
+    return False
+
+
+def _format_call_tool_result(result: Any) -> str:
+    """Render an MCP ``CallToolResult`` into a plain-text tool observation."""
+    parts: List[str] = []
+    text_blocks: List[str] = []
+
+    for block in result.content or []:
+        block_type = getattr(block, 'type', None)
+        if block_type == 'text':
+            text = getattr(block, 'text', None)
+            if isinstance(text, str) and text.strip():
+                parts.append(text)
+                text_blocks.append(text)
+        elif block_type == 'resource':
+            resource = getattr(block, 'resource', None)
+            resource_text = getattr(resource, 'text', None)
+            if isinstance(resource_text, str):
+                if resource_text.strip():
+                    parts.append(resource_text)
+                    text_blocks.append(resource_text)
+            else:
+                parts.append('[resource content omitted]')
+        else:
+            parts.append(f'[{block_type or "non-text"} content omitted]')
+
+    structured = getattr(result, 'structuredContent', None)
+    if structured is None:
+        structured = getattr(result, 'structured_content', None)
+    if structured is not None and not _structured_content_is_redundant(text_blocks, structured):
+        parts.append(json.dumps(structured, ensure_ascii=False, default=str))
+
+    return '\n'.join(parts) or '(empty MCP response)'
 
 
 __all__ = ['MCPServer']
