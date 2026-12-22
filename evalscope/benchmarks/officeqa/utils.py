@@ -9,6 +9,7 @@ DEFAULT_TOLERANCE = 0.01
 _CURRENCY_SYMBOLS = r'$£€¥₹¢₩₽'
 _NUMBER_BODY = r'\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?'
 _VALID_THOUSANDS_RE = r'(?<![\d.])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?!\d)'
+_BRACKETED_NUMBERS_RE = re.compile(r'\[[\d\s,.%+−-]+\]')
 
 
 def normalize_text(text: str) -> str:
@@ -112,6 +113,16 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
 
     # Case 1: Both have numbers → numeric comparison
     if gt_numbers and pred_numbers:
+        if len(gt_numbers) > 1 and _BRACKETED_NUMBERS_RE.fullmatch(ground_truth.strip()):
+            # List positions correspond to different quantities in the question.
+            if len(gt_numbers) != len(pred_numbers):
+                return 0.0
+            return float(
+                all(
+                    abs(gt_val - pred_val) <= abs(gt_val) * tolerance
+                    for (gt_val, _), (pred_val, _) in zip(gt_numbers, pred_numbers)
+                )
+            )
         if len(gt_numbers) > 1:
             # Multi-number: all GT numbers must be found in prediction
             matched = 0
