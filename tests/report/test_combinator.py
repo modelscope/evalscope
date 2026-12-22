@@ -2,7 +2,7 @@ import json
 from typing import List, Optional
 
 from evalscope.api.metric import AggScore
-from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
+from evalscope.api.metric.semantics import MetricIdentity, MetricSelector, MetricSemantics
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.legacy_identity import migrate_legacy_identity
 from evalscope.report import gen_table, get_display_data_frame, get_report_list
@@ -113,6 +113,27 @@ def test_display_data_frame_uses_the_same_semantics_as_the_cli_table() -> None:
     assert display_table['Metric'].tolist() == ['Accuracy ↑']
     assert display_table['Score'].tolist() == ['85.7%']
     assert report.to_dataframe()['Score'].tolist() == [0.8567]
+
+
+def test_display_data_frame_keeps_semantics_from_each_saved_run(tmp_path) -> None:
+    report_paths = []
+    for run_name, pretty_name in [('earlier', 'GSM8K earlier'), ('later', 'GSM8K later')]:
+        report = _report('gsm8k', [AggScore(score=0.8, metric_name='accuracy', aggregation='mean', num=5)])
+        report.dataset_pretty_name = pretty_name
+        if run_name == 'earlier':
+            report.metrics[0].semantics = MetricSemantics.diagnostic('accuracy')
+            report.primary_metric_identity = None
+        path = tmp_path / run_name / 'gsm8k.json'
+        report.to_json(str(path))
+        report_paths.append(str(path.parent))
+
+    reports = get_report_list(report_paths)
+    display_table = get_display_data_frame(reports)
+
+    assert display_table['Dataset'].tolist() == ['GSM8K earlier', 'GSM8K later']
+    assert display_table['Metric'].tolist() == ['accuracy:mean', 'Accuracy ↑']
+    assert display_table['Score'].tolist() == ['0.8', '80%']
+    assert [report.to_dataframe()['Score'].tolist() for report in reports] == [[0.8], [0.8]]
 
 
 def test_gen_table_disambiguates_repeated_metric_display_names() -> None:
