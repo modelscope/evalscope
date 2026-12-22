@@ -129,9 +129,14 @@ def test_is_error_with_text_is_prefixed_and_flagged() -> None:
 
 
 def test_is_error_with_structured_only_body_still_fails() -> None:
-    payload = {'results': []}
+    payload = {'detail': 'payload'}
     tool = SimpleNamespace(name='evidence_search', description='search', inputSchema={})
     server = _server(_result(content=[], structured=payload, is_error=True), tools=[tool])
+
+    body, is_error = _call(server)
+    assert body == EMPTY_RESPONSE
+    assert is_error is True
+    assert asyncio.run(server.call_tool('evidence_search', {})) == f'[error] {EMPTY_RESPONSE}'
 
     async def _run() -> str:
         handlers, _ = await mcp_tools(server)
@@ -141,6 +146,4 @@ def test_is_error_with_structured_only_body_still_fails() -> None:
     with pytest.raises(RuntimeError) as exc_info:
         asyncio.run(_run())
 
-    message = str(exc_info.value)
-    assert message.startswith('[error] ')
-    assert json.loads(message[len('[error] '):]) == payload
+    assert str(exc_info.value) == f'[error] {EMPTY_RESPONSE}'

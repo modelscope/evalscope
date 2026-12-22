@@ -210,9 +210,10 @@ class MCPServer:
                 text_parts.append(f'[{block_type or "non-text"} content omitted]')
 
         body = '\n'.join(p for p in text_parts if p)
-        if not body and not result.content:
-            # Structured-only results keep their machine-readable payload;
-            # otherwise a hit and a miss both look like an empty response.
+        if not body and not result.content and not result.isError:
+            # Successful structured-only results keep their machine-readable
+            # payload; otherwise a hit and a miss both look like an empty
+            # response.  Failed calls keep the original empty-response body.
             body = _format_structured_content(result)
         body = body or '(empty MCP response)'
         return body, bool(result.isError)
