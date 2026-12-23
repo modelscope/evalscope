@@ -48,6 +48,21 @@ ALTERNATIVE_LETTERS = re.compile(
 NEGATION_CUE = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot)\b|n't\b")
 ALTERNATIVE_CUE = re.compile(r'\b(?:or|either|nor)\b')
 CLAUSE_BREAK = re.compile(r'[.,;:!?\n]')
+SENTENCE_BREAK = re.compile(r'[.!?\n]')
+# An explicit selection: "Answer: B", "the answer is (D)", "the correct option would be C". A letter that is
+# offered with an alternative ("the answer is A or C") is not a selection.
+EXPLICIT_SELECTION = re.compile(
+    r'\b(?:(?i:answer)|(?i:option)(?=\s+(?i:is|would|should|will)\b))'
+    r'(?i:\s+(?:is|would\s+be|should\s+be|will\s+be))?\s*[:\-]?\s*'
+    r'[(\[]?(?:([ABCD])(?![A-Za-z])|([abcd])(?=\s*(?:[.,;:)\]]|$)))(?![)\].]?\s*,?\s+(?:or|and|nor)\s)'
+)
+# A capital "A" that starts a sentence and is followed by a lowercase word is the article ("A man speaks").
+ARTICLE_A = re.compile(r'(?:^|(?<=[.!?\n])\s*)A(?=\s+[a-z])')
+# A mention that sits in an enumeration or a blend names several things, not one choice.
+BLEND_CUE = re.compile(r'\b(?:blend|mix|mixture|combination|fusion|hybrid)\b')
+LIST_BEFORE = re.compile(r'(?:,|\band|\bor|&)\s*$')
+# A following item is at most three words ("electronic, trip-hop, and new wave", not "rock, since it includes ...").
+LIST_AFTER = re.compile(r'^\s*(?:,\s*(?:[^\s,.!?]+\s+){0,2}[^\s,.!?]+\s*(?:,|\s+(?:and|or)\b)|\s+(?:and|or|&)\s)')
 
 
 @register_benchmark(
@@ -289,21 +304,20 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         if not prediction:
             return ''
-        # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets. After "answer", an uppercase letter
-        # must not start a word ("Answer: Based on ..." is not B), and a lowercase letter counts only
-        # when the reply ends there or at punctuation ("answer: b."), so neither "The answer depends"
-        # nor "Answer: a street" is read as a choice.
-        match = re.search(r'(?i:answer)\s*[:\-]?\s*(?:([ABCD])(?![A-Za-z])|([abcd])(?=\s*(?:[.,;:)\]]|$)))', prediction)
-        if match:
-            return (match.group(1) or match.group(2)).upper()
-        match = re.search(r'\b([ABCD])\b', prediction)
-        if match:
-            # Without an explicit marker, a reply that offers two letters as alternatives ("either A (yes)
-            # or B (no)") has not chosen one, so it stays unparsed instead of taking the first letter.
-            if ALTERNATIVE_LETTERS.search(prediction):
+        # An explicit selection wins over incidental letters. If the reply makes explicit selections of
+        # different letters it has not settled on one, so it stays unparsed.
+        selected = {(m.group(1) or m.group(2)).upper() for m in EXPLICIT_SELECTION.finditer(prediction)}
+        if selected:
+            return selected.pop() if len(selected) == 1 else ''
+        # Otherwise take the first standalone A/B/C/D that is not the article "A" at the start of a sentence.
+        articles = {m.end() - 1 for m in ARTICLE_A.finditer(prediction)}
+        letters = [m for m in re.finditer(r'\b([ABCD])\b', prediction) if m.start() not in articles]
+        if letters:
+            # A reply that offers two letters as alternatives ("either A (yes) or B (no)") or lists three or
+            # more options without choosing one has not made a choice, so it stays unparsed.
+            if ALTERNATIVE_LETTERS.search(prediction) or len({m.group(1) for m in letters}) >= 3:
                 return ''
-            return match.group(1).upper()
+            return letters[0].group(1)
         # A lone lowercase letter such as "b", "(c)" or "d." is still a choice. The marker must not
         # be followed by a letter, so an abbreviation such as "a.k.a." is not read as A.
         match = re.match(r'\s*[(\[]?([a-d])(?:[.)\]:](?!\w)|\s*$)', prediction)
@@ -350,7 +364,19 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
             next_break = CLAUSE_BREAK.search(reply, end)
             clause_end = next_break.start() if next_break else len(reply)
             before, after = reply[clause_start:start], reply[end:clause_end]
-            return bool(NEGATION_CUE.search(before) or ALTERNATIVE_CUE.search(before + ' ' + after))
+            if NEGATION_CUE.search(before) or ALTERNATIVE_CUE.search(before + ' ' + after):
+                return True
+            # A mention in a list or a blend ("a blend of electronic, trip-hop, and new wave") is not a choice.
+            sentence_breaks = [m.end() for m in SENTENCE_BREAK.finditer(reply, 0, start)]
+            sentence_start = sentence_breaks[-1] if sentence_breaks else 0
+            next_sentence = SENTENCE_BREAK.search(reply, end)
+            sentence_end = next_sentence.start() if next_sentence else len(reply)
+            before_in_sentence, after_in_sentence = reply[sentence_start:start], reply[end:sentence_end]
+            return bool(
+                BLEND_CUE.search(before_in_sentence)
+                or LIST_BEFORE.search(before_in_sentence)
+                or LIST_AFTER.search(after_in_sentence)
+            )
 
         letter, found = named[0]
         return '' if any(hedged(*span) for span in found) else letter
