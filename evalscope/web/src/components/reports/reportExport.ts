@@ -3,9 +3,11 @@ import type { Theme } from '@/contexts/ThemeContext'
 import type { Locale } from '@/i18n/translations'
 import { formatMetric, formatMetricLabels, metricIdentityKey } from '@/domain/metric'
 import { MISSING_PLACEHOLDER } from '@/domain/metric/metricFormat'
-import { datasetLabel, primaryMetricOf, reportSampleCount } from '@/domain/report/primaryMetrics'
+import { datasetLabel, primaryMetricOf } from '@/domain/report/primaryMetrics'
 import type { ReportMetric } from '@/domain/report/primaryMetrics'
 import { SINGLE_REPORT_EXPORT_CSS } from './reportExportStyles'
+
+type ReportSubset = ReportMetric['categories'][number]['subsets'][number]
 
 export interface SingleReportExportOptions {
   reportList: ReportData[]
@@ -137,14 +139,65 @@ function formatTimestamp(date: Date, locale: Locale): string {
   }
 }
 
+function validSampleCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && Number.isInteger(value)
+    ? value
+    : null
+}
+
 function formatCount(value: number | null | undefined, locale: Locale): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return MISSING_PLACEHOLDER
-  return value.toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US')
+  const valid = validSampleCount(value)
+  if (valid === null) return MISSING_PLACEHOLDER
+  return valid.toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US')
 }
 
 function requestedSampleCount(report: ReportData): number | null {
-  const count = report.execution_summary?.requested
-  return typeof count === 'number' && Number.isFinite(count) ? count : null
+  return validSampleCount(report.execution_summary?.requested)
+}
+
+function isWeightedSubset(subset: ReportSubset): boolean {
+  return subset.metadata?.weighted === true
+}
+
+function subsetSampleCount(subset: ReportSubset): number | null {
+  if (isWeightedSubset(subset)) {
+    return validSampleCount(subset.metadata?.samples)
+  }
+  return validSampleCount(subset.num)
+}
+
+function nonAggregateSubsets(metric: ReportMetric): ReportSubset[] {
+  return (metric.categories ?? []).flatMap((category) =>
+    (category.subsets ?? []).filter((subset) => !subset.is_aggregate),
+  )
+}
+
+function metricSampleCount(metric: ReportMetric | null): number | null {
+  if (!metric) return null
+  const subsets = nonAggregateSubsets(metric)
+  if (!subsets.some(isWeightedSubset)) {
+    return validSampleCount(metric.num)
+  }
+  let total = 0
+  const seen = new Set<string>()
+  for (const subset of subsets) {
+    // Avoid double-counting if a subset name appears more than once across categories.
+    if (seen.has(subset.name)) return null
+    seen.add(subset.name)
+    const count = subsetSampleCount(subset)
+    if (count === null) return null
+    total += count
+  }
+  return total
+}
+
+function reportExportSampleCount(report: ReportData): number | null {
+  const requested = requestedSampleCount(report)
+  if (requested !== null) return requested
+  const primary = primaryMetricOf(report)
+  if (primary !== null) return metricSampleCount(primary)
+  if (report.metrics.some((metric) => nonAggregateSubsets(metric).some(isWeightedSubset))) return null
+  return validSampleCount(report.num)
 }
 
 function isIncompleteReport(report: ReportData): boolean {
@@ -178,7 +231,7 @@ function collectSubsetRows(report: ReportData, labelsByMetric: Record<string, st
           subset: subset.name,
           metricLabel: label,
           scoreText: formatted.primary,
-          numText: formatCount(subset.num, locale),
+          numText: formatCount(subsetSampleCount(subset), locale),
           correctText: hasSubsetCorrect ? formatCount(subset.num_correct, locale) : null,
         })
       }
@@ -207,7 +260,7 @@ function renderSummaryRow(report: ReportData, copy: ExportCopy, locale: Locale, 
     ? (labels[metricIdentityKey(primary.identity)] ?? primary.legacy_name ?? primary.identity.name)
     : MISSING_PLACEHOLDER
   const scoreText = primary ? formatMetric(primary.score, primary.semantics).primary : MISSING_PLACEHOLDER
-  const scoredText = formatCount(primary?.num, locale)
+  const scoredText = formatCount(metricSampleCount(primary), locale)
   const displayName = datasetLabel(report)
 
 
@@ -232,10 +285,11 @@ function renderDatasetSection(report: ReportData, copy: ExportCopy, locale: Loca
   const displayName = datasetLabel(report)
   const primary = primaryMetricOf(report)
   const requested = requestedSampleCount(report)
+  const scored = primary !== null ? metricSampleCount(primary) : reportExportSampleCount(report)
   const headerStats =
     requested !== null
-      ? `${copy.requestedSamples}: ${formatCount(requested, locale)} · ${copy.scoredSamples}: ${formatCount(primary?.num, locale)}`
-      : `${copy.samples}: ${formatCount(reportSampleCount(report), locale)}`
+      ? `${copy.requestedSamples}: ${formatCount(requested, locale)} · ${copy.scoredSamples}: ${formatCount(scored, locale)}`
+      : `${copy.samples}: ${formatCount(scored, locale)}`
 
 
   const header = `<div class="dataset-header">
@@ -298,7 +352,13 @@ export function renderSingleReportHtml(options: SingleReportExportOptions): stri
   } = options
   const copy = COPY[locale]
   const displayModel = modelName || reportRef || 'EvalScope'
-  const totalSamples = reportList.reduce((sum, report) => sum + reportSampleCount(report), 0)
+  const sampleCounts = reportList.map(reportExportSampleCount)
+  const totalSamples =
+    reportList.length === 0
+      ? 0
+      : sampleCounts.every((count): count is number => count !== null)
+        ? sampleCounts.reduce((sum, count) => sum + count, 0)
+        : null
   const showRequested = reportList.some((report) => requestedSampleCount(report) !== null)
   const allRequested = showRequested && reportList.every((report) => requestedSampleCount(report) !== null)
   const hasIncompleteReport = reportList.some(isIncompleteReport)

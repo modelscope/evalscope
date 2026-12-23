@@ -148,6 +148,59 @@ function makeIncompleteReport(overrides: Partial<ReportData> = {}): ReportData {
   })
 }
 
+function makeWeightedWerReport(overrides: Partial<ReportData> = {}): ReportData {
+  return makeReport({
+    name: 'mock@librispeech',
+    model_name: 'mock',
+    dataset_name: 'librispeech',
+    dataset_pretty_name: 'LibriSpeech',
+    num: 20,
+    primary_metric_identity: { name: 'wer', aggregation: 'weighted_mean', dimensions: {} },
+    metrics: [
+      {
+        identity: { name: 'wer', aggregation: 'weighted_mean', dimensions: {} },
+        legacy_name: null,
+        score: 0.05,
+        macro_score: 0.05,
+        num: 20,
+        num_correct: null,
+        semantics: {
+          semantic_id: 'quality.wer.ratio',
+          metric_name: 'WER',
+          kind: 'quality',
+          direction: 'lower_is_better',
+          value_range: { min: 0, max: 1 },
+          display_kind: 'percent',
+          display_multiplier: 100,
+          display_unit: '%',
+          display_precision: 1,
+        },
+        categories: [
+          {
+            name: ['default'],
+            score: 0.05,
+            macro_score: 0.05,
+            num: 20,
+            num_correct: null,
+            subsets: [
+              {
+                name: 'test_clean',
+                score: 0.05,
+                num: 20,
+                num_correct: null,
+                metadata: { weighted: true, samples: 2, total_weight: 20 },
+                is_aggregate: false,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    execution_summary: { requested: 2, succeeded: 2, errored: 0, incomplete: false, subsets: {} },
+    ...overrides,
+  })
+}
+
 describe('single report offline HTML export', () => {
   it('keeps the incomplete run score at 100% while separating requested and scored counts', () => {
     const html = renderExport(makeIncompleteReport())
@@ -260,6 +313,240 @@ describe('single report offline HTML export', () => {
     const { rows } = readTable(summaryTable(parseHtml(html)))
     expect(rows[0].slice(2)).toEqual(['100%', '—', '10'])
     expect(html).not.toMatch(/\b(undefined|null|NaN)\b/)
+  })
+
+  it('uses metadata.samples instead of weighted num for corpus WER across summary, detail header, and subset rows', () => {
+    const doc = parseHtml(renderExport(makeWeightedWerReport()))
+
+    expect(metaEntries(doc)['Requested samples']).toBe('2')
+
+    const summary = readTable(summaryTable(doc))
+    expect(summary.headers).toEqual(['Dataset', 'Metric', 'Score', 'Scored samples', 'Requested samples'])
+    expect(summary.rows).toHaveLength(1)
+    expect(summary.rows[0].slice(2)).toEqual(['5%', '2', '2'])
+
+    const detail = detailSection(doc)
+    expect(detail.querySelector('.dataset-header .muted')?.textContent).toBe(
+      'Requested samples: 2 · Scored samples: 2',
+    )
+    const subsetTable = readTable(detail.querySelector('table'))
+    expect(subsetTable.rows).toHaveLength(1)
+    expect(subsetTable.rows[0]).toEqual(['test_clean', 'WER ↓', '5%', '2'])
+    expect(doc.querySelector('.notice-warning')).toBeNull()
+  })
+
+  it('uses metadata.samples for weighted reports without execution_summary', () => {
+    const doc = parseHtml(renderExport(makeWeightedWerReport({ execution_summary: undefined })))
+
+    expect(metaEntries(doc)['Total Samples']).toBe('2')
+    expect(metaEntries(doc)['Requested samples']).toBeUndefined()
+    expect(readTable(summaryTable(doc)).rows[0].slice(2)).toEqual(['5%', '2'])
+    expect(detailSection(doc).querySelector('.dataset-header .muted')?.textContent).toBe('Samples: 2')
+    expect(readTable(detailSection(doc).querySelector('table')).rows[0]).toEqual(['test_clean', 'WER ↓', '5%', '2'])
+  })
+
+  it('marks weighted sample counts as unavailable when metadata.samples is missing', () => {
+    const report = makeWeightedWerReport()
+    report.metrics[0].categories[0].subsets[0].metadata = { weighted: true, total_weight: 20 }
+    const doc = parseHtml(renderExport(report))
+
+    expect(metaEntries(doc)['Requested samples']).toBe('2')
+    expect(readTable(summaryTable(doc)).rows[0].slice(2)).toEqual(['5%', '—', '2'])
+    expect(detailSection(doc).querySelector('.dataset-header .muted')?.textContent).toBe(
+      'Requested samples: 2 · Scored samples: —',
+    )
+    expect(readTable(detailSection(doc).querySelector('table')).rows[0]).toEqual(['test_clean', 'WER ↓', '5%', '—'])
+
+    const legacyDoc = parseHtml(renderExport({ ...report, execution_summary: undefined }))
+    expect(metaEntries(legacyDoc)['Total Samples']).toBe('—')
+    expect(readTable(summaryTable(legacyDoc)).rows[0].slice(2)).toEqual(['5%', '—'])
+    expect(detailSection(legacyDoc).querySelector('.dataset-header .muted')?.textContent).toBe('Samples: —')
+  })
+
+  it('separates requested, scored, and weight values on incomplete weighted runs', () => {
+    const report = makeWeightedWerReport({
+      execution_summary: { requested: 10, succeeded: 2, errored: 8, incomplete: true, subsets: {} },
+    })
+    const doc = parseHtml(renderExport(report))
+
+    expect(metaEntries(doc)['Requested samples']).toBe('10')
+    expect(doc.querySelector('.notice-warning')?.textContent).toContain('Incomplete evaluation')
+    expect(readTable(summaryTable(doc)).rows[0].slice(2)).toEqual(['5%', '2', '10'])
+    expect(detailSection(doc).querySelector('.dataset-header .muted')?.textContent).toBe(
+      'Requested samples: 10 · Scored samples: 2',
+    )
+    expect(readTable(detailSection(doc).querySelector('table')).rows[0]).toEqual(['test_clean', 'WER ↓', '5%', '2'])
+  })
+
+  it('handles weighted edge cases: zero samples, multiple subsets, aggregates, and partial missing metadata', () => {
+    const multi = makeWeightedWerReport({
+      num: 50,
+      execution_summary: undefined,
+      metrics: [
+        {
+          ...makeWeightedWerReport().metrics[0],
+          num: 50,
+          categories: [
+            {
+              name: ['default'],
+              score: 0.05,
+              num: 50,
+              subsets: [
+                {
+                  name: 'test_clean',
+                  score: 0.05,
+                  num: 20,
+                  metadata: { weighted: true, samples: 2, total_weight: 20 },
+                  is_aggregate: false,
+                },
+                {
+                  name: 'test_other',
+                  score: 0.05,
+                  num: 30,
+                  metadata: { weighted: true, samples: 3, total_weight: 30 },
+                  is_aggregate: false,
+                },
+                {
+                  name: 'silent',
+                  score: 0,
+                  num: 0,
+                  metadata: { weighted: true, samples: 0, total_weight: 0 },
+                  is_aggregate: false,
+                },
+                {
+                  name: 'OVERALL',
+                  score: 0.05,
+                  num: 50,
+                  metadata: { weighted: true, samples: 5, total_weight: 50 },
+                  is_aggregate: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const multiDoc = parseHtml(renderExport(multi))
+    expect(metaEntries(multiDoc)['Total Samples']).toBe('5')
+    expect(readTable(summaryTable(multiDoc)).rows[0].slice(2)).toEqual(['5%', '5'])
+    expect(detailSection(multiDoc).querySelector('.dataset-header .muted')?.textContent).toBe('Samples: 5')
+    expect(readTable(detailSection(multiDoc).querySelector('table')).rows.map((r) => [r[0], r[3]])).toEqual([
+      ['test_clean', '2'],
+      ['test_other', '3'],
+      ['silent', '0'],
+    ])
+
+    const partial = makeWeightedWerReport({
+      execution_summary: undefined,
+      metrics: [
+        {
+          ...makeWeightedWerReport().metrics[0],
+          num: 50,
+          categories: [
+            {
+              name: ['default'],
+              score: 0.05,
+              num: 50,
+              subsets: [
+                {
+                  name: 'test_clean',
+                  score: 0.05,
+                  num: 20,
+                  metadata: { weighted: true, samples: 2, total_weight: 20 },
+                },
+                {
+                  name: 'test_other',
+                  score: 0.05,
+                  num: 30,
+                  metadata: { weighted: true, total_weight: 30 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const partialDoc = parseHtml(renderExport(partial))
+    expect(metaEntries(partialDoc)['Total Samples']).toBe('—')
+    expect(readTable(summaryTable(partialDoc)).rows[0].slice(2)).toEqual(['5%', '—'])
+    expect(detailSection(partialDoc).querySelector('.dataset-header .muted')?.textContent).toBe('Samples: —')
+    expect(readTable(detailSection(partialDoc).querySelector('table')).rows.map((r) => [r[0], r[3]])).toEqual([
+      ['test_clean', '2'],
+      ['test_other', '—'],
+    ])
+  })
+
+  it('keeps invalid metadata counts unavailable and avoids double-counting duplicate weighted subset names', () => {
+    const invalid = makeWeightedWerReport({
+      execution_summary: undefined,
+      metrics: [
+        {
+          ...makeWeightedWerReport().metrics[0],
+          categories: [
+            {
+              name: ['a'],
+              score: 0.05,
+              num: 20,
+              subsets: [
+                {
+                  name: 'test_clean',
+                  score: 0.05,
+                  num: 20,
+                  metadata: { weighted: true, samples: -1, total_weight: 20 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    expect(readTable(summaryTable(parseHtml(renderExport(invalid)))).rows[0][3]).toBe('—')
+
+    const duplicated = makeWeightedWerReport({
+      execution_summary: undefined,
+      metrics: [
+        {
+          ...makeWeightedWerReport().metrics[0],
+          num: 40,
+          categories: [
+            {
+              name: ['a'],
+              score: 0.05,
+              num: 20,
+              subsets: [
+                { name: 'test_clean', score: 0.05, num: 20, metadata: { weighted: true, samples: 2, total_weight: 20 } },
+              ],
+            },
+            {
+              name: ['b'],
+              score: 0.05,
+              num: 20,
+              subsets: [
+                { name: 'test_clean', score: 0.05, num: 20, metadata: { weighted: true, samples: 2, total_weight: 20 } },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    expect(readTable(summaryTable(parseHtml(renderExport(duplicated)))).rows[0][3]).toBe('—')
+  })
+
+  it('preserves mixed exports with weighted and ordinary datasets', () => {
+    const weighted = makeWeightedWerReport({ execution_summary: undefined })
+    const ordinary = makeReport()
+    const doc = parseHtml(renderExport([weighted, ordinary]))
+    expect(metaEntries(doc)['Total Samples']).toBe('12')
+    expect(readTable(summaryTable(doc)).rows.map((row) => [row[0], row[2], row[3]])).toEqual([
+      ['LibriSpeechlibrispeech', '5%', '2'],
+      ['GSM8Kgsm8k', '85%', '10'],
+    ])
+
+    const missingWeighted = makeWeightedWerReport({ execution_summary: undefined })
+    missingWeighted.metrics[0].categories[0].subsets[0].metadata = { weighted: true, total_weight: 20 }
+    const mixedMissingDoc = parseHtml(renderExport([missingWeighted, ordinary]))
+    expect(metaEntries(mixedMissingDoc)['Total Samples']).toBe('—')
+    expect(readTable(summaryTable(mixedMissingDoc)).rows.map((row) => row[3])).toEqual(['—', '10'])
   })
 
   it('renders English light-theme HTML with summary, subsets, metadata and zero external resources', () => {
