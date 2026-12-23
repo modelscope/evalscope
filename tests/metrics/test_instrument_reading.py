@@ -203,6 +203,9 @@ def test_measurebench_execution_failure_is_not_scored_zero(operation: str, monke
         (r'\boxed{3e-2 A}', 'A', 0.029, 0.031, 1, 1),
         ('Answer: 3e-2 A', 'A', 0.029, 0.031, 1, 1),
         ('Answer: -0.75 A', 'A', -0.76, -0.74, 1, 1),
+        ('Answer: 10**3 Pa', 'Pa', 999, 1001, 1, 1),
+        ('Answer: 1.5*10**3 Pa', 'Pa', 1499, 1501, 1, 1),
+        ('Answer: **1.5*10**3 Pa**', 'Pa', 1499, 1501, 1, 1),
         (r'Answer: \frac{1}{3A} m', 'm', 0.33, 0.34, 0, 1),
     ],
 )
@@ -220,3 +223,35 @@ def test_measurebench_unit_labels_do_not_become_math_variables(
         },
     )
     assert score.value == {'acc': number_correct * unit_correct, 'number_acc': number_correct, 'unit_acc': unit_correct}
+
+
+@pytest.mark.parametrize(
+    ('reading', 'unit', 'number_correct'),
+    [
+        ('~45 psi', 'psi', 1),
+        ('≈45 psi', 'psi', 1),
+        ('≈ 45 psi', 'psi', 1),
+        ('**~45 psi**', 'psi', 1),
+        ('**45%**', '%', 1),
+        ('45% RH', '%', 1),
+        (r'$45\%$', '%', 1),
+        ('45%', '%', 1),
+        (r'45~\text{psi}', 'psi', 1),
+        ('~55 psi', 'psi', 0),
+        ('**55%**', '%', 0),
+    ],
+)
+def test_measurebench_reads_the_number_beside_approximation_percent_and_bold(
+    reading: str, unit: str, number_correct: int
+) -> None:
+    import json
+
+    score = score_answer(
+        'measure_bench',
+        f'Answer: {reading}',
+        metadata={
+            'evaluator': 'interval_matching',
+            'evaluator_kwargs': json.dumps({'interval': [44, 46], 'units': [unit]}),
+        },
+    )
+    assert score.value == {'acc': number_correct, 'number_acc': number_correct, 'unit_acc': 1}
