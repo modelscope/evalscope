@@ -95,10 +95,9 @@ def _score_general_mcq(
         model='mock',
         sample=sample,
         output=ModelOutput.from_content(model='mock', content=completion),
+        completed=True,
     )
-    prediction = adapter.extract_answer(completion, state)
-    score = adapter.match_score(completion, prediction, sample.target, state)
-    return score.main_value
+    return adapter.calculate_metrics(state).score.main_value
 
 
 @pytest.mark.parametrize(
@@ -115,8 +114,10 @@ def _score_general_mcq(
         ('答案：（b）', 1.0),
         ('答案：（b）36 千克', 1.0),
         ('b', 1.0),
-        # Red-line counterexamples
+        # Multi-label and prose counterexamples
         ('答案：b，D', 0.0),
+        ('答案：（b）、（d）', 0.0),
+        ('答案：（b），D', 0.0),
         ('答案：bad', 0.0),
         ('答案：(bad)', 0.0),
     ],
@@ -135,9 +136,12 @@ def test_general_mcq_single_choice_lowercase_and_controls(completion: str, expec
         # Unambiguous lowercase
         ('ANSWER: b', 1.0),
         ('ANSWER: (b)', 1.0),
+        ('ANSWER: (b) 300', 1.0),
         ('ANSWER: $\\boxed{b}$', 1.0),
-        # Red-line counterexamples
+        # Multi-label and prose counterexamples
         ('ANSWER: b, D', 0.0),
+        ('ANSWER: (b), (d)', 0.0),
+        ('ANSWER: [b] and [D]', 0.0),
         ('ANSWER: b, a valid option', 0.0),
         ('ANSWER: a dog', 0.0),
         ('ANSWER: bad', 0.0),
@@ -169,8 +173,13 @@ def test_general_mcq_single_choice_english_template_controls(completion: str, ex
         ('答案：b、d', ['B', 'D'], 1.0),
         ('答案：b 和 d', ['B', 'D'], 1.0),
         ('答案：b，D', ['B', 'D'], 1.0),
-        # Red-line counterexample: b, D must not score 1.0 when only B is correct
+        ('答案：（b）、（d）', ['B', 'D'], 1.0),
+        ('答案：（b），D', ['B', 'D'], 1.0),
+        ('答案：（b）36 千克', ['B'], 1.0),
+        # Multi-label responses must not score 1.0 when only B is correct
         ('答案：b，D', ['B'], 0.0),
+        ('答案：（b）、（d）', ['B'], 0.0),
+        ('答案：（b），D', ['B'], 0.0),
     ],
 )
 def test_general_mcq_multi_select_lowercase_and_controls(
@@ -187,7 +196,12 @@ def test_general_mcq_multi_select_lowercase_and_controls(
         ('ANSWER: [b, d]', ['B', 'D'], 1.0),
         ('ANSWER: b and d', ['B', 'D'], 1.0),
         ('ANSWER: b, D', ['B', 'D'], 1.0),
+        ('ANSWER: (b), (d)', ['B', 'D'], 1.0),
+        ('ANSWER: [b] and [D]', ['B', 'D'], 1.0),
+        ('ANSWER: (b) 300', ['B'], 1.0),
         ('ANSWER: b, D', ['B'], 0.0),
+        ('ANSWER: (b), (d)', ['B'], 0.0),
+        ('ANSWER: [b] and [D]', ['B'], 0.0),
         ('ANSWER: B, a valid option', ['B'], 1.0),
         ('ANSWER: b, a valid option', ['A', 'B'], 0.0),
         ('ANSWER: b, a valid option', ['B'], 0.0),

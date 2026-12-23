@@ -650,6 +650,8 @@ def test_parse_answers_zh_unambiguous_lowercase_single_choice(completion: str) -
         'ANSWER: b/d',
         'ANSWER: b, D',
         'ANSWER: B, d',
+        'ANSWER: (b), (d)',
+        'ANSWER: [b] and [D]',
     ],
 )
 def test_parse_answers_unambiguous_lowercase_multiple_correct(completion: str) -> None:
@@ -666,10 +668,13 @@ def test_parse_answers_unambiguous_lowercase_multiple_correct(completion: str) -
         '答案：B，d',
         '答案：（b，d）',
         '答案：[b, d]',
+        '答案：（b）、（d）',
+        '答案：（b），D',
     ],
 )
 def test_parse_answers_zh_unambiguous_lowercase_multiple_correct(completion: str) -> None:
     assert parse_answers_zh(_make_state(completion), multiple_correct=True) == {'B', 'D'}, completion
+    assert parse_answers_zh(_make_state('答案：b，c 和 d'), multiple_correct=True) == {'B', 'C', 'D'}
 
 
 def test_parse_answers_lowercase_revision_and_pseudo_marker_safety() -> None:
@@ -695,6 +700,8 @@ def test_parse_answers_mixed_case_multi_label_does_not_drop_uppercase_in_single_
         'ANSWER: cab',
         'ANSWER: (bad)',
         'ANSWER: (a dog)',
+        'ANSWER: (b), (d) are both right',
+        'ANSWER: (b) (d)',
     ],
 )
 def test_parse_answers_rejects_lowercase_prose_and_words(completion: str) -> None:
@@ -706,4 +713,3 @@ def test_parse_answers_uppercase_prose_article_control_unchanged() -> None:
     assert parse_answers(_make_state('ANSWER: B, a valid option'), multiple_correct=False) == {'B'}
     assert parse_answers(_make_state('ANSWER: B, a valid option'), multiple_correct=True) == {'B'}
     assert parse_answers(_make_state('ANSWER: B\nNote: answer: (B and D)'), multiple_correct=False) == {'B'}
-    assert parse_answers_zh(_make_state('答案：b，c 和 d'), multiple_correct=True) == {'B', 'C', 'D'}
