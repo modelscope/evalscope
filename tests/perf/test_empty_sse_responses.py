@@ -43,13 +43,22 @@ _VALID = {
     'text': _choice({'content': 'ok'}) + _USAGE + b'data: [DONE]\n\n',
     'no_done': _choice({'content': 'ok'}) + _USAGE,
     'custom_done': _choice({'content': 'ok'}) + _USAGE + b'data: [FINISHED]\n\n',
+    'custom_done_no_separator': _choice({'content': 'ok'}) + _USAGE + b'data: [END]',
+    'usage_no_separator': _choice({'content': 'ok'}) + _USAGE.rstrip(),
     'tools': _choice({'tool_calls': [{'index': 0, 'function': {'name': 'f', 'arguments': '{}'}}]}) + _USAGE,
     'reasoning': _choice({'reasoning_content': 'think'}) + _USAGE,
     'empty_completion': _event({'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]}) + _USAGE,
     'zero_usage': _event({'choices': [], 'usage': {'prompt_tokens': 7, 'completion_tokens': 0}}),
     'completion': _event({'object': 'text_completion', 'choices': [{'index': 0, 'text': 'ok'}]}) + _USAGE,
 }
-_BODIES = {**_INVALID, **_VALID, 'missing_usage': _choice({'content': 'ok'})}
+_BODIES = {
+    **_INVALID,
+    **_VALID,
+    'missing_usage': _choice({'content': 'ok'}),
+    'truncated_after_output': _choice({'content': 'par'}) + b'event: message\ndata: {"choices":[{"delta":',
+    'truncated_after_usage': _choice({'content': 'par'}) + _USAGE + b'data: {"error":',
+    'truncated_after_error': _event({'error': {'message': 'engine failed'}}) + b'data: {"choices":',
+}
 
 
 @pytest.fixture(scope='module')
@@ -123,6 +132,30 @@ def test_valid_streams_remain_successful(provider: str, model: str) -> None:
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
     assert accumulator.total_prompt_tokens == 7
     assert accumulator.total_completion_tokens == (0 if model == 'zero_usage' else 2)
+
+
+@pytest.mark.parametrize('model', ['truncated_after_output', 'truncated_after_usage'])
+def test_truncated_event_after_output_is_failure(provider: str, model: str) -> None:
+    plugin = OpenaiPlugin(Arguments(model=model))
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert 'incomplete' in output.error
+    assert output.generated_text == 'par'
+    assert output.completed_time > output.start_time > 0
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+    assert accumulator.total_first_chunk_latency == 0
+    assert accumulator.total_completion_tokens == 0
+
+
+def test_truncated_event_preserves_server_error(provider: str) -> None:
+    plugin = OpenaiPlugin(Arguments(model='truncated_after_error'))
+    output = _request(plugin, provider, 'truncated_after_error')
+    assert output.success is False
+    assert 'engine failed' in output.error
 
 
 def test_valid_response_without_usage_still_requires_tokenizer(provider: str) -> None:

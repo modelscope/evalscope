@@ -175,6 +175,12 @@ class StreamedResponseHandler:
 
         return messages
 
+    def has_incomplete_json_object(self) -> bool:
+        """Check for an unfinished object at EOF without rejecting sentinels such as [END]."""
+        # add_chunk already emits complete JSON even without a trailing blank line.
+        payload = self._extract_sse_payload(self.buffer)
+        return payload is not None and payload.removeprefix('data:').lstrip().startswith('{')
+
 
 class DefaultApiPlugin(ApiPluginBase):
     """Default implementation of API plugin with common HTTP handling methods."""
@@ -299,6 +305,9 @@ class DefaultApiPlugin(ApiPluginBase):
                         if not has_response_event and output.error is None:
                             output.error = 'SSE stream ended without any choices or usage events.'
                             # Empty streams have no data timestamp, but their wait still contributes to wall time.
+                            most_recent_timestamp = time.perf_counter()
+                        elif output.error is None and handler.has_incomplete_json_object():
+                            output.error = 'SSE stream ended with an incomplete JSON object.'
                             most_recent_timestamp = time.perf_counter()
 
                         output.generated_text = generated_text
