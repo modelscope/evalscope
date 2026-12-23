@@ -1,3 +1,4 @@
+import json
 from abc import abstractmethod
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -28,6 +29,22 @@ class ApiPluginBase:
     def __init__(self, param: Arguments) -> None:
         self.param = param
         self.model_path = param.tokenizer_path
+
+    @staticmethod
+    async def _read_json_or_text(response: aiohttp.ClientResponse, output: BenchmarkData) -> Any:
+        """Keep text fallback for non-JSON media types without counting invalid JSON as output."""
+        try:
+            payload = await response.json()
+        except aiohttp.ContentTypeError:
+            return await response.text()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            output.error = f'Invalid JSON response: {exc}'
+            return ''
+        if payload is None:
+            # aiohttp also returns None for an empty or whitespace-only body.
+            output.error = 'Empty or null JSON response.'
+            return ''
+        return payload
 
     @staticmethod
     def extract_body_meta(body: Dict, headers: Dict) -> Tuple[Dict, Optional[str]]:

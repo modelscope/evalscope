@@ -179,10 +179,7 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
         try:
             async with client_session.post(url=url, data=data, headers=headers) as response:
                 if response.status == 200:
-                    try:
-                        payload = await response.json()
-                    except Exception:
-                        payload = await response.text()
+                    payload = await self._read_json_or_text(response, output)
 
                     if isinstance(payload, dict):
                         # Extract embedding info
