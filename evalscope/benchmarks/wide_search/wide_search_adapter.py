@@ -105,7 +105,7 @@ atomic facts and return one structured Markdown table. EvalScope uses the ModelS
         metric_list=list(METRIC_NAMES),
         primary_metric=MetricSelector(name='success_rate', aggregation='pass_at_k', dimensions={'scope': 'all'}),
         paper_url='https://arxiv.org/abs/2508.07999',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
 class WideSearchAdapter(AgentLoopAdapter):
