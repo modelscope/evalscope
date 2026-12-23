@@ -24,7 +24,7 @@ from evalscope.api.analysis import (
 from evalscope.api.analysis.config import TraceAnalysisConfig
 
 TOOL_FAILURE = 'tool_failure@1'
-REPETITION = 'repetition@1'
+REPETITION = 'repetition@2'
 TERMINATION = 'termination@1'
 SIDE_EFFECT = 'side_effect@2'
 REFUSAL = 'refusal@1'
@@ -357,15 +357,19 @@ def detect_repetition(ctx: DetectionContext) -> List[Finding]:
             )
         )
 
+    def is_retry(position: int) -> bool:
+        # Calls issued together cannot be reactions to each other's failures.
+        return (
+            position - 1 in ctx.failed_positions
+            and signatures[position] == signatures[position - 1]
+            and _observation_precedes(calls[position - 1], calls[position])
+        )
+
     position = 1
     while position < len(calls):
-        if signatures[position] == signatures[position - 1] and (position - 1) in ctx.failed_positions:
+        if is_retry(position):
             run = [position - 1, position]
-            while (
-                run[-1] + 1 < len(calls)
-                and signatures[run[-1] + 1] == signatures[position]
-                and run[-1] in ctx.failed_positions
-            ):
+            while run[-1] + 1 < len(calls) and is_retry(run[-1] + 1):
                 run.append(run[-1] + 1)
             add('retry_unchanged_after_error', run)
             covered.update(run)

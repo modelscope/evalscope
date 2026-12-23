@@ -180,13 +180,55 @@ def test_repetition_subtypes():
     assert 'repetition:no_progress_tail' in subtypes
 
 
-def test_retry_unchanged_after_error():
+def test_retry_unchanged_after_error() -> None:
     calls = [_call('1', 'send', to='a'), _call('2', 'send', to='a')]
-    messages = [ChatMessageUser(content='x'), ChatMessageAssistant(content='', tool_calls=calls)]
-    messages += [_tool(c.id, 'send', 'x', ToolCallError(type='parsing', message='bad')) for c in calls]
+    messages = [ChatMessageUser(content='x')]
+    for call in calls:
+        messages.append(ChatMessageAssistant(content='', tool_calls=[call]))
+        messages.append(_tool(call.id, 'send', 'x', ToolCallError(type='parsing', message='bad')))
     case = _analyze(_record(messages))
     assert 'repetition:retry_unchanged_after_error' in _subtypes(case)
     assert 'repetition:identical_repeat' not in _subtypes(case)
+
+
+@pytest.mark.parametrize('parallel', [True, False])
+def test_call_issued_before_the_error_is_not_a_retry(parallel: bool) -> None:
+    calls = [_call('1', 'lookup', id=7), _call('2', 'lookup', id=7)]
+    batches = [calls] if parallel else [[calls[0]], [calls[1]]]
+    messages = [ChatMessageAssistant(content='', tool_calls=batch) for batch in batches]
+    messages.extend([_tool(c.id, 'lookup', 'bad', ToolCallError(type='parsing', message='bad')) for c in calls])
+
+    subtypes = _subtypes(_analyze(_record(messages)))
+    assert subtypes.count('tool_failure:structured:parsing') == 2
+    assert 'repetition:retry_unchanged_after_error' not in subtypes
+
+
+def test_retry_run_stops_at_a_parallel_call() -> None:
+    first, second, third = [_call(str(i), 'lookup', id=7) for i in range(3)]
+    error = ToolCallError(type='timeout', message='timeout')
+    messages = [
+        ChatMessageAssistant(content='', tool_calls=[first]),
+        _tool(first.id, 'lookup', 'timeout', error),
+        ChatMessageAssistant(content='', tool_calls=[second, third]),
+        _tool(second.id, 'lookup', 'timeout', error),
+        _tool(third.id, 'lookup', 'ok'),
+    ]
+    retries = [f.positions for f in _analyze(_record(messages)).findings if f.subtype == 'retry_unchanged_after_error']
+    assert retries == [[0, 1]]
+
+
+@pytest.mark.parametrize('order', ['same_step', 'before_result', 'after_result'])
+def test_trace_only_retry_requires_a_visible_error(order: str) -> None:
+    trace = AgentTrace(framework='external')
+    trace.add_event(step=0, type=EventType.TOOL_CALL, payload={'id': 'a', 'name': 'lookup'})
+    if order == 'before_result':
+        trace.add_event(step=1, type=EventType.TOOL_CALL, payload={'id': 'b', 'name': 'lookup'})
+    trace.add_event(step=0, type=EventType.TOOL_RESULT, payload={'id': 'a', 'error': 'timeout'})
+    if order != 'before_result':
+        step = 0 if order == 'same_step' else 1
+        trace.add_event(step=step, type=EventType.TOOL_CALL, payload={'id': 'b', 'name': 'lookup'})
+    case = _analyze(_record([], trace=trace))
+    assert ('repetition:retry_unchanged_after_error' in _subtypes(case)) == (order == 'after_result')
 
 
 def test_taint_requires_tool_output_origin_and_ignores_user_values():
