@@ -305,7 +305,7 @@ class LLMJudgeMixin:
 
     def fallback_to_rule_score(self, rule_based_score: Score, judge_score: Score) -> Score:
         """Retain rule evidence when a ``JUDGE_DEFAULT`` review is unavailable."""
-        fallback = rule_based_score.model_copy(deep=True)
+        fallback = self._align_fallback_rule_metric(rule_based_score, judge_score)
         fallback.status = (
             ScoreStatus.DEGRADED
             if rule_based_score.status.is_usable and rule_based_score.value
@@ -378,6 +378,27 @@ class LLMJudgeMixin:
         )
 
         return rule_based_score
+
+    def _align_fallback_rule_metric(self, rule_score: Score, judge_score: Score) -> Score:
+        """Copy the rule score, storing its alias of the judge metric under the judge's raw key.
+
+        Samples with a valid verdict use the judge's key, so aggregation combines both only if the
+        fallback uses it too.
+        """
+        aligned = rule_score.model_copy(deep=True)
+        judge_name = judge_score.main_score_name
+        if judge_name is None or judge_name in aligned.value:
+            return aligned
+
+        identity = canonicalize_producer_identity(judge_name, None)
+        alias = next((name for name in aligned.value if canonicalize_producer_identity(name, None) == identity), None)
+        if alias is None:
+            return aligned
+
+        aligned.value = {judge_name if name == alias else name: value for name, value in aligned.value.items()}
+        if aligned.main_score_name == alias:
+            aligned.main_score_name = judge_name
+        return aligned
 
     def _align_recovered_judge_metrics(self, rule_score: Score, judge_score: Score) -> Score:
         """Keep aliases on the rule metric's raw key so aggregation combines samples."""
