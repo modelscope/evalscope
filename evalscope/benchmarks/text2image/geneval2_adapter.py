@@ -16,13 +16,15 @@ from evalscope.api.dataset import DataLoader, Dataset, DictDataLoader
 from evalscope.api.metric import MetricSelector, Score
 from evalscope.api.registry import get_metric, register_benchmark
 from evalscope.benchmarks.text2image.corpus_aggregation import CorpusAggregationMixin
-from evalscope.constants import FileConstants, HubType, Tags
+from evalscope.constants import FileConstants, Tags
 from evalscope.utils.function_utils import thread_safe
 
 _SCORER = 'SoftTIFAScore'
 
-# The Hugging Face and ModelScope mirrors share the same test split, converted
-# from the official facebookresearch/GenEval2 JSONL file to Parquet.
+# The ModelScope mirror and the Hugging Face copy share the same test split,
+# converted from the official facebookresearch/GenEval2 JSONL file to Parquet.
+_DATASET_ID = 'evalscope/GenEval2'
+_DATASET_REVISION = '0cda187f896b93abc0bee7fb5472fab54751c71e'
 _HF_DATASET_ID = 'shi-labs/GenEval2'
 _HF_DATASET_REVISION = 'f54cd910012a5476120ed82706fac964689eda9f'
 
@@ -54,7 +56,8 @@ def convert_geneval2_jsonl(path: str) -> List[Dict[str, Any]]:
         name='geneval2',
         pretty_name='GenEval 2',
         paper_url='https://arxiv.org/abs/2512.16853',
-        dataset_id=_HF_DATASET_ID,
+        dataset_id=_DATASET_ID,
+        dataset_revision=_DATASET_REVISION,
         hf_dataset_id=_HF_DATASET_ID,
         hf_dataset_revision=_HF_DATASET_REVISION,
         description="""
@@ -75,24 +78,15 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 - 800 official prompts with 3-10 atoms each and per-question skill labels.
 - Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
   with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
-- By default, the adapter loads the `test` split from [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2)
-  at revision `f54cd910012a5476120ed82706fac964689eda9f`. The [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GenEval2)
-  contains the same Parquet file. Both copies preserve all 800 records in the
+- By default, the adapter loads the `test` split from the ModelScope mirror
+  [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2)
+  at revision `0cda187f896b93abc0bee7fb5472fab54751c71e`. Setting `dataset_hub='huggingface'` loads the
+  identical [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) copy
+  at revision `f54cd910012a5476120ed82706fac964689eda9f`. Both copies preserve all 800 records in the
   [original JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl).
 - GenEval 2 is available for noncommercial use under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 
 ## Evaluation Notes
-
-To load the dataset from ModelScope, set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
-
-```python
-dataset_args = {
-    'geneval2': {
-        'dataset_id': 'evalscope/GenEval2',
-        'dataset_revision': '0cda187f896b93abc0bee7fb5472fab54751c71e',
-    }
-}
-```
 
 - Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
@@ -117,47 +111,12 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
 
     corpus_metrics = {'soft_tifa_score': 'components'}
 
-    def _loads_builtin_pinned_source(self, task_config) -> bool:
-        """Whether the default load is the pinned Hugging Face mirror.
-
-        True only for the built-in default source on a hub that has no mirror
-        (the declared default ModelScope hub): any explicit dataset override,
-        a local path, or an explicit Hugging Face hub setting loads through
-        the standard resolution instead. ``effective_dataset_source`` and
-        ``load_subset`` share this predicate so the persisted spec and the
-        actual load can never disagree.
-        """
-        return (
-            self.dataset_id == _HF_DATASET_ID
-            and not os.path.exists(self.dataset_id)
-            and task_config.dataset_hub != HubType.HUGGINGFACE
-        )
-
-    def effective_dataset_source(self, task_config) -> tuple:
-        """Report the hub/revision the default load actually uses (issue #2389 review).
-
-        The built-in source is loaded from the pinned Hugging Face mirror even
-        though the declared hub is ModelScope; the persisted spec must carry
-        those effective values or a mirror revision change would be invisible
-        to the cache fingerprint.
-        """
-        if self._loads_builtin_pinned_source(task_config):
-            source = self.benchmark_meta.dataset_source
-            return (
-                source.resolve_dataset_id(HubType.HUGGINGFACE),
-                HubType.HUGGINGFACE,
-                source.resolve_revision(HubType.HUGGINGFACE),
-            )
-        return super().effective_dataset_source(task_config)
-
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
-        """Load through the shared dataset loader, honoring explicit dataset overrides.
+        """Load a local ``geneval2_data.jsonl`` in memory, or the hub dataset through the base flow.
 
-        The built-in source uses the pinned Hugging Face revision during loading
-        — the same predicate drives ``effective_dataset_source``, so the
-        persisted spec and the actual load stay consistent. An explicit mirror
-        such as ``evalscope/GenEval2`` uses the configured hub and revision. A
-        local ``geneval2_data.jsonl`` is converted in memory.
+        Hub resolution (default ModelScope mirror, Hugging Face mapping, explicit
+        overrides) is left entirely to the shared loader so the persisted spec and
+        the actual load always agree.
         """
         if os.path.isfile(self.dataset_id) and self.dataset_id.lower().endswith('.jsonl'):
             return DictDataLoader(
@@ -170,15 +129,6 @@ class Geneval2Adapter(CorpusAggregationMixin, Text2ImageAdapter):
                 seed=self.seed,
                 filter_func=self.sample_filter,
             ).load()
-        if self._loads_builtin_pinned_source(self._task_config):
-            # Built-in default source: resolve the pinned Hugging Face mirror
-            # through the standard base flow so id/hub/revision all match the
-            # actual load.
-            with self._temporary_attribute('dataset_hub', HubType.HUGGINGFACE):
-                return super().load_subset(subset, data_loader)
-
-        # An explicit dataset override or an explicit Hugging Face hub: load
-        # exactly what the standard resolution selects.
         return super().load_subset(subset, data_loader)
 
     @thread_safe

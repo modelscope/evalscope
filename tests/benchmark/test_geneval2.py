@@ -21,7 +21,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score, SingletonMetric
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
-from evalscope.constants import EvalType, FileConstants, ModelTask, ScoreStatus
+from evalscope.constants import EvalType, FileConstants, HubType, ModelTask, ScoreStatus
 from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, build_benchmark_identity
 from evalscope.metrics.vision.soft_tifa_scoring import (
     answer_variants,
@@ -75,6 +75,31 @@ class TestSoftTifaScoringCore:
         assert counts['object'] == {'numerator': pytest.approx(1.0), 'denominator': 1}
 
 
+def _capture_remote_load(monkeypatch) -> dict:
+    """Stub ``RemoteDataLoader.load`` and record the id/hub/revision it was built with."""
+    from evalscope.api.dataset.loader import RemoteDataLoader
+    from evalscope.benchmarks.text2image import geneval2_adapter
+
+    captured = {}
+    rows = [
+        json.loads(line) for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
+    ]
+
+    def fake_load(self):
+        captured['data_id'] = self.data_id_or_path
+        captured['data_source'] = self.data_source
+        captured['version'] = self.version
+        captured['split'] = self.split
+        return geneval2_adapter.DictDataLoader(
+            dict_list=rows,
+            subset=self.subset,
+            sample_fields=self.sample_fields,
+        ).load()
+
+    monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
+    return captured
+
+
 class TestGeneval2Adapter:
     def test_record_to_sample_preserves_atomic_metadata(self):
         adapter = get_benchmark('geneval2')
@@ -99,94 +124,46 @@ class TestGeneval2Adapter:
         assert data[0].metadata['skills'][0] == 'count'
         assert data[0].input[0].content == 'a green backpack and a pig'
 
-    def test_default_load_routes_to_pinned_hf_source(self, monkeypatch):
-        """Without a local override the shared loader resolves the pinned HF revision."""
-        from evalscope.api.dataset.loader import RemoteDataLoader
-        from evalscope.benchmarks.text2image import geneval2_adapter
-
-        captured = {}
-        rows = [
-            json.loads(line)
-            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
-        ]
-
-        def fake_load(self):
-            captured['data_id'] = self.data_id_or_path
-            captured['data_source'] = self.data_source
-            captured['version'] = self.version
-            captured['split'] = self.split
-            return geneval2_adapter.DictDataLoader(
-                dict_list=rows,
-                subset=self.subset,
-                sample_fields=self.sample_fields,
-            ).load()
-
-        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
-        adapter = get_benchmark('geneval2', TaskConfig(model='test', eval_type='mock_llm'))
-        data = adapter.load_dataset()['default']
-
-        assert captured['data_id'] == geneval2_adapter._HF_DATASET_ID
-        assert captured['data_source'] == 'huggingface'
-        assert captured['version'] == geneval2_adapter._HF_DATASET_REVISION
-        assert captured['split'] == 'test'
-        assert len(data) == 4
-        assert data[0].metadata['vqa_list'] == rows[0]['vqa_list']
-
-    def test_hf_hub_setting_uses_base_loader(self, monkeypatch):
-        """An explicit dataset_hub='huggingface' goes through the standard base flow."""
-        from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
+    def test_default_load_uses_pinned_modelscope_mirror(self, monkeypatch):
+        """Without any override the shared loader receives the pinned ModelScope mirror."""
         from evalscope.benchmarks.text2image import geneval2_adapter
         from evalscope.constants import HubType
 
+        captured = _capture_remote_load(monkeypatch)
         adapter = get_benchmark('geneval2', TaskConfig(model='test', eval_type='mock_llm'))
-        recorded = {}
-        rows = [
-            json.loads(line)
-            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
-        ]
+        data = adapter.load_dataset()['default']
 
-        def fake_base_load_subset(self, subset, data_loader):
-            recorded['args'] = (self.dataset_hub, subset)
-            return geneval2_adapter.DictDataLoader(
-                dict_list=rows,
-                subset=subset,
-                sample_fields=self.record_to_sample,
-            ).load()
+        assert captured['data_id'] == geneval2_adapter._DATASET_ID
+        assert captured['data_source'] == HubType.MODELSCOPE
+        assert captured['version'] == geneval2_adapter._DATASET_REVISION
+        assert captured['split'] == 'test'
+        assert len(data) == 4
+        first_row = json.loads((FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()[0])
+        assert data[0].metadata['vqa_list'] == first_row['vqa_list']
 
-        monkeypatch.setattr(DefaultDataAdapter, 'load_subset', fake_base_load_subset)
-        adapter.dataset_hub = HubType.HUGGINGFACE
-        result = adapter.load_dataset()
+    def test_hf_hub_loads_pinned_hf_copy(self, monkeypatch):
+        """``dataset_hub='huggingface'`` loads the mapped HF copy at its own pinned revision."""
+        from evalscope.benchmarks.text2image import geneval2_adapter
+        from evalscope.constants import HubType
 
-        assert recorded['args'] == (HubType.HUGGINGFACE, 'default')
-        assert len(result['default']) == 4
+        captured = _capture_remote_load(monkeypatch)
+        adapter = get_benchmark('geneval2', TaskConfig(
+            model='test', eval_type='mock_llm', dataset_hub=HubType.HUGGINGFACE))
+        adapter.load_dataset()
+
+        assert captured['data_id'] == geneval2_adapter._HF_DATASET_ID
+        assert captured['data_source'] == HubType.HUGGINGFACE
+        assert captured['version'] == geneval2_adapter._HF_DATASET_REVISION
 
     def test_custom_remote_override_uses_selected_hub(self, monkeypatch):
         """An explicit remote dataset_id on the default hub must be honored as selected.
 
-        Regression: the pinned-HF default routing used to hijack explicit remote
-        overrides, silently evaluating shi-labs/GenEval2 instead of the selected id.
+        Regression: the pinned default source must never hijack an explicit override,
+        and the override must not inherit the built-in revision.
         """
-        from evalscope.api.dataset.loader import RemoteDataLoader
-        from evalscope.benchmarks.text2image import geneval2_adapter
         from evalscope.constants import HubType
 
-        captured = {}
-        rows = [
-            json.loads(line)
-            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
-        ]
-
-        def fake_load(self):
-            captured['data_id'] = self.data_id_or_path
-            captured['data_source'] = self.data_source
-            captured['version'] = self.version
-            return geneval2_adapter.DictDataLoader(
-                dict_list=rows,
-                subset=self.subset,
-                sample_fields=self.sample_fields,
-            ).load()
-
-        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
+        captured = _capture_remote_load(monkeypatch)
         adapter = get_benchmark('geneval2', TaskConfig(
             model='test', eval_type='mock_llm',
             dataset_args={'geneval2': {'dataset_id': 'myteam/CustomData'}}))
@@ -195,46 +172,23 @@ class TestGeneval2Adapter:
         # The loader must receive exactly what the user selected on the default hub.
         assert captured['data_id'] == 'myteam/CustomData'
         assert captured['data_source'] == HubType.MODELSCOPE
-        assert captured['version'] == adapter.dataset_revision
+        assert captured['version'] is None
         assert len(data) == 4
         assert data[0].input[0].content == 'a green backpack and a pig'
 
-    def test_default_load_resolved_revision_matches_actual_load(self, monkeypatch):
-        """The built-in source resolves hub/revision consistent with the actual load."""
-        from evalscope.api.dataset.loader import RemoteDataLoader
-        from evalscope.benchmarks.text2image import geneval2_adapter
+    def test_custom_remote_override_on_hf_hub_drops_default_mapping(self, monkeypatch):
+        """An explicit override stays the selected id on the HF hub too (no shi-labs hijack)."""
         from evalscope.constants import HubType
 
-        captured = {}
-        rows = [
-            json.loads(line)
-            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
-        ]
-
-        def fake_load(self):
-            captured['data_id'] = self.data_id_or_path
-            captured['data_source'] = self.data_source
-            captured['version'] = self.version
-            return geneval2_adapter.DictDataLoader(
-                dict_list=rows,
-                subset=self.subset,
-                sample_fields=self.sample_fields,
-            ).load()
-
-        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
-        adapter = get_benchmark('geneval2', TaskConfig(model='test', eval_type='mock_llm'))
-
-        # The declared HF revision is exactly what the loader actually receives,
-        # and the declared default-hub revision stays unset so explicit remote
-        # overrides never inherit the built-in pin.
-        source = adapter._benchmark_meta.dataset_source
-        assert source.resolve_revision(HubType.HUGGINGFACE) == geneval2_adapter._HF_DATASET_REVISION
-        assert source.resolve_revision(HubType.MODELSCOPE) is None
-
+        captured = _capture_remote_load(monkeypatch)
+        adapter = get_benchmark('geneval2', TaskConfig(
+            model='test', eval_type='mock_llm', dataset_hub=HubType.HUGGINGFACE,
+            dataset_args={'geneval2': {'dataset_id': 'myteam/CustomData', 'dataset_revision': 'abc123'}}))
         adapter.load_dataset()
-        assert captured['data_id'] == 'shi-labs/GenEval2'
+
+        assert captured['data_id'] == 'myteam/CustomData'
         assert captured['data_source'] == HubType.HUGGINGFACE
-        assert captured['version'] == geneval2_adapter._HF_DATASET_REVISION
+        assert captured['version'] == 'abc123'
 
     def test_convert_geneval2_jsonl_skips_blank_lines(self, tmp_path: Path):
         import evalscope.benchmarks.text2image.geneval2_adapter as module
@@ -568,55 +522,35 @@ class TestSavedDatasetIdentity:
     """The persisted spec must carry the hub/revision the load actually uses.
 
     Regression for the second #2389 review round: ``ResolvedBenchmarkSpec``
-    used the declared ModelScope hub (no revision) while ``RemoteDataLoader``
-    received the pinned Hugging Face mirror, so a mirror revision change was
-    invisible to the persisted configuration and the cache fingerprint.
+    reported the declared hub/revision while ``RemoteDataLoader`` received a
+    different pinned mirror, so a mirror revision change was invisible to the
+    persisted configuration and the cache fingerprint.
     """
 
-    def _capture_loader(self, monkeypatch):
-        from evalscope.api.dataset.loader import RemoteDataLoader
+    @pytest.mark.parametrize('dataset_hub', [HubType.MODELSCOPE, HubType.HUGGINGFACE])
+    def test_saved_identity_matches_actual_load(self, monkeypatch, dataset_hub):
         from evalscope.benchmarks.text2image import geneval2_adapter
 
-        captured = {}
-        rows = [
-            json.loads(line)
-            for line in (FIXTURES / 'geneval2_data.jsonl').read_text(encoding='utf-8').splitlines()
-        ]
-
-        def fake_load(self):
-            captured['data_id'] = self.data_id_or_path
-            captured['data_source'] = self.data_source
-            captured['version'] = self.version
-            return geneval2_adapter.DictDataLoader(
-                dict_list=rows,
-                subset=self.subset,
-                sample_fields=self.sample_fields,
-            ).load()
-
-        monkeypatch.setattr(RemoteDataLoader, 'load', fake_load)
-        return captured, geneval2_adapter
-
-    def test_saved_identity_matches_actual_load(self, monkeypatch):
-        from evalscope.constants import HubType
-
-        captured, module = self._capture_loader(monkeypatch)
-        task_config = TaskConfig(model='test', eval_type='mock_llm')
+        captured = _capture_remote_load(monkeypatch)
+        task_config = TaskConfig(model='test', eval_type='mock_llm', dataset_hub=dataset_hub)
         adapter = get_benchmark('geneval2', task_config)
         adapter.load_dataset()
 
         spec = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
-        assert spec.dataset_id == module._HF_DATASET_ID
-        assert spec.dataset_hub == HubType.HUGGINGFACE
-        assert spec.dataset_revision == module._HF_DATASET_REVISION
+        if dataset_hub == HubType.HUGGINGFACE:
+            assert spec.dataset_id == geneval2_adapter._HF_DATASET_ID
+            assert spec.dataset_revision == geneval2_adapter._HF_DATASET_REVISION
+        else:
+            assert spec.dataset_id == geneval2_adapter._DATASET_ID
+            assert spec.dataset_revision == geneval2_adapter._DATASET_REVISION
+        assert spec.dataset_hub == dataset_hub
         # The spec must agree with what RemoteDataLoader received.
         assert (spec.dataset_id, spec.dataset_hub, spec.dataset_revision) == (
             captured['data_id'], captured['data_source'], captured['version'],
         )
 
     def test_custom_modelscope_override_keeps_declared_source(self, monkeypatch):
-        from evalscope.constants import HubType
-
-        captured, _ = self._capture_loader(monkeypatch)
+        captured = _capture_remote_load(monkeypatch)
         task_config = TaskConfig(
             model='test', eval_type='mock_llm',
             dataset_args={'geneval2': {'dataset_id': 'myteam/CustomData'}})
@@ -632,16 +566,14 @@ class TestSavedDatasetIdentity:
         )
 
     def test_mirror_revision_change_is_visible_to_cache_fingerprint(self, monkeypatch):
-        from evalscope.benchmarks.text2image import geneval2_adapter
-
-        self._capture_loader(monkeypatch)
+        _capture_remote_load(monkeypatch)
         task_config = TaskConfig(model='test', eval_type='mock_llm')
         adapter = get_benchmark('geneval2', task_config)
         baseline = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
         first = build_benchmark_identity(baseline, 'v1.0', task_config)
 
         # The revision is baked into the registered meta; patch it there.
-        monkeypatch.setattr(adapter._benchmark_meta, 'hf_dataset_revision', '0' * 40)
+        monkeypatch.setattr(adapter._benchmark_meta, 'dataset_revision', '0' * 40)
         rebased = ResolvedBenchmarkSpec.from_adapter(adapter, task_config)
         second = build_benchmark_identity(rebased, 'v1.0', task_config)
 

@@ -487,8 +487,6 @@ class BenchmarkInfoCMD(CLICommand):
             'name': meta.name,
             'pretty_name': meta.pretty_name,
             'dataset_id': meta.dataset_id,
-            'hf_dataset_id': meta.hf_dataset_id,
-            'hf_dataset_revision': meta.hf_dataset_revision,
             'category': category,
             'tags': meta.tags,
             'output_types': meta.output_types,

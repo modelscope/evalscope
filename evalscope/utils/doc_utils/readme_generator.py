@@ -49,17 +49,10 @@ README_TEMPLATE = """# {pretty_name}
 """
 
 
-def _format_dataset_link(dataset_id: str, hf_dataset_id: Optional[str] = None) -> str:
-    """Format dataset ID as a clickable link.
-
-    When the benchmark declares an HF-specific dataset id, it links to the
-    Hugging Face dataset page — the declared default hub id may only exist
-    there, so a ModelScope link would 404.
-    """
-    if not dataset_id and not hf_dataset_id:
+def _format_dataset_link(dataset_id: str) -> str:
+    """Format dataset ID as a clickable link."""
+    if not dataset_id:
         return 'N/A'
-    if hf_dataset_id:
-        return f'[{hf_dataset_id}](https://huggingface.co/datasets/{hf_dataset_id})'
     if dataset_id.startswith(('http://', 'https://')):
         return f'[{os.path.basename(dataset_id)}]({dataset_id})'
     elif '/' in dataset_id:
@@ -539,7 +532,7 @@ def generate_readme_from_dict(
         pretty_name=meta.get('pretty_name') or name,
         description=description,
         name=name,
-        dataset_id_link=_format_dataset_link(meta.get('dataset_id', ''), meta.get('hf_dataset_id')),
+        dataset_id_link=_format_dataset_link(meta.get('dataset_id', '')),
         paper_link=_format_link(meta.get('paper_url'), 'Paper'),
         tags=_format_tags(meta.get('tags', [])),
         metrics=_format_metrics(meta.get('metrics', [])),
