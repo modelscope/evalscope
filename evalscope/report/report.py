@@ -285,6 +285,8 @@ class ExecutionSubset(BaseModel):
     requested: int = 0
     succeeded: int = 0
     errored: int = 0
+    active_sample_ids: Optional[List[int]] = None
+    """Sample ids that produced a score in this run; None for reports written before this field."""
 
 
 class ExecutionSummary(BaseModel):

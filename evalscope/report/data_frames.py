@@ -460,10 +460,15 @@ def get_prediction_source_paths(work_dir: str, model_name: str, dataset_name: st
     return review_cache_path, prediction_cache_path
 
 
-def _active_sample_count(work_dir: str, model_name: str, dataset_name: str, subset_name: str) -> int | None:
-    """Return the sample count recorded by the latest report, or None for historical reports."""
+def get_prediction_report_path(work_dir: str, model_name: str, dataset_name: str) -> str:
+    """Return the report file that records the latest execution summary for this dataset."""
     outputs = OutputsStructure(work_dir, is_make=False)
-    report_path = os.path.join(outputs.reports_dir, model_name, f'{dataset_name}.json')
+    return os.path.join(outputs.reports_dir, model_name, f'{dataset_name}.json')
+
+
+def _active_execution_subset(work_dir: str, model_name: str, dataset_name: str, subset_name: str) -> dict | None:
+    """Return the latest report's execution entry for a subset, or None for historical reports."""
+    report_path = get_prediction_report_path(work_dir, model_name, dataset_name)
     try:
         with open(report_path, encoding='utf-8') as file:
             report = json.load(file)
@@ -473,9 +478,11 @@ def _active_sample_count(work_dir: str, model_name: str, dataset_name: str, subs
         return None
     summary = report.get('execution_summary')
     subsets = summary.get('subsets') if isinstance(summary, dict) else None
-    subset = subsets.get(subset_name) if isinstance(subsets, dict) else None
-    requested = subset.get('requested') if isinstance(subset, dict) else None
-    return requested if isinstance(requested, int) and not isinstance(requested, bool) else None
+    if not isinstance(subsets, dict):
+        return None
+    subset_key = 'default' if dataset_name == DataCollection.NAME else subset_name
+    subset = subsets.get(subset_key)
+    return subset if isinstance(subset, dict) else None
 
 
 def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subset_name: str):
@@ -494,7 +501,15 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
 
     # Build index -> perf_metrics fallback map from the prediction cache
     perf_map = _load_perf_map(prediction_cache_path)
-    active_sample_count = _active_sample_count(work_dir, model_name, dataset_name, subset_name)
+    execution_subset = _active_execution_subset(work_dir, model_name, dataset_name, subset_name)
+    active_sample_ids_raw = execution_subset.get('active_sample_ids') if isinstance(execution_subset, dict) else None
+    active_sample_ids = (
+        {value for value in active_sample_ids_raw if isinstance(value, int) and not isinstance(value, bool)}
+        if isinstance(active_sample_ids_raw, list)
+        else None
+    )
+    requested = execution_subset.get('requested') if isinstance(execution_subset, dict) else None
+    active_sample_count = requested if isinstance(requested, int) and not isinstance(requested, bool) else None
 
     rows_by_index = {}
     for cache in review_caches:
@@ -508,10 +523,13 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
             sample_subset_name = collection_info.get('subset_name', 'default')
             if f'{sample_dataset_name}/{sample_subset_name}' != subset_name:
                 continue
-        # A shrinking eval set leaves rows for removed samples in the append-only cache.
-        # Keep only samples the latest report evaluated; historical reports without
-        # completeness metadata retain every row.
-        if active_sample_count is not None and review_result.index >= active_sample_count:
+        # A shrinking eval set leaves rows for removed samples in the append-only cache, and a
+        # failed replacement writes no review row for the new sample. Keep only evidence that
+        # belongs to the active run: scored sample ids from the latest report, or the requested
+        # count for historical reports without scored ids.
+        if active_sample_ids is not None and review_result.index not in active_sample_ids:
+            continue
+        if active_sample_ids is None and active_sample_count is not None and review_result.index >= active_sample_count:
             continue
 
         # Serialise messages to frontend-compatible dicts

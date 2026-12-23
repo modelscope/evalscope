@@ -1,7 +1,7 @@
 """Execution-completeness accounting for native evaluations."""
 
 from collections import defaultdict
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from evalscope.api.dataset import Dataset
 from evalscope.api.metric import SampleScore
@@ -53,10 +53,18 @@ class ExecutionTracker:
             unavailable = [item for item in scores if is_execution_incomplete(item)]
             pending_review = sum(is_pending_review(item) for item in unavailable)
             errored = self._errors_by_subset.get(subset, 0) + len(unavailable) - pending_review
+            sample_ids = [item.sample_id for item in scores]
+            active_sample_ids: Optional[List[int]] = None
+            if all(
+                isinstance(sample_id, int) and not isinstance(sample_id, bool) and 0 <= sample_id < len(dataset)
+                for sample_id in sample_ids
+            ):
+                active_sample_ids = sorted(set(sample_ids))
             subsets[subset] = ExecutionSubset(
                 requested=len(dataset),
                 succeeded=len(scores) - len(unavailable),
                 errored=errored,
+                active_sample_ids=active_sample_ids,
             )
         requested = sum(summary.requested for summary in subsets.values())
         succeeded = sum(summary.succeeded for summary in subsets.values())

@@ -681,6 +681,45 @@ def test_e2e_detail_view_drops_samples_removed_from_the_eval_set(tmp_path: Path)
     assert legacy['Index'].tolist() == ['0', '1']
 
 
+def test_e2e_detail_view_drops_failed_replacement_before_review(tmp_path: Path) -> None:
+    eval_set = tmp_path / 'eval_set.v1.jsonl'
+    eval_set.write_text('\n'.join(json.dumps(e2e_task(name)) for name in ['A', 'B']), encoding='utf-8')
+
+    def respond(request: dict[str, Any]) -> dict[str, Any]:
+        session_id = request['session_id']
+        if session_id == 'C':
+            return {'steps': []}
+        return {
+            'reply': f'reply-{session_id}',
+            'run_id': request['run_id'],
+            'checks': [{
+                'check_id': 'order-created',
+                'status': 'passed' if session_id == 'A' else 'failed',
+            }],
+        }
+
+    with harness(respond) as port:
+        run_eval(tmp_path, eval_set, port)
+        assert scores(tmp_path)['task_pass'] == (0.5, 2)
+
+        # Replace the passing A with C; C fails before it writes a prediction or review row.
+        eval_set.write_text(
+            '\n'.join(json.dumps(e2e_task(name)) for name in ['C', 'B']), encoding='utf-8'
+        )
+        run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'), ignore_errors=True)
+        assert scores(tmp_path)['task_pass'] == (0.0, 1)
+
+    report_file = next((tmp_path / 'outputs' / 'reports').glob('*/*.json'))
+    report = json.loads(report_file.read_text(encoding='utf-8'))
+    assert report['execution_summary']['subsets']['default']['active_sample_ids'] == [1]
+
+    model_name = next((tmp_path / 'outputs' / 'reviews').iterdir()).name
+    frame = get_model_prediction(str(tmp_path / 'outputs'), model_name, 'project_eval', 'default')
+    assert frame['Index'].tolist() == ['1']
+    assert frame['NScore'].tolist() == [0.0]
+    assert frame['Generated'].tolist() == ['reply-B']
+
+
 def test_e2e_saved_transcript_keeps_system_and_turn_order(tmp_path: Path) -> None:
     eval_set = tmp_path / 'eval_set.v1.jsonl'
     task = {

@@ -1540,6 +1540,20 @@
     "ExecutionSubset": {
       "description": "Completion counts for one evaluated subset.",
       "properties": {
+        "active_sample_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "errored": {
           "default": 0,
           "type": "integer"

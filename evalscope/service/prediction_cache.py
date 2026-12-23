@@ -4,11 +4,11 @@ import hashlib
 import os
 
 
-def prediction_etag(cache_key: str, review_path: str, prediction_path: str) -> str:
-    """Hash the response identity and source-file timestamps and sizes."""
+def prediction_etag(cache_key: str, review_path: str, prediction_path: str, report_path: str) -> str:
+    """Hash the response identity, source-file stats and active-revision report."""
     digest = hashlib.sha256()
     digest.update(cache_key.encode('utf-8'))
-    for name, path in (('@review', review_path), ('@prediction', prediction_path)):
+    for name, path in (('@review', review_path), ('@prediction', prediction_path), ('@report', report_path)):
         try:
             stat = os.stat(path)
             mtime_ns, ctime_ns, size = stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
