@@ -1,5 +1,4 @@
 import asyncio
-import gc
 from typing import TYPE_CHECKING, Any, Coroutine, Optional, Tuple
 
 from evalscope.perf.arguments import Arguments
@@ -21,10 +20,6 @@ async def run_benchmark_pipeline(
     api_plugin: 'ApiPluginBase | TraceRouter',
 ) -> Tuple['MetricsAccumulator', 'TraceLevelSummary', 'WorkloadTimeline', str]:
     """Run one producer and its metrics consumer with coordinated cleanup."""
-    # A full garbage collection scans every object the imported libraries hold and
-    # stops the event loop meanwhile, which adds to the latency of requests in flight.
-    gc.collect()
-    gc.freeze()
     completed_event = asyncio.Event()
     producer_task = asyncio.create_task(producer)
     consumer_task = asyncio.create_task(
@@ -54,4 +49,3 @@ async def run_benchmark_pipeline(
         if drain_task is not None:
             tasks.append(drain_task)
         await asyncio.gather(*(cancel_and_wait(task) for task in tasks), return_exceptions=True)
-        gc.unfreeze()

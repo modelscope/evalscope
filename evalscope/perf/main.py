@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import gc
 import os
 import platform
 import threading
@@ -221,7 +222,20 @@ def run_perf_benchmark(args):
     return results
 
 
+def run_perf_benchmark_in_own_process(args):
+    """Run ``run_perf_benchmark`` in a process that exists only for this benchmark.
+
+    A full garbage collection scans every object the imported libraries hold and
+    stops the event loop meanwhile, which adds to the latency of requests in flight.
+    Freezing excludes those objects. It changes the whole interpreter, so code that
+    calls ``run_perf_benchmark`` from its own process does not get it.
+    """
+    gc.collect()
+    gc.freeze()
+    return run_perf_benchmark(args)
+
+
 if __name__ == '__main__':
     args = Arguments.from_args(parse_args())
-    result = run_perf_benchmark(args)
+    result = run_perf_benchmark_in_own_process(args)
     print(result)

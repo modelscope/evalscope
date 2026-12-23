@@ -12,7 +12,7 @@ from typing import Iterator, List, Optional, TextIO
 
 from evalscope.config import TaskConfig
 from evalscope.perf.arguments import Arguments as PerfArguments
-from evalscope.perf.main import run_perf_benchmark
+from evalscope.perf.main import run_perf_benchmark_in_own_process
 from evalscope.run import run_task
 from evalscope.service.api_models.common import ActiveTaskInfo
 from evalscope.utils.logger import get_logger
@@ -262,8 +262,8 @@ def run_eval_wrapper(task_config: TaskConfig):
 
 
 def run_perf_wrapper(perf_args: PerfArguments):
-    """Run a performance benchmark and return the result."""
-    return run_perf_benchmark(perf_args)
+    """Run a performance benchmark in this child process and return the result."""
+    return run_perf_benchmark_in_own_process(perf_args)
 
 
 def serialize_result(result):
