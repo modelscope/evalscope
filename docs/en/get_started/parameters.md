@@ -226,8 +226,8 @@ reviews. With `rerun_review=True`, predictions are reused and the review cache i
 success; it is the explicit override for an identity mismatch, and the generated config records the prediction
 source under the current evaluation version.
 
-If the saved configuration records a non-boolean `shuffle_choices` value, start a fresh evaluation with
-`shuffle_choices` set to a boolean. A review rerun cannot regenerate predictions for the updated choice order.
+Start a fresh evaluation with a boolean `shuffle_choices` value if the saved setting was non-boolean or if an older
+partial resume discarded the original setting. A review rerun cannot regenerate predictions for the updated choice order.
 
 If a review rerun fails or is interrupted, keep `use_cache` pointed at the original evaluation output directory
 and set `rerun_review=True` to resume. Saved model responses are reused and scored again. Old review results

@@ -16,7 +16,7 @@ from evalscope.config import TaskConfig
 from evalscope.evaluator.evaluator import DefaultEvaluator
 from evalscope.models.mockllm import MockLLM
 from evalscope.run import run_task
-from evalscope.utils.io_utils import yaml_to_dict
+from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
 
 BENCHMARK = 'general_mcq'
 SECOND_BENCHMARK = 'review_recovery_mcq'
@@ -200,9 +200,8 @@ def test_report_failure_after_review_commit_does_not_clear_pending(
     assert recovered['cache_source']['fingerprint'] == original['fingerprint']
 
 
-def test_partial_benchmark_success_preserves_unselected_pending_identity(
-    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def second_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
     import evalscope.api.registry as registry
 
     get_benchmark = registry.get_benchmark
@@ -217,6 +216,50 @@ def test_partial_benchmark_success_preserves_unselected_pending_identity(
         return GeneralMCQAdapter(benchmark_meta=metadata, task_config=config)
 
     monkeypatch.setattr(registry, 'get_benchmark', with_alias)
+
+
+@pytest.mark.parametrize('archive', ['boolean', 'integer', 'already-partial'])
+def test_partial_resume_preserves_choice_shuffle_validation(
+    local_run: LocalRun, second_benchmark: None, monkeypatch: pytest.MonkeyPatch, archive: str
+) -> None:
+    datasets = (BENCHMARK, SECOND_BENCHMARK)
+    assert run_task(local_run.config(datasets=datasets))[BENCHMARK].score == 1
+    snapshot = yaml_to_dict(str(local_run.snapshot_path))
+    identities = snapshot['evaluation_identity']['benchmarks']
+    for identity in identities.values():
+        identity.pop('shuffle_choices_validated', None)
+    snapshot['dataset_args'][BENCHMARK]['shuffle_choices'] = False if archive == 'boolean' else 0
+    dict_to_yaml(snapshot, str(local_run.snapshot_path))
+
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    prediction = local_run.cache_path('predictions')
+    review = local_run.cache_path('reviews')
+    artifacts = {path: path.read_bytes() for path in (prediction, review)}
+    assert run_task(local_run.config(datasets=(SECOND_BENCHMARK,), resume=True))[SECOND_BENCHMARK].score == 1
+    partial = yaml_to_dict(str(local_run.snapshot_path))
+    assert BENCHMARK not in partial['dataset_args']
+    preserved = partial['evaluation_identity']['benchmarks'][BENCHMARK]
+    assert preserved['fingerprint'] == identities[BENCHMARK]['fingerprint']
+
+    if archive == 'already-partial':
+        # A snapshot already rewritten by an older version lacks the original option and validation.
+        preserved.pop('shuffle_choices_validated', None)
+        dict_to_yaml(partial, str(local_run.snapshot_path))
+
+    if archive == 'boolean':
+        assert run_task(local_run.config(resume=True))[BENCHMARK].score == 1
+    else:
+        before = local_run.snapshot_path.read_bytes()
+        for rerun_review in (False, True):
+            with pytest.raises(ValueError, match='Cached.*shuffle_choices.*fresh predictions'):
+                run_task(local_run.config(resume=True, rerun_review=rerun_review))
+        assert local_run.snapshot_path.read_bytes() == before
+    assert {path: path.read_bytes() for path in artifacts} == artifacts
+
+
+def test_partial_benchmark_success_preserves_unselected_pending_identity(
+    local_run: LocalRun, second_benchmark: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     datasets = (BENCHMARK, SECOND_BENCHMARK)
     run_task(local_run.config(datasets=datasets))
     originals = local_run.identities()

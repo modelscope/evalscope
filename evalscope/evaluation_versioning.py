@@ -141,6 +141,8 @@ class BenchmarkEvaluationIdentity(BaseModel):
     cache_source: Optional[CacheSource] = None
     review_pending: bool = False
     """A review rerun was started but has not completed successfully."""
+    shuffle_choices_validated: Optional[bool] = None
+    """Whether the original choice shuffle setting was verified as boolean."""
 
 
 class EvaluationIdentity(BaseModel):
@@ -250,6 +252,7 @@ def build_generated_evaluation_metadata(
     """Build output metadata, preserving unselected benchmarks in the same model namespace."""
     resolved = {name: spec.model_dump(mode='json') for name, spec in specs.items()}
     previous_identity = _identity_from_config(previous_config)
+    benchmarks = {}
     if previous_identity is not None:
         previous_specs = previous_config.get('resolved_benchmarks', {})
         if isinstance(previous_specs, dict):
@@ -257,11 +260,37 @@ def build_generated_evaluation_metadata(
                 **{name: spec for name, spec in previous_specs.items() if name in previous_identity.benchmarks},
                 **resolved,
             }
-        identity = identity.model_copy(update={'benchmarks': {**previous_identity.benchmarks, **identity.benchmarks}})
+        # Unselected benchmarks keep their identities, but the next snapshot loses their original arguments.
+        benchmarks = {
+            name: previous.model_copy(
+                update={'shuffle_choices_validated': _cached_shuffle_choices_are_valid(previous_config, name, previous)}
+            )
+            for name, previous in previous_identity.benchmarks.items()
+            if name not in identity.benchmarks
+        }
+    for name, current in identity.benchmarks.items():
+        benchmarks[name] = current.model_copy(update={'shuffle_choices_validated': True})
     return {
         'resolved_benchmarks': resolved,
-        'evaluation_identity': identity.model_dump(mode='json'),
+        'evaluation_identity': identity.model_copy(update={'benchmarks': benchmarks}).model_dump(mode='json'),
     }
+
+
+def _cached_shuffle_choices_are_valid(
+    config: Optional[Dict[str, Any]], benchmark_name: str, previous: Optional[BenchmarkEvaluationIdentity]
+) -> bool:
+    config = config or {}
+    if previous is not None:
+        if previous.shuffle_choices_validated is False:
+            return False
+        datasets = config.get('datasets')
+        if isinstance(datasets, list) and benchmark_name not in datasets:
+            # The saved arguments describe the selected benchmarks. Older snapshots may have lost this setting.
+            return previous.shuffle_choices_validated is True
+
+    dataset_args = config.get('dataset_args')
+    args = dataset_args.get(benchmark_name) if isinstance(dataset_args, dict) else None
+    return not isinstance(args, dict) or isinstance(args.get('shuffle_choices', False), bool)
 
 
 def validate_cached_evaluation_identity(
@@ -275,15 +304,8 @@ def validate_cached_evaluation_identity(
     identity is audit data, not input that alters the current adapter defaults.
     """
     previous_identity = _identity_from_config(previous_config)
-    previous_dataset_args = (previous_config or {}).get('dataset_args')
     sources: Dict[str, CacheSource] = {}
     for benchmark_name, current in current_identity.benchmarks.items():
-        previous_args = previous_dataset_args.get(benchmark_name) if isinstance(previous_dataset_args, dict) else None
-        if isinstance(previous_args, dict) and not isinstance(previous_args.get('shuffle_choices', False), bool):
-            raise ValueError(
-                f'Cached predictions for {benchmark_name} used a non-boolean shuffle_choices value. '
-                'Set shuffle_choices to a boolean and use the top-level seed. Start a new run with fresh predictions.'
-            )
         previous = None
         inferred_legacy = False
         if previous_identity is not None:
@@ -292,6 +314,11 @@ def validate_cached_evaluation_identity(
             previous = legacy_identity_from_config(previous_config, benchmark_name)
             inferred_legacy = previous is not None
 
+        if not _cached_shuffle_choices_are_valid(previous_config, benchmark_name, previous):
+            raise ValueError(
+                f'Cached predictions for {benchmark_name} have a non-boolean or unverified shuffle_choices setting. '
+                'Set shuffle_choices to a boolean and use the top-level seed. Start a new run with fresh predictions.'
+            )
         try:
             source = cache_source_for_identity(current, previous, inferred_legacy, rerun_review)
         except ValueError as exc:
