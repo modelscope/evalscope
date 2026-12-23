@@ -92,7 +92,9 @@ class CacheManager:
                 It receives the restored state together with the sample that currently
                 occupies the row's position, because a cache row is stored by index: after
                 an eval set is reordered or edited, the row at that index can belong to a
-                different task than the one now sitting there.
+                different task than the one now sitting there. Only the latest row for an
+                index is validated, so reverting a definition reruns instead of reusing an
+                older matching row.
 
         Returns:
             Tuple of (cached task states, filtered dataset with remaining samples)
@@ -102,7 +104,7 @@ class CacheManager:
             # No cache file exists, return empty cache and full dataset
             return [], dataset
 
-        cached_by_sample_id = {}
+        latest_by_index = {}
         duplicate_rows = 0
         invalidated_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
@@ -134,12 +136,16 @@ class CacheManager:
 
             if cached_state is None:
                 continue
+            if cached_state.sample_id in latest_by_index:
+                duplicate_rows += 1
+            latest_by_index[cached_state.sample_id] = (cached_state, current_sample)
+
+        cached_by_sample_id = {}
+        for sample_id, (cached_state, current_sample) in latest_by_index.items():
             if validator is not None and not validator(cached_state, current_sample):
                 invalidated_rows += 1
                 continue
-            if cached_state.sample_id in cached_by_sample_id:
-                duplicate_rows += 1
-            cached_by_sample_id[cached_state.sample_id] = cached_state
+            cached_by_sample_id[sample_id] = cached_state
 
         cached_task_states = list(cached_by_sample_id.values())
         if invalidated_rows:

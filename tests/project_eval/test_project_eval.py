@@ -608,12 +608,14 @@ def test_e2e_detail_view_shows_only_the_active_revision_after_resume(tmp_path: P
     eval_set = tmp_path / 'eval_set.v1.jsonl'
     eval_set.write_text(json.dumps(e2e_task('t1', expect=1)), encoding='utf-8')
     calls: list[int] = []
+    run_ids: list[str] = []
 
     def respond(request: dict[str, Any]) -> dict[str, Any]:
         expect = request['checks'][0]['expect']
         calls.append(expect)
+        run_ids.append(request['run_id'])
         return {
-            'reply': '已处理',
+            'reply': f'已处理-{len(calls)}',
             'run_id': request['run_id'],
             'checks': [{'check_id': 'order-created', 'status': 'passed' if expect == 1 else 'failed'}],
         }
@@ -630,10 +632,18 @@ def test_e2e_detail_view_shows_only_the_active_revision_after_resume(tmp_path: P
         run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'))
         assert calls == [1, 2]
 
+        # Reverting the definition validates the latest prediction instead of an older matching row.
+        eval_set.write_text(json.dumps(e2e_task('t1', expect=1)), encoding='utf-8')
+        run_eval(tmp_path, eval_set, port, use_cache=str(tmp_path / 'outputs'))
+        assert calls == [1, 2, 1]
+        assert scores(tmp_path)['task_pass'] == (1.0, 1)
+
     model_name = next((tmp_path / 'outputs' / 'reviews').iterdir()).name
     frame = get_model_prediction(str(tmp_path / 'outputs'), model_name, 'project_eval', 'default')
     assert frame['Index'].tolist() == ['0']
-    assert frame['NScore'].tolist() == [0.0]
+    assert frame['NScore'].tolist() == [1.0]
+    assert frame.iloc[0]['Metadata']['run_id'] == run_ids[-1]
+    assert frame['Messages'].tolist()[0][-1]['content'] == f'已处理-{len(run_ids)}'
 
 
 def test_e2e_detail_view_drops_samples_removed_from_the_eval_set(tmp_path: Path) -> None:

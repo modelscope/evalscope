@@ -32,8 +32,8 @@ run_task(TaskConfig(
 
 ## The Agent contract
 
-EvalScope POSTs one JSON envelope per user turn to `{agent_url}/v1/eval/chat`, with a fresh
-`run_id` and the task's `checks`:
+EvalScope POSTs one JSON envelope per user turn to `{agent_url}/v1/eval/chat`, with the
+task's `checks` and a `run_id` generated once per task and reused across its turns:
 
 ```json
 {"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","checks":[{"id":"audit-1","type":"sqlite"}]}
@@ -53,8 +53,9 @@ echoes the same `run_id`:
 - A reply with no `checks` records them as `unavailable`. EvalScope never reads live business
   state to fill the gap, because that would let one run credit an earlier run's state.
 
-Key or reset harness state by `run_id`, not only `session_id`. EvalScope verifies the echoed
-`run_id` but cannot inspect the harness's store.
+Isolate or reset harness state by `run_id`, not only `session_id`. All user turns of one task
+share its `run_id`, so key state by `run_id` without resetting on each message. EvalScope
+verifies the echoed `run_id` but cannot inspect the harness's store.
 
 ## Worked task: create a new order in this run
 

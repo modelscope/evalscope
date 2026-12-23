@@ -31,8 +31,8 @@ run_task(TaskConfig(
 
 ## Agent 契约
 
-EvalScope 对每个 user 轮次向 `{agent_url}/v1/eval/chat` POST 一个 JSON 信封，并在每次调用中
-带上新的 `run_id`：
+EvalScope 对每个 user 轮次向 `{agent_url}/v1/eval/chat` POST 一个 JSON 信封，带上任务的 `checks`，
+以及每个任务生成一次、在该任务各轮次间复用的 `run_id`：
 
 ```json
 {"session_id":"refund-001","run_id":"8f14e45f...","message":"把充值款退 45 元，先预览。","system":"客服","checks":[{"id":"audit-1","type":"sqlite"}]}
@@ -51,7 +51,9 @@ harness 准备状态、执行本轮，然后校验**本次运行**产生的状�
   可能把上一次运行的状态算成自己的。
 
 harness 必须按 `run_id`（而不只是 `session_id`）隔离或重置状态，否则后一次运行会看到前一次
-运行的状态并当作自己的上报。EvalScope 只校验回传的 `run_id`，无法检查 harness 的状态存储。
+运行的状态并当作自己的上报。同一任务的所有轮次共用同一个 `run_id`，harness 应按 `run_id`
+保持会话、只在新的 `run_id` 到来时重置状态。EvalScope 只校验回传的 `run_id`，无法检查
+harness 的状态存储。
 
 ## 缓存
 
