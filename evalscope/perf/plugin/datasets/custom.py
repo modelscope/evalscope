@@ -19,6 +19,8 @@ class CustomDatasetPlugin(DatasetPluginBase):
     def build_messages(self) -> Iterator[List[Dict]]:
         for item in self.dataset_line_by_line(self.query_parameters.dataset_path):
             prompt = item.strip()
+            if not prompt:
+                continue
             is_valid, _ = self.check_prompt_length(prompt)
             if is_valid:
                 if self.query_parameters.apply_chat_template:
