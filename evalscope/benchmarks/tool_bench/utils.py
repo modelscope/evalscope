@@ -110,8 +110,6 @@ def parse_output(text):
     if action == 'Finish':
         try:
             action_input = json.loads(action_input)
-            # print(action_input)
-            # print(json.dumps(action_input,indent=2))
             return_type = action_input['return_type']
             if return_type == 'give_answer':
                 if 'final_answer' in action_input.keys():
@@ -121,10 +119,11 @@ def parse_output(text):
                 else:
                     answer = 'None'
                 return 'finish', action, action_input, answer
-            else:
+            if return_type == 'give_up_and_restart':
                 return 'give up', None, None, None
-        except Exception:
-            return 'give up', None, None, None
+        except (ValueError, KeyError, TypeError):
+            return 'invalid', None, None, None
+        return 'invalid', None, None, None
     else:
         plan = 'call'
         answer = None
@@ -149,18 +148,15 @@ def calculate_metrics(data):
     reference = data['target']
     prediction = data['predictions']
     ref_plan, ref_action, ref_input, ref_ans = parse_output(reference)
-    # ref_plan: call
-    # ref_action: spott
-    # ref_input: {"is_id": "city center" }
-    # ref_ans: None
+    if ref_plan == 'invalid' or ref_action == 'invalid_hallucination_function_name':
+        return {}
+    # Eligibility depends only on the reference. A give-up step has no tool but still scores the plan.
+    tool_names = {tool['name'] for tool in data['tools']}
+    if ref_action not in (None, 'none') and ref_action not in tool_names:
+        return {}
 
     pred_plan, pred_action, pred_input, pred_ans = parse_output(prediction)
-    if ref_action is not None and ref_action == 'invalid_hallucination_function_name':
-        return {}
-    if pred_action is not None and ref_action != 'none' and ref_action not in [t['name'] for t in data['tools']]:
-        return {}
-
-    if pred_action is not None and pred_action != 'none' and pred_action not in [t['name'] for t in data['tools']]:
+    if pred_action not in (None, 'none') and pred_action not in tool_names:
         hallu_pred += 1
         hallu_cases.append(data)
 
