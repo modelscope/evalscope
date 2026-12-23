@@ -10,9 +10,12 @@ Covers three previously missing validations:
 - ``--log-every-n-query 0``: used to cause a ZeroDivisionError in the metrics
   consumer's modulo; now coerced to 1 like the other count-type knobs.
 """
+import argparse
+
 import pytest
 
-from evalscope.perf.arguments import Arguments
+from evalscope.perf.arguments import Arguments, add_argument
+from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
 
 
 def _args(**kwargs) -> Arguments:
@@ -78,3 +81,17 @@ class TestModelIdFromPath:
     def test_model_id_ignores_a_trailing_separator(self, model):
         args = Arguments(model=model, url='http://localhost:8080/v1/chat/completions')
         assert args.model_id == 'Qwen2.5-7B-Instruct'
+
+
+class TestStopTokenIds:
+
+    def test_integer_ids_are_accepted_and_sent(self):
+        args = _args(stop_token_ids=[151643, 151645])
+        request = OpenaiPlugin(args).build_request([{'role': 'user', 'content': 'hi'}])
+        assert request['stop_token_ids'] == [151643, 151645]
+
+    def test_command_line_ids_are_integers(self):
+        parser = argparse.ArgumentParser()
+        add_argument(parser)
+        args = Arguments.from_args(parser.parse_args(['--model', 'm', '--stop-token-ids', '151643', '151645']))
+        assert args.stop_token_ids == [151643, 151645]

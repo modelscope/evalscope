@@ -386,7 +386,7 @@ class Arguments(BaseArgument):
     stop: Optional[List[str]] = None
     """Stop sequences for the response."""
 
-    stop_token_ids: Optional[List[str]] = None
+    stop_token_ids: Optional[List[int]] = None
     """Stop token IDs for the response."""
 
     stream: Optional[bool] = True
@@ -1053,7 +1053,7 @@ def _add_response_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--n-choices', type=int, help='How many completion choices to generate', default=None)
     parser.add_argument('--seed', type=int, help='The random seed', default=None)
     parser.add_argument('--stop', nargs='*', help='The stop tokens', default=None)
-    parser.add_argument('--stop-token-ids', nargs='*', help='Set the stop token IDs', default=None)
+    parser.add_argument('--stop-token-ids', type=int, nargs='*', help='Set the stop token IDs', default=None)
     parser.add_argument('--stream', action=argparse.BooleanOptionalAction, help='Stream output with SSE', default=True)
     parser.add_argument(
         '--temperature', type=float,
