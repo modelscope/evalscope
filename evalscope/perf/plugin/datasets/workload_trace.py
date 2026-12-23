@@ -213,7 +213,7 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
         # Retain source locations only until validation, before sorting by time.
         line_numbers = []
 
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, 'r', encoding='utf-8-sig') as f:
             for line_num, raw_line in enumerate(f, start=1):
                 line = raw_line.strip()
                 if not line:

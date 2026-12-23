@@ -107,12 +107,12 @@ class EmbeddingDatasetPlugin(DatasetPluginBase):
             return
 
         if dataset_path.endswith('.txt'):
-            with open(dataset_path, 'r', encoding='utf-8') as f:
+            with open(dataset_path, 'r', encoding='utf-8-sig') as f:
                 self.texts = [line.strip() for line in f if line.strip()]
             logger.info(f'Loaded {len(self.texts)} texts from TXT file: {dataset_path}')
 
         elif dataset_path.endswith('.json'):
-            with open(dataset_path, 'r', encoding='utf-8') as f:
+            with open(dataset_path, 'r', encoding='utf-8-sig') as f:
                 data = json.load(f)
             if isinstance(data, list):
                 for item in data:
@@ -125,7 +125,7 @@ class EmbeddingDatasetPlugin(DatasetPluginBase):
             logger.info(f'Loaded {len(self.texts)} texts from JSON file: {dataset_path}')
 
         elif dataset_path.endswith('.jsonl'):
-            with open(dataset_path, 'r', encoding='utf-8') as f:
+            with open(dataset_path, 'r', encoding='utf-8-sig') as f:
                 for line in f:
                     if not line.strip():
                         continue
