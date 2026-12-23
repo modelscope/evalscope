@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Dict, Optional, Set, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from evalscope.api.model.generate_config import GenerateConfig
 from evalscope.plugins import plugin_identities_used_by
@@ -66,6 +66,14 @@ class ResolvedBenchmarkSpec(BaseModel):
     extra_params: Dict[str, Any] = Field(default_factory=dict)
     sandbox_config: Optional[Dict[str, Any]] = None
     dependencies: Dict[str, ResolvedBenchmarkDependency] = Field(default_factory=dict)
+
+    @field_validator('shuffle_choices', mode='before')
+    @classmethod
+    def _validate_shuffle_choices(cls, value: Any) -> bool:
+        # The dataset loader treats integers as seeds. Coercing them would fingerprint a different choice order.
+        if not isinstance(value, bool):
+            raise ValueError('shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
+        return value
 
     @classmethod
     def from_adapter(cls, adapter: 'DataAdapter', task_config: 'TaskConfig') -> 'ResolvedBenchmarkSpec':
@@ -267,8 +275,15 @@ def validate_cached_evaluation_identity(
     identity is audit data, not input that alters the current adapter defaults.
     """
     previous_identity = _identity_from_config(previous_config)
+    previous_dataset_args = (previous_config or {}).get('dataset_args')
     sources: Dict[str, CacheSource] = {}
     for benchmark_name, current in current_identity.benchmarks.items():
+        previous_args = previous_dataset_args.get(benchmark_name) if isinstance(previous_dataset_args, dict) else None
+        if isinstance(previous_args, dict) and not isinstance(previous_args.get('shuffle_choices', False), bool):
+            raise ValueError(
+                f'Cached predictions for {benchmark_name} used a non-boolean shuffle_choices value. '
+                'Set shuffle_choices to a boolean and use the top-level seed. Start a new run with fresh predictions.'
+            )
         previous = None
         inferred_legacy = False
         if previous_identity is not None:

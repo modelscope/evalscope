@@ -1,12 +1,14 @@
 """Tests for native evaluation snapshots, identities, and analysis context."""
 
 from collections import OrderedDict
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter, MultiChoiceAdapter
 from evalscope.api.filter import build_filter_ensemble
+from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig, load_task_config_snapshot, parse_task_config
 from evalscope.constants import HubType
 from evalscope.evaluation_versioning import (
@@ -19,6 +21,7 @@ from evalscope.evaluation_versioning import (
     legacy_identity_from_config,
     validate_cached_evaluation_identity,
 )
+from evalscope.models.mockllm import MockLLM
 from evalscope.report import Report, build_analysis_context
 from evalscope.run import run_task
 from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
@@ -351,6 +354,63 @@ def test_native_cache_identity_blocks_mismatched_run_before_snapshot_overwrite(t
         run_task(TaskConfig(**base, use_cache=str(tmp_path), generation_config={'temperature': 0.7}))
 
     assert snapshot_path.read_text() == snapshot
+
+
+@pytest.mark.parametrize(('enabled', 'integer'), [(False, 0), (True, 1)])
+@pytest.mark.parametrize('cache_mode', ['current', 'archived', 'archived-rerun'])
+def test_choice_shuffle_requires_boolean_before_resuming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, integer: int, cache_mode: str
+) -> None:
+    data_path = tmp_path / 'data'
+    data_path.mkdir()
+    (data_path / 'colors_val.jsonl').write_text(
+        '{"question":"Choose red.","A":"red","B":"green","C":"blue","D":"yellow","answer":"A"}\n',
+        encoding='utf-8',
+    )
+    work_dir = tmp_path / 'run'
+    dataset_args = {'general_mcq': {'local_path': str(data_path), 'subset_list': ['colors']}}
+    base = {
+        'model': 'mock-model',
+        'eval_type': 'mock_llm',
+        'datasets': ['general_mcq'],
+        'dataset_args': dataset_args,
+        'no_timestamp': True,
+        'work_dir': str(work_dir),
+        'seed': 7,
+    }
+
+    dataset_args['general_mcq']['shuffle_choices'] = enabled
+    config = TaskConfig(**base)
+    adapter = get_benchmark('general_mcq', config)
+    target = adapter.load_dataset()['colors'][0].target[0]
+    monkeypatch.setattr(MockLLM, 'default_output', f'答案：{target}')
+    report = run_task(config)['general_mcq']
+    assert (report.score, report.num) == (1.0, 1)
+    snapshot_path = work_dir / 'configs' / 'task_config.yaml'
+    prediction_path = next((work_dir / 'predictions').rglob('*.jsonl'))
+    review_path = next((work_dir / 'reviews').rglob('*.jsonl'))
+    artifacts = [snapshot_path, prediction_path, review_path]
+    before = {path: path.read_bytes() for path in artifacts}
+
+    report = run_task(TaskConfig(**base, use_cache=str(work_dir)))['general_mcq']
+    assert (report.score, report.num) == (1.0, 1)
+    assert prediction_path.read_bytes() == before[prediction_path]
+    assert review_path.read_bytes() == before[review_path]
+
+    if cache_mode == 'current':
+        dataset_args['general_mcq']['shuffle_choices'] = integer
+        message = 'shuffle_choices must be a boolean.*seed'
+    else:
+        # Older snapshots retained the raw integer but resolved and fingerprinted it as a boolean.
+        archived = yaml_to_dict(str(snapshot_path))
+        archived['dataset_args']['general_mcq']['shuffle_choices'] = integer
+        dict_to_yaml(archived, str(snapshot_path))
+        message = 'Cached.*shuffle_choices.*fresh predictions'
+
+    before[snapshot_path] = snapshot_path.read_bytes()
+    with pytest.raises(ValueError, match=message):
+        run_task(TaskConfig(**base, use_cache=str(work_dir), rerun_review=cache_mode == 'archived-rerun'))
+    assert {path: path.read_bytes() for path in artifacts} == before
 
 
 def test_native_rerun_review_records_the_prediction_source(tmp_path) -> None:
