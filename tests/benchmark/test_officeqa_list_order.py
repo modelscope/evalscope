@@ -26,13 +26,15 @@ def test_year_in_reference_is_a_required_value() -> None:
     assert score_answer('[2017, 0.69]', '[0.69, 2017]') == 0.0
 
 
-def test_compact_separators_between_grouped_amounts() -> None:
+@pytest.mark.parametrize('template', ['{}', '[{}]'])
+def test_compact_separators_between_grouped_amounts(template: str) -> None:
     gold = '[374,443, 381,327, 401,845]'
-    assert score_answer(gold, '[374,443,381,327, 401,845]') == 1.0
-    assert score_answer(gold, '[374,443,381,327,401,845]') == 1.0
-    assert score_answer(gold, '[381,327,374,443,401,845]') == 0.0
-    assert score_answer(gold, '[374,443,381,327]') == 0.0
-    assert score_answer(gold, '[374,443,381,327,401,845,0]') == 0.0
+    assert score_answer(gold, template.format('374,443, 381,327, 401,845')) == 1.0
+    assert score_answer(gold, template.format('374,443,381,327, 401,845')) == 1.0
+    assert score_answer(gold, template.format('374,443,381,327,401,845')) == 1.0
+    assert score_answer(gold, template.format('381,327,374,443,401,845')) == 0.0
+    assert score_answer(gold, template.format('374,443,381,327')) == 0.0
+    assert score_answer(gold, template.format('374,443,381,327,401,845,0')) == 0.0
 
 
 def test_ambiguous_comma_is_specific_to_lists() -> None:

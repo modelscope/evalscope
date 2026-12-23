@@ -96,9 +96,9 @@ def extract_final_answer(text: str) -> str:
 def _matches_compact_list(expected: list, predicted: str, tolerance: float) -> bool:
     """Try comma boundaries without discarding thousands separators inside a value."""
     text = _normalize_numeric_formatting(normalize_text(predicted))
-    if not _BRACKETED_NUMBERS_RE.fullmatch(text):
-        return False
-    chunks = text[1:-1].split(',')
+    if text.startswith('[') and text.endswith(']'):
+        text = text[1:-1]
+    chunks = text.split(',')
     starts = {0}
     for index, (target, _) in enumerate(expected):
         ends = set()
