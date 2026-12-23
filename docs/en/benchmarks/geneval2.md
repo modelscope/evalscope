@@ -18,24 +18,15 @@ probability scoring, addressing the benchmark drift of the original GenEval.
 - 800 official prompts with 3-10 atoms each and per-question skill labels.
 - Soft-TIFA GM: the judge's probability mass of the accepted answers, aggregated per prompt
   with a geometric mean; per-skill atomic scores are pooled corpus-level with the mean.
-- By default, the adapter loads the `test` split from [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2)
-  at revision `f54cd910012a5476120ed82706fac964689eda9f`. The [ModelScope mirror](https://modelscope.cn/datasets/evalscope/GenEval2)
-  contains the same Parquet file. Both copies preserve all 800 records in the
+- By default, the adapter loads the `test` split from the ModelScope mirror
+  [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2)
+  at revision `0cda187f896b93abc0bee7fb5472fab54751c71e`. Setting `dataset_hub='huggingface'` loads the
+  identical [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) copy
+  at revision `f54cd910012a5476120ed82706fac964689eda9f`. Both copies preserve all 800 records in the
   [original JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl).
 - GenEval 2 is available for noncommercial use under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 
 ## Evaluation Notes
-
-To load the dataset from ModelScope, set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
-
-```python
-dataset_args = {
-    'geneval2': {
-        'dataset_id': 'evalscope/GenEval2',
-        'dataset_revision': '0cda187f896b93abc0bee7fb5472fab54751c71e',
-    }
-}
-```
 
 - Scoring runs the ``SoftTIFAScore`` metric with a local transformers judge; the official
   judge is Qwen/Qwen3-VL-8B-Instruct and requires transformers >= 4.57 and a GPU runtime.
@@ -51,7 +42,7 @@ dataset_args = {
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `geneval2` |
-| **Dataset ID** | [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) |
+| **Dataset ID** | [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2512.16853) |
 | **Tags** | `TextToImage` |
 | **Metrics** | `SoftTIFAScore` |
@@ -75,7 +66,7 @@ dataset_args = {
 {
   "input": [
     {
-      "id": "1f278e60",
+      "id": "12c1e028",
       "content": "a green backpack and a pig"
     }
   ],

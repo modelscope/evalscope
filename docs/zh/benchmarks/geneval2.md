@@ -16,21 +16,10 @@ GenEval 2 通过原子化 VQA 问题和软概率评分来衡量文本到图像�
 
 - 包含 800 个官方提示词，每个提示词有 3-10 个原子问题，并带有逐题技能标签。
 - Soft-TIFA GM：聚合每个提示词的几何平均值得到的接受答案的判定器概率质量；按技能划分的原子分数在语料库级别使用平均值进行汇总。
-- 默认情况下，适配器从 [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) 加载 `test` 分割，版本为 `f54cd910012a5476120ed82706fac964689eda9f`。[ModelScope 镜像](https://modelscope.cn/datasets/evalscope/GenEval2) 包含相同的 Parquet 文件。两份副本均保留了 [原始 JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl) 中的所有 800 条记录。
+- 默认情况下，适配器从 ModelScope 镜像 [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2) 加载 `test` 分割，版本为 `0cda187f896b93abc0bee7fb5472fab54751c71e`。设置 `dataset_hub='huggingface'` 将加载内容相同的 [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) 副本，版本为 `f54cd910012a5476120ed82706fac964689eda9f`。两份副本均保留了 [原始 JSONL](https://github.com/facebookresearch/GenEval2/blob/a6e82d2289e8d418f27f0adee77908b07060eea3/geneval2_data.jsonl) 中的所有 800 条记录。
 - GenEval 2 根据 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) 许可证可用于非商业用途。
 
 ## 评估说明
-
-要从 ModelScope 加载数据集，请设置 `dataset_hub='modelscope'` 并将这些 `dataset_args` 传递给 `TaskConfig`。
-
-```python
-dataset_args = {
-    'geneval2': {
-        'dataset_id': 'evalscope/GenEval2',
-        'dataset_revision': '0cda187f896b93abc0bee7fb5472fab54751c71e',
-    }
-}
-```
 
 - 评分运行 ``SoftTIFAScore`` 指标，使用本地 transformers 判定器；官方判定器是 Qwen/Qwen3-VL-8B-Instruct，需要 transformers >= 4.57 和 GPU 运行时。
 - 对于论文中的算术平均值变体，请将 `metric_list` 设置为 ``[{'SoftTIFAScore': {'aggregation': 'am'}}]``。
@@ -42,7 +31,7 @@ dataset_args = {
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `geneval2` |
-| **数据集ID** | [shi-labs/GenEval2](https://huggingface.co/datasets/shi-labs/GenEval2) |
+| **数据集ID** | [evalscope/GenEval2](https://modelscope.cn/datasets/evalscope/GenEval2/summary) |
 | **论文** | [Paper](https://arxiv.org/abs/2512.16853) |
 | **标签** | `TextToImage` |
 | **指标** | `SoftTIFAScore` |
@@ -66,7 +55,7 @@ dataset_args = {
 {
   "input": [
     {
-      "id": "1f278e60",
+      "id": "12c1e028",
       "content": "a green backpack and a pig"
     }
   ],
