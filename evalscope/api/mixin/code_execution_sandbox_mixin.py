@@ -15,6 +15,7 @@ import secrets
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
+from evalscope.api.metric import MetricUnavailableError
 from evalscope.api.sandbox import (
     DockerImageSpec,
     PoolHandle,
@@ -37,6 +38,10 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 
+INFRASTRUCTURE_ERROR_KEY = 'infrastructure_error'
+"""Result key set when the sandbox could not run the code (as opposed to the code failing)."""
+
+
 def add_completion_marker(program: str) -> 'tuple[str, str]':
     """Append a line that prints a fresh random marker once everything before it has run.
 
@@ -49,7 +54,14 @@ def add_completion_marker(program: str) -> 'tuple[str, str]':
 
 
 def reached_completion_marker(result: Dict[str, Any], marker: str) -> bool:
-    """True when the program exited successfully and printed ``marker``."""
+    """True when the program exited successfully and printed ``marker``.
+
+    Raises:
+        MetricUnavailableError: The sandbox itself failed, so the solution was never judged and
+            the sample must be excluded rather than counted as a failed attempt.
+    """
+    if result.get(INFRASTRUCTURE_ERROR_KEY):
+        raise MetricUnavailableError(f'Sandbox execution unavailable: {result.get("error")}')
     return result.get('status') == 'success' and marker in (result.get('output') or '')
 
 
@@ -167,6 +179,7 @@ class EnclaveCodeExecutionBackend(CodeExecutionBackend):
             return {
                 'status': ExecutionStatus.ERROR,
                 'error': str(exc),
+                INFRASTRUCTURE_ERROR_KEY: True,
                 'metadata': {'code': code, 'language': language},
             }
 
