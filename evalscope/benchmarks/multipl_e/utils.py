@@ -23,6 +23,7 @@ def normalize_languages(base: str) -> Tuple[str, str]:
     """
     # Normalize for extraction (code fences and end tokens)
     extract_map = {
+        'cs': 'csharp',
         'ts': 'typescript',
         'js': 'js',
         'rkt': 'racket',

@@ -617,7 +617,7 @@ def test_adapters_grade_complete_java_solutions(
     fixture = 'humaneval_53_add' if benchmark == 'multiple_humaneval' else 'mbpp_3_is_not_prime'
     sample = adapter.record_to_sample(FIXTURES[fixture])
     assert 'Write the complete code and wrap it in markdown fenced code.' in adapter.format_prompt_template(sample)
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter.benchmark_meta.evaluation_version == 'v1.2'
     source, _ = _solution(fixture, 'one_line_class')
     if not correct:
         wrong_body = 'return 0;' if benchmark == 'multiple_humaneval' else 'return false;'
