@@ -82,4 +82,4 @@ def test_micro_vqa_handles_missing_or_empty_images_list(images_list: Any) -> Non
     adapter = _adapter()
     sample = adapter.record_to_sample(_record(images_list))
     assert [type(part) for part in sample.input[0].content] == [ContentText]
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter.benchmark_meta.evaluation_version == 'v1.2'
