@@ -1,4 +1,4 @@
-"""Unit tests for the perf metrics consumer's visualizer fast path.
+"""Unit tests for the perf metrics consumer's database lifecycle and visualizer fast path.
 
 The consumer used to build a metrics snapshot
 (``accumulator.to_result().create_message(...)``) and jump to a worker thread
@@ -8,8 +8,12 @@ request even when ``args.visualizer`` is None (the default), where
 happen when a visualizer is actually configured.
 """
 import asyncio
+import sqlite3
 import sys
+from contextlib import closing
+from pathlib import Path
 from typing import Any, List
+from unittest.mock import Mock
 
 import pytest
 
@@ -64,6 +68,24 @@ def _make_args(tmp_path, **kwargs: Any) -> Arguments:
     args.number = 2
     args.outputs_dir = str(tmp_path)
     return args
+
+
+@pytest.mark.parametrize('write_error', [False, True])
+def test_consumer_closes_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_error: bool) -> None:
+    args = _make_args(tmp_path)
+    # Keep a reference so garbage collection cannot hide an unclosed writer.
+    with closing(sqlite3.connect(':memory:', check_same_thread=False)) as writer:
+        monkeypatch.setattr(sqlite3, 'connect', lambda *args, **kwargs: writer)
+        if write_error:
+            failing_insert = Mock(side_effect=sqlite3.OperationalError('write failed'))
+            monkeypatch.setattr(metrics_consumer, 'insert_benchmark_data', failing_insert)
+            with pytest.raises(sqlite3.OperationalError, match='write failed'):
+                _run_consumer(args, n_requests=2)
+        else:
+            assert _run_consumer(args, n_requests=2).succeed_requests == 2
+
+        with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+            writer.execute('SELECT 1')
 
 
 @pytest.fixture
