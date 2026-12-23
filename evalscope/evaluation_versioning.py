@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Dict, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Collection, Dict, Optional, Set, Union
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -277,16 +277,20 @@ def build_generated_evaluation_metadata(
 
 
 def _cached_shuffle_choices_are_valid(
-    config: Optional[Dict[str, Any]], benchmark_name: str, previous: Optional[BenchmarkEvaluationIdentity]
+    config: Optional[Dict[str, Any]],
+    benchmark_name: str,
+    previous: Optional[BenchmarkEvaluationIdentity],
+    *,
+    choice_free: bool = False,
 ) -> bool:
     config = config or {}
     if previous is not None:
-        if previous.shuffle_choices_validated is False:
-            return False
         datasets = config.get('datasets')
         if isinstance(datasets, list) and benchmark_name not in datasets:
-            # The saved arguments describe the selected benchmarks. Older snapshots may have lost this setting.
-            return previous.shuffle_choices_validated is True
+            # Older partial snapshots can lose the original setting, which matters only when choices can be shuffled.
+            return choice_free or previous.shuffle_choices_validated is True
+        if previous.shuffle_choices_validated is False:
+            return False
 
     dataset_args = config.get('dataset_args')
     args = dataset_args.get(benchmark_name) if isinstance(dataset_args, dict) else None
@@ -297,6 +301,8 @@ def validate_cached_evaluation_identity(
     previous_config: Optional[Dict[str, Any]],
     current_identity: EvaluationIdentity,
     rerun_review: bool,
+    *,
+    choice_free_benchmarks: Collection[str] = (),
 ) -> Dict[str, CacheSource]:
     """Validate native cache reuse and return review-rerun prediction sources.
 
@@ -314,7 +320,9 @@ def validate_cached_evaluation_identity(
             previous = legacy_identity_from_config(previous_config, benchmark_name)
             inferred_legacy = previous is not None
 
-        if not _cached_shuffle_choices_are_valid(previous_config, benchmark_name, previous):
+        if not _cached_shuffle_choices_are_valid(
+            previous_config, benchmark_name, previous, choice_free=benchmark_name in choice_free_benchmarks
+        ):
             raise ValueError(
                 f'Cached predictions for {benchmark_name} have a non-boolean or unverified shuffle_choices setting. '
                 'Set shuffle_choices to a boolean and use the top-level seed. Start a new run with fresh predictions.'

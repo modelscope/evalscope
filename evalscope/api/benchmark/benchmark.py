@@ -34,6 +34,9 @@ class DataAdapter(LLMJudgeMixin, ABC):
     answer_parser_version: Optional[str] = None
     """Version of shared answer extraction semantics used by this adapter, if any."""
 
+    choice_free: bool = False
+    """True only for adapters whose evaluation samples never have choices to shuffle."""
+
     def __init__(self, benchmark_meta: 'BenchmarkMeta', task_config: Optional['TaskConfig'] = None):
         self._benchmark_meta = benchmark_meta
         self._task_config = task_config

@@ -165,6 +165,7 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
     evaluators: List[Evaluator] = []
     resolved_benchmarks: Dict[str, ResolvedBenchmarkSpec] = {}
     evaluation_versions: Dict[str, str] = {}
+    choice_free_benchmarks: set[str] = set()
     for dataset_name in task_config.datasets:
         # Create evaluator for each dataset
         benchmark = get_benchmark(dataset_name, task_config)
@@ -182,6 +183,8 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
         meta = benchmark.benchmark_meta
         resolved_benchmarks[dataset_name] = ResolvedBenchmarkSpec.from_adapter(benchmark, task_config)
         evaluation_versions[dataset_name] = meta.evaluation_version
+        if benchmark.choice_free:
+            choice_free_benchmarks.add(dataset_name)
 
     evaluation_identity = build_evaluation_identity(resolved_benchmarks, evaluation_versions, task_config)
     previous_snapshot = None
@@ -192,6 +195,7 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
             previous_snapshot,
             evaluation_identity,
             task_config.rerun_review,
+            choice_free_benchmarks=choice_free_benchmarks,
         )
         for benchmark_name, source in cache_sources.items():
             evaluation_identity.benchmarks[benchmark_name].cache_source = source
