@@ -647,4 +647,3 @@ class TestSavedDatasetIdentity:
 
         assert rebased.dataset_revision == '0' * 40
         assert first.fingerprint != second.fingerprint
-
