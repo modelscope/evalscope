@@ -132,6 +132,11 @@ def test_message_only_payload_emits_expected_event_sequence():
     # created / in_progress share the same response shell, status='in_progress'.
     assert frames[0][1]['response']['status'] == 'in_progress'
     assert frames[1][1]['response']['status'] == 'in_progress'
+    assert frames[0][1]['response']['output'] == []
+    assert frames[1][1]['response']['output'] == []
+    assert frames[2][1]['item']['content'] == []
+    assert frames[7][1]['item'] == payload['output'][0]
+    assert frames[-1][1]['response'] == payload
     # completed flips to 'completed'.
     assert frames[-1][1]['response']['status'] == 'completed'
 
@@ -183,8 +188,10 @@ def test_function_call_payload_emits_arguments_delta_then_done():
     ]
     _assert_sequence_numbers_strictly_monotonic(frames)
 
-    # Reassembling delta chunks must reproduce the full arguments JSON.
-    reassembled = ''.join(
+    # A streaming client appends deltas to the arguments supplied by output_item.added.
+    added = frames[2][1]['item']
+    assert added['call_id'] == 'call_xyz'
+    reassembled = added['arguments'] + ''.join(
         data['delta'] for ev, data in frames if ev == 'response.function_call_arguments.delta'
     )
     assert reassembled == long_args
@@ -192,6 +199,8 @@ def test_function_call_payload_emits_arguments_delta_then_done():
     # The 'done' frame echoes the full arguments string.
     done_frame = next(data for ev, data in frames if ev == 'response.function_call_arguments.done')
     assert done_frame['arguments'] == long_args
+    assert frames[-2][1]['item']['arguments'] == long_args
+    assert frames[-1][1]['response']['output'][0]['arguments'] == long_args
 
 
 def test_mixed_payload_reasoning_message_function_call_in_order():
@@ -239,6 +248,11 @@ def test_mixed_payload_reasoning_message_function_call_in_order():
     assert reasoning_slice[3] == 'response.reasoning_summary_text.done'
     assert reasoning_slice[4] == 'response.reasoning_summary_part.done'
     assert reasoning_slice[5] == 'response.output_item.done'
+
+    assert frames[2][1]['item']['summary'] == []
+    assert frames[3][1]['part']['text'] == ''
+    assert frames[6][1]['part']['text'] == 'I should call the tool then summarise.'
+    assert frames[-1][1]['response'] == payload
 
     # Final frame: completed.
     assert events[-1] == 'response.completed'
