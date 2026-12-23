@@ -1,13 +1,13 @@
 import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional
 
 import pytest
 
 from evalscope.utils import asyncio_runtime
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner, AsyncioLoopThread, cancel_and_wait
-from evalscope.utils.function_utils import async_retry_call, retry_call
+from evalscope.utils.function_utils import async_retry_call, retry_call, run_in_threads_with_progress
 
 
 class _CountingError(Exception):
@@ -198,6 +198,73 @@ def test_cancel_and_wait_propagates_waiter_cancellation() -> None:
         assert target.cancelled()
 
     asyncio.run(_run())
+
+
+def test_run_in_threads_with_progress_skip_failed_preserves_none_results() -> None:
+    def _worker(x: int) -> Optional[int]:
+        if x == 2:
+            return None
+        return x
+
+    res = run_in_threads_with_progress(
+        [1, 2, 3],
+        _worker,
+        desc='ok',
+        max_workers=2,
+        on_error=lambda i, e: None,
+        skip_failed=True,
+    )
+
+    assert res == [1, None, 3]
+
+
+def test_run_in_threads_with_progress_skip_failed_drops_exceptions() -> None:
+    def _worker(x: int) -> int:
+        if x == 2:
+            raise ValueError('boom')
+        return x
+
+    res = run_in_threads_with_progress(
+        [1, 2, 3],
+        _worker,
+        desc='ok',
+        max_workers=2,
+        on_error=lambda i, e: None,
+        skip_failed=True,
+    )
+
+    assert res == [1, 3]
+
+
+def test_run_in_threads_with_progress_mixed_results_with_and_without_skip_failed() -> None:
+    def _worker(x: int) -> Optional[int]:
+        if x == 2:
+            return None
+        if x == 3:
+            raise ValueError('boom')
+        return x * 10
+
+    items = [1, 2, 3, 4]
+
+    skipped = run_in_threads_with_progress(
+        items,
+        _worker,
+        desc='ok',
+        max_workers=2,
+        on_error=lambda i, e: None,
+        skip_failed=True,
+    )
+    kept = run_in_threads_with_progress(
+        items,
+        _worker,
+        desc='ok',
+        max_workers=2,
+        on_error=lambda i, e: None,
+        skip_failed=False,
+    )
+
+    assert skipped == [10, None, 40]
+    assert kept == [10, None, None, 40]
 
 
 def test_asyncio_loop_thread_survives_caller_loop_shutdown() -> None:

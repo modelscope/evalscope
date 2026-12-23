@@ -14,6 +14,9 @@ logger = get_logger()
 T = TypeVar('T')
 R = TypeVar('R')
 
+# Sentinel used internally to distinguish failed slots from legitimate `None` results.
+_FAILED = object()
+
 # Global lock to safely create per-instance locks in decorators
 _THREAD_SAFE_GLOBAL_LOCK = threading.RLock()
 
@@ -280,7 +283,7 @@ def run_in_threads_with_progress(
           and the rest continue.
     """
     indexed_work_items = list(enumerate(items))
-    ordered_results: List[Optional[R]] = [None] * len(items)  # pre-allocated; preserves input order
+    ordered_results: List[object] = [_FAILED] * len(items)  # pre-allocated; preserves input order
 
     # Resolve progress-bar total: default to initial + actual workload size
     progress_bar_total = total if total is not None else initial + len(indexed_work_items)
@@ -353,7 +356,7 @@ def run_in_threads_with_progress(
                     finally:
                         pbar.update(1)
 
-    # Return results in input order; optionally compact out failed (None) slots
+    # Return results in input order; optionally compact out failed slots
     if skip_failed:
-        return [res for res in ordered_results if res is not None]
-    return ordered_results
+        return [res for res in ordered_results if res is not _FAILED]
+    return [None if res is _FAILED else res for res in ordered_results]
