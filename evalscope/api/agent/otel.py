@@ -5,6 +5,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft7Validator
+
 from evalscope.api.agent.trace import AgentTrace, AgentTraceEvent, EventType
 from evalscope.api.evaluator.inference_result import InferenceResult
 from evalscope.api.messages import (
@@ -170,7 +172,9 @@ class _Transcript:
                 name=data.get('gen_ai.tool.name', recorded.name),
                 arguments=data.get('gen_ai.tool.call.arguments', recorded.arguments),
             )
-            if completed != recorded:
+            # JSON Schema equality distinguishes booleans from numbers even inside nested arguments.
+            arguments_match = Draft7Validator({'const': recorded.arguments}).is_valid(completed.arguments)
+            if completed.name != recorded.name or not arguments_match:
                 raise ValueError(f'Conflicting tool details for call {call_id!r}')
         if 'gen_ai.tool.call.result' in data:
             self.observation(call_id, data['gen_ai.tool.call.result'], finish)

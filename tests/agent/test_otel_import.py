@@ -139,14 +139,18 @@ def test_prompt_examples_cannot_supply_scoring_evidence(tmp_path: Path, has_curr
     assert [e.payload['id'] for e in result.trace.events if e.type == EventType.TOOL_CALL] == ['call_capital_1']
 
 
+def _tool_call_fields(run: dict) -> list[dict]:
+    first_chat = next(s for s in _spans(run) if s['name'] == 'chat')
+    entry = _messages(first_chat, 'output')[0]['kvlistValue']['values']
+    parts = next(f['value'] for f in entry if f['key'] == 'parts')['arrayValue']['values']
+    return parts[0]['kvlistValue']['values']
+
+
 @pytest.mark.parametrize('model_args', ['omitted', 'identical', 'empty', 'different'])
 def test_tool_span_arguments_are_merged_when_recorded(tmp_path: Path, model_args: str) -> None:
     run = _runs()[0]
-    first_chat = next(s for s in _spans(run) if s['name'] == 'chat')
     tool = next(s for s in _spans(run) if s['name'].startswith('execute_tool'))
-    entry = _messages(first_chat, 'output')[0]['kvlistValue']['values']
-    parts = next(f['value'] for f in entry if f['key'] == 'parts')['arrayValue']['values']
-    fields = parts[0]['kvlistValue']['values']
+    fields = _tool_call_fields(run)
     arguments = next(f for f in fields if f['key'] == 'arguments')
     tool['attributes'].append({'key': 'gen_ai.tool.call.arguments', 'value': deepcopy(arguments['value'])})
     if model_args == 'omitted':
@@ -164,6 +168,31 @@ def test_tool_span_arguments_are_merged_when_recorded(tmp_path: Path, model_args
     event = next(e for e in result.trace.events if e.type == EventType.TOOL_CALL)
     message = next(m for m in result.messages if m.id == event.message_id)
     assert message.tool_calls[0].function.arguments == event.payload['arguments'] == {'city': 'Paris'}
+
+
+@pytest.mark.parametrize(
+    ('model_args', 'tool_args', 'conflict'),
+    [
+        ({'include_history': True}, {'include_history': 1}, True),
+        ({'limit': 0}, {'limit': False}, True),
+        ({'filters': [{'active': False}]}, {'filters': [{'active': 0.0}]}, True),
+        ({'city': 'Paris', 'limit': 1}, {'limit': 1.0, 'city': 'Paris'}, False),
+    ],
+)
+def test_tool_arguments_use_json_equality(tmp_path: Path, model_args: dict, tool_args: dict, conflict: bool) -> None:
+    run = _runs()[0]
+    arguments = next(f for f in _tool_call_fields(run) if f['key'] == 'arguments')
+    arguments['value'] = {'stringValue': json.dumps(model_args)}
+    tool = next(s for s in _spans(run) if s['name'].startswith('execute_tool'))
+    tool['attributes'].append({'key': 'gen_ai.tool.call.arguments', 'value': {'stringValue': json.dumps(tool_args)}})
+    trace = _file(tmp_path, [run])
+    if conflict:
+        with pytest.raises(ValueError, match='Conflicting tool details'):
+            read_recordings(trace, 'm')
+        return
+    result = read_recordings(trace, 'm')[('default', '0')]
+    event = next(e for e in result.trace.events if e.type == EventType.TOOL_CALL)
+    assert event.payload['arguments'] == model_args
 
 
 def test_prompt_and_current_run_cannot_reuse_a_call_id(tmp_path: Path) -> None:
