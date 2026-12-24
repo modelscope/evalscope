@@ -134,16 +134,21 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
                 # Embedding doesn't have completion tokens
                 return prompt_tokens, 0
 
-            # Fallback: estimate tokens from request
-            if self.tokenizer and request:
+            if request:
                 try:
                     req_data = json.loads(request)
-                    input_text = req_data.get('input', '')
-                    if isinstance(input_text, list):
-                        total_tokens = sum(len(self.tokenizer.encode(t, add_special_tokens=False)) for t in input_text)
-                    else:
-                        total_tokens = len(self.tokenizer.encode(input_text, add_special_tokens=False))
-                    return total_tokens, 0
+                    inputs = req_data.get('input', '')
+                    # Token IDs are already encoded, even when no tokenizer is configured.
+                    if isinstance(inputs, list):
+                        if all(type(token) is int for token in inputs):
+                            return len(inputs), 0
+                        if all(isinstance(row, list) and all(type(token) is int for token in row) for row in inputs):
+                            return sum(map(len, inputs)), 0
+                    if not self.tokenizer:
+                        return 0, 0
+                    texts = inputs if isinstance(inputs, list) else [inputs]
+                    if all(isinstance(text, str) for text in texts):
+                        return sum(len(self.tokenizer.encode(text, add_special_tokens=False)) for text in texts), 0
                 except Exception as e:
                     logger.warning(f'Failed to estimate tokens: {e}')
 
