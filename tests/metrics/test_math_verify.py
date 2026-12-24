@@ -14,7 +14,13 @@ from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.constants import ScoreStatus
 from evalscope.metrics.math.contracts import InvalidMathReference
-from evalscope.metrics.math.parser import compare_answers, extract_answer, extract_boxed_answers, math_equal
+from evalscope.metrics.math.parser import (
+    compare_answers,
+    extract_answer,
+    extract_boxed_answers,
+    math_equal,
+    strip_answer_string,
+)
 from evalscope.metrics.nlp.metrics import Accuracy, ExactMatch, MathAcc
 
 
@@ -50,6 +56,28 @@ def test_plain_percent_survives_adapter_extraction() -> None:
 def test_cmmu_fill_answer_extracts_the_complete_output() -> None:
     score = adapter('cmmu').calculate_metrics(
         state(r'Work: 2 * 9 = 18. Final answer: \boxed{18}', '18', {'type': 'fill-in-the-blank'})).score
+    assert score.main_value == 1
+
+
+@pytest.mark.parametrize('prediction', [
+    '将答案放在\\boxed{}中，得：\\boxed{23}',
+    'Put the answer in \\boxed{}: \\boxed{23}',
+    r'\boxed{} \boxed{23}',
+    r'\boxed{23} \boxed{}',
+])
+def test_empty_boxed_prompt_echo_is_stripped(prediction: str) -> None:
+    assert extract_answer(prediction) == '23'
+    assert compare_answers(prediction, '23').matched is True
+    assert compare_answers(prediction, '23', prediction_mode='output').matched is True
+
+
+def test_empty_boxed_is_stripped_for_fbox_and_cmath() -> None:
+    assert strip_answer_string(r'Put the answer in \fbox{}: \boxed{23}') == '23'
+    assert extract_answer(r'\boxed{23} \fbox{}') == '23'
+    # A reply that echoes the CMATH prompt template must score its real boxed answer.
+    prediction = r'因此，另一班种了23棵树。将答案放在\boxed{}中，我们得到：\boxed{23}'
+    score = adapter('cmath').calculate_metrics(state(prediction, '23')).score
+    assert score.extracted_prediction == '23'
     assert score.main_value == 1
 
 

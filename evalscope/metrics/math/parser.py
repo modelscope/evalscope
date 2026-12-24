@@ -19,6 +19,9 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 # Currency symbols other than \$ yield no number, so drop one that directly precedes a number.
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
+# An empty box copied from the prompt template makes Math-Verify join all box contents with commas
+# (\boxed{} \boxed{23} -> ",23"), so drop empty boxes before parsing.
+_EMPTY_BOX_RE = re.compile(r'\\(?:boxed|fbox)\s*\{\s*\}')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -69,7 +72,7 @@ def _normalize_number_formatting(text: str) -> str:
 def _parse(text: str, mode: str) -> tuple[list[Any], str]:
     from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse
 
-    text = text.strip()
+    text = _EMPTY_BOX_RE.sub('', text).strip()
     if not text:
         return [], ''
     text = _normalize_number_formatting(text)
