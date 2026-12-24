@@ -423,7 +423,10 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
         # kept only its first label and was scored as wrong.
         matched = matched.replace(' 和 ', '').replace(' ', '')
         matched = matched.replace('，', ',').replace('、', ',').replace('/', ',')
-        answers = set(matched.split(',')) if ',' in matched else set(matched)
+        # A separator can occur between runs of labels, e.g. [AB，CD]. Keep numeric
+        # options such as 10 and 51 intact rather than splitting them into digits.
+        joined = matched.replace(',', '')
+        answers = set(joined) if joined.isalpha() or ',' not in matched else set(matched.split(','))
         return answers if answers.issubset(allowed_options) else set()
     else:
         # Single answer

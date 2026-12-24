@@ -249,6 +249,21 @@ def test_parse_answers_bracketed_labels_with_separator_or_space() -> None:
     assert parse_answers_zh(_make_state('推理过程\n答案：（A，C）'), multiple_correct=True) == {'A', 'C'}
 
 
+@pytest.mark.parametrize('labels', ['[AB，CD]', '【AB、CD】', '[A/BCD]', 'AB,CD'])
+def test_multi_select_mixed_joined_and_separated_labels(labels: str) -> None:
+    expected = {'A', 'B', 'C', 'D'}
+    assert parse_answers(_make_state(f'ANSWER: {labels}'), multiple_correct=True) == expected
+    assert parse_answers_zh(_make_state(f'答案：{labels}'), multiple_correct=True) == expected
+
+
+def test_chinese_multi_select_keeps_numeric_labels_intact() -> None:
+    adapter = get_benchmark('banking77', TaskConfig())
+    sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
+    state = TaskState(model='mock', sample=sample)
+    assert parse_answers_zh(state, multiple_correct=True, completion='答案：[10，51]') == {'10', '51'}
+    assert parse_answers_zh(state, multiple_correct=True, completion='答案：[52，51]') == set()
+
+
 def test_parse_answers_single_choice_bracket_unchanged() -> None:
     """Single-answer extraction still accepts a bracketed label."""
     assert parse_answers_zh(_make_state('推理过程\n答案：[A]')) == {'A'}
