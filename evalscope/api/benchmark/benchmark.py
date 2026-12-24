@@ -31,6 +31,13 @@ class DataAdapter(LLMJudgeMixin, ABC):
     aggregate_empty_scores: bool = False
     """Run official denominator-based aggregation even when every prediction is unavailable."""
 
+    include_empty_subset_aggregations: bool = False
+    """Keep subsets whose ``aggregate_subset()`` returned no scores for the report generator.
+
+    Corpus-level adapters may need every aggregated subset's inputs to compute a report-level
+    metric even when individual subsets do not produce a score.
+    """
+
     answer_parser_version: Optional[str] = None
     """Version of shared answer extraction semantics used by this adapter, if any."""
 

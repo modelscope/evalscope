@@ -26,7 +26,7 @@ from evalscope.api.metric import AggScore, MetricSelector, SampleScore, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import FileConstants, HubType, ScoreStatus, Tags
 from evalscope.report import Report
-from evalscope.report.report import normalize_score
+from evalscope.report.report import ReportKey, normalize_score
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -234,6 +234,8 @@ class MJHQ30KAdapter(Text2ImageAdapter):
     """Load MJHQ-30K prompts/references and aggregate corpus-level FID."""
 
     doc_eval_type = 'text2image'
+    aggregate_empty_scores = True
+    include_empty_subset_aggregations = True
     _suppress_doc_sample_example = True
 
     def __init__(self, **kwargs: Any) -> None:
@@ -241,10 +243,14 @@ class MJHQ30KAdapter(Text2ImageAdapter):
         self._source_cache: Optional[Dict[str, Any]] = None
         self._records_cache: Optional[List[Dict[str, Any]]] = None
         self._fid_inputs: Dict[str, Tuple[List[str], List[str]]] = {}
+        self._fid_reference_info: Dict[str, Dict[str, str]] = {}
+        self._validated_reference_paths: set[str] = set()
 
     def load_dataset(self) -> DatasetDict:
         """Load prompts and references without requiring the optional scoring package."""
         self._fid_inputs.clear()
+        self._fid_reference_info.clear()
+        self._validated_reference_paths.clear()
         return super().load_dataset()
 
     def _on_inference_start(self, model: Any, sample: Sample) -> None:
@@ -567,9 +573,39 @@ class MJHQ30KAdapter(Text2ImageAdapter):
             _stage_images(generated_paths, generated_dir)
             return self._compute_fid(reference_dir, generated_dir)
 
+    def _validate_reference_files(
+        self, reference_paths: List[str], pending_references: Dict[str, Dict[str, str]]
+    ) -> None:
+        for reference_path in reference_paths:
+            if _is_valid_image_file(reference_path):
+                continue
+            member = pending_references.get(reference_path, {}).get('member')
+            if member and self._repair_reference_file(reference_path, member) and _is_valid_image_file(reference_path):
+                continue
+            raise ValueError(f'MJHQ-30K reference image is missing or invalid: {reference_path}')
+
+    def _pending_reference_info(self, reference_path: str) -> Dict[str, str]:
+        info = self._fid_reference_info.get(reference_path)
+        if info is not None:
+            return info
+        source = self._resolve_source()
+        extract_root = source['extract_root']
+        if extract_root is not None:
+            try:
+                relative = Path(reference_path).resolve().relative_to(Path(extract_root).resolve()).as_posix()
+                relative_path = PurePosixPath(relative)
+                if len(relative_path.parts) == 2 and relative_path.parts[0] in CATEGORIES:
+                    return {'member': relative}
+            except ValueError:
+                pass
+        raise ValueError(
+            f'MJHQ-30K reference metadata is missing for {reference_path}; '
+            'aggregate the subset with aggregate_subset() before generating the report.'
+        )
+
     def _aggregate_fid(
         self, sample_scores: List[SampleScore], subset_label: str = ''
-    ) -> Tuple[List[AggScore], List[str], List[str]]:
+    ) -> Tuple[List[AggScore], List[str], List[str], Dict[str, Dict[str, str]]]:
         generated_paths: List[str] = []
         reference_by_path: Dict[str, str] = {}
         sample_ids: List[Any] = []
@@ -613,7 +649,7 @@ class MJHQ30KAdapter(Text2ImageAdapter):
         subset_suffix = f' subset {subset_label}' if subset_label else ''
         if not generated_paths:
             logger.warning(f'MJHQ-30K{subset_suffix}: no valid generated images.')
-            return [], [], []
+            return [], [], [], {}
 
         reference_paths = list(reference_by_path)
         if len(generated_paths) < MIN_FID_IMAGES or len(reference_paths) < MIN_FID_IMAGES:
@@ -622,16 +658,11 @@ class MJHQ30KAdapter(Text2ImageAdapter):
                 f'FID requires at least {MIN_FID_IMAGES} valid generated and reference images; '
                 f'got {len(generated_paths)} generated and {len(reference_paths)} references.'
             )
-            return [], generated_paths, reference_paths
+            return [], generated_paths, reference_paths, pending_references
 
         self._ensure_reference_files(pending_references)
-        for reference_path in reference_paths:
-            if _is_valid_image_file(reference_path):
-                continue
-            member = pending_references.get(reference_path, {}).get('member')
-            if member and self._repair_reference_file(reference_path, member) and _is_valid_image_file(reference_path):
-                continue
-            raise ValueError(f'MJHQ-30K reference image is missing or invalid: {reference_path}')
+        self._validate_reference_files(reference_paths, pending_references)
+        self._validated_reference_paths.update(reference_paths)
 
         score = self._compute_fid_for_paths(generated_paths, reference_paths)
         aggregate = AggScore(
@@ -647,54 +678,118 @@ class MJHQ30KAdapter(Text2ImageAdapter):
                 'excluded_samples': skipped,
             },
         )
-        return [aggregate], generated_paths, reference_paths
+        return [aggregate], generated_paths, reference_paths, pending_references
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Compute one corpus-level FID for the valid generated images and paired references."""
-        aggregates, _, _ = self._aggregate_fid(sample_scores)
+        aggregates, _, _, _ = self._aggregate_fid(sample_scores)
         return aggregates
 
     def aggregate_subset(self, subset: str, sample_scores: List[SampleScore]) -> List[AggScore]:
-        """Compute subset FID and retain its image sets for the report-level overall FID."""
-        aggregates, generated_paths, reference_paths = self._aggregate_fid(sample_scores, subset_label=subset)
-        if aggregates:
-            self._fid_inputs[subset] = (generated_paths, reference_paths)
-        else:
-            self._fid_inputs.pop(subset, None)
+        """Compute subset FID and retain all valid image inputs for the report-level overall FID."""
+        aggregates, generated_paths, reference_paths, pending_references = self._aggregate_fid(
+            sample_scores, subset_label=subset
+        )
+        self._fid_inputs[subset] = (generated_paths, reference_paths)
+        self._fid_reference_info.update(pending_references)
         return aggregates
 
-    def _on_generate_report(self, scores: Dict[str, List[AggScore]], model_name: str) -> Report:
-        """Report the official overall FID across selected categories in addition to per-category FIDs."""
-        report = super()._on_generate_report(scores, model_name)
-        if len(scores) <= 1:
-            return report
-        metric = next((item for item in report.metrics if item.identity.name == FID_METRIC), None)
-        if metric is None:
-            return report
+    def _ensure_overall_references(self, reference_paths: List[str]) -> None:
+        reference_info = {
+            reference_path: self._pending_reference_info(reference_path) for reference_path in reference_paths
+        }
+        pending: Dict[str, Dict[str, str]] = {}
+        for reference_path in reference_paths:
+            path = Path(reference_path)
+            if (
+                reference_path in self._validated_reference_paths
+                and path.is_file()
+                and path.stat().st_size > 0
+                and not (self.force_redownload and self._is_extraction_path(path))
+            ):
+                continue
+            self._validated_reference_paths.discard(reference_path)
+            pending[reference_path] = reference_info[reference_path]
+        if pending:
+            self._ensure_reference_files(pending)
+        self._validate_reference_files(reference_paths, reference_info)
+        self._validated_reference_paths.update(reference_paths)
 
+    def _empty_report(self, model_name: str) -> Report:
+        return Report(
+            name=f'{model_name}@{self.name}',
+            dataset_name=self.name,
+            dataset_pretty_name=self.pretty_name,
+            dataset_description=self.description,
+            model_name=model_name,
+        )
+
+    def _collect_report_inputs(self, scores: Dict[str, List[AggScore]]) -> Tuple[List[str], List[str]]:
+        missing_subsets = [subset for subset in scores if subset not in self._fid_inputs]
+        if missing_subsets:
+            raise ValueError(
+                f'MJHQ-30K overall FID requires image inputs for every subset; missing subset(s) '
+                f'{missing_subsets!r}. Aggregate each subset with aggregate_subset() before generating the report.'
+            )
         generated_paths: List[str] = []
         reference_paths: List[str] = []
         seen_references = set()
         for subset in scores:
-            inputs = self._fid_inputs.get(subset)
-            if inputs is None:
-                raise ValueError(
-                    f'MJHQ-30K overall FID requires image inputs for every subset; missing subset {subset!r}. '
-                    'Aggregate each subset with aggregate_subset() before generating the report.'
-                )
-            subset_generated, subset_references = inputs
+            subset_generated, subset_references = self._fid_inputs[subset]
             generated_paths.extend(subset_generated)
             for reference_path in subset_references:
                 if reference_path not in seen_references:
                     seen_references.add(reference_path)
                     reference_paths.append(reference_path)
+        return generated_paths, reference_paths
 
-        if len(generated_paths) < MIN_FID_IMAGES or len(reference_paths) < MIN_FID_IMAGES:
+    def _compute_overall_fid(self, generated_paths: List[str], reference_paths: List[str]) -> float:
+        self._ensure_overall_references(reference_paths)
+        return self._compute_fid_for_paths(generated_paths, reference_paths)
+
+    def _on_generate_report(self, scores: Dict[str, List[AggScore]], model_name: str) -> Report:
+        """Report the official overall FID across selected categories in addition to per-category FIDs."""
+        if len(scores) == 1 and next(iter(scores.values())):
+            return super()._on_generate_report(scores, model_name)
+
+        generated_paths, reference_paths = self._collect_report_inputs(scores)
+        has_subset_scores = any(scores.values())
+        can_compute_overall = len(generated_paths) >= MIN_FID_IMAGES and len(reference_paths) >= MIN_FID_IMAGES
+
+        if not has_subset_scores:
+            if not can_compute_overall:
+                return self._empty_report(model_name)
+            overall = normalize_score(self._compute_overall_fid(generated_paths, reference_paths))
+            overall_aggregate = AggScore(
+                metric_name=FID_METRIC,
+                aggregation='corpus',
+                dimensions={'scope': 'overall'},
+                score=overall,
+                num=len(generated_paths),
+                metadata={
+                    'generated_count': len(generated_paths),
+                    'reference_count': len(reference_paths),
+                },
+            )
+            return super()._on_generate_report({ReportKey.overall_score: [overall_aggregate]}, model_name)
+
+        report = super()._on_generate_report(scores, model_name)
+        if len(scores) <= 1 or not can_compute_overall:
             return report
-        overall = normalize_score(self._compute_fid_for_paths(generated_paths, reference_paths))
+        nonempty_subsets = [subset for subset, aggregates in scores.items() if aggregates]
+        if len(nonempty_subsets) == 1:
+            only_generated, only_references = self._fid_inputs[nonempty_subsets[0]]
+            if generated_paths == only_generated and reference_paths == only_references:
+                return report
+        metric = next((item for item in report.metrics if item.identity.name == FID_METRIC), None)
+        if metric is None:
+            return report
+        overall = normalize_score(self._compute_overall_fid(generated_paths, reference_paths))
         metric.score = overall
         metric.macro_score = overall
+        metric.num = len(generated_paths)
         for category in metric.categories:
             category.score = overall
             category.macro_score = overall
+            category.num = len(generated_paths)
         return report

@@ -776,3 +776,531 @@ def test_evaluator_pipeline_and_cached_review_replay(tmp_path: Path, monkeypatch
     assert fake_fid.calls[0]['generated_count'] == 2
     assert fake_fid.calls[1]['reference_count'] == 2
     assert fake_fid.calls[1]['generated_count'] == 2
+
+
+def test_report_combines_overall_fid_when_every_subset_has_one_valid_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries = [
+        ('animals_0', 'animals', 'animal 0'),
+        ('art_0', 'art', 'art 0'),
+    ]
+    root = tmp_path / 'dataset'
+    _write_dataset(root, entries)
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=1)
+    subsets, _ = adapter.load_from_disk()
+    generated = _make_generated(tmp_path / 'generated', 2)
+    animal_scores = [_score_sample(adapter, sample, generated[0], 0) for sample in subsets['animals']]
+    art_scores = [_score_sample(adapter, sample, generated[1], 1) for sample in subsets['art']]
+    fake_fid = FakeFID([17.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    animal_aggregates = adapter.aggregate_subset('animals', animal_scores)
+    art_aggregates = adapter.aggregate_subset('art', art_scores)
+
+    assert animal_aggregates == []
+    assert art_aggregates == []
+    assert fake_fid.calls == []
+
+    report = adapter._on_generate_report(
+        {'animals': animal_aggregates, 'art': art_aggregates}, model_name='test-model'
+    )
+
+    assert len(fake_fid.calls) == 1
+    assert fake_fid.calls[0]['reference_count'] == 2
+    assert fake_fid.calls[0]['generated_count'] == 2
+    assert report.score == 17.5
+    assert report.primary_metric_identity == MetricIdentity(
+        name='fid', aggregation='corpus', dimensions={'scope': 'overall'}
+    )
+    assert report.primary_metric is not None
+    assert report.primary_metric.num == 2
+    assert report.primary_metric.semantics.direction is MetricDirection.LOWER_IS_BETTER
+    table = report.to_dataframe(add_overall_metric=True)
+    overall_rows = table[table['Subset'] == 'OVERALL']
+    assert len(overall_rows) == 1
+    assert overall_rows.iloc[0]['Score'] == 17.5
+    assert overall_rows.iloc[0]['Num'] == 2
+    reloaded = Report.model_validate_json(report.model_dump_json())
+    assert reloaded.score == 17.5
+    assert reloaded.num == 2
+    assert reloaded.to_dataframe(add_overall_metric=True)['Subset'].tolist() == ['OVERALL']
+
+
+@pytest.mark.parametrize('second_subset_valid_images', [1, 0])
+def test_report_includes_aggregated_insufficient_subset_in_overall_fid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_subset_valid_images: int
+) -> None:
+    entries = [
+        ('animals_0', 'animals', 'animal 0'),
+        ('animals_1', 'animals', 'animal 1'),
+        ('art_0', 'art', 'art 0'),
+    ]
+    root = tmp_path / 'dataset'
+    _write_dataset(root, entries)
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=2)
+    subsets, _ = adapter.load_from_disk()
+    generated = _make_generated(tmp_path / 'generated', 3)
+    animal_scores = [
+        _score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(subsets['animals'])
+    ]
+    art_image = generated[2] if second_subset_valid_images else tmp_path / 'missing_art.png'
+    art_scores = [_score_sample(adapter, sample, art_image, 2) for sample in subsets['art']]
+    fake_fid = FakeFID([10.0, 25.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    animal_aggregates = adapter.aggregate_subset('animals', animal_scores)
+    art_aggregates = adapter.aggregate_subset('art', art_scores)
+
+    assert len(animal_aggregates) == 1
+    assert art_aggregates == []
+
+    report = adapter._on_generate_report(
+        {'animals': animal_aggregates, 'art': art_aggregates}, model_name='test-model'
+    )
+
+    expected_images = 2 + second_subset_valid_images
+    if second_subset_valid_images:
+        assert len(fake_fid.calls) == 2
+        assert fake_fid.calls[1]['reference_count'] == expected_images
+        assert fake_fid.calls[1]['generated_count'] == expected_images
+        assert report.score == 25.0
+        assert report.num == expected_images
+        assert report.primary_metric is not None
+        assert report.primary_metric.num == expected_images
+        assert all(category.num == expected_images for category in report.primary_metric.categories)
+        table = report.to_dataframe(add_overall_metric=True)
+        overall_rows = table[table['Subset'] == 'OVERALL']
+        assert len(overall_rows) == 1
+        assert overall_rows.iloc[0]['Score'] == 25.0
+        assert overall_rows.iloc[0]['Num'] == expected_images
+        reloaded = Report.model_validate_json(report.model_dump_json())
+        assert reloaded.score == 25.0
+        assert reloaded.num == expected_images
+        assert reloaded.primary_metric.num == expected_images
+        assert all(category.num == expected_images for category in reloaded.primary_metric.categories)
+        assert all(category.macro_score == 25.0 for category in reloaded.primary_metric.categories)
+        reloaded_table = reloaded.to_dataframe(add_overall_metric=True)
+        reloaded_overall = reloaded_table[reloaded_table['Subset'] == 'OVERALL']
+        assert len(reloaded_overall) == 1
+        assert reloaded_overall.iloc[0]['Score'] == 25.0
+        assert reloaded_overall.iloc[0]['Num'] == expected_images
+    else:
+        assert len(fake_fid.calls) == 1
+        assert report.score == 10.0
+        assert report.num == 2
+        assert report.primary_metric is not None
+        assert report.primary_metric.num == 2
+    subset_scores = {
+        subset.name: subset.score for category in report.primary_metric.categories for subset in category.subsets
+    }
+    assert subset_scores == {'animals': 10.0}
+
+
+def test_report_rejects_subset_never_aggregated_even_with_empty_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries = [
+        ('animals_0', 'animals', 'animal 0'),
+        ('animals_1', 'animals', 'animal 1'),
+        ('art_0', 'art', 'art 0'),
+        ('art_1', 'art', 'art 1'),
+    ]
+    root = tmp_path / 'dataset'
+    _write_dataset(root, entries)
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=2)
+    subsets, _ = adapter.load_from_disk()
+    generated = _make_generated(tmp_path / 'generated', 2)
+    animal_scores = [
+        _score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(subsets['animals'])
+    ]
+    fake_fid = FakeFID([10.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    animal_aggregates = adapter.aggregate_subset('animals', animal_scores)
+
+    with pytest.raises(ValueError, match=r"missing subset\(s\) \['art'\]"):
+        adapter._on_generate_report({'animals': animal_aggregates, 'art': []}, model_name='test-model')
+
+
+def test_single_subset_aggregate_scores_report_does_not_require_subset_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter, samples = _load_samples(
+        tmp_path,
+        [('animals_0', 'animals', 'p0'), ('animals_1', 'animals', 'p1')],
+        subset_list=['animals'],
+        limit=2,
+    )
+    generated = _make_generated(tmp_path / 'generated', 2)
+    scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+    fake_fid = FakeFID([9.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    aggregates = adapter.aggregate_scores(scores)
+    report = adapter.generate_report({'animals': aggregates}, model_name='test-model', output_dir=str(tmp_path / 'out'))
+
+    assert report.score == 9.5
+    assert len(fake_fid.calls) == 1
+
+
+def test_report_returns_empty_report_for_insufficient_or_empty_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter, samples = _load_samples(
+        tmp_path, [('animals_0', 'animals', 'p0')], subset_list=['animals'], limit=1
+    )
+    generated = _make_generated(tmp_path / 'generated', 1)
+    score = _score_sample(adapter, samples[0], generated[0], 0)
+    fake_fid = FakeFID([9.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    assert adapter.aggregate_subset('animals', [score]) == []
+    report = adapter._on_generate_report({'animals': []}, model_name='test-model')
+    empty_report = adapter._on_generate_report({}, model_name='test-model')
+
+    assert report.metrics == []
+    assert report.score is None
+    assert empty_report.metrics == []
+    assert empty_report.score is None
+    assert fake_fid.calls == []
+
+
+def test_report_lazily_extracts_insufficient_only_references_from_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    root.mkdir()
+    metadata = {
+        'animals_0': {'category': 'animals', 'prompt': 'animal prompt'},
+        'art_0': {'category': 'art', 'prompt': 'art prompt'},
+    }
+    (root / 'meta_data.json').write_text(json.dumps(metadata), encoding='utf-8')
+    source_images = [_write_image(tmp_path / f'source_{index}.jpg', (index * 90, 20, 40)) for index in range(2)]
+    archive_path = root / 'mjhq30k_imgs.zip'
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        archive.write(source_images[0], 'animals/animals_0.jpg')
+        archive.write(source_images[1], 'art/art_0.jpg')
+
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=1)
+    subsets, _ = adapter.load_from_disk()
+    samples = [*subsets['animals'], *subsets['art']]
+    reference_paths = [Path(sample.metadata[mjhq.REFERENCE_IMAGE_KEY]) for sample in samples]
+    assert all(not path.exists() for path in reference_paths)
+
+    generated = _make_generated(tmp_path / 'generated', 2)
+    scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+    fake_fid = FakeFID([14.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    animal_scores = [scores[0]]
+    art_scores = [scores[1]]
+    assert adapter.aggregate_subset('animals', animal_scores) == []
+    assert adapter.aggregate_subset('art', art_scores) == []
+    assert fake_fid.calls == []
+    assert all(not path.exists() for path in reference_paths)
+
+    report = adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+
+    assert all(path.is_file() for path in reference_paths)
+    assert len(fake_fid.calls) == 1
+    assert fake_fid.calls[0]['reference_count'] == 2
+    assert fake_fid.calls[0]['generated_count'] == 2
+    assert report.score == 14.0
+
+
+def test_report_repairs_and_force_refreshes_insufficient_subset_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    root.mkdir()
+    metadata = {
+        'animals_0': {'category': 'animals', 'prompt': 'animal prompt'},
+        'art_0': {'category': 'art', 'prompt': 'art prompt'},
+    }
+    (root / 'meta_data.json').write_text(json.dumps(metadata), encoding='utf-8')
+    source_images = [_write_image(tmp_path / f'source_{index}.jpg', (index * 70, 50, 80)) for index in range(2)]
+    archive_path = root / 'mjhq30k_imgs.zip'
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        archive.write(source_images[0], 'animals/animals_0.jpg')
+        archive.write(source_images[1], 'art/art_0.jpg')
+
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=1)
+    subsets, _ = adapter.load_from_disk()
+    samples = [*subsets['animals'], *subsets['art']]
+    generated = _make_generated(tmp_path / 'generated', 2)
+    scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+    reference_paths = [Path(sample.metadata[mjhq.REFERENCE_IMAGE_KEY]) for sample in samples]
+    for reference_path in reference_paths:
+        reference_path.parent.mkdir(parents=True, exist_ok=True)
+        reference_path.write_text('corrupt cached image', encoding='utf-8')
+    fake_fid = FakeFID([6.0, 7.0, 8.0, 9.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    assert adapter.aggregate_subset('animals', [scores[0]]) == []
+    assert adapter.aggregate_subset('art', [scores[1]]) == []
+    repaired = adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+    assert repaired.score == 6.0
+    assert all(path.is_file() for path in reference_paths)
+    assert reference_paths[0].read_bytes() == source_images[0].read_bytes()
+    assert reference_paths[1].read_bytes() == source_images[1].read_bytes()
+
+    reference_paths[0].unlink()
+    revalidated = adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+    assert revalidated.score == 7.0
+    assert reference_paths[0].read_bytes() == source_images[0].read_bytes()
+
+    different = _write_image(tmp_path / 'different.jpg', (230, 15, 15))
+    reference_paths[0].write_bytes(different.read_bytes())
+    force_adapter = _make_adapter(
+        tmp_path, root, subset_list=['animals', 'art'], limit=1, force_redownload=True
+    )
+    force_subsets, _ = force_adapter.load_from_disk()
+    force_samples = [*force_subsets['animals'], *force_subsets['art']]
+    force_scores = [
+        _score_sample(force_adapter, sample, generated[index], index) for index, sample in enumerate(force_samples)
+    ]
+    assert force_adapter.aggregate_subset('animals', [force_scores[0]]) == []
+    assert force_adapter.aggregate_subset('art', [force_scores[1]]) == []
+    refreshed = force_adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+    assert refreshed.score == 8.0
+    assert reference_paths[0].read_bytes() == source_images[0].read_bytes()
+
+    reference_paths[0].write_bytes(different.read_bytes())
+    refreshed_again = force_adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+    assert refreshed_again.score == 9.0
+    assert reference_paths[0].read_bytes() == source_images[0].read_bytes()
+
+
+def test_report_rejects_all_unaggregated_empty_subsets(tmp_path: Path) -> None:
+    adapter = _make_adapter(tmp_path, tmp_path, subset_list=['animals', 'art'], limit=1)
+
+    with pytest.raises(ValueError, match=r"missing subset\(s\) \['animals', 'art'\]"):
+        adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+
+
+def test_evaluator_pipeline_computes_overall_fid_when_each_subset_has_one_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    _write_dataset(root, [('animals_0', 'animals', 'p0'), ('art_0', 'art', 'p1')])
+    fake_fid = FakeFID([13.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+    work_dir = tmp_path / 'work'
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        no_timestamp=True,
+        work_dir=str(work_dir),
+        datasets=['mjhq_30k'],
+        limit=1,
+        dataset_dir=str(tmp_path / 'cache'),
+        dataset_args={'mjhq_30k': {'local_path': str(root), 'subset_list': ['animals', 'art']}},
+    )
+    with _api_service() as api_url:
+        config.api_url = api_url
+        result = run_task(config)
+
+    assert result['mjhq_30k'].score == 13.5
+    assert len(fake_fid.calls) == 1
+    assert fake_fid.calls[0]['reference_count'] == 2
+    assert fake_fid.calls[0]['generated_count'] == 2
+
+
+def test_evaluator_pipeline_includes_insufficient_subset_in_overall_fid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    _write_dataset(
+        root,
+        [
+            ('animals_0', 'animals', 'p0'),
+            ('animals_1', 'animals', 'p1'),
+            ('art_0', 'art', 'p2'),
+        ],
+    )
+    fake_fid = FakeFID([10.0, 25.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+    work_dir = tmp_path / 'work'
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        no_timestamp=True,
+        work_dir=str(work_dir),
+        datasets=['mjhq_30k'],
+        limit=2,
+        dataset_dir=str(tmp_path / 'cache'),
+        dataset_args={'mjhq_30k': {'local_path': str(root), 'subset_list': ['animals', 'art']}},
+    )
+    with _api_service() as api_url:
+        config.api_url = api_url
+        result = run_task(config)
+
+    assert result['mjhq_30k'].score == 25.0
+    assert result['mjhq_30k'].num == 3
+    assert result['mjhq_30k'].primary_metric.num == 3
+    report_file = next((work_dir / 'reports').glob('*/mjhq_30k.json'))
+    reloaded = Report.from_json(str(report_file))
+    assert reloaded.score == 25.0
+    assert reloaded.num == 3
+    assert reloaded.primary_metric.num == 3
+    reloaded_overall = reloaded.to_dataframe(add_overall_metric=True)
+    reloaded_overall = reloaded_overall[reloaded_overall['Subset'] == 'OVERALL']
+    assert len(reloaded_overall) == 1
+    assert reloaded_overall.iloc[0]['Score'] == 25.0
+    assert reloaded_overall.iloc[0]['Num'] == 3
+    assert len(fake_fid.calls) == 2
+    assert fake_fid.calls[0]['reference_count'] == 2
+    assert fake_fid.calls[1]['reference_count'] == 3
+    assert fake_fid.calls[1]['generated_count'] == 3
+
+
+def test_report_repairs_corrupt_sufficient_subset_reference_during_overall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    root.mkdir()
+    metadata = {
+        'animals_0': {'category': 'animals', 'prompt': 'animal 0'},
+        'animals_1': {'category': 'animals', 'prompt': 'animal 1'},
+        'art_0': {'category': 'art', 'prompt': 'art 0'},
+    }
+    (root / 'meta_data.json').write_text(json.dumps(metadata), encoding='utf-8')
+    source_images = [_write_image(tmp_path / f'src_{index}.jpg', (index * 70, 20, 70)) for index in range(3)]
+    archive_path = root / 'mjhq30k_imgs.zip'
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        archive.write(source_images[0], 'animals/animals_0.jpg')
+        archive.write(source_images[1], 'animals/animals_1.jpg')
+        archive.write(source_images[2], 'art/art_0.jpg')
+
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=2)
+    subsets, _ = adapter.load_from_disk()
+    generated = _make_generated(tmp_path / 'generated', 3)
+    animal_scores = [
+        _score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(subsets['animals'])
+    ]
+    art_scores = [
+        _score_sample(adapter, sample, generated[index + 2], index + 2) for index, sample in enumerate(subsets['art'])
+    ]
+    fake_fid = FakeFID([10.0, 25.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    animal_aggregates = adapter.aggregate_subset('animals', animal_scores)
+    art_aggregates = adapter.aggregate_subset('art', art_scores)
+    animal_reference = Path(subsets['animals'][0].metadata[mjhq.REFERENCE_IMAGE_KEY])
+    original_bytes = animal_reference.read_bytes()
+    animal_reference.write_text('corrupt after subset aggregation', encoding='utf-8')
+
+    report = adapter._on_generate_report(
+        {'animals': animal_aggregates, 'art': art_aggregates}, model_name='test-model'
+    )
+
+    assert report.score == 25.0
+    assert report.primary_metric.num == 3
+    assert animal_reference.read_bytes() == original_bytes
+    assert Path(subsets['art'][0].metadata[mjhq.REFERENCE_IMAGE_KEY]).is_file()
+    assert len(fake_fid.calls) == 2
+    assert fake_fid.calls[1]['reference_count'] == 3
+    assert fake_fid.calls[1]['generated_count'] == 3
+
+
+def test_report_raises_clearly_for_missing_insufficient_subset_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries = [('animals_0', 'animals', 'p0'), ('art_0', 'art', 'p1')]
+    root = tmp_path / 'dataset'
+    _write_dataset(root, entries)
+    adapter = _make_adapter(tmp_path, root, subset_list=['animals', 'art'], limit=1)
+    subsets, _ = adapter.load_from_disk()
+    samples = [*subsets['animals'], *subsets['art']]
+    generated = _make_generated(tmp_path / 'generated', 2)
+    scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+    fake_fid = FakeFID([12.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+
+    assert adapter.aggregate_subset('animals', [scores[0]]) == []
+    assert adapter.aggregate_subset('art', [scores[1]]) == []
+    Path(samples[1].metadata[mjhq.REFERENCE_IMAGE_KEY]).unlink()
+
+    with pytest.raises(FileNotFoundError, match='reference image not found'):
+        adapter._on_generate_report({'animals': [], 'art': []}, model_name='test-model')
+    assert fake_fid.calls == []
+
+
+def test_evaluator_pipeline_returns_empty_report_when_all_subsets_are_insufficient(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    _write_dataset(root, [('animals_0', 'animals', 'p0')])
+    fake_fid = FakeFID([13.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+    work_dir = tmp_path / 'work'
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        no_timestamp=True,
+        work_dir=str(work_dir),
+        datasets=['mjhq_30k'],
+        limit=1,
+        dataset_dir=str(tmp_path / 'cache'),
+        dataset_args={'mjhq_30k': {'local_path': str(root), 'subset_list': ['animals']}},
+    )
+    with _api_service() as api_url:
+        config.api_url = api_url
+        result = run_task(config)
+
+    assert result['mjhq_30k'].metrics == []
+    assert result['mjhq_30k'].score is None
+    assert fake_fid.calls == []
+
+
+def test_evaluator_pipeline_handles_subset_with_no_sample_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    _write_dataset(
+        root,
+        [
+            ('animals_0', 'animals', 'p0'),
+            ('animals_1', 'animals', 'p1'),
+            ('art_0', 'art', 'p2'),
+        ],
+    )
+    fake_fid = FakeFID([10.0])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+    original_calculate_metrics = mjhq.MJHQ30KAdapter.calculate_metrics
+
+    def calculate_metrics(self: Any, task_state: Any) -> Any:
+        if (task_state.metadata or {}).get('category') == 'art':
+            raise RuntimeError('art review failed')
+        return original_calculate_metrics(self, task_state)
+
+    monkeypatch.setattr(mjhq.MJHQ30KAdapter, 'calculate_metrics', calculate_metrics)
+    work_dir = tmp_path / 'work'
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        no_timestamp=True,
+        work_dir=str(work_dir),
+        datasets=['mjhq_30k'],
+        limit=2,
+        ignore_errors=True,
+        dataset_dir=str(tmp_path / 'cache'),
+        dataset_args={'mjhq_30k': {'local_path': str(root), 'subset_list': ['animals', 'art']}},
+    )
+    with _api_service() as api_url:
+        config.api_url = api_url
+        result = run_task(config)
+
+    assert result['mjhq_30k'].score == 10.0
+    assert result['mjhq_30k'].primary_metric.num == 2
+    assert len(fake_fid.calls) == 1
+    assert fake_fid.calls[0]['reference_count'] == 2

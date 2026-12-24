@@ -206,7 +206,8 @@ class Category(BaseModel):
     @model_validator(mode='after')
     def _compute_aggregates(self) -> Self:
         real = [s for s in self.subsets if not s.is_aggregate]
-        self.num = sum(s.num for s in real)
+        if 'num' not in self.model_fields_set:
+            self.num = sum(s.num for s in real)
         # A subset with no scored samples (num=0) has no score, only a placeholder
         # (0.0, or NaN from an all-null column). Skip it, as Metric skips empty
         # categories, so it does not pull macro_score down or make the totals NaN.
@@ -216,7 +217,10 @@ class Category(BaseModel):
             self.score = normalize_score(self.score)
         else:
             self.score = normalize_score(micro_mean(scored)) if scored else 0.0
-        self.macro_score = normalize_score(macro_mean(scored)) if scored else 0.0
+        if 'macro_score' in self.model_fields_set:
+            self.macro_score = normalize_score(self.macro_score)
+        else:
+            self.macro_score = normalize_score(macro_mean(scored)) if scored else 0.0
         return self
 
 
@@ -249,13 +253,17 @@ class Metric(BaseModel):
         # Categories whose subsets are all is_aggregate end up with num=0; skip them
         # so they don't drag down macro_mean.
         real = [c for c in self.categories if c.num > 0]
-        self.num = sum(c.num for c in real)
+        if 'num' not in self.model_fields_set:
+            self.num = sum(c.num for c in real)
         if 'score' in self.model_fields_set:
             self.score = normalize_score(self.score)
         else:
             self.num_correct = _sum_correct(real)
             self.score = normalize_score(micro_mean(real)) if real else 0.0
-        self.macro_score = normalize_score(macro_mean(real)) if real else 0.0
+        if 'macro_score' in self.model_fields_set:
+            self.macro_score = normalize_score(self.macro_score)
+        else:
+            self.macro_score = normalize_score(macro_mean(real)) if real else 0.0
         return self
 
     @property
@@ -359,7 +367,11 @@ class Report(BaseModel):
             return 0
 
         def sample_count(metric: Metric) -> int:
-            return sum(s.num for c in metric.categories for s in c.subsets if not s.is_aggregate)
+            subset_count = sum(s.num for c in metric.categories for s in c.subsets if not s.is_aggregate)
+            # A corpus metric can pool images from subsets without their own score row.
+            if metric.identity.aggregation == 'corpus':
+                return max(subset_count, metric.num)
+            return subset_count
 
         if not all('subset' in item.identity.dimensions for item in self.metrics):
             primary = self._find_primary_metric()
@@ -459,12 +471,14 @@ class Report(BaseModel):
         table = defaultdict(list)
         for metric in self.metrics:
             metric_count = 0
+            subset_num_total = 0
             has_overall_subset = False
             for category in metric.categories:
                 for subset in category.subsets:
                     if subset.is_aggregate and not include_aggregate:
                         continue
                     metric_count += 1
+                    subset_num_total += subset.num
                     has_overall_subset = has_overall_subset or subset.name == ReportKey.overall_score
                     table[ReportKey.model_name].append(self.model_name)
                     table[ReportKey.dataset_name].append(self.dataset_name)
@@ -474,8 +488,9 @@ class Report(BaseModel):
                     table[ReportKey.num].append(subset.num)
                     table[ReportKey.num_correct].append(subset.num_correct)
                     table[ReportKey.score].append(subset.score)
-            # add overall metric when there are multiple subsets
-            if metric_count > 1 and add_overall_metric and not has_overall_subset:
+            pooled_extra_samples = metric.identity.aggregation == 'corpus' and metric.num > subset_num_total
+            # add overall metric when there are multiple subsets or pooled corpus cohorts
+            if (metric_count > 1 or pooled_extra_samples) and add_overall_metric and not has_overall_subset:
                 table[ReportKey.model_name].append(self.model_name)
                 table[ReportKey.dataset_name].append(self.dataset_name)
                 table[ReportKey.metric_name].append(metric.name)
