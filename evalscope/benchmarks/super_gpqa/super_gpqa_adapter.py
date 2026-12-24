@@ -88,6 +88,7 @@ SUBSET_MAPPING = {
 @register_benchmark(
     BenchmarkMeta(
         name='super_gpqa',
+        evaluation_version='v1.1',
         supports_choice=True,
         pretty_name='SuperGPQA',
         tags=[Tags.KNOWLEDGE, Tags.MULTIPLE_CHOICE],
