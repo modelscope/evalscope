@@ -13,6 +13,12 @@ from evalscope.benchmarks.text2image.corpus_aggregation import CorpusAggregation
 from evalscope.constants import HubType, Tags
 
 SUBSET_LIST = ['CVTG', 'CVTG-Style']
+_CLIP_SCORE_ARGS = {
+    'model': 'openai:ViT-L-14-quickgelu',
+    'prompt_prefix': 'A photo depicts ',
+    'score_scale': 2.5,
+    'clip_negative': True,
+}
 
 
 @register_benchmark(
@@ -46,23 +52,36 @@ CVTG-2K evaluates whether text-to-image models accurately render multiple text r
 
 - Install `evalscope[cvtg_2k]` for PaddleOCR scoring. Use Python 3.11 or 3.12 on a platform
   supported by PaddlePaddle 2.6.
+- CLIPScore additionally requires `evalscope[aigc]` (PyTorch and OpenCLIP) and downloads OpenAI
+  CLIP ViT-L/14 weights on first use. It follows the official evaluator: "A photo depicts " prompt
+  prefix, cosine similarity, and 2.5 * max(0, similarity), averaged across images.
 - Word Accuracy and word-level normalized edit similarity (NED, higher is better) follow the official evaluator,
   aggregating across all ground-truth words rather than averaging image scores.
-- These metrics assess text content, not font, color, layout or image aesthetics.
+- Word Accuracy and NED assess text content, not font, color, layout or image aesthetics; CLIPScore assesses
+  prompt-image semantic alignment.
+- Without `evalscope[aigc]`, CLIPScore samples are excluded with an install hint while Word Accuracy and NED
+  still run; pass a `metric_list` with only the OCR metrics to skip CLIPScore.
 - Scoring failures are excluded; valid images with no recognized text count as missing text.
 """,
         tags=[Tags.TEXT_TO_IMAGE],
         subset_list=SUBSET_LIST,
-        metric_list=['CVTGWordAccuracy', 'CVTGNED'],
+        metric_list=['CVTGWordAccuracy', 'CVTGNED', {'CLIPScore': _CLIP_SCORE_ARGS}],
         primary_metric=MetricSelector(name='cvtg_word_accuracy', aggregation='mean', dimensions={'scope': 'overall'}),
         few_shot_num=0,
         train_split=None,
         eval_split='test',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class CVTG2KAdapter(CorpusAggregationMixin, Text2ImageAdapter):
     corpus_metrics = ('cvtg_word_accuracy', 'cvtg_ned')
+
+    def get_metric_args(self, name: str) -> Dict[str, Any]:
+        """Keep the official CLIPScore protocol when CLIPScore is configured without options."""
+        args = super().get_metric_args(name)
+        if name == 'CLIPScore':
+            return {**_CLIP_SCORE_ARGS, **args}
+        return args
 
     def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
         """Parse the official HF archive; ModelScope uses the standard configured JSONL loader."""

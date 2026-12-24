@@ -24,7 +24,7 @@ EvalScope框架支持多种评测指标，用户可以根据需求选择合适�
 | `ssim`            | 内置 | [-1, 1]（越高越好） | 全参考结构相似性指标，需要提供参考图像 |
 | `psnr`            | 内置 | [0, 100]（越高越好） | 全参考峰值信噪比指标，完全相同图像上限为100。需要提供参考图像 |
 | `lpips`           | [Github](https://github.com/richzhang/PerceptualSimilarity) | [0, +∞)（越低越好） | 学习型感知相似度指标，需要提供参考图像，并安装`evalscope[aigc]` |
-| `CVTGWordAccuracy` / `CVTGNED` | [TextCrafter](https://github.com/NJU-PCALab/TextCrafter) | [0, 1]（越高越好） | CVTG-2K 文字渲染：按参考词数汇总的词匹配准确率和归一化编辑相似度 |
+| `CVTGWordAccuracy` / `CVTGNED` / `CLIPScore` | [TextCrafter](https://github.com/NJU-PCALab/TextCrafter) | OCR [0, 1]；CLIPScore [0, 2.5]（越高越好） | CVTG-2K：按参考词数汇总的词匹配准确率和归一化编辑相似度；CLIPScore 遵循官方 OpenAI CLIP ViT-L/14 口径 |
 | `LongTextScore` | [X-Omni](https://github.com/X-Omni-Team/X-Omni) | [0, 1]（越高越好） | LongText-Bench：匹配的英文词或中文字符数占参考词或字符总数的比例 |
 
 ### 如何选择和解读指标
@@ -110,7 +110,11 @@ CVTG 和 CVTG-Style 分别包含 1,002 和 998 条提示词；LongText-Bench 的
 pip install 'evalscope[cvtg_2k]'
 ```
 
-如果在本地运行文生图模型，安装 `evalscope[aigc,cvtg_2k]`。
+如果在本地运行文生图模型，安装 `evalscope[aigc,cvtg_2k]`，其中也包含 CLIPScore 的可选依赖。
+CVTG-2K 的 CLIPScore 遵循官方评估器：使用 OpenAI CLIP ViT-L/14，在提示词前添加 `"A photo depicts "`
+前缀，计算余弦相似度并取 `2.5 * max(0, 相似度)`，再对所有图像求平均；首次使用时会下载 CLIP 权重。
+缺少 `evalscope[aigc]` 时，CLIPScore 样本会带安装提示被排除，Word Accuracy 和 NED 仍可正常评分。
+如需跳过 CLIPScore，可配置 `dataset_args={'cvtg_2k': {'metric_list': ['CVTGWordAccuracy', 'CVTGNED']}}`。
 
 LongText-Bench 通过视觉模型 API 转写图中文字，不需要本地 VLM 权重或加速器。
 默认调用 DashScope 的 `qwen3.8-flash`，关闭思考模式。设置 `DASHSCOPE_API_KEY` 后，
@@ -152,7 +156,7 @@ run_task(TaskConfig(
 ))
 ```
 
-CVTG 将两个子集的所有参考词合并计分。LongText-Bench 在英文内按词、中文内按字符汇总，
+CVTG 的 Word Accuracy 和 NED 将两个子集的所有参考词合并计分，CLIPScore 则对官方逐图得分取平均。LongText-Bench 在英文内按词、中文内按字符汇总，
 总分取中英文得分的平均值。按官方 LongText 多图协议评测时，单独运行 `longtext_bench` 并设置 `repeats=4`。
 如果同时评估中英文，而其中一种语言没有有效分数，报告只展示可用的单语结果。
 评分失败的样本会从受影响的指标中排除，请同时检查指标样本数和运行摘要。识别成功但没有读出文字的图像按缺失文字计分。

@@ -22,9 +22,15 @@ CVTG-2K evaluates whether text-to-image models accurately render multiple text r
 
 - Install `evalscope[cvtg_2k]` for PaddleOCR scoring. Use Python 3.11 or 3.12 on a platform
   supported by PaddlePaddle 2.6.
+- CLIPScore additionally requires `evalscope[aigc]` (PyTorch and OpenCLIP) and downloads OpenAI
+  CLIP ViT-L/14 weights on first use. It follows the official evaluator: "A photo depicts " prompt
+  prefix, cosine similarity, and 2.5 * max(0, similarity), averaged across images.
 - Word Accuracy and word-level normalized edit similarity (NED, higher is better) follow the official evaluator,
   aggregating across all ground-truth words rather than averaging image scores.
-- These metrics assess text content, not font, color, layout or image aesthetics.
+- Word Accuracy and NED assess text content, not font, color, layout or image aesthetics; CLIPScore assesses
+  prompt-image semantic alignment.
+- Without `evalscope[aigc]`, CLIPScore samples are excluded with an install hint while Word Accuracy and NED
+  still run; pass a `metric_list` with only the OCR metrics to skip CLIPScore.
 - Scoring failures are excluded; valid images with no recognized text count as missing text.
 
 
@@ -36,7 +42,7 @@ CVTG-2K evaluates whether text-to-image models accurately render multiple text r
 | **Dataset ID** | [evalscope/CVTG-2K](https://modelscope.cn/datasets/evalscope/CVTG-2K/summary) |
 | **Paper** | [Paper](https://arxiv.org/abs/2503.23461) |
 | **Tags** | `TextToImage` |
-| **Metrics** | `CVTGWordAccuracy`, `CVTGNED` |
+| **Metrics** | `CVTGWordAccuracy`, `CVTGNED`, `CLIPScore` |
 | **Default Shots** | 0-shot |
 | **Evaluation Split** | `test` |
 
