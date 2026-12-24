@@ -365,3 +365,122 @@ async def test_redirects_are_followed():
         assert resp.status == 200
         assert await resp.json() == {'ok': True}
     await shim.close()
+
+
+# ---------------------------------------------------------------------------
+# 6. Review round 3: aiohttp-parity json() semantics, mid-stream translation,
+#    content_type parameter stripping
+# ---------------------------------------------------------------------------
+
+def _shim_with_handler(handler):
+    shim = HttpxSessionShim('http://test/', {}, 1, 2, 2, 5)
+    shim._client._transport = httpx.MockTransport(handler)
+    shim._client._mounts = {}
+    return shim
+
+
+@pytest.mark.asyncio
+async def test_json_empty_body_returns_none():
+    """application/json + empty body -> None (aiohttp parity), not ContentTypeError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': 'application/json'}, content=b'   ')
+
+    shim = _shim_with_handler(handler)
+    async with shim.post(url='http://test/x', data=b'{}', headers={}) as resp:
+        assert await resp.json() is None
+    await shim.close()
+
+
+@pytest.mark.asyncio
+async def test_json_malformed_body_raises_decode_error():
+    """application/json + bad payload -> JSONDecodeError (aiohttp parity), not ContentTypeError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': 'application/json'}, content=b'{"broken"')
+
+    shim = _shim_with_handler(handler)
+    async with shim.post(url='http://test/x', data=b'{}', headers={}) as resp:
+        with pytest.raises(json.JSONDecodeError):
+            await resp.json()
+    await shim.close()
+
+
+@pytest.mark.asyncio
+async def test_json_structured_suffix_content_type_parses():
+    """application/xxx+json matches aiohttp's json_re and must parse normally."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'application/vnd.custom+json; charset=utf-8'}, content=b'{"ok": 1}'
+        )
+
+    shim = _shim_with_handler(handler)
+    async with shim.post(url='http://test/x', data=b'{}', headers={}) as resp:
+        assert await resp.json() == {'ok': 1}
+        assert resp.content_type == 'application/vnd.custom+json'
+    await shim.close()
+
+
+@pytest.mark.asyncio
+async def test_empty_json_200_is_recorded_as_failed_request():
+    """End-to-end: an empty application/json 200 must NOT count as success (review finding)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': 'application/json'}, content=b'')
+
+    args = _make_args(url='http://test/v1/chat/completions', http_version='2.0', no_test_connection=True)
+    client = create_http_client(args, _make_plugin())
+    client.client._client._transport = httpx.MockTransport(handler)
+    client.client._client._mounts = {}
+    async with client:
+        output = await client.post({'messages': [{'role': 'user', 'content': 'hi'}], 'model': 'test-model'})
+    assert output.success is False
+    assert 'Empty or null JSON response' in (output.error or '')
+
+
+@pytest.mark.asyncio
+async def test_malformed_json_200_is_recorded_as_failed_request():
+    """End-to-end: a malformed application/json 200 must NOT fall into the text fallback."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': 'application/json'}, content=b'{"broken"')
+
+    args = _make_args(url='http://test/v1/chat/completions', http_version='2.0', no_test_connection=True)
+    client = create_http_client(args, _make_plugin())
+    client.client._client._transport = httpx.MockTransport(handler)
+    client.client._client._mounts = {}
+    async with client:
+        output = await client.post({'messages': [{'role': 'user', 'content': 'hi'}], 'model': 'test-model'})
+    assert output.success is False
+    assert 'Invalid JSON response' in (output.error or '')
+
+
+@pytest.mark.asyncio
+async def test_mid_stream_error_is_translated():
+    """A transport error raised mid-stream must surface as an aiohttp-compatible type."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        async def gen():
+            yield b'data: partial'
+            raise httpx.RemoteProtocolError('peer closed mid-body')
+
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=gen())
+
+    shim = _shim_with_handler(handler)
+    async with shim.post(url='http://test/v1/chat/completions', data=b'{}', headers={}) as resp:
+        with pytest.raises(aiohttp.ClientConnectionError):
+            async for _ in resp.content.iter_any():
+                pass
+    await shim.close()
+
+
+@pytest.mark.asyncio
+async def test_content_type_strips_parameters():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': 'text/event-stream; charset=utf-8'}, content=b'x')
+
+    shim = _shim_with_handler(handler)
+    async with shim.post(url='http://test/x', data=b'', headers={}) as resp:
+        assert resp.content_type == 'text/event-stream'
+    await shim.close()

@@ -19,6 +19,8 @@ Design constraints (see tests/perf/test_http2_client.py for the contract):
 """
 
 import asyncio
+import json
+import re
 from typing import TYPE_CHECKING, Any, Dict
 
 import aiohttp
@@ -40,6 +42,11 @@ from evalscope.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from evalscope.perf.plugin.api.base import ApiPluginBase
+
+# Same rule aiohttp uses to decide whether a response body is JSON before
+# parsing it (aiohttp.client_reqrep.json_re): "application/json" and
+# structured +json suffixes match; text/* never does.
+_AIOHTTP_JSON_CONTENT_TYPE_RE = re.compile(r'^application/(?:[\w.+-]+?\+)?json')
 
 logger = get_logger()
 
@@ -80,9 +87,16 @@ class _ContentStream:
         self._response = response
 
     async def iter_any(self):
-        async for chunk in self._response.aiter_bytes():
-            if chunk:
-                yield chunk
+        try:
+            async for chunk in self._response.aiter_bytes():
+                if chunk:
+                    yield chunk
+        except httpx.TimeoutException as exc:  # noqa: G010 (aiohttp asyncio.TimeoutError parity)
+            # Mid-body timeouts arrive here, after the __aenter__ translation
+            # has already run; keep the exception contract consistent.
+            raise asyncio.TimeoutError(str(exc) or 'Read timeout') from exc
+        except httpx.TransportError as exc:
+            raise _TranslatedConnectionError(str(exc) or 'Connection reset mid-body') from exc
 
 
 class _HttpxResponseShim:
@@ -92,7 +106,8 @@ class _HttpxResponseShim:
         self._response = response
         self.status = response.status_code
         self.headers = _HeadersView(response.headers)
-        self.content_type = response.headers.get('content-type', '')
+        # aiohttp's content_type property strips parameters ("; charset=…").
+        self.content_type = response.headers.get('content-type', '').split(';', 1)[0].strip()
         self.content = _ContentStream(response)
 
     @property
@@ -106,20 +121,26 @@ class _HttpxResponseShim:
         return self._response.reason_phrase or ''
 
     async def json(self) -> Any:
+        # Mirror aiohttp.ClientResponse.json() exactly (three branches):
+        # 1. a content-type mismatch raises ContentTypeError *before* any
+        #    parsing, so the plugins' application/* text fallbacks work;
+        # 2. an empty/whitespace-only body returns None;
+        # 3. a malformed payload propagates JSONDecodeError/UnicodeDecodeError
+        #    so DefaultApiPlugin records it as a failed request.
         await self._ensure_read()
-        try:
-            return self._response.json()
-        except ValueError as exc:
-            # Mirror aiohttp: surface non-JSON bodies as ContentTypeError so
-            # the plugins' text fallbacks keep working. aiohttp requires
-            # (request_info, history) positionally.
+        ctype = self._response.headers.get('content-type', '').lower()
+        if _AIOHTTP_JSON_CONTENT_TYPE_RE.match(ctype) is None:
             raise aiohttp.ContentTypeError(
                 self._response.request,
                 (),
                 status=self._response.status_code,
-                message=str(exc),
+                message='Attempt to decode JSON with unexpected mimetype: %s' % ctype,
                 headers=self._response.headers,
-            ) from exc
+            )
+        body = self._response.content
+        if not body.strip():
+            return None
+        return json.loads(body)
 
     async def _ensure_read(self) -> None:
         if not self._response.is_stream_consumed and not self._response.is_closed:
