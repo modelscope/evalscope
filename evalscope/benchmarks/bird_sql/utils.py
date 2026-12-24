@@ -104,13 +104,12 @@ def schema_prompt(path: Path, num_rows: int = 0) -> str:
             if name == 'sqlite_sequence' or not create_sql:
                 continue
             if num_rows:
-                cursor = conn.execute(f'SELECT * FROM `{name}` LIMIT {int(num_rows)}')
+                quoted_name = name.replace('`', '``')
+                query = f'SELECT * FROM `{quoted_name}` LIMIT {int(num_rows)}'
+                cursor = conn.execute(query)
                 header = ' '.join(d[0] for d in cursor.description)
                 rows = '\n'.join(' '.join(str(v) for v in row) for row in cursor.fetchall())
-                create_sql = (
-                    f'{create_sql} \n /* \n {num_rows} example rows: \n SELECT * FROM `{name}` LIMIT {num_rows}; \n '
-                    f'{header}\n{rows} \n */'
-                )
+                create_sql = f'{create_sql} \n /* \n {num_rows} example rows: \n {query}; \n {header}\n{rows} \n */'
             parts.append(create_sql)
         return '\n\n'.join(parts)
     finally:

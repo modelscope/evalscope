@@ -84,6 +84,24 @@ def test_record_to_sample_builds_schema_prompt(db_root: Path) -> None:
     assert sample.input.rstrip().endswith('block at the end of your answer.')
 
 
+def test_sample_rows_preserve_quoted_table_names(db_root: Path) -> None:
+    conn = sqlite3.connect(db_root / 'shop' / 'shop.sqlite')
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE "customers` archive"(name TEXT);
+            INSERT INTO "customers` archive" VALUES ('Dora');
+            """
+        )
+    finally:
+        conn.close()
+
+    sample = _adapter(db_root, sample_rows=1).record_to_sample(dict(RECORD))
+    assert 'SELECT * FROM `customers`` archive` LIMIT 1;' in sample.input
+    assert 'Dora' in sample.input
+    assert 'SELECT * FROM `customers` LIMIT 1;' in sample.input
+
+
 def test_sample_rows_in_schema(db_root: Path) -> None:
     sample = _adapter(db_root, sample_rows=2).record_to_sample(dict(RECORD))
 
