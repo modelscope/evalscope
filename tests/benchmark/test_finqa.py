@@ -143,6 +143,19 @@ def test_score_program() -> None:
     assert score_program(None, gold, answer, TABLE) == (0.0, 0.0)
 
 
+@pytest.mark.parametrize('suffix', ['divide(', 'divide(#0', 'divide(#0, 5735'])
+def test_incomplete_last_step_does_not_score_the_prefix(suffix: str) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample(_record('subtract(5829, 5735)', 94.0))
+    program = f'subtract(5829, 5735), {suffix}'
+
+    assert _state_score(adapter, sample, f'Program: {program}').value == {
+        'execution_accuracy': 0.0,
+        'program_accuracy': 0.0,
+    }
+    assert eval_program(program_tokenization(program), TABLE)[0] == 1
+
+
 def test_program_accuracy_is_symbolic() -> None:
     gold = 'add(5829, 5735)'
 

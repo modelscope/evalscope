@@ -60,20 +60,24 @@ def process_row(row_in: List[str]):
     return row_out
 
 
+def _valid_steps(tokens: List[str]) -> bool:
+    # Splitting on ')' below discards any unfinished suffix. Require complete
+    # groups of (operation, first argument, second argument, closing bracket).
+    return (
+        bool(tokens)
+        and len(tokens) % 4 == 0
+        and all(tokens[i].strip('(') in ALL_OPS and tokens[i + 3] == ')' for i in range(0, len(tokens), 4))
+    )
+
+
 def eval_program(program: List[str], table: List[List[str]]) -> Tuple[int, Number]:
     """Execute a tokenized program; returns ``(invalid_flag, result)``."""
     invalid_flag = 0
     this_res = 'n/a'
     try:
         program = program[:-1]  # remove EOF
-        # check structure
-        for ind, token in enumerate(program):
-            if ind % 4 == 0:
-                if token.strip('(') not in ALL_OPS:
-                    return 1, 'n/a'
-            if (ind + 1) % 4 == 0:
-                if token != ')':
-                    return 1, 'n/a'
+        if not _valid_steps(program):
+            return 1, 'n/a'
 
         program = '|'.join(program)
         steps = program.split(')')[:-1]
@@ -192,14 +196,8 @@ def equal_program(program1: List[str], program2: List[str]) -> bool:
     step_dict_2 = {}
     try:
         program2 = program2[:-1]  # remove EOF
-        # check structure
-        for ind, token in enumerate(program2):
-            if ind % 4 == 0:
-                if token.strip('(') not in ALL_OPS:
-                    return False
-            if (ind + 1) % 4 == 0:
-                if token != ')':
-                    return False
+        if not _valid_steps(program2):
+            return False
 
         program2 = '|'.join(program2)
         steps = program2.split(')')[:-1]
