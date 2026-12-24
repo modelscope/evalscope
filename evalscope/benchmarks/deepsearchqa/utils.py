@@ -79,16 +79,13 @@ def build_grader_prompt(question: str, reference: str, answer_type: str, respons
 
 
 def rule_fallback_score(prediction: str, reference: str, answer_type: str) -> Tuple[Dict[str, float], Dict[str, Any]]:
-    normalized_prediction = _normalize_text(prediction)
+    # Pad both sides to match complete normalized phrases in free-form replies.
+    normalized_prediction = f' {_normalize_text(prediction)} '
     reference_parts = _reference_parts(reference, answer_type)
-    if answer_type == 'Single Answer':
-        correct = int(any(part and _normalize_text(part) in normalized_prediction for part in reference_parts))
-        expected = len(reference_parts)
-        excessive = 0
-    else:
-        correct = sum(1 for part in reference_parts if part and _normalize_text(part) in normalized_prediction)
-        expected = len(reference_parts)
-        excessive = 0
+    answers = (_normalize_text(part) for part in reference_parts)
+    correct = sum(1 for answer in answers if answer and f' {answer} ' in normalized_prediction)
+    expected = len(reference_parts)
+    excessive = 0
     return _score_from_counts(correct=correct, expected=expected, excessive=excessive), {
         'source': 'rule_fallback',
         'correct': correct,
