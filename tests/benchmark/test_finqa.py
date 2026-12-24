@@ -62,7 +62,8 @@ def test_answer_normalized_to_five_decimals() -> None:
 def test_load_from_local_directory(tmp_path: Path) -> None:
     records = [_record('subtract(5829, 5735)', 94.0, 'a-1'), _record('greater(5829, 5735)', 'yes', 'a-2')]
     (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
-    data = _adapter(dataset_id=str(tmp_path)).load_dataset()
+    adapter = _adapter(dataset_id=str(tmp_path))
+    data = adapter.load_dataset()
 
     assert len(data['default']) == 2
     sample = data['default'][0]
@@ -71,6 +72,28 @@ def test_load_from_local_directory(tmp_path: Path) -> None:
     assert 'Text:\nentergy corporation management discussion .\nresults of operations .' in content
     assert 'Table:\n | 2019 | 2018\nnet revenue | $ 5829 | $ 5735' in content
     assert content.endswith('Program: <program>')
+    assert [s.metadata['answer'] for s in data['default']] == [94.0, 'yes']
+    for item in data['default']:
+        assert _state_score(adapter, item, f'Program: {item.target}').value['execution_accuracy'] == 1.0
+
+
+def test_local_split_preserves_limit_and_repeats(tmp_path: Path) -> None:
+    records = [_record('greater(5829, 5735)', 'yes', 'a-1'), _record('subtract(5829, 5735)', 94.0, 'a-2')]
+    (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
+    config = TaskConfig(datasets=['finqa'], limit=1, repeats=2, dataset_args={'finqa': {'dataset_id': str(tmp_path)}})
+    adapter = get_benchmark('finqa', config)
+
+    assert [s.metadata['answer'] for s in adapter.load_dataset()['default']] == ['yes', 'yes']
+
+
+def test_non_array_split_uses_standard_loader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _record('subtract(5829, 5735)', 94.0)
+    (tmp_path / 'test.json').write_text(json.dumps(record) + '\n', encoding='utf-8')
+    adapter = _adapter(dataset_id=str(tmp_path))
+    sentinel = object()
+    monkeypatch.setattr(DefaultDataAdapter, 'load_from_disk', lambda self, **kwargs: sentinel)
+
+    assert adapter.load_from_disk() is sentinel
 
 
 def test_tokenization() -> None:

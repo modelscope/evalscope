@@ -3,10 +3,12 @@
 # Paper: https://aclanthology.org/2021.emnlp-main.300/ (EMNLP 2021)
 # Code and data: https://github.com/czyssrs/FinQA (MIT License)
 
+import json
+from pathlib import Path
 from typing import Any, Dict
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import Sample, build_dataset_dict_from_record_map
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
@@ -92,6 +94,30 @@ def format_context(record: Dict[str, Any]) -> str:
 )
 class FinQAAdapter(DefaultDataAdapter):
     """Data adapter for FinQA, scored with the official execution and program accuracy."""
+
+    def load_from_disk(self, use_local_loader: bool = False):
+        # Official splits are JSON arrays. Arrow cannot infer a single type for
+        # qa.exe_ans, which contains both numeric results and yes/no strings.
+        path = Path(self.dataset_id) / f'{self.eval_split}.json'
+        if not path.is_file() or self.subset_list != ['default']:
+            return super().load_from_disk(use_local_loader=use_local_loader)
+        with path.open(encoding='utf-8-sig') as f:
+            first = next((line.lstrip() for line in f if line.strip()), '')
+            if not first.startswith('['):
+                return super().load_from_disk(use_local_loader=use_local_loader)
+            f.seek(0)
+            records = json.load(f)
+        dataset = build_dataset_dict_from_record_map(
+            record_map={'default': records},
+            sample_fields=self.record_to_sample,
+            filter_func=self.sample_filter,
+            location=str(path),
+            limit=self.limit,
+            repeats=self.repeats,
+            shuffle=self.shuffle,
+            seed=self.seed,
+        )
+        return dataset, None
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         qa = record['qa']
