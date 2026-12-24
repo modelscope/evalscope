@@ -6,7 +6,9 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessageUser, ContentAudio, ContentText
 from evalscope.api.metric.scorer import AggScore, SampleScore, Score
 from evalscope.api.registry import register_benchmark
+from evalscope.benchmarks.asr_wer import pool_silent_subsets
 from evalscope.constants import Tags
+from evalscope.report import Report
 from evalscope.utils.import_utils import check_import
 from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
@@ -56,7 +58,7 @@ TORGO is a specialized database of dysarthric speech designed for evaluating ASR
         metric_list=['cer', 'wer', 'sem_score'],
         primary_metric='wer',
         aggregation='weighted_mean',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         prompt_template='Please recognize the speech and only output the recognized content:',
     )
 )
@@ -157,12 +159,17 @@ class TorgoAdapter(AudioLanguageAdapter):
                     metric_name=metric,
                     score=edits / total_weight if total_weight else edits,
                     aggregation=self.aggregation,
-                    num=total_weight or len(scored),
+                    num=total_weight,
                     ids=[sample.sample_id for sample in scored],
                     metadata={'weighted': True, 'samples': len(scored), 'total_weight': total_weight},
                 )
             )
         return aggregates
+
+    def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
+        report = super()._on_generate_report(scores, model_name)
+        pool_silent_subsets(report, scores)
+        return report
 
     def batch_match_score(
         self,

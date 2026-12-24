@@ -12,6 +12,7 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.metrics.aggregators import METRIC_WEIGHTS_KEY
+from evalscope.report import Report
 
 # One error in a 1-word utterance and a perfect 10-word one: corpus WER is 1 / 11, not mean(1/1, 0).
 UTTERANCES = [
@@ -40,9 +41,13 @@ def _state(index: int, reference: str, hypothesis: str) -> TaskState:
         ([('uh', 'hello'), ('yes', 'yes')], 1.0),
         ([('', 'hello')], 1.0),
         ([('', '')], 0.0),
+        ([('', 'yes no'), ('uh', 'no')], 3.0),
         ([('', ''), ('yes', 'yes')], 0.0),
     ],
-    ids=['ordinary', 'empty-reference', 'normalized-empty-reference', 'all-empty', 'silence', 'mixed-silence'],
+    ids=[
+        'ordinary', 'empty-reference', 'normalized-empty-reference', 'all-empty', 'silence', 'only-insertions',
+        'mixed-silence',
+    ],
 )
 def test_cer_and_wer_pool_edits_over_the_reference(utterances: list[tuple[str, str]], expected_wer: float) -> None:
     jiwer = pytest.importorskip('jiwer')
@@ -63,7 +68,16 @@ def test_cer_and_wer_pool_edits_over_the_reference(utterances: list[tuple[str, s
     assert results['wer'] == pytest.approx(jiwer.wer(list(references), list(hypotheses)))
     assert results['cer'] == pytest.approx(jiwer.cer(list(references), list(hypotheses)))
     assert results['sem_score'] == pytest.approx((len(utterances) - 1) / 2)
-    assert adapter._benchmark_meta.evaluation_version == 'v1.2'
+
+    partitions = {
+        subset: adapter.aggregate_subset(subset, [score]) for subset, score in zip(('mild', 'severe'), scores)
+    }
+    report = adapter.generate_report(partitions, 'mock', '')
+    rates = {metric.identity.name: metric.score for metric in report.metrics}
+    assert rates == pytest.approx({name: round(value, 4) for name, value in results.items()})
+    assert {metric.identity.name: metric.categories[0].score for metric in report.metrics} == rates
+    assert Report.from_dict(report.to_dict()).metrics == report.metrics
+    assert adapter.benchmark_meta.evaluation_version == 'v1.3'
 
 
 @pytest.mark.parametrize('metrics', [['wer'], ['cer'], ['cer', 'wer']], ids=['wer-only', 'cer-only', 'both'])

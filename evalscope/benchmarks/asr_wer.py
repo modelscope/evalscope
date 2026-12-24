@@ -59,27 +59,33 @@ class CorpusWERAdapter(AudioLanguageAdapter):
 
     def _on_generate_report(self, scores: dict[str, list[AggScore]], model_name: str) -> Report:
         report = super()._on_generate_report(scores, model_name)
+        pool_silent_subsets(report, scores)
+        return report
+
+
+def pool_silent_subsets(report: Report, scores: dict[str, list[AggScore]]) -> None:
+    """Include insertions from zero-length references without adding to the denominator."""
+
+    def pooled(parts: Iterable[AggScore]) -> float:
+        edits = units = 0
+        for part in parts:
+            edits += round(part.score * (part.num or 1))
+            units += part.num
+        return normalize_score(edits / (units or 1))
+
+    for metric in report.metrics:
+        name = metric.identity.name
+        if name not in ('wer', 'cer') or metric.identity.aggregation != 'weighted_mean':
+            continue
         by_subset = {
             subset: agg
             for subset, aggregates in scores.items()
             for agg in aggregates
-            if agg.metric_name == 'wer' and agg.aggregation == 'weighted_mean'
+            if agg.metric_name == name and agg.aggregation == 'weighted_mean'
         }
         if not any(agg.num == 0 for agg in by_subset.values()):
-            return report
-
-        def pooled(parts: Iterable[AggScore]) -> float:
-            # A zero-word subset stores its insertion count directly in its score.
-            edits = words = 0
-            for part in parts:
-                edits += round(part.score * (part.num or 1))
-                words += part.num
-            return normalize_score(edits / (words or 1))
-
-        for metric in report.metrics:
-            if metric.identity.name == 'wer' and metric.identity.aggregation == 'weighted_mean':
-                for category in metric.categories:
-                    category.score = pooled(by_subset[s.name] for s in category.subsets)
-                metric.score = pooled(by_subset.values())
-                metric.macro_score = normalize_score(macro_mean([c for c in metric.categories if c.num > 0]))
-        return report
+            continue
+        for category in metric.categories:
+            category.score = pooled(by_subset[s.name] for s in category.subsets)
+        metric.score = pooled(by_subset.values())
+        metric.macro_score = normalize_score(macro_mean([c for c in metric.categories if c.num > 0]))
