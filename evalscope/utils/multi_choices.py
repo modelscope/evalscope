@@ -252,26 +252,33 @@ def _label_prefix(capture: str, allowed_options: set[str]) -> str:
 _EXPLICIT_LIST_SEP = r'(?:\s*[,，/、和]\s*|\s*\b(?:and|or)\b\s*)'
 _CLOSED_LIST_BODY = rf'{_OPTION_LABEL}(?:{_EXPLICIT_LIST_SEP}{_OPTION_LABEL})*'
 _CLOSED_LIST_ITEM = rf'(?:{_OPTION_LABEL}|[\(\[（【]\s*{_CLOSED_LIST_BODY}\s*[\)\]）】])'
-_CLOSED_BRACKETED_LIST_RE = re.compile(rf'[\(\[（【]\s*({_CLOSED_LIST_BODY})\s*[\)\]）】]', re.IGNORECASE)
-_CLOSED_LIST_CONT_RE = re.compile(
-    rf'(?:{_EXPLICIT_LIST_SEP}{_CLOSED_LIST_ITEM}|\s*[\(\[（【]\s*{_CLOSED_LIST_BODY}\s*[\)\]）】])(?![A-Za-z\d])',
-    re.IGNORECASE,
-)
+_CLOSED_BRACKETED_SINGLE_RE = re.compile(rf'[\(\[（【]\s*({_OPTION_LABEL})\s*[\)\]）】]', re.IGNORECASE)
 _CLOSED_LINE_LIST_RE = re.compile(
     rf'({_CLOSED_LIST_ITEM}(?:{_EXPLICIT_LIST_SEP}{_CLOSED_LIST_ITEM})*)'
     r'(?:[\s}$*]|\\\))*[.。]?[\s*]*$',
     re.IGNORECASE,
 )
+_STANDALONE_LETTER_RE = re.compile(r'(?<![A-Za-z\d])[A-Za-z](?![A-Za-z\d])')
+_EXTRA_NUM_CHOICE_RE = re.compile(
+    r'(?:[\(\[（【]\s*(\d+)\s*[\)\]）】]|(?:[,，/、;；&|｜和或及与]|\b(?:and|or)\b)[\s*]*(\d+)(?![A-Za-z\d]))',
+    re.IGNORECASE,
+)
+
+
+def _rest_has_choice(rest: str, allowed_options: set[str]) -> bool:
+    if any(m.group(0).upper() in allowed_options for m in _STANDALONE_LETTER_RE.finditer(rest)):
+        return True
+    return any((m.group(1) or m.group(2)) in allowed_options for m in _EXTRA_NUM_CHOICE_RE.finditer(rest))
 
 
 def _unambiguous_lowercase_labels(tail: str, allowed_options: set[str]) -> str:
     """Match a complete, closed lowercase/mixed-case label form without altering prose parsing."""
     line = tail.split('\n', 1)[0]
-    for pattern in (_CLOSED_LINE_LIST_RE, _CLOSED_BRACKETED_LIST_RE):
+    for pattern in (_CLOSED_LINE_LIST_RE, _CLOSED_BRACKETED_SINGLE_RE):
         match = pattern.match(line)
         if match is None:
             continue
-        if pattern is _CLOSED_BRACKETED_LIST_RE and _CLOSED_LIST_CONT_RE.match(line[match.end() :]):
+        if pattern is _CLOSED_BRACKETED_SINGLE_RE and _rest_has_choice(line[match.end() :], allowed_options):
             continue
         raw = match.group(1)
         tokens = [

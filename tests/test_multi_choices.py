@@ -600,6 +600,7 @@ def test_multi_choice_answer_parser_version_bumped() -> None:
         'ANSWER: b.',
         'ANSWER: **b**',
         'ANSWER: **b.**',
+        'ANSWER: **(b)**',
         '**ANSWER: b.**',
         '**Answer**: b',
         'ANSWER: [b]',
@@ -626,6 +627,7 @@ def test_parse_answers_unambiguous_lowercase_single_choice(completion: str) -> N
         '答案：b。',
         '答案：**b**',
         '答案：**b。**',
+        '答案：**（b）**',
         '**答案**：b',
         '答案：（b）',
         '答案：【b】',
@@ -702,11 +704,29 @@ def test_parse_answers_mixed_case_multi_label_does_not_drop_uppercase_in_single_
         'ANSWER: (a dog)',
         'ANSWER: (b), (d) are both right',
         'ANSWER: (b) (d)',
+        'ANSWER: **(b)** and **(d)**',
+        'ANSWER: (b) & (d)',
+        'ANSWER: (b); (d)',
+        'ANSWER: $\\boxed{(b)}$ and $\\boxed{(d)}$',
     ],
 )
 def test_parse_answers_rejects_lowercase_prose_and_words(completion: str) -> None:
     assert parse_answers(_make_state(completion), multiple_correct=False) == set(), completion
     assert parse_answers(_make_state(completion), multiple_correct=True) == set(), completion
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        '答案：**（b）**、**（d）**',
+        '答案：（b）或（d）',
+        '答案：（b）与（d）',
+        '答案：（b）或 D',
+    ],
+)
+def test_parse_answers_zh_rejects_extra_choice_after_bracket(completion: str) -> None:
+    assert parse_answers_zh(_make_state(completion), multiple_correct=False) == set(), completion
+    assert parse_answers_zh(_make_state(completion), multiple_correct=True) == set(), completion
 
 
 def test_parse_answers_uppercase_prose_article_control_unchanged() -> None:
