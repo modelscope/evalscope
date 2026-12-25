@@ -55,14 +55,14 @@ class RerankDatasetPlugin(DatasetPluginBase):
 
         try:
             if ext == '.json':
-                with open(dataset_path, 'r', encoding='utf-8') as f:
+                with open(dataset_path, 'r', encoding='utf-8-sig') as f:
                     content = json.load(f)
                     if isinstance(content, list):
                         raw_items = content
                     else:
                         logger.error(f'JSON file {dataset_path} must contain a list of objects.')
             elif ext in ['.jsonl', '.txt']:
-                with open(dataset_path, 'r', encoding='utf-8') as f:
+                with open(dataset_path, 'r', encoding='utf-8-sig') as f:
                     for line in f:
                         line = line.strip()
                         if line:

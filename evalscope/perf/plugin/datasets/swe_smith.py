@@ -308,7 +308,7 @@ class SweSmithDatasetPlugin(DatasetPluginBase):
         dataset_path = self.query_parameters.dataset_path
         logger.info(f'Loading pre-built dataset from {dataset_path}')
 
-        with open(dataset_path, 'r', encoding='utf-8') as f:
+        with open(dataset_path, 'r', encoding='utf-8-sig') as f:
             data = json.load(f)
 
         conversations = data.get('conversations', [])

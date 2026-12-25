@@ -132,7 +132,7 @@ class DatasetPluginBase:
         Yields:
             Iterator[str]: Each line of file.
         """
-        with open(dataset, 'r', encoding='utf-8') as f:
+        with open(dataset, 'r', encoding='utf-8-sig') as f:
             for line in f:
                 yield line
 
@@ -146,7 +146,7 @@ class DatasetPluginBase:
         Yields:
             Iterator[Dict]: The each request object.
         """
-        with open(dataset, 'r', encoding='utf-8') as f:
+        with open(dataset, 'r', encoding='utf-8-sig') as f:
             content = f.read()
         data = json.loads(content)
         for item in data:
@@ -227,7 +227,7 @@ class DatasetPluginBase:
         args = self.dataset_args
         if not os.path.isfile(prefix_file):
             raise FileNotFoundError(f"The specified prefix_file '{prefix_file}' does not exist.")
-        with open(prefix_file, 'r', encoding='utf-8') as f:
+        with open(prefix_file, 'r', encoding='utf-8-sig') as f:
             prefix_text = f.read()
         ids = self.tokenizer.encode(prefix_text, add_special_tokens=False)
         if not ids:

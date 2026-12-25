@@ -47,7 +47,7 @@ class DatabaseColumns:
 
 def load_prompt(prompt_path_or_text):
     if prompt_path_or_text.startswith('@'):
-        with open(prompt_path_or_text[1:], 'r', encoding='utf-8') as file:
+        with open(prompt_path_or_text[1:], 'r', encoding='utf-8-sig') as file:
             return file.read()
     return prompt_path_or_text
 
