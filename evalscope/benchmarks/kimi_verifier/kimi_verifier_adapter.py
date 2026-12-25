@@ -71,6 +71,7 @@ Kimi-Vendor-Verifier is a pre-flight compliance check for Kimi K2 / K2-Thinking 
 @register_benchmark(
     BenchmarkMeta(
         name='kimi_verifier',
+        evaluation_version='v1.1',
         pretty_name='Kimi-Vendor-Verifier',
         description=KIMI_VERIFIER_DESCRIPTION,
         tags=[Tags.FUNCTION_CALLING, Tags.AGENT],
@@ -204,10 +205,19 @@ class KimiVerifierAdapter(FunctionCallAdapter):
         # no_param probe sends ONLY the thinking extra_body — no immutable param
         if meta['param_name'] is not None:
             cfg_kwargs[meta['param_name']] = meta['test_value']
-        cfg = GenerateConfig(**cfg_kwargs)
+        # Model.generate merges per-call settings into the shared config. Only inherit transport settings.
+        shared = model.config
+        cfg = GenerateConfig(
+            timeout=shared.timeout,
+            retries=shared.retries,
+            retry_interval=shared.retry_interval,
+            extra_headers=shared.extra_headers,
+            extra_query=shared.extra_query,
+            **cfg_kwargs,
+        )
 
         try:
-            return model.generate(input=sample.input, config=cfg)
+            return Model(api=model.api, config=cfg).generate(input=sample.input)
         except BadRequestError as e:
             # HTTP 400 — the vendor rejected the request. This is the expected
             # signal for "reject" probes; ``match_score`` will compare against
