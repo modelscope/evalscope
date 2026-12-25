@@ -41,7 +41,7 @@ def provider() -> Iterator[str]:
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             mode, status = request['model'].split(':')
             response = _response(status)
-            if mode == 'raw':
+            if mode in ('raw', 'sse_raw'):
                 response = {} if status == 'empty' else {**response, 'status': status}
                 if status == 'emptyoutput':
                     response = {**_response('completed'), 'output': []}
@@ -49,9 +49,17 @@ def provider() -> Iterator[str]:
                     response = {'output': []}
                 elif status == 'nulltokens':
                     response = {**_response('completed'), 'usage': {'input_tokens': 4, 'output_tokens': None}}
+                elif status == 'partialtokens':
+                    response = {**_response('completed'), 'usage': {'input_tokens': 4}}
+                elif status == 'badtokens':
+                    response = {**_response('completed'), 'usage': {'input_tokens': '4', 'output_tokens': '2'}}
+                elif status == 'nullresponse':
+                    response = None
+                elif status == 'failedresponse':
+                    response = _response('failed')
                 elif status == 'zerooutput':
                     response = {**_response('completed'), 'output': [], 'usage': {'input_tokens': 4, 'output_tokens': 0}}
-                mode = 'json'
+                mode = 'json' if mode == 'raw' else 'sse_completed'
             if mode == 'html':
                 body = b'<html>Upstream unavailable</html>'
                 content_type = 'text/html'
@@ -65,11 +73,12 @@ def provider() -> Iterator[str]:
                 body = json.dumps(payload).encode()
                 content_type = 'application/json'
             else:
+                terminal_status = 'completed' if mode == 'sse_completed' else status
                 terminal = (
                     {'type': 'error', 'code': 'server_error', 'message': 'upstream failed',
                      'param': None, 'sequence_number': 1}
                     if status == 'error'
-                    else {'type': f'response.{status}', 'response': response, 'sequence_number': 1}
+                    else {'type': f'response.{terminal_status}', 'response': response, 'sequence_number': 1}
                 )
                 events = [
                     {'type': 'response.output_text.delta', 'delta': 'partial answer', 'sequence_number': 0},
@@ -176,12 +185,26 @@ def test_completed_response_with_empty_output_and_usage_is_success(provider: str
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+@pytest.mark.parametrize(
+    'model',
+    [
+        'raw:nousage',
+        'raw:nulltokens',
+        'raw:partialtokens',
+        'raw:badtokens',
+        'sse_raw:nousage',
+        'sse_raw:nulltokens',
+        'sse_raw:partialtokens',
+        'sse_raw:badtokens',
+    ],
+)
 def test_response_without_usable_token_counts_is_counted_as_failure(provider: str, model: str) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
 
     output = _request(plugin, provider, model)
 
+    assert output.success is False
+    assert output.is_stream == model.startswith('sse_raw:')
     accumulator = MetricsAccumulator()
     accumulator.update(output, plugin)
     result = accumulator.to_result()
@@ -189,7 +212,19 @@ def test_response_without_usable_token_counts_is_counted_as_failure(provider: st
     assert '--tokenizer-path' in output.error
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+@pytest.mark.parametrize(
+    'model',
+    [
+        'raw:nousage',
+        'raw:nulltokens',
+        'raw:partialtokens',
+        'raw:badtokens',
+        'sse_raw:nousage',
+        'sse_raw:nulltokens',
+        'sse_raw:partialtokens',
+        'sse_raw:badtokens',
+    ],
+)
 def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str) -> None:
     class WordTokenizer:
         def encode(self, text: str, add_special_tokens: bool = True) -> list:
@@ -200,6 +235,8 @@ def test_response_without_usable_token_counts_uses_tokenizer(provider: str, mode
 
     output = _request(plugin, provider, model)
 
+    assert output.success is True
+    assert output.is_stream == model.startswith('sse_raw:')
     accumulator = MetricsAccumulator()
     accumulator.update(output, plugin)
     result = accumulator.to_result()
@@ -208,8 +245,8 @@ def test_response_without_usable_token_counts_uses_tokenizer(provider: str, mode
     assert accumulator.total_completion_tokens == (0 if model == 'raw:nousage' else 2)
 
 
-def test_response_with_zero_output_tokens_is_success(provider: str) -> None:
-    model = 'raw:zerooutput'
+@pytest.mark.parametrize('model', ['raw:zerooutput', 'sse_raw:zerooutput'])
+def test_response_with_zero_output_tokens_is_success(provider: str, model: str) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
 
     output = _request(plugin, provider, model)
@@ -219,6 +256,23 @@ def test_response_with_zero_output_tokens_is_success(provider: str) -> None:
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
     assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (4, 0)
+
+
+@pytest.mark.parametrize('model', ['sse_raw:nullresponse', 'sse_raw:failedresponse'])
+def test_terminal_stream_event_with_invalid_or_failed_response_is_counted_as_failure(
+    provider: str, model: str
+) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+
+    output = _request(plugin, provider, model)
+
+    assert output.success is False
+    assert output.is_stream is True
+    assert output.error
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
 
 
 @pytest.mark.parametrize('model', ['json:failed', 'sse:error', 'sse:failed'])

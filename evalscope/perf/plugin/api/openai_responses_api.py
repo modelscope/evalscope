@@ -137,13 +137,26 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                                     generated_text += delta
                             elif event_type in ('response.completed', 'response.incomplete'):
                                 stream_finished = True
-                                response_payload = payload.get('response', {})
-                                usage = response_usage_from_dict(response_payload)
-                                if usage is not None:
-                                    output.prompt_tokens, output.completion_tokens = usage
-                                    self._set_cached_tokens(output, response_payload.get('usage', {}))
-                                if not generated_text:
-                                    generated_text = response_text_from_dict(response_payload)
+                                response_payload = payload.get('response')
+                                if not isinstance(response_payload, dict):
+                                    stream_failed = True
+                                    output.error = (
+                                        f'Unusable Responses API result: {json.dumps(payload, ensure_ascii=False)}'
+                                    )
+                                else:
+                                    if (
+                                        response_payload.get('status') == 'failed'
+                                        or response_payload.get('error') is not None
+                                        or response_payload.get('object') == 'error'
+                                    ):
+                                        stream_failed = True
+                                        output.error = json.dumps(response_payload, ensure_ascii=False)
+                                    usage = _usable_usage(response_payload)
+                                    if usage is not None:
+                                        output.prompt_tokens, output.completion_tokens = usage
+                                        self._set_cached_tokens(output, response_payload.get('usage', {}))
+                                    if not generated_text:
+                                        generated_text = response_text_from_dict(response_payload)
                             elif event_type in ('response.failed', 'error'):
                                 stream_failed = True
                                 output.error = json.dumps(payload.get('response', payload), ensure_ascii=False)
@@ -155,6 +168,16 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                         stream_failed = True
                         output.error = 'Responses SSE stream ended without a terminal response event.'
                         most_recent_timestamp = time.perf_counter()
+                    elif (
+                        not stream_failed
+                        and (output.prompt_tokens is None or output.completion_tokens is None)
+                        and self.tokenizer is None
+                    ):
+                        stream_failed = True
+                        output.error = (
+                            'Responses API result has no usable token counts in usage and no tokenizer was specified. '
+                            'Please ensure the API returns usage or set --tokenizer-path.'
+                        )
 
                     output.generated_text = generated_text
                     output.success = not stream_failed
@@ -294,7 +317,9 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             if response.get('type') in _DELTA_EVENT_TYPES:
                 contents[0].append(response.get('delta') or '')
             elif not has_delta:
-                text = response_text_from_dict(response.get('response', response))
+                inner = response.get('response')
+                payload = inner if isinstance(inner, dict) else response
+                text = response_text_from_dict(payload) if isinstance(payload, dict) else ''
                 if text:
                     contents[0].append(text)
         return contents
@@ -310,8 +335,10 @@ _DELTA_EVENT_TYPES = {
 _OUTPUT_EVENT_TYPES = _DELTA_EVENT_TYPES | {'response.function_call_arguments.delta'}
 
 
-def _usable_usage(payload: Dict[str, Any]) -> Tuple[int, int] | None:
+def _usable_usage(payload: Any) -> Tuple[int, int] | None:
     """Return (input, output) token counts if usage reports both as non-negative integers."""
+    if not isinstance(payload, dict):
+        return None
     usage = payload.get('usage')
     if not isinstance(usage, dict):
         return None
