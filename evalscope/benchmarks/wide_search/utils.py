@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
 import pandas as pd
+from pandas.api.types import is_float_dtype, is_integer_dtype
 
 from evalscope.api.metric import AggScore, SampleScore
 
@@ -246,6 +247,12 @@ class WideSearchSession:
             diagnostics['response_columns'] = response_df.columns.tolist()
             return None, None, diagnostics
         for column in self.required_columns:
+            # A blank or N/A cell makes pandas read an integer column as float, so 56 would become '56.0' on one
+            # side only. As in the official evaluator, bring both sides to float before comparing text.
+            if is_integer_dtype(response_df[column]) and is_float_dtype(answer_df[column]):
+                response_df[column] = response_df[column].astype(float)
+            elif is_integer_dtype(answer_df[column]) and is_float_dtype(response_df[column]):
+                answer_df[column] = answer_df[column].astype(float)
             answer_df[column] = answer_df[column].astype(str)
             response_df[column] = response_df[column].astype(str)
         response_df.drop_duplicates(subset=self.unique_columns, inplace=True)

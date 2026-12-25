@@ -94,6 +94,24 @@ class TestWideSearchSession(unittest.TestCase):
         self.assertEqual(values['row_recall'], 0.5)
         self.assertEqual(values['item_recall'], 0.5)
 
+    def test_blank_cell_keeps_the_other_integers_in_its_column(self) -> None:
+        header = '| id | value |\n| --- | --- |\n'
+        for blank in ('', 'N/A'):
+            with self.subTest(blank=blank, side='response'):
+                session = WideSearchSession.create(
+                    f'{header}| A | 56 |\n| B | {blank} |', 'id,value\nA,56\nB,2\n', _evaluation()
+                )
+                values, _ = session.score({}, primary_key_maps={'id': {}})
+                self.assertEqual(values['row_f1'], 0.5)
+                self.assertEqual(values['item_f1'], 0.75)
+            with self.subTest(blank=blank, side='gold'):
+                session = WideSearchSession.create(
+                    f'{header}| A | 56 |\n| B | 2 |', f'id,value\nA,56\nB,{blank}\n', _evaluation()
+                )
+                values, _ = session.score({}, primary_key_maps={'id': {}})
+                self.assertEqual(values['row_f1'], 0.5)
+                self.assertEqual(values['item_f1'], 0.75)
+
     def test_invalid_table_returns_zero_scores(self) -> None:
         values, diagnostics = self._score('not a table')
 
@@ -301,7 +319,7 @@ class TestWideSearchAdapter(unittest.TestCase):
         self.assertEqual(sample_score.score.value, {name: 1.0 for name in METRIC_NAMES})
         prompt = adapter.llm_judge.generate.call_args.args[0][-1].content
         self.assertIn("['MIT', 'Oxford University']", prompt)
-        self.assertEqual(adapter.benchmark_meta.evaluation_version, 'v1.2')
+        self.assertEqual(adapter.benchmark_meta.evaluation_version, 'v1.3')
 
     def test_rule_only_judge_is_rejected_before_evaluation(self) -> None:
         config = TaskConfig(
