@@ -183,3 +183,38 @@ def test_incomplete_reviews_and_ambiguous_inputs_are_rejected(saved: Callable) -
     conversation.messages.extend(_row(1, 'follow-up', 1).messages)
     with pytest.raises(ValueError, match='single-turn'):
         compare_runs(a, saved('chat', [conversation]))
+
+
+def test_checkpoint_revision_can_change_between_candidates_but_not_between_splits(saved: Callable) -> None:
+    def run(name: str, question: str, revision: str, thinking: bool = False) -> Path:
+        path = saved(name, [_row(0, question, int(revision == 'v2'))])
+        with (path / 'configs/task_config.yaml').open('a', encoding='utf-8') as f:
+            f.write(f'model_args: {{revision: {revision}, enable_thinking: {thinking}}}\n')
+        return path
+
+    base, new = run('base', 'dev', 'v1'), run('new', 'dev', 'v2')
+    assert compare_runs(base, new).delta == 1
+    with pytest.raises(ValueError, match='model_args'):
+        compare_runs(base, run('thinking', 'dev', 'v2', thinking=True))
+    test = run('test', 'holdout', 'v1')
+    with pytest.raises(ValueError, match='Model differs between splits'):
+        validate_model_selection({'base': (base, test), 'new': (new, test)}, reference='base')
+
+
+def test_only_plugins_used_by_the_saved_benchmark_must_match(saved: Callable) -> None:
+    def run(name: str, metric: str, version: str) -> Path:
+        path = saved(name, [_row(0, 'dev', 1)])
+        config = path / 'configs/task_config.yaml'
+        text = config.read_text().replace('dataset_id: local', 'dataset_id: local, metric_list: [exact]')
+        config.write_text(
+            text + 'plugin_packages:\n'
+            f'  - name: custom\n    module: custom.metrics\n    version: "{version}"\n'
+            f'    registrations: {{metric: [{metric}]}}\n'
+        )
+        return path
+
+    base = run('base', 'exact', '1')
+    with pytest.raises(ValueError, match='plugin_packages'):
+        compare_runs(base, run('changed', 'exact', '2'))
+    unrelated = run('unrelated', 'other', '1')
+    assert compare_runs(unrelated, run('unused', 'other', '2')).common == 1

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Self, Set, Union
 from pydantic import BaseModel, Field
 
 from evalscope.api.model.generate_config import GenerateConfig
-from evalscope.plugins import plugin_identities_used_by
+from evalscope.plugins import PluginInfo, plugin_identities_used_by
 from evalscope.utils.io_utils import yaml_to_dict
 
 if TYPE_CHECKING:
@@ -390,7 +390,9 @@ def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     return payload
 
 
-def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig') -> Dict[str, Set[str]]:
+def _registry_references(
+    spec: ResolvedBenchmarkSpec, task_config: Union['TaskConfig', Dict[str, Any]]
+) -> Dict[str, Set[str]]:
     """Return the registry names a benchmark run looks up, keyed by registry kind.
 
     Only components that affect predictions or reviews are listed. Names come from the resolved
@@ -402,15 +404,21 @@ def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig')
     def add(kind: str, *names: Optional[str]) -> None:
         references[kind].update(name for name in names if name)
 
-    add('model_api', task_config.eval_type, *(judge.eval_type for judge in task_config.judge.models))
+    config = (
+        task_config
+        if isinstance(task_config, dict)
+        else task_config.model_dump(include={'eval_type', 'judge', 'agent_config'})
+    )
+    judges = (config.get('judge') or {}).get('models', ())
+    add('model_api', config.get('eval_type'), *(judge.get('eval_type') for judge in judges))
 
-    agent = task_config.agent_config
+    agent = config.get('agent_config')
     if agent is not None:
         # ``strategy`` and ``tools`` exist on native agents, ``framework`` on external ones.
-        add('agent_strategy', getattr(agent, 'strategy', None))
-        add('agent_tool', *getattr(agent, 'tools', ()))
-        add('agent_runner', getattr(agent, 'framework', None))
-        add('agent_environment', agent.environment)
+        add('agent_strategy', agent.get('strategy'))
+        add('agent_tool', *agent.get('tools', ()))
+        add('agent_runner', agent.get('framework'))
+        add('agent_environment', agent.get('environment'))
 
     pending = [spec]
     while pending:
@@ -459,6 +467,7 @@ class ComparisonIdentity(BaseModel):
     """Evaluation conditions that must agree across models and data splits."""
 
     benchmark: str
+    checkpoint: str
     settings: dict[str, str]
 
     @classmethod
@@ -483,14 +492,27 @@ class ComparisonIdentity(BaseModel):
         if not resolved or resolved.name != benchmark or not version:
             raise ValueError(f'Cannot verify evaluation settings for {benchmark} in {path}')
         task = _fingerprint_task_mapping(config)
-        for key in ('model', 'model_id', 'api_url', 'limit', 'seed'):
+        # Model loading may differ between candidates. Keep request options such as enable_thinking.
+        model_args = dict(task['model_args'] or {})
+        checkpoint = {key: task.pop(key) for key in ('model', 'model_id')}
+        for key in ('revision', 'model_path', 'precision', 'torch_dtype', 'device_map'):
+            checkpoint[key] = model_args.pop(key, None)
+        task['model_args'] = model_args
+        for key in ('api_url', 'limit', 'seed'):
             task.pop(key)
+        if records := config.get('plugin_packages'):
+            plugins = plugin_identities_used_by(
+                _registry_references(resolved, config), plugins=(PluginInfo.model_validate(r) for r in records)
+            )
+            if plugins:
+                task['plugin_packages'] = plugins
         spec = _fingerprint_benchmark_spec(resolved)
         for key in ('dataset_id', 'eval_split', 'subset_list'):
             spec.pop(key)
         spec['evaluation_version'] = version
         return cls(
             benchmark=benchmark,
+            checkpoint=hashlib.sha256(_canonical_json(_scrub_secrets(checkpoint)).encode()).hexdigest(),
             settings={
                 key: hashlib.sha256(_canonical_json(value).encode()).hexdigest()
                 for key, value in _scrub_secrets({**task, **spec}).items()

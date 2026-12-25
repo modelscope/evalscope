@@ -266,7 +266,7 @@ def validate_model_selection(
     for name, (left, right) in candidates.items():
         a, b = _load(left, benchmark), _load(right, benchmark)
         a.identity.check_compatible(b.identity)
-        if a.model != b.model:
+        if a.model != b.model or a.identity.checkpoint != b.identity.checkpoint:
             raise ValueError(f'Model differs between splits for {name}')
         dev[name], holdout[name] = a, b
     if set.union(*(r.sources for r in dev.values())) & set.union(*(r.sources for r in holdout.values())):

@@ -42,7 +42,7 @@ Set `--baseline-dir` to the earlier run directory and `--run-dir` to the new one
 
 **Check how many questions count.** Pass rates use only questions with a known outcome in both runs (`Common`). `Excluded` counts questions missing from either run or missing a verdict. Repeated attempts match by generation number. If many questions are excluded, check for missing results and scoring errors in [Evaluation diagnostics](diagnosis.md).
 
-Comparisons support single-turn text questions. Question order can differ, but the subset and question text must match. If reference answers, evaluation versions, generation settings or scoring settings conflict, check the configurations of both runs.
+You can compare different revisions of a model on single-turn text questions. Question order can differ, but the subset and question text must match. If the comparison stops, check the reference answers, evaluation versions, generation and scoring settings, and versions of the plugins used in the evaluation.
 
 ## Weight subsets by your workload
 
@@ -81,7 +81,7 @@ Every run uses the same questions with known outcomes. Each seed contributes equ
 
 ## Check how well a development set selects models
 
-Replay a past decision using two run directories per candidate, development first and independent holdout second. Set `reference` to the model you would have used without running a selection experiment.
+Replay a past decision using two run directories per candidate, development first and independent holdout second. Both runs must use the same model revision. Set `reference` to the model you would have used without running a selection experiment.
 
 ```python
 from evalscope.analysis import validate_model_selection
