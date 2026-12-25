@@ -68,7 +68,7 @@ runtime examples, MCP search/fetch configuration, and evaluation notes.
         hf_dataset_id='google/deepsearchqa',
         metric_list=['f1', 'precision', 'recall'],
         primary_metric='f1',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         few_shot_num=0,
         train_split=None,
         eval_split='eval',

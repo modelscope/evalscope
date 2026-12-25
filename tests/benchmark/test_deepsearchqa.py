@@ -26,6 +26,20 @@ class TestDeepSearchQAUtils(unittest.TestCase):
         self.assertEqual(metadata['expected'], 1)
         self.assertEqual(value['f1'], 1.0)
 
+    def test_rule_fallback_requires_complete_answers(self):
+        for prediction, reference in [('120', '12'), ('Austria', 'US'), ('No result', '---')]:
+            with self.subTest(reference=reference):
+                value, metadata = rule_fallback_score(prediction, reference, 'Single Answer')
+                self.assertEqual(metadata['correct'], 0)
+                self.assertEqual(value['f1'], 0.0)
+
+    def test_rule_fallback_matches_phrases_without_reusing_partial_tokens(self):
+        value, metadata = rule_fallback_score('New-York, 120 and 42.', '12, 42, New York', 'Set Answer')
+
+        self.assertEqual(metadata['correct'], 2)
+        self.assertEqual(metadata['expected'], 3)
+        self.assertAlmostEqual(value['recall'], 2 / 3)
+
     def test_rule_fallback_does_not_match_empty_reference_part(self):
         value, metadata = rule_fallback_score('', '', 'Single Answer')
 
