@@ -38,6 +38,17 @@ class FunctionCallAdapter(AgentAdapter):
     and validation helpers.
     """
 
+    @staticmethod
+    def parse_tool_call_label(value: Any) -> bool:
+        """Decode boolean or binary labels, including strings from local CSV files."""
+        if isinstance(value, str):
+            value = value.strip().lower()
+        if value in (True, 'true', '1'):
+            return True
+        if value in (False, 'false', '0'):
+            return False
+        raise ValueError(f'Invalid tool call label: {value!r}')
+
     def _on_inference(self, model: Model, sample: Sample) -> ModelOutput:
         """Default OpenAI-compatible chat completion with tool support.
 

@@ -88,7 +88,7 @@ def _decode_maybe_json(value: Any) -> Any:
 @register_benchmark(
     BenchmarkMeta(
         name='minimax_verifier',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='MiniMax-Vendor-Verifier',
         description=MINIMAX_VERIFIER_DESCRIPTION,
         tags=[Tags.FUNCTION_CALLING, Tags.AGENT],
@@ -120,6 +120,10 @@ class MiniMaxVerifierAdapter(FunctionCallAdapter):
         tools = _decode_maybe_json(record.get('tools')) or []
         check_type = _decode_maybe_json(record.get('check_type')) or []
         expected_tool_call = record.get('expected_tool_call')
+        if expected_tool_call in (None, ''):
+            expected_tool_call = None
+        else:
+            expected_tool_call = self.parse_tool_call_label(expected_tool_call)
 
         sample_tools: List[ToolInfo] = []
         for tool in tools or []:
