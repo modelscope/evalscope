@@ -250,6 +250,14 @@ def test_fully_cached_prompt_still_counts_input_tokens() -> None:
     assert plugin.parse_responses(responses) == (100, 3)
 
 
+# Two prompts of 100 total input tokens each: one that misses the cache outright
+# (an explicit 0) and one that hits 80 tokens of it. Anthropic reports the cached
+# prefix outside ``input_tokens``, so the totals are 100 + 0 and 20 + 80.
+_CACHE_USAGE = {
+    'cache_miss': {'input_tokens': 100, 'output_tokens': 1, 'cache_read_input_tokens': 0},
+    'cache_hit_80': {'input_tokens': 20, 'output_tokens': 1, 'cache_read_input_tokens': 80},
+}
+
 @pytest.fixture
 def provider() -> Iterator[tuple[str, dict]]:
     captured = {}
@@ -263,6 +271,15 @@ def provider() -> Iterator[tuple[str, dict]]:
             if mode == 'html':
                 body = b'<html>Gateway page</html>'
                 content_type = 'text/html'
+            elif mode in _CACHE_USAGE:
+                payload = {
+                    'type': 'message',
+                    'content': [{'type': 'text', 'text': 'hello world'}],
+                    'stop_reason': 'end_turn',
+                    'usage': _CACHE_USAGE[mode],
+                }
+                body = json.dumps(payload).encode()
+                content_type = 'application/json'
             elif mode in ('json', 'missing_usage', 'invalid_usage'):
                 payload = {
                     'type': 'message',
@@ -396,6 +413,27 @@ def test_successful_responses_feed_standard_metrics(provider: tuple[str, dict], 
     assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (9, 3)
     assert result.avg_cached_percent == pytest.approx(2 / 9 * 100)
 
+
+def test_reported_zero_is_a_measured_cache_miss(provider: tuple[str, dict]) -> None:
+    url, _ = provider
+    accumulator = MetricsAccumulator()
+    outputs = []
+    for mode in ('cache_miss', 'cache_hit_80'):
+        args = Arguments(model=mode, api='anthropic', url=url, api_key='fake-key', stream=False)
+        plugin = AnthropicMessagesPlugin(args)
+        output = _request(args, plugin)
+        outputs.append(output)
+        accumulator.update(output, plugin)
+
+    miss, hit = outputs
+    # An explicit 0 must survive parsing as a measured miss, not become unknown.
+    assert (miss.prompt_tokens, miss.real_cached_tokens) == (100, 0)
+    assert (hit.prompt_tokens, hit.real_cached_tokens) == (100, 80)
+
+    result = accumulator.to_result()
+    # 80 of 200 prompt tokens were cached, and both requests reported the field.
+    assert result.avg_cached_percent == pytest.approx(40.0)
+    assert result.cache_request_coverage_percent == pytest.approx(100.0)
 
 def test_non_stream_latency_includes_the_response_body(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Mock(return_value=100.0)

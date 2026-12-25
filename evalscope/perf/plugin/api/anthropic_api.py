@@ -202,9 +202,16 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         output_tokens = AnthropicMessagesPlugin._as_int(usage, 'output_tokens')
         if input_tokens is None or output_tokens is None or input_tokens < 0 or output_tokens < 0:
             raise ValueError('Missing or invalid Anthropic token usage.')
-        cache_read = max(AnthropicMessagesPlugin._as_int(usage, 'cache_read_input_tokens') or 0, 0)
+        # An explicit ``0`` is a measured cache miss and must stay in the hit-rate
+        # denominator; only a missing or wrong-typed field is unreported (``None``).
+        cache_read_reported = AnthropicMessagesPlugin._as_int(usage, 'cache_read_input_tokens')
+        cache_read = max(cache_read_reported or 0, 0)
         cache_creation = max(AnthropicMessagesPlugin._as_int(usage, 'cache_creation_input_tokens') or 0, 0)
-        return input_tokens + cache_read + cache_creation, output_tokens, cache_read or None
+        return (
+            input_tokens + cache_read + cache_creation,
+            output_tokens,
+            cache_read if cache_read_reported is not None else None,
+        )
 
     @staticmethod
     def _stream_output(payload: Dict) -> Tuple[str, bool]:
