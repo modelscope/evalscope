@@ -319,6 +319,7 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'simple_pass_rate',
         'strict_pass',
         'subproblem_pass_rate',
+        'task_pass',
     ),
     'quality.precision.ratio': ('boundary_precision', 'official_mean_precision', 'precision'),
     'quality.recall.ratio': ('official_mean_recall', 'recall'),

@@ -525,6 +525,7 @@ export interface ExecutionSummary {
  * Completion counts for one evaluated subset.
  */
 export interface ExecutionSubset {
+  active_sample_ids?: number[] | null;
   errored?: number;
   requested?: number;
   succeeded?: number;

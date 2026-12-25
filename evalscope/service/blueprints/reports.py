@@ -28,6 +28,7 @@ from evalscope.report.data_frames import (
     get_compare_report_df,
     get_comparison_quality_report_df,
     get_model_prediction,
+    get_prediction_report_path,
     get_prediction_source_paths,
     get_quality_metric_df,
     get_quality_report_df,
@@ -698,9 +699,10 @@ def get_predictions(run_id: str, model_id: str) -> ResponseReturnValue:
         # Fingerprint the source cache files so an unchanged subset revalidates
         # as 304 before any expensive loading or response serialization.
         review_path, prediction_path = get_prediction_source_paths(work_dir, ref.model_id, dataset_name, subset_name)
+        report_path = get_prediction_report_path(work_dir, ref.model_id, dataset_name)
         cache_key = f'{os.path.realpath(root)}\x00{ref.run_id}\x00{ref.model_id}\x00{dataset_name}\x00{subset_name}'
         index = request.args.get('index')
-        etag = prediction_etag(f'{cache_key}\x00{index!r}', review_path, prediction_path)
+        etag = prediction_etag(f'{cache_key}\x00{index!r}', review_path, prediction_path, report_path)
 
         if request.if_none_match.contains_weak(etag) and os.path.isfile(review_path):
             resp = Response()

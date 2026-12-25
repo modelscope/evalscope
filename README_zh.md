@@ -38,6 +38,7 @@
 - **📚 评测基准**　用 MMLU、GPQA、AIME、HumanEval、MMMU 等评测知识问答、数学推理、代码生成和多模态理解能力。
 - **🧩 模型接入**　加载本地权重或连接兼容 OpenAI 的模型服务。检索和图文匹配任务还支持 Embedding、Reranker 和 CLIP 模型。
 - **🤖 Agent 评测**　给模型配置工具，或直接评测 Claude Code、Codex 等 Agent。可在 Docker 或 [E2B 沙箱](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#e2b)中运行代码，回放每一步的工具调用和返回结果。
+- **🏢 业务 Agent 评测**　运行外部生成的评测集，调用业务 Agent 的 HTTP 接口，并按 harness 返回的终态检查计分。参见[使用指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/project_eval.html)。
 - **📝 自定义评测**　使用自己的数据，配置提示词、答案提取规则和评分指标，也可以让裁判模型评估开放式回答。
 - **⚡ 推理性能测试**　模拟多轮对话或回放实际请求，测量延迟和吞吐量，寻找满足服务质量要求的并发数。
 - **📊 结果分析**　比较模型得分，在[结果诊断](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/diagnosis.html)中定位失败样本，核对原始回答、参考答案和评分记录。

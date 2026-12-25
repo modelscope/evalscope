@@ -7,6 +7,7 @@ which is the opposite end of the stack from ``evalscope.utils``.
 """
 
 import glob
+import json
 import os
 from typing import Any, Dict, List
 
@@ -423,7 +424,9 @@ def _build_prediction_row(
 
     prediction = score.prediction
     extracted_prediction = score.extracted_prediction
-    main_value = score.main_value
+    # A non-usable score carries no metric value. ``main_value`` lazily falls back to the first
+    # key, so diagnostic metadata kept in ``value`` must not become the sample's score.
+    main_value = score.main_value if score.status.is_usable else None
 
     target = review_result.target
     gold = target[0] if target and len(target) == 1 else target or '*No Gold Provided*'
@@ -457,6 +460,31 @@ def get_prediction_source_paths(work_dir: str, model_name: str, dataset_name: st
     return review_cache_path, prediction_cache_path
 
 
+def get_prediction_report_path(work_dir: str, model_name: str, dataset_name: str) -> str:
+    """Return the report file that records the latest execution summary for this dataset."""
+    outputs = OutputsStructure(work_dir, is_make=False)
+    return os.path.join(outputs.reports_dir, model_name, f'{dataset_name}.json')
+
+
+def _active_execution_subset(work_dir: str, model_name: str, dataset_name: str, subset_name: str) -> dict | None:
+    """Return the latest report's execution entry for a subset, or None for historical reports."""
+    report_path = get_prediction_report_path(work_dir, model_name, dataset_name)
+    try:
+        with open(report_path, encoding='utf-8') as file:
+            report = json.load(file)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    summary = report.get('execution_summary')
+    subsets = summary.get('subsets') if isinstance(summary, dict) else None
+    if not isinstance(subsets, dict):
+        return None
+    subset_key = 'default' if dataset_name == DataCollection.NAME else subset_name
+    subset = subsets.get(subset_key)
+    return subset if isinstance(subset, dict) else None
+
+
 def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subset_name: str):
     """Load all prediction / review rows for a given model + dataset subset.
 
@@ -473,8 +501,17 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
 
     # Build index -> perf_metrics fallback map from the prediction cache
     perf_map = _load_perf_map(prediction_cache_path)
+    execution_subset = _active_execution_subset(work_dir, model_name, dataset_name, subset_name)
+    active_sample_ids_raw = execution_subset.get('active_sample_ids') if isinstance(execution_subset, dict) else None
+    active_sample_ids = (
+        {value for value in active_sample_ids_raw if isinstance(value, int) and not isinstance(value, bool)}
+        if isinstance(active_sample_ids_raw, list)
+        else None
+    )
+    requested = execution_subset.get('requested') if isinstance(execution_subset, dict) else None
+    active_sample_count = requested if isinstance(requested, int) and not isinstance(requested, bool) else None
 
-    ds = []
+    rows_by_index = {}
     for cache in review_caches:
         review_result = ReviewResult.from_cache_item(cache)
         sample_score = review_result.sample_score
@@ -486,6 +523,14 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
             sample_subset_name = collection_info.get('subset_name', 'default')
             if f'{sample_dataset_name}/{sample_subset_name}' != subset_name:
                 continue
+        # A shrinking eval set leaves rows for removed samples in the append-only cache, and a
+        # failed replacement writes no review row for the new sample. Keep only evidence that
+        # belongs to the active run: scored sample ids from the latest report, or the requested
+        # count for historical reports without scored ids.
+        if active_sample_ids is not None and review_result.index not in active_sample_ids:
+            continue
+        if active_sample_ids is None and active_sample_count is not None and review_result.index >= active_sample_count:
+            continue
 
         # Serialise messages to frontend-compatible dicts
         messages_data = _serialize_messages(review_result)
@@ -497,9 +542,12 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
         prediction = sample_score.score.prediction
         messages_data = _apply_legacy_perf_compat(messages_data, fallback_perf, prediction)
 
-        ds.append(_build_prediction_row(review_result, fallback_perf, messages_data))
+        # The review cache is append-only: a resumed run appends a new revision for an
+        # invalidated sample. The aggregate scores that latest revision, so the detail
+        # view must resolve the same row instead of returning every historical one.
+        rows_by_index[review_result.index] = _build_prediction_row(review_result, fallback_perf, messages_data)
 
-    return pd.DataFrame(ds)
+    return pd.DataFrame(list(rows_by_index.values()))
 
 
 def normalize_score(score):

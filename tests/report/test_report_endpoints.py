@@ -162,6 +162,55 @@ class TestReportEndpoints(unittest.TestCase):
         self.assertNotEqual(res.headers.get('ETag'), etag)
         self.assertEqual(res.get_json()['predictions'][0]['Generated'], 'updated answer')
 
+    def test_predictions_changed_report_invalidates_conditional_get(self) -> None:
+        import json
+
+        from evalscope.api.evaluator import ReviewResult
+        from evalscope.api.metric import SampleScore, Score
+        from evalscope.report.data_frames import get_prediction_source_paths
+
+        review_path, _ = get_prediction_source_paths(
+            str(Path(self.tmp) / '20260101_120000'), 'model-a', 'gsm8k', 'main'
+        )
+        rows = [
+            ReviewResult(
+                index=index,
+                target=[f'answer-{index}'],
+                sample_score=SampleScore(
+                    sample_id=index,
+                    score=Score(value={'acc': 1.0}, prediction=f'answer-{index}'),
+                ),
+            )
+            for index in range(2)
+        ]
+        path = Path(review_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('\n'.join(row.model_dump_json() for row in rows) + '\n', encoding='utf-8')
+        report_path = Path(self.tmp) / '20260101_120000' / 'reports' / 'model-a' / 'gsm8k.json'
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps({'execution_summary': {'subsets': {'main': {'requested': 2}}}}),
+            encoding='utf-8',
+        )
+
+        first = self._get_predictions()
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual([row['Index'] for row in first.get_json()['predictions']], ['0', '1'])
+        etag = first.headers['ETag']
+        self.assertEqual(self._get_predictions(headers={'If-None-Match': etag}).status_code, 304)
+
+        # A resume after shrinking the eval set rewrites the report while the cache files stay unchanged.
+        report_path.write_text(
+            json.dumps({
+                'execution_summary': {'subsets': {'main': {'requested': 1, 'active_sample_ids': [0]}}}
+            }),
+            encoding='utf-8',
+        )
+        changed = self._get_predictions(headers={'If-None-Match': etag})
+        self.assertEqual(changed.status_code, 200)
+        self.assertNotEqual(changed.headers.get('ETag'), etag)
+        self.assertEqual([row['Index'] for row in changed.get_json()['predictions']], ['0'])
+
     def test_predictions_returns_multiple_gold_answers(self):
         import pandas as pd
 

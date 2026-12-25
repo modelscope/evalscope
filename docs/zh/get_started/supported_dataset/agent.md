@@ -32,6 +32,7 @@
 | `osworld_v2_1` | [OSWorld 2.1](../../benchmarks/osworld_v2_1.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `osworld_verified` | [OSWorld-Verified](../../benchmarks/osworld_verified.md) | `Agent`, `FunctionCalling`, `MultiModal`, `MultiTurn` |
 | `programbench` | [ProgramBench](../../benchmarks/programbench.md) | `Agent`, `Coding` |
+| `project_eval` | [Project Eval](../../benchmarks/project_eval.md) | `Agent` |
 | `researchrubrics` | [ResearchRubrics](../../benchmarks/researchrubrics.md) | `Agent`, `MultiTurn`, `Reasoning`, `Retrieval` |
 | `skillsbench` | [SkillsBench](../../benchmarks/skillsbench.md) | `Agent`, `MultiTurn` |
 | `swe_atlas_qna` | [SWE-Atlas-QnA](../../benchmarks/swe_atlas_qna.md) | `Agent`, `Coding`, `MultiTurn` |
@@ -83,6 +84,7 @@
 ../../benchmarks/osworld_v2_1.md
 ../../benchmarks/osworld_verified.md
 ../../benchmarks/programbench.md
+../../benchmarks/project_eval.md
 ../../benchmarks/researchrubrics.md
 ../../benchmarks/skillsbench.md
 ../../benchmarks/swe_atlas_qna.md

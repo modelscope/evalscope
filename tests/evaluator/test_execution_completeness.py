@@ -10,7 +10,7 @@ from evalscope.evaluator.execution_tracker import ExecutionTracker
 from evalscope.evaluator.perf_collector import PerfCollector
 
 
-def _sample_score(sample_id: int) -> SampleScore:
+def _sample_score(sample_id: int | str | None) -> SampleScore:
     return SampleScore(sample_id=sample_id, score=Score(value={'acc': 1.0}, main_score_name='acc'))
 
 
@@ -30,6 +30,7 @@ def test_execution_summary_tracks_partial_failure_and_cached_scores() -> None:
                 'requested': 3,
                 'succeeded': 2,
                 'errored': 1,
+                'active_sample_ids': [0, 1],
             }
         },
     }
@@ -44,6 +45,17 @@ def test_execution_summary_marks_all_success_complete() -> None:
     assert summary.errored == 0
 
 
+def test_execution_summary_falls_back_when_score_ids_do_not_index_samples() -> None:
+    tracker = ExecutionTracker()
+
+    for sample_id in ('doc-1', None, 99):
+        summary = tracker.summarize({'test': [object()]}, {'test': [_sample_score(sample_id)]})
+        assert summary.subsets['test'].active_sample_ids is None
+
+    summary = tracker.summarize({'test': [object()]}, {'test': []})
+    assert summary.subsets['test'].active_sample_ids == []
+
+
 def test_execution_summary_counts_unusable_review_and_ignored_error_once() -> None:
     tracker = ExecutionTracker()
     tracker.record_error('test')
@@ -55,6 +67,32 @@ def test_execution_summary_counts_unusable_review_and_ignored_error_once() -> No
     assert summary.succeeded == 2
     assert summary.errored == 2
     assert summary.incomplete
+
+
+def test_execution_summary_does_not_count_pending_review_as_an_error() -> None:
+    tracker = ExecutionTracker()
+    pending = SampleScore(
+        sample_id=1,
+        score=Score(status=ScoreStatus.EXCLUDED, metadata={'needs_review': True}),
+    )
+
+    summary = tracker.summarize({'test': [object()] * 2}, {'test': [_sample_score(0), pending]})
+
+    assert summary.errored == 0
+    assert summary.succeeded == 1
+    # The sample still carries no score, so the run stays incomplete.
+    assert summary.incomplete
+
+
+def test_execution_summary_keeps_genuine_failures_when_review_is_pending() -> None:
+    tracker = ExecutionTracker()
+    pending = SampleScore(sample_id=1, score=Score(status=ScoreStatus.EXCLUDED, metadata={'needs_review': True}))
+    failed = SampleScore(sample_id=2, score=Score(status=ScoreStatus.EXCLUDED))
+
+    summary = tracker.summarize({'test': [object()] * 3}, {'test': [_sample_score(0), pending, failed]})
+
+    assert summary.errored == 1
+    assert summary.succeeded == 1
 
 
 def test_pool_records_all_ignored_failures() -> None:
