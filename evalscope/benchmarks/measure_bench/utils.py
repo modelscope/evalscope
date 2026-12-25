@@ -30,6 +30,14 @@ def extract_numbers(text: str) -> List[float]:
         rf'(?:\\(?:text|mathrm)\{{[^{{}}]*\}}|(?![eE](?:[+-]?\d|\b)|pi\b){unit_symbol}(?:[/·]{unit_symbol})*)'
         r'(?=\s*[$]*\s*[.,]?\s*$)',
     )
+    # The official reader takes the digits whatever surrounds them. Math-Verify returns nothing for bold digits,
+    # a leading approximation sign, or a percent sign followed by more text. Only paired bold markers and markers
+    # at either end go, so the power sign in 10**3 stays. A sign after a number ("3~4", "3~\text{m}") is a range
+    # or a LaTeX space, so it stays too.
+    text = re.sub(r'(?<![\w)\]}*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\s*[+-]?\.?\d|[({\\*])', r'\1', text)
+    text = re.sub(r'^\s*\*\*(?!\*)|(?<!\*)\*\*\s*$', '', text)
+    text = re.sub(r'(^|[^\s\d}])(\s*)[~∼≈]\s*(?=[+-]?\.?\d)', r'\1\2', text)
+    text = re.sub(r'(?<=\d)\s*\\?%', '', text)
     while True:
         reading = unit_suffix.sub('', text)
         if reading.lstrip().startswith((r'\boxed', r'\fbox')):
