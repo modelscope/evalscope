@@ -44,6 +44,8 @@ Set `--baseline-dir` to the earlier run directory and `--run-dir` to the new one
 
 You can compare different revisions of a model on single-turn text questions. Question order can differ, but the subset and question text must match. If the comparison stops, check the reference answers, evaluation versions, generation and scoring settings, and versions of the plugins used in the evaluation.
 
+If EvalScope reports a different or unverifiable scoring version, rescore each run with the same EvalScope version using `--use-cache <run-dir> --rerun-review` before comparing them.
+
 ## Weight subsets by your workload
 
 Suppose IQ questions account for 80% of your workload and EQ questions for 20%. Apply that mix to the sample IQuiz results.

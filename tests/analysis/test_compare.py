@@ -30,7 +30,7 @@ def saved(make_run: Callable) -> Callable:
             f.write(
                 'resolved_benchmarks:\n  demo: {name: demo, dataset_id: local}\n'
                 'evaluation_identity:\n  benchmarks:\n'
-                f'    demo: {{evaluation_version: {version}, fingerprint: {name}}}\n'
+                f'    demo: {{evaluation_version: {version}, shared_scoring_version: v1.3, fingerprint: {name}}}\n'
             )
         return root
     return write

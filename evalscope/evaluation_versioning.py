@@ -132,6 +132,7 @@ class BenchmarkEvaluationIdentity(BaseModel):
 
     evaluation_version: str
     fingerprint: str
+    shared_scoring_version: Optional[str] = None
     cache_source: Optional[CacheSource] = None
     review_pending: bool = False
     """A review rerun was started but has not completed successfully."""
@@ -207,22 +208,32 @@ def build_benchmark_identity(
 ) -> BenchmarkEvaluationIdentity:
     """Build a stable cache identity from effective evaluation semantics."""
     validate_evaluation_version(evaluation_version)
+    task = _fingerprint_task_mapping(task_config.to_dict())
+    plugins = plugin_identities_used_by(_registry_references(spec, task_config))
+    return BenchmarkEvaluationIdentity(
+        evaluation_version=evaluation_version,
+        shared_scoring_version=SHARED_SCORING_VERSION,
+        fingerprint=_benchmark_fingerprint(spec, evaluation_version, task, plugins),
+    )
+
+
+def _benchmark_fingerprint(
+    spec: ResolvedBenchmarkSpec,
+    evaluation_version: str,
+    task: Dict[str, Any],
+    plugins: list[dict[str, Optional[str]]],
+) -> str:
+    """Use the same cache key for new runs and verification of older snapshots."""
     payload = {
         'shared_scoring_version': SHARED_SCORING_VERSION,
         'evaluation_version': evaluation_version,
         'benchmark': _fingerprint_benchmark_spec(spec),
-        'task': _fingerprint_task_config(task_config),
+        'task': task,
     }
-    # Cached predictions must not be reused across versions of a plugin the run uses. The key is
-    # added only when there is one, so other runs keep the fingerprint they have without plugins.
-    plugins = plugin_identities_used_by(_registry_references(spec, task_config))
     if plugins:
         payload['plugins'] = plugins
     encoded = _canonical_json(_scrub_secrets(payload)).encode('utf-8')
-    return BenchmarkEvaluationIdentity(
-        evaluation_version=evaluation_version,
-        fingerprint=f'sha256:{hashlib.sha256(encoded).hexdigest()}',
-    )
+    return f'sha256:{hashlib.sha256(encoded).hexdigest()}'
 
 
 def build_evaluation_identity(
@@ -437,10 +448,6 @@ def _registry_references(
     return dict(references)
 
 
-def _fingerprint_task_config(task_config: 'TaskConfig') -> Dict[str, Any]:
-    return _fingerprint_task_mapping(task_config.to_dict())
-
-
 def _fingerprint_task_mapping(task_config: Dict[str, Any]) -> Dict[str, Any]:
     keys = (
         'model',
@@ -476,6 +483,7 @@ class ComparisonIdentity(BaseModel):
         config = yaml_to_dict(str(path)) if path.is_file() else None
         if not isinstance(config, dict):
             raise ValueError(f'Missing or invalid evaluation configuration: {path}')
+        entry = None
         if 'evaluation_identity' not in config and 'resolved_benchmarks' not in config:
             resolved = _legacy_benchmark_spec(config, benchmark)
             # Never match a legacy snapshot against a versioned benchmark.
@@ -492,6 +500,23 @@ class ComparisonIdentity(BaseModel):
         if not resolved or resolved.name != benchmark or not version:
             raise ValueError(f'Cannot verify evaluation settings for {benchmark} in {path}')
         task = _fingerprint_task_mapping(config)
+        plugins = []
+        if records := config.get('plugin_packages'):
+            plugins = plugin_identities_used_by(
+                _registry_references(resolved, config), plugins=(PluginInfo.model_validate(r) for r in records)
+            )
+        if entry:
+            # Older runs recorded the shared scorer only inside the full cache fingerprint.
+            # Verify each run independently before removing model and split differences.
+            if not entry.shared_scoring_version and entry.fingerprint != _benchmark_fingerprint(
+                resolved, version, task, plugins
+            ):
+                raise ValueError(
+                    f'Cannot verify shared_scoring_version for {benchmark} in {path}. Rescore before comparing.'
+                )
+            task['shared_scoring_version'] = entry.shared_scoring_version or SHARED_SCORING_VERSION
+        if plugins:
+            task['plugin_packages'] = plugins
         # Model loading may differ between candidates. Keep request options such as enable_thinking.
         model_args = dict(task['model_args'] or {})
         checkpoint = {key: task.pop(key) for key in ('model', 'model_id')}
@@ -500,12 +525,6 @@ class ComparisonIdentity(BaseModel):
         task['model_args'] = model_args
         for key in ('api_url', 'limit', 'seed'):
             task.pop(key)
-        if records := config.get('plugin_packages'):
-            plugins = plugin_identities_used_by(
-                _registry_references(resolved, config), plugins=(PluginInfo.model_validate(r) for r in records)
-            )
-            if plugins:
-                task['plugin_packages'] = plugins
         spec = _fingerprint_benchmark_spec(resolved)
         for key in ('dataset_id', 'eval_split', 'subset_list'):
             spec.pop(key)
