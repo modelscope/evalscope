@@ -181,3 +181,12 @@ def test_scoring_end_to_end_and_aggregation() -> None:
     aggregates = {agg.metric_name: agg for agg in adapter.aggregate_scores(scores)}
     assert aggregates['execution_accuracy'].score == pytest.approx(0.5)
     assert aggregates['program_accuracy'].score == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize('suffix', ['divide(', 'divide(#0,', 'divide(#0, 5735'])
+def test_truncated_next_step_cannot_score_a_correct_prefix(suffix: str) -> None:
+    gold = 'subtract(5829, 5735)'
+    program = parse_program(f'Program: {gold}, {suffix}')
+    assert program is not None
+    assert score_program(program, gold, 94, TABLE) == (0.0, 0.0)
+    assert eval_program(program_tokenization(program), TABLE)[0] == 1
