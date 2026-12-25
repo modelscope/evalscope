@@ -14,7 +14,13 @@ from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.constants import ScoreStatus
 from evalscope.metrics.math.contracts import InvalidMathReference
-from evalscope.metrics.math.parser import compare_answers, extract_answer, extract_boxed_answers, math_equal
+from evalscope.metrics.math.parser import (
+    compare_answers,
+    extract_answer,
+    extract_boxed_answers,
+    math_equal,
+    strip_answer_string,
+)
 from evalscope.metrics.nlp.metrics import Accuracy, ExactMatch, MathAcc
 
 
@@ -51,6 +57,51 @@ def test_cmmu_fill_answer_extracts_the_complete_output() -> None:
     score = adapter('cmmu').calculate_metrics(
         state(r'Work: 2 * 9 = 18. Final answer: \boxed{18}', '18', {'type': 'fill-in-the-blank'})).score
     assert score.main_value == 1
+
+
+@pytest.mark.parametrize('prediction', [
+    '将答案放在\\boxed{}中，得：\\boxed{23}',
+    'Put the answer in \\boxed{}: \\boxed{23}',
+    r'\boxed{} \boxed{23}',
+    r'\boxed{23} \boxed{}',
+])
+def test_empty_boxed_prompt_echo_is_stripped(prediction: str) -> None:
+    assert extract_answer(prediction) == '23'
+    assert compare_answers(prediction, '23').matched is True
+    assert compare_answers(prediction, '23', prediction_mode='output').matched is True
+
+
+def test_empty_boxed_is_stripped_for_fbox_and_cmath() -> None:
+    assert strip_answer_string(r'Put the answer in \fbox{}: \boxed{23}') == '23'
+    assert extract_answer(r'\boxed{23} \fbox{}') == '23'
+    # A reply that echoes the CMATH prompt template must score its real boxed answer.
+    prediction = r'因此，另一班种了23棵树。将答案放在\boxed{}中，我们得到：\boxed{23}'
+    score = adapter('cmath').calculate_metrics(state(prediction, '23')).score
+    assert score.extracted_prediction == '23'
+    assert score.main_value == 1
+
+
+@pytest.mark.parametrize('empty_box', [r'\boxed{}', r'\fbox{}'])
+def test_empty_box_between_digits_keeps_the_previous_parse(empty_box: str) -> None:
+    # Deleting the empty box must not join the digits into a new answer.
+    prediction = f'1{empty_box}2'
+    result = compare_answers(prediction, '12')
+    assert result.matched is False
+    assert result.prediction_valid is False
+    assert extract_answer(prediction) != '12'
+
+
+def test_empty_box_cleanup_keeps_predictions_without_a_real_box() -> None:
+    # Without a real box there is no comma join to repair, so main's parse is kept.
+    assert extract_answer(r'\boxed{} 23') == '23'
+    assert compare_answers(r'\boxed{} = 5', '5').matched is True
+
+
+@pytest.mark.parametrize('reference', [r'\boxed{} \boxed{23}', r'\fbox{} \fbox{23}'])
+def test_empty_boxes_do_not_make_a_reference_valid(reference: str) -> None:
+    # The cleanup is prediction-only; a gold answer with an empty box stays an invalid reference.
+    with pytest.raises(InvalidMathReference):
+        compare_answers('23', reference)
 
 
 def test_fallback_text_cannot_establish_equality() -> None:
