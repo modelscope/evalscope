@@ -5,8 +5,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from evalscope.api.evaluator import TaskState
+from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
+from evalscope.utils.multi_choices import MultipleChoiceTemplate
 
 
 def _adapter(**dataset_args):
@@ -64,3 +67,76 @@ def test_jsonl_distinguishes_boolean_options_from_numbers(tmp_path: Path) -> Non
     with pytest.raises(ValidationError) as exc:
         _adapter(local_path=str(tmp_path), subset_list=['binary']).load_dataset()
     assert [error['loc'] for error in exc.value.errors()] == [('choices', 0), ('choices', 1)]
+
+
+@pytest.mark.parametrize('multiple', [False, True])
+@pytest.mark.parametrize(
+    ('reply', 'expected'),
+    [
+        ('ANSWER: B, a valid option', 1),
+        ('答案：B', 1),
+        ('ANSWER: b', 1),
+        ('答案：b', 1),
+        ('ANSWER: A\nANSWER: b', 1),
+        ('b', 1),
+        (r'ANSWER: $\boxed{b}$', 1),
+        ('ANSWER: [b]', 1),
+        ('ANSWER: (b) 300', 1),
+        ('答案：（b）36 千克', 1),
+        ('ANSWER: b, a valid option', 0),
+        ('ANSWER: b, D', 0),
+        ('答案：B，d', 0),
+        ('答案：b，D', 0),
+        ('ANSWER: *b*', 1),
+        ('ANSWER: *b', 0),
+        ('ANSWER: ***b**', 0),
+        ('ANSWER: **b**', 1),
+        ('ANSWER: **b', 0),
+        ('答案：b**', 0),
+        ('ANSWER: **(b)** and **(d)**', 0),
+        ('答案：（b）\n、（d）', 0),
+        ('答案：（b）36 千克不是答案', 0),
+        ('答案：（b）36 千克、（d）', 0),
+        ('ANSWER: (b), [AC]', 0),
+        ('ANSWER: (b) & (CD)', 0),
+        ('ANSWER: (b]', 0),
+        ('ANSWER: [b)', 0),
+        ('答案：b}', 0),
+        ('答案：（b】', 0),
+        (r'ANSWER: $\boxed{b}', 0),
+    ],
+)
+def test_closed_labels_with_one_correct_option(reply, expected, multiple):
+    assert _score(reply, ['B'] if multiple else 'B') == expected
+
+
+@pytest.mark.parametrize(
+    ('reply', 'target', 'expected'),
+    [
+        ('ANSWER: b, d', ['B', 'D'], 1),
+        ('答案：b，D', ['B', 'D'], 1),
+        ('答案：B，d', ['B', 'D'], 1),
+        ('ANSWER: [B,d]', ['B', 'D'], 1),
+        ('ANSWER: b, a valid option', ['A', 'B'], 0),
+        ('ANSWER: bad', ['A', 'B', 'D'], 0),
+    ],
+)
+def test_lowercase_lists_are_scored_as_a_whole(reply, target, expected):
+    assert _score(reply, target) == expected
+
+
+def _score(reply, target):
+    multiple = isinstance(target, list)
+    args: dict = {'extra_params': {'multiple_correct': multiple}}
+    if reply.startswith('ANSWER:'):
+        args['prompt_template'] = (
+            MultipleChoiceTemplate.MULTIPLE_ANSWER if multiple else MultipleChoiceTemplate.SINGLE_ANSWER
+        )
+    adapter = _adapter(**args)
+    sample = adapter.record_to_sample(
+        {'question': 'Pick', 'A': 'one', 'B': 'two', 'C': 'three', 'D': 'four', 'answer': target}
+    )
+    state = TaskState(
+        model='mock', sample=sample, output=ModelOutput.from_content(model='mock', content=reply), completed=True
+    )
+    return adapter.calculate_metrics(state).score.main_value
