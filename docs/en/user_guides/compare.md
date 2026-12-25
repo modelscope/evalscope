@@ -66,7 +66,7 @@ Both models have the same IQ pass rate. The new model scores 10 percentage point
 
 ## Check gains across seeds
 
-Replace the paths below with your run directories. For each seed, list the baseline first and the new model second.
+Replace the paths below with your run directories. For each seed, list the baseline first and the new model second. Keep the same model and checkpoint on each side across seeds. A swapped pair or a change in revision raises an error.
 
 ```python
 from evalscope.analysis import compare_replicates
