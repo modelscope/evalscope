@@ -202,3 +202,18 @@ def test_extract_sql() -> None:
     assert extract_sql('```SQL\nSELECT 1;\n```') == 'SELECT 1'
     assert extract_sql('SELECT 2') == 'SELECT 2'
     assert extract_sql('') == ''
+
+
+@pytest.mark.parametrize('language', ['sql', 'SQLite', ''])
+def test_unclosed_final_query_never_scores_an_earlier_draft(db_root: Path, language: str) -> None:
+    adapter = _adapter(db_root)
+    draft = f'```sql\n{GOLD}\n```'
+    completion = f'{draft}\nCorrection:\n```{language}\nSELECT name FROM'
+    score = _score(adapter, adapter.record_to_sample(dict(RECORD)), completion)
+
+    assert score.value == {'accuracy': 0.0}
+    assert score.metadata['pred_error'] == 'empty query'
+
+
+def test_unfenced_sql_can_contain_backticks() -> None:
+    assert extract_sql("SELECT '```'") == "SELECT '```'"

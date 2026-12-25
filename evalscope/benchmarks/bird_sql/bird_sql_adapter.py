@@ -82,7 +82,7 @@ databases.
         few_shot_mode='disabled',
         metric_list=['accuracy'],
         prompt_template='{question}',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         extra_params={
             'db_root': {
                 'type': 'str | null',

@@ -43,11 +43,14 @@ def db_file(db_root: str, db_id: str) -> Path:
 
 
 def extract_sql(text: str) -> str:
-    """Return the last fenced code block of a completion, or the whole completion if none."""
+    """Extract the final query, rejecting an unfinished revision after a complete block."""
     if not text:
         return ''
-    blocks = _FENCE_RE.findall(text)
-    sql = blocks[-1] if blocks else text
+    blocks = list(_FENCE_RE.finditer(text))
+    # A truncated revision must not turn the previous draft into the submitted query.
+    if blocks and re.search(r'^[ \t]*```[ \t]*(?:sqlite|sql)?[ \t]*\r?$', text[blocks[-1].end() :], re.I | re.M):
+        return ''
+    sql = blocks[-1].group(1) if blocks else text
     return sql.strip().rstrip(';').strip()
 
 
