@@ -81,6 +81,29 @@ def test_empty_boxed_is_stripped_for_fbox_and_cmath() -> None:
     assert score.main_value == 1
 
 
+@pytest.mark.parametrize('empty_box', [r'\boxed{}', r'\fbox{}'])
+def test_empty_box_between_digits_keeps_the_previous_parse(empty_box: str) -> None:
+    # Deleting the empty box must not join the digits into a new answer.
+    prediction = f'1{empty_box}2'
+    result = compare_answers(prediction, '12')
+    assert result.matched is False
+    assert result.prediction_valid is False
+    assert extract_answer(prediction) != '12'
+
+
+def test_empty_box_cleanup_keeps_predictions_without_a_real_box() -> None:
+    # Without a real box there is no comma join to repair, so main's parse is kept.
+    assert extract_answer(r'\boxed{} 23') == '23'
+    assert compare_answers(r'\boxed{} = 5', '5').matched is True
+
+
+@pytest.mark.parametrize('reference', [r'\boxed{} \boxed{23}', r'\fbox{} \fbox{23}'])
+def test_empty_boxes_do_not_make_a_reference_valid(reference: str) -> None:
+    # The cleanup is prediction-only; a gold answer with an empty box stays an invalid reference.
+    with pytest.raises(InvalidMathReference):
+        compare_answers('23', reference)
+
+
 def test_fallback_text_cannot_establish_equality() -> None:
     assert not math_equal(r'\frac{', r'\frac{')
     with pytest.raises(InvalidMathReference):

@@ -20,8 +20,10 @@ _DIGIT_GROUP_SPACING_RE = re.compile(r'(?<=\d)\\[,;: ](?=\d{3}\b)')
 _CURRENCY = r'(?:[₹€£¥]|\bRs\.?|\bINR)'
 _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY})\s?(?=\d)')
 # An empty box copied from the prompt template makes Math-Verify join all box contents with commas
-# (\boxed{} \boxed{23} -> ",23"), so drop empty boxes before parsing.
+# (\boxed{} \boxed{23} -> ",23"), so a prediction that also carries a real box has its empty boxes
+# replaced by a separator before parsing. A prediction without a real box keeps its previous parse.
 _EMPTY_BOX_RE = re.compile(r'\\(?:boxed|fbox)\s*\{\s*\}')
+_BOX_OPEN_RE = re.compile(r'\\(?:boxed|fbox)\s*\{')
 
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
@@ -69,10 +71,26 @@ def _normalize_number_formatting(text: str) -> str:
     return _CURRENCY_PREFIX_RE.sub('', _DIGIT_GROUP_SPACING_RE.sub('', text))
 
 
-def _parse(text: str, mode: str) -> tuple[list[Any], str]:
+def _strip_empty_boxes(text: str) -> str:
+    """Replace empty boxes in a prediction with a space before parsing.
+
+    Math-Verify joins the payloads of every box with commas, so an empty box echoed before the
+    real answer extracts as a comma-prefixed value. Replacing each empty box with a space keeps
+    neighbouring tokens apart (an empty box between digits must not fuse them). A text that keeps
+    no box is returned unchanged: there is no comma join to repair, and its previous parse holds.
+    """
+    stripped = _EMPTY_BOX_RE.sub(' ', text)
+    if stripped == text or _BOX_OPEN_RE.search(stripped) is None:
+        return text
+    return stripped
+
+
+def _parse(text: str, mode: str, *, strip_empty_boxes: bool = False) -> tuple[list[Any], str]:
     from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse
 
-    text = _EMPTY_BOX_RE.sub('', text).strip()
+    if strip_empty_boxes:
+        text = _strip_empty_boxes(text)
+    text = text.strip()
     if not text:
         return [], ''
     text = _normalize_number_formatting(text)
@@ -191,11 +209,13 @@ def _components(objects: list[Any]) -> list[Any]:
     return objects
 
 
-def _answer_components(objects: list[Any], source: str) -> list[Any]:
+def _answer_components(objects: list[Any], source: str, *, strip_empty_boxes: bool = False) -> list[Any]:
     # This is answer layout, not a mathematical parser. Parse each declared component
     # upstream before set conversion can erase duplicates (e.g. two answers both 1).
     from latex2sympy2_extended.math_normalization import NormalizationConfig, normalize_latex
 
+    if strip_empty_boxes:
+        source = _strip_empty_boxes(source)
     display = normalize_latex(source, NormalizationConfig(boxed='last'))
     depth = 0
     start = 0
@@ -247,7 +267,7 @@ def compare_answers(
         relative_tolerance = float(relative_tolerance)
         if relative_tolerance < 0 or not math.isfinite(relative_tolerance):
             raise ValueError('Relative tolerance must be finite and nonnegative')
-    predictions, display = _parse(prediction, prediction_mode)
+    predictions, display = _parse(prediction, prediction_mode, strip_empty_boxes=True)
     result = MathResult(extracted=display, prediction_valid=bool(predictions))
 
     def finish() -> MathResult:
@@ -278,7 +298,7 @@ def compare_answers(
         return finish()
     if multiple_answers:
         golds = _answer_components(golds, reference)
-        predictions = _answer_components(predictions, prediction)
+        predictions = _answer_components(predictions, prediction, strip_empty_boxes=True)
         if not golds:
             result.reference_valid = False
             result.reason = 'invalid_reference'
@@ -346,13 +366,13 @@ def extract_answer(pred_str: str, use_last_number: bool = True) -> str:
         warnings.warn(
             'use_last_number is deprecated; Math-Verify controls extraction', DeprecationWarning, stacklevel=2
         )
-    return _parse(pred_str, 'output')[1]
+    return _parse(pred_str, 'output', strip_empty_boxes=True)[1]
 
 
 @_math_call
 def strip_answer_string(string: str) -> str:
     """Return upstream-normalized display text for an already extracted math fragment."""
-    return _parse(string, 'fragment')[1]
+    return _parse(string, 'fragment', strip_empty_boxes=True)[1]
 
 
 def math_equal(
@@ -398,7 +418,7 @@ def extract_boxed_answer_text(text: str) -> str:
 @_math_call
 def parse_digits(num: Any, *, prediction_mode: Literal['output', 'fragment'] = 'fragment') -> float | None:
     """Return an upstream-parsed real number, without a separate numeric parser."""
-    return _number(_parse(str(num), prediction_mode)[0])
+    return _number(_parse(str(num), prediction_mode, strip_empty_boxes=True)[0])
 
 
 def is_digit(num: Any) -> bool:
