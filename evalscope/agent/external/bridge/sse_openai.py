@@ -78,7 +78,7 @@ async def stream_openai_response(
             yield _sse(_base_chunk(chunk_id, model_name))
     output = generate_task.result()
 
-    if output.error:
+    if output.error is not None:
         err = _base_chunk(chunk_id, model_name)
         err['choices'][0]['finish_reason'] = 'stop'
         err['error'] = {'type': 'api_error', 'message': output.error}

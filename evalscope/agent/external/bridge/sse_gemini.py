@@ -54,7 +54,7 @@ async def stream_gemini_response(
     """
     output: ModelOutput = await generate_task
 
-    if output.error:
+    if output.error is not None:
         error_resp: Dict[str, Any] = {
             'error': {
                 'code': 500,
