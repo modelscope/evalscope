@@ -263,15 +263,15 @@ def score_question(ground_truth: dict, prediction: Union[str, List[str]], pred_s
 
 
 def parse_response(text: str) -> Tuple[List[str], str]:
-    """Read the last ``Answer:`` and ``Scale:`` lines of a response.
+    """Read the last ``Answer:`` and its subsequent ``Scale:`` line.
 
     Multiple spans are separated by ``|``. An unknown or missing scale counts as no scale.
     """
-    answers = _ANSWER_RE.findall(text or '')
+    answers = list(_ANSWER_RE.finditer(text or ''))
     if not answers:
         return [], ''
-    spans = [span.strip().strip('*').strip() for span in answers[-1].split('|')]
+    spans = [span.strip().strip('*').strip() for span in answers[-1].group(1).split('|')]
     spans = [span for span in spans if span]
-    scales = _SCALE_RE.findall(text or '')
+    scales = _SCALE_RE.findall(text, answers[-1].end())
     scale = scales[-1].strip().strip('*').strip().rstrip('.').lower() if scales else ''
     return spans, scale if scale in SCALES else ''
