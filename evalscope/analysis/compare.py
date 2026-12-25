@@ -19,6 +19,7 @@ from .inputs import SampleInput, load_inputs
 _Path = str | Path
 _Weights = Mapping[str, float] | None
 _Key = tuple[str, str, int]  # subset, question digest, generation index
+_TIE_TOLERANCE = 1e-12
 
 
 class SampleMatch(BaseModel):
@@ -186,7 +187,9 @@ class _Matched(BaseModel):
             common=len(self.common),
             excluded=self.excluded,
             scores=scores,
-            winners=sorted(name for name, value in scores.items() if isclose(value, best, rel_tol=0, abs_tol=1e-12)),
+            winners=sorted(
+                name for name, value in scores.items() if isclose(value, best, rel_tol=0, abs_tol=_TIE_TOLERANCE)
+            ),
         )
 
 
@@ -252,9 +255,9 @@ def compare_replicates(
     return ReplicateComparison(
         pairs=changes,
         mean_delta=mean(deltas),
-        wins=sum(d > 0 for d in deltas),
-        ties=deltas.count(0),
-        losses=sum(d < 0 for d in deltas),
+        wins=sum(d > _TIE_TOLERANCE for d in deltas),
+        ties=sum(abs(d) <= _TIE_TOLERANCE for d in deltas),
+        losses=sum(d < -_TIE_TOLERANCE for d in deltas),
     )
 
 

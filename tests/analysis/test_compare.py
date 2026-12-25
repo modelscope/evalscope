@@ -99,6 +99,24 @@ def test_target_mix_can_reverse_the_observed_gain(saved: Callable) -> None:
         compare_runs(a, c, subset_weights=weights)
 
 
+def test_replicate_counts_ignore_roundoff_in_weighted_ties(saved: Callable) -> None:
+    def split(name: str, scores: list[int]) -> Path:
+        root = saved(name, [_row(i, str(i), score) for i, score in enumerate(scores)])
+        path = root / 'reviews/m/demo_default.jsonl'
+        lines = path.read_text().splitlines(keepends=True)
+        path.write_text(''.join(lines[:3]))
+        path.with_name('demo_rare.jsonl').write_text(''.join(lines[3:]))
+        return root
+
+    # With the second subset weighted twice, both runs score 7/9.
+    a = split('a', [1, 0, 0, 1, 1, 1])
+    b = split('b', [1, 1, 1, 1, 1, 0])
+    result = compare_replicates({'one': (a, b), 'two': (b, a)}, subset_weights={'default': 1, 'rare': 2})
+    assert (result.wins, result.ties, result.losses) == (0, 2, 0)
+    assert result.pairs['one'].baseline_score == pytest.approx(7 / 9)
+    assert result.pairs['one'].candidate_score == pytest.approx(7 / 9)
+
+
 def test_same_denominator_across_seeds(saved: Callable) -> None:
     a = saved('a', [_row(0, 'a', 0), _row(1, 'b', 1)])
     b = saved('b', [_row(0, 'a', 1), _row(1, 'b', 0)])
