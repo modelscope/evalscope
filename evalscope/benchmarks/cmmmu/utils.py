@@ -71,9 +71,12 @@ def get_multi_choice_prediction(response, all_choices, index2ans):
         candidates.extend([choice for _ in range(response.count(f'({choice})'))])
 
     if len(candidates) == 0:
-        for choice in all_choices:  # A B C D
-            # Similarly, add the choice for each occurrence
-            candidates.extend([choice for _ in range(response.count(f'{choice}'))])
+        # Match standalone labels only, so the 'A' in 'ANSWER: B' is not counted as a choice.
+        choice_pattern = re.compile(
+            rf'(?<![A-Za-z])([{"".join(re.escape(choice) for choice in all_choices)}]+)(?![A-Za-z])'
+        )
+        for match in choice_pattern.finditer(response):
+            candidates.extend(match.group(1))
 
     if len(candidates) == 0 and len(response.split()) >= 1:
         for index, ans in index2ans.items():
@@ -86,9 +89,8 @@ def get_multi_choice_prediction(response, all_choices, index2ans):
             if ans in response:
                 candidates.append(index)
 
-    if len(candidates) == 0:  # still not get answer, randomly choose one.
-        return random.choice(all_choices)
-        # return ''
+    if len(candidates) == 0:  # still not get answer
+        return ''
     else:
         # Count the occurrence of each candidate
         candidate_counts = Counter(candidates)
