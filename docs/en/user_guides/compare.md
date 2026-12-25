@@ -90,10 +90,13 @@ result = validate_model_selection({
     'base': ('outputs/base-dev', 'outputs/base-test'),
     'new': ('outputs/new-dev', 'outputs/new-test'),
 }, benchmark='gsm8k', reference='base')
+print(result.shared_model_configs)
 print(result.development.winners)
 print(f'{result.gain_over_reference * 100:+.2f} pp')
 print(f'{result.regret * 100:.2f} pp')
 ```
+
+**Check the model versions first.** Each group in `shared_model_configs` lists candidates with identical saved model settings. For example, two LoRA adapters may share a base model name. Check your training records to confirm that each pair of runs used the same checkpoint before interpreting the scores.
 
 `gain_over_reference` measures how much the development winner gained or lost on the holdout compared with your reference. `regret` measures the gap to the best holdout score among the candidates. If several models tie for first on development, the comparison averages their holdout scores.
 

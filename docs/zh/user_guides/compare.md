@@ -90,10 +90,13 @@ result = validate_model_selection({
     'base': ('outputs/base-dev', 'outputs/base-test'),
     'new': ('outputs/new-dev', 'outputs/new-test'),
 }, benchmark='gsm8k', reference='base')
+print(result.shared_model_configs)
 print(result.development.winners)
 print(f'{result.gain_over_reference * 100:+.2f} pp')
 print(f'{result.regret * 100:.2f} pp')
 ```
+
+**先核对模型版本。** 如果 `shared_model_configs` 列出了候选名称，说明保存的模型配置无法区分这些候选。例如，两个 LoRA 可能只记录了相同的基座名。请用训练记录确认开发集和验收集的检查点配对无误，再解读分差。
 
 `gain_over_reference` 表示开发集选出的模型在验收集上比原方案提高了多少，负数表示退步。`regret` 表示它与候选模型中最高验收分的差距，越小越好。开发集并列第一时，取并列模型的验收成绩均值。
 

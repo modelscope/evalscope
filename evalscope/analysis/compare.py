@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from math import fsum, isclose, isfinite
 from pathlib import Path
@@ -78,6 +78,8 @@ class SelectionReport(BaseModel):
     reference: str
     gain_over_reference: float
     regret: float
+    shared_model_configs: list[list[str]]
+    """Groups of candidates with the same recorded model settings. Verify their checkpoint assignments externally."""
 
 
 class _Outcome(BaseModel):
@@ -263,11 +265,13 @@ def validate_model_selection(
     if len(candidates) < 2 or reference not in candidates:
         raise ValueError('Provide at least two candidates including the reference')
     dev, holdout = {}, {}
+    by_model: dict[tuple[str, str], list[str]] = defaultdict(list)
     for name, (left, right) in candidates.items():
         a, b = _load(left, benchmark), _load(right, benchmark)
         a.identity.check_compatible(b.identity)
         if a.model != b.model or a.identity.checkpoint != b.identity.checkpoint:
             raise ValueError(f'Model differs between splits for {name}')
+        by_model[a.model, a.identity.checkpoint].append(name)
         dev[name], holdout[name] = a, b
     if set.union(*(r.sources for r in dev.values())) & set.union(*(r.sources for r in holdout.values())):
         raise ValueError('Development and holdout runs share a question or lineage')
@@ -281,4 +285,5 @@ def validate_model_selection(
         reference=reference,
         gain_over_reference=selected - target.scores[reference],
         regret=max(target.scores.values()) - selected,
+        shared_model_configs=sorted(sorted(names) for names in by_model.values() if len(names) > 1),
     )

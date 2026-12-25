@@ -117,6 +117,7 @@ def test_selection_uses_only_development_winners_and_reports_holdout_loss(saved:
 
     runs = {'base': candidate('base', 0, 1), 'one': candidate('one', 1, 0), 'two': candidate('two', 1, 1)}
     result = validate_model_selection(runs, reference='base')
+    assert result.shared_model_configs == [['base', 'one', 'two']]
     assert result.development.winners == ['one', 'two']
     assert result.holdout.winners == ['base', 'two']
     assert (result.selected_score, result.gain_over_reference, result.regret) == (0.5, -0.5, 0.5)
@@ -197,6 +198,10 @@ def test_checkpoint_revision_can_change_between_candidates_but_not_between_split
     with pytest.raises(ValueError, match='model_args'):
         compare_runs(base, run('thinking', 'dev', 'v2', thinking=True))
     test = run('test', 'holdout', 'v1')
+    selected = validate_model_selection(
+        {'base': (base, test), 'new': (new, run('test-new', 'holdout', 'v2'))}, reference='base'
+    )
+    assert selected.shared_model_configs == []
     with pytest.raises(ValueError, match='Model differs between splits'):
         validate_model_selection({'base': (base, test), 'new': (new, test)}, reference='base')
 
