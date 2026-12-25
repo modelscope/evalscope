@@ -59,6 +59,16 @@ In **Evaluations**, compare reports that used the same samples and scoring setti
 choose a common subset and select **Split** to find disagreements. For a regression, select **Above** for the baseline
 and **Below** for the candidate. Open **Performance** for load tests.
 
+To find regressions on single-turn text questions, compare two **run directories** on one benchmark.
+Check the common and excluded counts before interpreting the change in pass rate.
+
+```bash
+evalscope analyze --baseline-dir "$BASELINE_DIR" --run-dir "$RUN_DIR" --benchmark "$BENCHMARK"
+```
+
+For subset weights, paired seeds or development-set selection, see
+[Compare evaluation runs](https://evalscope.readthedocs.io/en/latest/user_guides/compare.html).
+
 For a single run, use the **run directory** instead of its parent:
 
 ```bash

@@ -65,10 +65,10 @@ run_task(task_cfg)
 
 以下两张图来自更大范围的中英文测试。要扩大范围，可将 `subset_list` 改为 `['chinese', 'english']`，再调整长度和深度上下限。两种语言、20 种长度、10 个深度会生成 400 个样本。请为问题、提示词和回答预留上下文空间。
 
-![needle_haystack_report](./images/needle_haystack_heatmap_chinese.png)
+![中文大海捞针测试在不同上下文长度和插入深度下的得分](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/needle-haystack/heatmap-chinese.webp)
 *中文测试*
 
-![needle_haystack_report](./images/needle_haystack_heatmap_english.png)
+![英文大海捞针测试在不同上下文长度和插入深度下的得分](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/needle-haystack/heatmap-english.webp)
 *英文测试*
 
 ### 多针任务

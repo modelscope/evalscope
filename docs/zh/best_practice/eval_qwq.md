@@ -144,7 +144,7 @@ evalscope service
 
 选择评测报告，点击加载，即可看到模型在每个问题上的输出结果，以及整体答题正确率：
 
-![QwQ-32B-Final](./images/qwq.png)
+![QwQ-32B 评测报告和样本详情](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwq/evaluation-report.webp)
 
 ## 思考效率评测
 
@@ -195,11 +195,11 @@ run_task(model_config, output_dir='outputs', max_tokens=max_tokens, count=count)
 
 结果如下图所示：
 
-![QwQ-32B-Final](./images/QwQ-32B_math_500_metrics.png)
+![QwQ-32B 在 MATH-500 上的思考效率](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/qwq-32b-math-500.webp)
 
 同时我们也测试了DeepSeek-R1-671B模型，DeepSeek-R1-Distill-Qwen-32B模型，整合结果如下图所示：
 
-![model_comparison_metrics_3models](./images/model_comparison_metrics_6models.png)
+![六个模型在 MATH-500 上的思考效率对比](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/math-500-six-model-comparison.webp)
 
 
 使用相同的方法，我们还对另外4个款推理模型QwQ-32B、QwQ-32B-Preview、DeepSeek-R1、DeepSeek-R1-Distill-Qwen-32B，以及一个非推理模型Qwen2.5-Math-7B-Instruct（将模型输出的所有token视为思考过程），以便观察不同类型模型的表现。具体结果整理如下：

@@ -134,12 +134,12 @@ run_task(model_config, output_dir='outputs', max_tokens=max_tokens, count=count)
 
 输出结果如下，可以看到模型在每个等级问题上的token效率、模型思考长度和子思维链数量：
 
-![DeepSeek-R1-Distill-Qwen-7B思考效率](./images/DeepSeek-R1-Distill-Qwen-7B_math_500_metrics.png)
+![DeepSeek-R1-Distill-Qwen-7B 在 MATH-500 上的思考效率](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/deepseek-r1-distill-qwen-7b-math-500.webp)
 *图1：DeepSeek-R1-Distill-Qwen-7B思考效率*
 
 使用相同的方法，我们还对另外4个款推理模型QwQ-32B、QwQ-32B-Preview、DeepSeek-R1、DeepSeek-R1-Distill-Qwen-32B，以及一个非推理模型Qwen2.5-Math-7B-Instruct（将模型输出的所有token视为思考过程），以便观察不同类型模型的表现。具体结果整理如下：
 
-![6个模型思考效率对比](./images/model_comparison_metrics_6models.png)
+![六个模型在 MATH-500 上的思考效率对比](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/math-500-six-model-comparison.webp)
 *图2：6个模型思考效率对比率*
 
 通过分析这些折线图，我们可以得出一些有趣的结论：
