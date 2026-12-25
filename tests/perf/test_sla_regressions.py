@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from evalscope.perf.arguments import Arguments
-from evalscope.perf.main import run_perf_benchmark
+from evalscope.perf.main import run_perf_benchmark, start_app
 from evalscope.perf.sla.sla_run import (
     SLAResult,
     check_sla,
@@ -529,3 +529,44 @@ def test_rate_search_keeps_fixed_parallel_and_request_multiplier() -> None:
         result = run_sla_auto_tune(args, runner)
         assert all(key.startswith('rate_') for key in result)
         assert result.selections[0].selected_value == 3
+
+
+def test_sla_auto_tune_starts_local_server_and_visualizer() -> None:
+    with TemporaryDirectory() as output_dir:
+        args = Arguments(
+            model='mock',
+            api='local',
+            outputs_dir=output_dir,
+            no_timestamp=True,
+            visualizer='swanlab',
+            sla_auto_tune=True,
+            sla_params=[{'avg_latency': '<=1s'}],
+        )
+        # ``threading`` is mocked so the server check does not depend on when a real thread runs.
+        with patch('evalscope.perf.main.init_visualizer') as init_visualizer, \
+                patch('evalscope.perf.main.threading') as threading, \
+                patch('evalscope.perf.main.configure_logging'), \
+                patch('evalscope.perf.main.run_sla_auto_tune') as tune:
+            server_start = threading.Thread.return_value.start
+            tune.side_effect = lambda *_: {'visualizer': init_visualizer.called, 'server': server_start.called}
+            result = run_perf_benchmark(args)
+
+        assert threading.Thread.call_args.kwargs['target'] is start_app
+        assert result == {'visualizer': True, 'server': True}
+
+
+def test_sla_auto_tune_rejects_unknown_metric_before_starting_server() -> None:
+    with TemporaryDirectory() as output_dir:
+        args = Arguments(
+            model='mock',
+            api='local',
+            outputs_dir=output_dir,
+            no_timestamp=True,
+            sla_auto_tune=True,
+            sla_params=[{'avg_latencyy': '<=1s'}],
+        )
+        with patch('evalscope.perf.main.threading') as threading, patch('evalscope.perf.main.configure_logging'):
+            with pytest.raises(ValueError, match='Unknown SLA metric'):
+                run_perf_benchmark(args)
+
+        threading.Thread.assert_not_called()
