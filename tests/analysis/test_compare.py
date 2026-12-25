@@ -1,5 +1,6 @@
 """Offline comparisons use versioned native reviews, including failed judge calls."""
 
+import json
 from argparse import ArgumentParser
 from collections.abc import Callable
 from pathlib import Path
@@ -223,3 +224,13 @@ def test_only_plugins_used_by_the_saved_benchmark_must_match(saved: Callable) ->
         compare_runs(base, run('changed', 'exact', '2'))
     unrelated = run('unrelated', 'other', '1')
     assert compare_runs(unrelated, run('unused', 'other', '2')).common == 1
+
+
+def test_extra_rows_in_an_active_subset_cannot_hide_a_missing_subset(saved: Callable) -> None:
+    root = saved('run', [_row(0, 'first', 1), _row(1, 'second', 0)])
+    report = root / 'reports/m/demo.json'
+    payload = json.loads(report.read_text())
+    payload['execution_summary']['subsets'] = {s: {'requested': 1, 'succeeded': 1} for s in ('default', 'other')}
+    report.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match='subset'):
+        compare_runs(root, root)

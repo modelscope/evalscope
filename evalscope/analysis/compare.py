@@ -134,6 +134,10 @@ def _load(path: _Path, benchmark: str | None) -> _Run:
     execution = inputs.report.execution_summary if inputs.report else None
     if inputs.unreadable or not inputs.samples or (execution and execution.requested != len(inputs.samples)):
         raise ValueError(f'Incomplete or unreadable reviews in {root}. Finish the evaluation before comparing.')
+    if execution and execution.subsets:
+        counts = Counter(s.key.subset for s in inputs.samples)
+        if any(counts[name] != part.requested for name, part in execution.subsets.items()):
+            raise ValueError(f'Review counts by subset differ from the report in {root}')
     rows = {}
     sources = set()
     for sample in inputs.samples:
