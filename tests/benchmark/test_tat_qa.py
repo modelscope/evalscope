@@ -165,3 +165,20 @@ def test_scoring_end_to_end_and_aggregation() -> None:
     aggregates = {agg.metric_name: agg for agg in adapter.aggregate_scores(scores)}
     assert aggregates['exact_match'].score == pytest.approx(0.5)
     assert aggregates['f1'].num == 4
+
+
+def test_revised_answer_does_not_inherit_scale_from_draft() -> None:
+    gold = _qa(1.2, 'arithmetic', scale='million')
+    draft = 'Answer: 1.2\nScale: million\n'
+    # A correction expressed in base units should not be multiplied again.
+    assert score_question(gold, *parse_response(draft + 'Final Answer: 1,200,000')) == (1.0, 1.0)
+    assert score_question(gold, *parse_response('Answer: 2\nScale: million\nFinal Answer: 1.2')) == (0.0, 0.0)
+    assert score_question(gold, *parse_response(draft + 'Final Answer: 1200\nScale: thousand')) == (1.0, 1.0)
+
+
+def test_scale_is_preserved_until_the_answer_changes() -> None:
+    assert parse_response('Scale: million\nAnswer: 1.2') == (['1.2'], 'million')
+    draft = 'Answer: 1.2\nScale: million\nFinal Answer: **1.2**'
+    assert parse_response(draft) == (['1.2'], 'million')
+    assert parse_response(draft + '\nScale: none') == (['1.2'], '')
+    assert parse_response(draft + '\nAnswer: 2\nAnswer: 1.2') == (['1.2'], '')

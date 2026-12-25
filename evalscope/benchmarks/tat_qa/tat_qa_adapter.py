@@ -100,7 +100,7 @@ def format_paragraphs(paragraphs: List[Dict[str, Any]]) -> str:
         metric_list=['exact_match', 'f1'],
         primary_metric='f1',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class TATQAAdapter(DefaultDataAdapter):
