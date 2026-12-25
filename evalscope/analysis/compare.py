@@ -246,6 +246,11 @@ def compare_replicates(
     if len({(Path(a).resolve(), Path(b).resolve()) for a, b in pairs.values()}) != len(pairs):
         raise ValueError('Duplicate pair of run directories')
     runs = {seed: (_load(a, benchmark), _load(b, benchmark)) for seed, (a, b) in pairs.items()}
+    first = next(iter(runs.values()))
+    for seed, pair in runs.items():
+        for side, expected, run in zip(('baseline', 'candidate'), first, pair):
+            if run.model != expected.model or run.identity.checkpoint != expected.identity.checkpoint:
+                raise ValueError(f'Model or checkpoint differs for {side} in pair {seed}')
     matched = _match([run for pair in runs.values() for run in pair], subset_weights)
     changes = {seed: matched.change(*pair) for seed, pair in runs.items()}
     deltas = [c.delta for c in changes.values()]

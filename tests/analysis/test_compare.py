@@ -234,3 +234,19 @@ def test_extra_rows_in_an_active_subset_cannot_hide_a_missing_subset(saved: Call
     report.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match='subset'):
         compare_runs(root, root)
+
+
+def test_replicates_keep_each_checkpoint_on_the_same_side(saved: Callable) -> None:
+    def run(name: str, revision: str, seed: int) -> Path:
+        path = saved(name, [_row(0, 'same question', int(revision == 'new'))])
+        with (path / 'configs/task_config.yaml').open('a', encoding='utf-8') as f:
+            f.write(f'model_args: {{revision: {revision}}}\nseed: {seed}\n')
+        return path
+
+    a, b = run('a', 'old', 1), run('b', 'new', 1)
+    c, d = run('c', 'old', 2), run('d', 'new', 2)
+    assert compare_replicates({'one': (a, b), 'two': (c, d)}).wins == 2
+    with pytest.raises(ValueError, match='baseline.*two'):
+        compare_replicates({'one': (a, b), 'two': (d, c)})
+    with pytest.raises(ValueError, match='candidate.*two'):
+        compare_replicates({'one': (a, b), 'two': (c, run('other', 'third', 2))})
