@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 import pytest
+import yaml
 from PIL import Image
 
 from evalscope.api.evaluator import TaskState
@@ -22,6 +23,7 @@ from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.text2image import mjhq_30k_adapter as mjhq
 from evalscope.config import TaskConfig
 from evalscope.constants import EvalType, FileConstants, HubType, ModelTask, ScoreStatus
+from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, build_benchmark_identity
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.report import Report
 from evalscope.run import run_task
@@ -121,9 +123,10 @@ def test_mjhq_registration_and_metadata_contract() -> None:
 
     assert meta.name == 'mjhq_30k'
     assert meta.pretty_name == 'MJHQ-30K'
-    assert meta.dataset_id == mjhq.OFFICIAL_DATASET_ID
+    assert meta.dataset_id == mjhq.OFFICIAL_DATASET_URL
     assert meta.hf_dataset_id == mjhq.OFFICIAL_DATASET_ID
     assert meta.dataset_revision == mjhq.OFFICIAL_DATASET_REVISION
+    assert meta.hf_dataset_revision is None
     assert meta.subset_list == list(mjhq.CATEGORIES)
     assert meta.metric_list == ['fid']
     assert meta.primary_metric.name == 'fid'
@@ -280,6 +283,319 @@ def test_remote_source_uses_huggingface_and_downloads_archive_lazily(
     assert calls[1][2]['revision'] == mjhq.OFFICIAL_DATASET_REVISION
     assert aggregates[0].score == 7.5
     assert Path(samples[0].metadata['reference_image_path']).is_file()
+
+
+def _stub_remote_dataset(tmp_path: Path, color_shift: int = 0) -> Tuple[Path, Path]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    metadata_path = tmp_path / 'meta_data.json'
+    metadata_path.write_text(
+        json.dumps({f'animals_{index}': {'category': 'animals', 'prompt': f'prompt {index}'} for index in range(2)}),
+        encoding='utf-8',
+    )
+    archive_path = tmp_path / 'mjhq30k_imgs.zip'
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        for index in range(2):
+            source = _write_image(
+                tmp_path / f'source_{index}.jpg', ((index * 50 + color_shift) % 256, 20, 200)
+            )
+            archive.write(source, f'animals/animals_{index}.jpg')
+    return metadata_path, archive_path
+
+
+@pytest.mark.parametrize(
+    ('case_id', 'dataset_hub', 'arg_overrides', 'expected_spec'),
+    [
+        (
+            'default',
+            None,
+            {},
+            {
+                'dataset_id': mjhq.OFFICIAL_DATASET_URL,
+                'dataset_hub': HubType.MODELSCOPE,
+                'dataset_revision': mjhq.OFFICIAL_DATASET_REVISION,
+            },
+        ),
+        (
+            'explicit_hf_pinned',
+            HubType.HUGGINGFACE,
+            {},
+            {
+                'dataset_id': mjhq.OFFICIAL_DATASET_ID,
+                'dataset_hub': HubType.HUGGINGFACE,
+                'dataset_revision': mjhq.OFFICIAL_DATASET_REVISION,
+            },
+        ),
+        (
+            'explicit_hf_revision',
+            HubType.HUGGINGFACE,
+            {'dataset_revision': 'hf-explicit-revision'},
+            {
+                'dataset_id': mjhq.OFFICIAL_DATASET_ID,
+                'dataset_hub': HubType.HUGGINGFACE,
+                'dataset_revision': 'hf-explicit-revision',
+            },
+        ),
+        (
+            'explicit_hf_hf_dataset_revision',
+            HubType.HUGGINGFACE,
+            {'hf_dataset_revision': 'hf-direct-revision'},
+            {
+                'dataset_id': mjhq.OFFICIAL_DATASET_ID,
+                'dataset_hub': HubType.HUGGINGFACE,
+                'dataset_revision': 'hf-direct-revision',
+            },
+        ),
+        (
+            'default_hub_revision',
+            None,
+            {'dataset_revision': 'default-hub-explicit-revision'},
+            {
+                'dataset_id': mjhq.OFFICIAL_DATASET_URL,
+                'dataset_hub': HubType.MODELSCOPE,
+                'dataset_revision': 'default-hub-explicit-revision',
+            },
+        ),
+    ],
+)
+def test_saved_spec_and_download_invocation_agree_across_source_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case_id: str,
+    dataset_hub: Optional[str],
+    arg_overrides: Dict[str, Any],
+    expected_spec: Dict[str, str],
+) -> None:
+    metadata_path, archive_path = _stub_remote_dataset(tmp_path)
+    calls: List[Tuple[str, str, Dict[str, Any]]] = []
+
+    def fake_download(data_id: str, file_path: str, **kwargs: Any) -> str:
+        calls.append((data_id, file_path, kwargs))
+        if file_path == mjhq.METADATA_FILENAME:
+            return str(metadata_path)
+        if file_path == mjhq.ARCHIVE_FILENAME:
+            return str(archive_path)
+        raise AssertionError(file_path)
+
+    monkeypatch.setattr(mjhq, 'download_dataset_file', fake_download)
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: FakeFID([6.5]))
+    work_dir = tmp_path / case_id / 'work'
+    dataset_args: Dict[str, Any] = {'subset_list': ['animals'], **arg_overrides}
+    config_kwargs: Dict[str, Any] = {
+        'model': 'test-image-model',
+        'model_task': ModelTask.IMAGE_GENERATION,
+        'eval_type': EvalType.TEXT2IMAGE,
+        'api_key': 'test-key',
+        'no_timestamp': True,
+        'work_dir': str(work_dir),
+        'datasets': ['mjhq_30k'],
+        'limit': 2,
+        'dataset_dir': str(tmp_path / 'cache'),
+        'dataset_args': {'mjhq_30k': dataset_args},
+    }
+    if dataset_hub is not None:
+        config_kwargs['dataset_hub'] = dataset_hub
+
+    with _api_service() as api_url:
+        result = run_task(TaskConfig(**config_kwargs, api_url=api_url))
+
+    assert result['mjhq_30k'].score == 6.5
+    snapshot = yaml.safe_load((work_dir / 'configs' / 'task_config.yaml').read_text(encoding='utf-8'))
+    saved_spec = snapshot['resolved_benchmarks']['mjhq_30k']
+    assert {key: saved_spec[key] for key in expected_spec} == expected_spec
+    assert snapshot['evaluation_identity']['benchmarks']['mjhq_30k']['fingerprint'].startswith('sha256:')
+    assert [call[1] for call in calls] == [mjhq.METADATA_FILENAME, mjhq.ARCHIVE_FILENAME]
+    for data_id, _, kwargs in calls:
+        assert data_id == mjhq.OFFICIAL_DATASET_ID
+        assert kwargs['data_source'] == HubType.HUGGINGFACE
+        assert kwargs['revision'] == expected_spec['dataset_revision']
+
+
+def test_saved_spec_and_local_source_skip_remote_downloads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'dataset'
+    _write_dataset(root, [('animals_0', 'animals', 'p0'), ('animals_1', 'animals', 'p1')])
+
+    def fail_download(*args: Any, **kwargs: Any) -> str:
+        raise AssertionError('local source must not call download_dataset_file')
+
+    monkeypatch.setattr(mjhq, 'download_dataset_file', fail_download)
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: FakeFID([8.5]))
+    work_dir = tmp_path / 'work'
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        no_timestamp=True,
+        work_dir=str(work_dir),
+        datasets=['mjhq_30k'],
+        limit=2,
+        dataset_dir=str(tmp_path / 'cache'),
+        dataset_args={'mjhq_30k': {'local_path': str(root), 'subset_list': ['animals']}},
+    )
+    with _api_service() as api_url:
+        config.api_url = api_url
+        result = run_task(config)
+
+    assert result['mjhq_30k'].score == 8.5
+    snapshot = yaml.safe_load((work_dir / 'configs' / 'task_config.yaml').read_text(encoding='utf-8'))
+    saved_spec = snapshot['resolved_benchmarks']['mjhq_30k']
+    assert saved_spec['dataset_id'] == str(root)
+    assert saved_spec['dataset_hub'] == HubType.MODELSCOPE
+    assert saved_spec['dataset_revision'] is None
+    assert snapshot['evaluation_identity']['benchmarks']['mjhq_30k']['fingerprint'].startswith('sha256:')
+
+
+def test_custom_modelscope_source_preserves_hub_and_explicit_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metadata_path, archive_path = _stub_remote_dataset(tmp_path)
+    calls: List[Tuple[str, str, Dict[str, Any]]] = []
+
+    def fake_download(data_id: str, file_path: str, **kwargs: Any) -> str:
+        calls.append((data_id, file_path, kwargs))
+        return str(metadata_path if file_path == mjhq.METADATA_FILENAME else archive_path)
+
+    monkeypatch.setattr(mjhq, 'download_dataset_file', fake_download)
+    config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        dataset_dir=str(tmp_path / 'cache'),
+        datasets=['mjhq_30k'],
+        limit=2,
+        dataset_hub=HubType.MODELSCOPE,
+        dataset_args={
+            'mjhq_30k': {
+                'dataset_id': 'example/MJHQ-30K-mirror',
+                'dataset_revision': 'mirror-revision',
+                'subset_list': ['animals'],
+            }
+        },
+    )
+    adapter = get_benchmark('mjhq_30k', config)
+    spec = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+    assert (spec.dataset_id, spec.dataset_hub, spec.dataset_revision) == (
+        'example/MJHQ-30K-mirror',
+        HubType.MODELSCOPE,
+        'mirror-revision',
+    )
+    subsets, _ = adapter.load_from_disk()
+    samples = list(subsets['animals'])
+    fake_fid = FakeFID([9.5])
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: fake_fid)
+    generated = _make_generated(tmp_path / 'generated', 2)
+    scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+    aggregates = adapter.aggregate_scores(scores)
+
+    assert aggregates[0].score == 9.5
+    assert [call[1] for call in calls] == [mjhq.METADATA_FILENAME, mjhq.ARCHIVE_FILENAME]
+    for data_id, _, kwargs in calls:
+        assert data_id == 'example/MJHQ-30K-mirror'
+        assert kwargs['data_source'] == HubType.MODELSCOPE
+        assert kwargs['revision'] == 'mirror-revision'
+
+
+def test_evaluation_identity_tracks_source_and_revision_overrides(tmp_path: Path) -> None:
+    def fingerprint(**config_overrides: Any) -> str:
+        config = TaskConfig(
+            model='test-image-model',
+            model_task=ModelTask.IMAGE_GENERATION,
+            eval_type=EvalType.TEXT2IMAGE,
+            api_key='test-key',
+            datasets=['mjhq_30k'],
+            dataset_dir=str(tmp_path / 'cache'),
+            **config_overrides,
+        )
+        adapter = get_benchmark('mjhq_30k', config)
+        spec = ResolvedBenchmarkSpec.from_adapter(adapter, config)
+        return build_benchmark_identity(spec, adapter.benchmark_meta.evaluation_version, config).fingerprint
+
+    default = fingerprint()
+    default_revision = fingerprint(dataset_args={'mjhq_30k': {'dataset_revision': 'rev-x'}})
+    hf_revision = fingerprint(
+        dataset_hub=HubType.HUGGINGFACE, dataset_args={'mjhq_30k': {'dataset_revision': 'rev-x'}}
+    )
+    local = fingerprint(dataset_args={'mjhq_30k': {'local_path': str(tmp_path / 'local')}})
+
+    assert len({default, default_revision, hf_revision, local}) == 4
+
+
+def test_remote_cache_separates_hub_and_mutable_revision_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_root, second_root = tmp_path / 'snap1', tmp_path / 'snap2'
+    first_meta, first_archive = _stub_remote_dataset(first_root, color_shift=0)
+    second_meta, second_archive = _stub_remote_dataset(second_root, color_shift=100)
+    current = {'metadata': first_meta, 'archive': first_archive}
+
+    def fake_download(data_id: str, file_path: str, **kwargs: Any) -> str:
+        if file_path == mjhq.METADATA_FILENAME:
+            return str(current['metadata'])
+        if file_path == mjhq.ARCHIVE_FILENAME:
+            return str(current['archive'])
+        raise AssertionError(file_path)
+
+    monkeypatch.setattr(mjhq, 'download_dataset_file', fake_download)
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: FakeFID([4.0]))
+    cache_dir = tmp_path / 'shared-cache'
+    generated = _make_generated(tmp_path / 'generated', 2)
+
+    def load_reference(config: TaskConfig) -> Tuple[Path, bytes]:
+        adapter = get_benchmark('mjhq_30k', config)
+        subsets, _ = adapter.load_from_disk()
+        samples = list(subsets['animals'])
+        scores = [_score_sample(adapter, sample, generated[index], index) for index, sample in enumerate(samples)]
+        adapter.aggregate_scores(scores)
+        reference = Path(samples[0].metadata[mjhq.REFERENCE_IMAGE_KEY])
+        return reference, reference.read_bytes()
+
+    mutable_config = TaskConfig(
+        model='test-image-model',
+        model_task=ModelTask.IMAGE_GENERATION,
+        eval_type=EvalType.TEXT2IMAGE,
+        api_key='test-key',
+        dataset_dir=str(cache_dir),
+        datasets=['mjhq_30k'],
+        limit=2,
+        dataset_args={'mjhq_30k': {'dataset_revision': 'main', 'subset_list': ['animals']}},
+    )
+    first_reference, first_bytes = load_reference(mutable_config)
+    assert first_bytes == zipfile.ZipFile(first_archive).read('animals/animals_0.jpg')
+
+    # Reusing the same mutable revision across snapshots must not pair new metadata with stale references.
+    current.update(metadata=second_meta, archive=second_archive)
+    second_reference, second_bytes = load_reference(mutable_config)
+    assert second_reference != first_reference
+    assert second_bytes == zipfile.ZipFile(second_archive).read('animals/animals_0.jpg')
+
+    current.update(metadata=first_meta, archive=first_archive)
+
+    def custom_reference(hub: str) -> Path:
+        config = TaskConfig(
+            model='test-image-model',
+            model_task=ModelTask.IMAGE_GENERATION,
+            eval_type=EvalType.TEXT2IMAGE,
+            api_key='test-key',
+            dataset_dir=str(cache_dir),
+            datasets=['mjhq_30k'],
+            limit=2,
+            dataset_hub=hub,
+            dataset_args={
+                'mjhq_30k': {
+                    'dataset_id': 'example/MJHQ-30K-mirror',
+                    'dataset_revision': 'same-revision',
+                    'subset_list': ['animals'],
+                }
+            },
+        )
+        adapter = get_benchmark('mjhq_30k', config)
+        subsets, _ = adapter.load_from_disk()
+        return Path(next(iter(subsets['animals'])).metadata[mjhq.REFERENCE_IMAGE_KEY])
+
+    assert custom_reference(HubType.MODELSCOPE) != custom_reference(HubType.HUGGINGFACE)
 
 
 def test_match_score_excludes_missing_and_corrupt_generated_images(tmp_path: Path) -> None:

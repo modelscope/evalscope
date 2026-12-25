@@ -32,6 +32,7 @@ from evalscope.utils.logger import get_logger
 logger = get_logger()
 
 OFFICIAL_DATASET_ID = 'playgroundai/MJHQ-30K'
+OFFICIAL_DATASET_URL = f'https://huggingface.co/datasets/{OFFICIAL_DATASET_ID}'
 OFFICIAL_DATASET_REVISION = '15b0a659e066e763d0e9a6cd8f00e25f8af5e084'
 METADATA_FILENAME = 'meta_data.json'
 ARCHIVE_FILENAME = 'mjhq30k_imgs.zip'
@@ -179,10 +180,9 @@ def _stage_images(paths: List[str], staging_dir: Path) -> None:
         name='mjhq_30k',
         pretty_name='MJHQ-30K',
         paper_url='https://arxiv.org/abs/2402.17245',
-        dataset_id=OFFICIAL_DATASET_ID,
+        dataset_id=OFFICIAL_DATASET_URL,
         dataset_revision=OFFICIAL_DATASET_REVISION,
         hf_dataset_id=OFFICIAL_DATASET_ID,
-        hf_dataset_revision=OFFICIAL_DATASET_REVISION,
         description="""
 ## Overview
 
@@ -200,8 +200,12 @@ set of Midjourney reference images and a corpus-level Fréchet Inception Distanc
 
 - 30,000 reference images and prompts, 3,000 per category: animals, art, fashion, food,
   indoor, landscape, logo, people, plants, and vehicles.
-- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K`, which contains
-  `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.
+- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K` at a pinned revision. The
+  built-in dataset is hosted only on Hugging Face, so it loads from Hugging Face even though
+  `dataset_hub` defaults to ModelScope; override the pinned revision through `dataset_revision`
+  (or `hf_dataset_revision` together with `dataset_hub='huggingface'`), or pass
+  `dataset_id`/`local_path` and the matching `dataset_hub` for a custom mirror. The dataset
+  contains `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.
   A local mirror may provide `meta_data.json` plus extracted `<category>/<key>.jpg` files or
   the zip archive.
 - Reports per-category FID and an overall FID across all selected categories.
@@ -258,56 +262,65 @@ class MJHQ30KAdapter(Text2ImageAdapter):
         _require_cleanfid()
 
     def _hub_source(self) -> Tuple[str, str, Optional[str]]:
-        """Resolve dataset id, hub, and revision; the official data is hosted on Hugging Face."""
-        if self.dataset_id == OFFICIAL_DATASET_ID:
-            revision = (
-                self._benchmark_meta.hf_dataset_revision
-                or self._benchmark_meta.dataset_revision
-                or OFFICIAL_DATASET_REVISION
-            )
-            return self.dataset_id, HubType.HUGGINGFACE, revision
+        """Resolve dataset id, hub, and revision; the built-in source is hosted on Hugging Face."""
+        if self.dataset_id == OFFICIAL_DATASET_URL:
+            return OFFICIAL_DATASET_ID, HubType.HUGGINGFACE, self.dataset_revision
         return self.dataset_id, self.dataset_hub, self.dataset_revision
 
     def _cache_root(self, identifier: str) -> Path:
         digest = hashlib.sha1(identifier.encode('utf-8')).hexdigest()[:16]
         return Path(self.dataset_dir) / 'mjhq_30k' / f'ref_{digest}'
 
+    @staticmethod
+    def _metadata_digest(metadata_path: Path) -> str:
+        try:
+            return hashlib.sha256(metadata_path.read_bytes()).hexdigest()[:16]
+        except OSError:
+            return 'unavailable'
+
     def _resolve_source(self) -> Dict[str, Any]:
         """Resolve metadata and reference-image locations without downloading the image archive."""
         if self._source_cache is not None:
             return self._source_cache
 
-        local_root = Path(self.dataset_id)
-        if local_root.is_dir():
-            metadata_path = local_root / METADATA_FILENAME
-            if not metadata_path.is_file():
-                raise FileNotFoundError(f'MJHQ-30K local directory {local_root} does not contain {METADATA_FILENAME}.')
-            archive_file = local_root / ARCHIVE_FILENAME
-            archive_path: Optional[Path] = archive_file if archive_file.is_file() else None
-            if any((local_root / category).is_dir() for category in CATEGORIES):
-                images_root = local_root
-                extract_root = self._cache_root(f'local:{local_root.resolve()}') if archive_path is not None else None
-                direct_root = True
-            elif archive_path is not None:
-                images_root = self._cache_root(f'local:{local_root.resolve()}')
-                extract_root = images_root
-                direct_root = False
-            else:
-                images_root = local_root
-                extract_root = None
-                direct_root = True
-            self._source_cache = {
-                'remote': False,
-                'metadata_path': metadata_path,
-                'images_root': images_root,
-                'extract_root': extract_root,
-                'archive_path': archive_path,
-                'direct_root': direct_root,
-            }
-            return self._source_cache
+        if self.dataset_id != OFFICIAL_DATASET_URL:
+            local_root = Path(self.dataset_id)
+            if local_root.is_dir():
+                metadata_path = local_root / METADATA_FILENAME
+                if not metadata_path.is_file():
+                    raise FileNotFoundError(
+                        f'MJHQ-30K local directory {local_root} does not contain {METADATA_FILENAME}.'
+                    )
+                archive_file = local_root / ARCHIVE_FILENAME
+                archive_path: Optional[Path] = archive_file if archive_file.is_file() else None
+                if any((local_root / category).is_dir() for category in CATEGORIES):
+                    images_root = local_root
+                    extract_root = (
+                        self._cache_root(f'local:{local_root.resolve()}') if archive_path is not None else None
+                    )
+                    direct_root = True
+                elif archive_path is not None:
+                    images_root = self._cache_root(f'local:{local_root.resolve()}')
+                    extract_root = images_root
+                    direct_root = False
+                else:
+                    images_root = local_root
+                    extract_root = None
+                    direct_root = True
+                self._source_cache = {
+                    'remote': False,
+                    'metadata_path': metadata_path,
+                    'images_root': images_root,
+                    'extract_root': extract_root,
+                    'archive_path': archive_path,
+                    'direct_root': direct_root,
+                }
+                return self._source_cache
 
-        if local_root.exists():
-            raise ValueError(f'MJHQ-30K local_path must be a directory containing {METADATA_FILENAME}: {local_root}')
+            if local_root.exists():
+                raise ValueError(
+                    f'MJHQ-30K local_path must be a directory containing {METADATA_FILENAME}: {local_root}'
+                )
 
         data_id, source, revision = self._hub_source()
         metadata_path = Path(
@@ -320,7 +333,8 @@ class MJHQ30KAdapter(Text2ImageAdapter):
                 cache_dir=self.dataset_dir,
             )
         )
-        images_root = self._cache_root(f'remote:{data_id}@{revision or ""}')
+        metadata_key = f'{metadata_path.resolve()}:{self._metadata_digest(metadata_path)}'
+        images_root = self._cache_root(f'remote:{source}:{data_id}@{revision or ""}:{metadata_key}')
         self._source_cache = {
             'remote': True,
             'metadata_path': metadata_path,

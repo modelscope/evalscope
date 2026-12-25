@@ -15,7 +15,7 @@ MJHQ-30K 通过类别均衡的 Midjourney 参考图像集与语料级 Fréchet I
 ## 主要特点
 
 - 30,000 张参考图像及对应提示词，每个类别 3,000 条：animals、art、fashion、food、indoor、landscape、logo、people、plants 和 vehicles。
-- 加载官方 Hugging Face 数据集 `playgroundai/MJHQ-30K`，其中包含 `meta_data.json`、按类别组织的参考图像以及 `mjhq30k_imgs.zip` 压缩包。本地镜像可提供 `meta_data.json` 以及已解压的 `<category>/<key>.jpg` 文件，或提供压缩包。
+- 固定到指定提交加载官方 Hugging Face 数据集 `playgroundai/MJHQ-30K`。内置数据集仅托管在 Hugging Face，因此即使 `dataset_hub` 默认为 ModelScope 也会从 Hugging Face 加载；可通过 `dataset_revision`（或配合 `dataset_hub='huggingface'` 使用 `hf_dataset_revision`）覆盖固定版本，或传入 `dataset_id`/`local_path` 及对应的 `dataset_hub` 使用自定义镜像。该数据集包含 `meta_data.json`、按类别组织的参考图像以及 `mjhq30k_imgs.zip` 压缩包。本地镜像可提供 `meta_data.json` 以及已解压的 `<category>/<key>.jpg` 文件，或提供压缩包。
 - 报告各类别 FID，并报告所有选中类别的总体 FID。
 
 ## 评估说明
@@ -31,7 +31,7 @@ MJHQ-30K 通过类别均衡的 Midjourney 参考图像集与语料级 Fréchet I
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `mjhq_30k` |
-| **数据集ID** | [playgroundai/MJHQ-30K](https://modelscope.cn/datasets/playgroundai/MJHQ-30K/summary) |
+| **数据集ID** | [MJHQ-30K](https://huggingface.co/datasets/playgroundai/MJHQ-30K) |
 | **论文** | [Paper](https://arxiv.org/abs/2402.17245) |
 | **标签** | `TextToImage` |
 | **指标** | `fid` |

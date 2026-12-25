@@ -17,8 +17,12 @@ set of Midjourney reference images and a corpus-level Fréchet Inception Distanc
 
 - 30,000 reference images and prompts, 3,000 per category: animals, art, fashion, food,
   indoor, landscape, logo, people, plants, and vehicles.
-- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K`, which contains
-  `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.
+- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K` at a pinned revision. The
+  built-in dataset is hosted only on Hugging Face, so it loads from Hugging Face even though
+  `dataset_hub` defaults to ModelScope; override the pinned revision through `dataset_revision`
+  (or `hf_dataset_revision` together with `dataset_hub='huggingface'`), or pass
+  `dataset_id`/`local_path` and the matching `dataset_hub` for a custom mirror. The dataset
+  contains `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.
   A local mirror may provide `meta_data.json` plus extracted `<category>/<key>.jpg` files or
   the zip archive.
 - Reports per-category FID and an overall FID across all selected categories.
@@ -43,7 +47,7 @@ set of Midjourney reference images and a corpus-level Fréchet Inception Distanc
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `mjhq_30k` |
-| **Dataset ID** | [playgroundai/MJHQ-30K](https://modelscope.cn/datasets/playgroundai/MJHQ-30K/summary) |
+| **Dataset ID** | [MJHQ-30K](https://huggingface.co/datasets/playgroundai/MJHQ-30K) |
 | **Paper** | [Paper](https://arxiv.org/abs/2402.17245) |
 | **Tags** | `TextToImage` |
 | **Metrics** | `fid` |
