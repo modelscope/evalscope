@@ -167,7 +167,11 @@ SciCode-Verified evaluates scientific code generation on expert-corrected SciCod
     )
 )
 class SciCodeVerifiedAdapter(SciCodeAdapter):
-    """SciCode on the SciCode-Verified data, reproducing the SciCode-Verified harness by default."""
+    """SciCode on the SciCode-Verified data, reproducing the SciCode-Verified harness by default.
+
+    One rule is stricter than the harness, since evaluation version v1.1: an environment passes only if the tests ran
+    to the end. A script that exits with code 0 before its tests fails, even if the answer is correct.
+    """
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

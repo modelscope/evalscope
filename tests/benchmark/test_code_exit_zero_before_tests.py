@@ -149,6 +149,11 @@ SCICODE_CASES = {
         [0.0, 0.0],
     ),
     'exit_in_step_1_wrong_step_2': ([f'{SCICODE_CORRECT}\nexit()\n', SCICODE_WRONG], [0.0, 0.0]),
+    # Accepted cost of the rule: these answers are correct, but step 1 exits before any test of either step runs.
+    'correct_with_main_block_exit_0': (
+        [f"{SCICODE_CORRECT}\nif __name__ == '__main__':\n    raise SystemExit(0)\n", SCICODE_CORRECT],
+        [0.0, 0.0],
+    ),
 }
 
 
