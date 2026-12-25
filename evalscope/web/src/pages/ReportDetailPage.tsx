@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useLocale } from '@/contexts/LocaleContext'
+import { useTheme } from '@/contexts/ThemeContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { loadReport as apiLoadReport, getHtmlReportUrl } from '@/api/reports'
 import type { ReportData } from '@/api/types'
@@ -14,6 +15,7 @@ import Select from '@/components/ui/Select'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import ReportHeader from '@/components/reports/ReportHeader'
+import { downloadSingleReportHtml } from '@/components/reports/reportExport'
 import DatasetNav from '@/components/reports/DatasetNav'
 import ResultsTab from '@/components/reports/ResultsTab'
 import PredictionsTab from '@/components/reports/PredictionsTab'
@@ -34,7 +36,8 @@ const PANEL_CLASS = 'mt-3 min-w-0 rounded-[var(--radius)] border border-[var(--b
 export default function ReportDetailPage() {
   const { runId, modelId } = useParams<{ runId: string; modelId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
+  const { theme } = useTheme()
 
   const rootPath = searchParams.get('root_path') || './outputs'
   const reportName = useMemo(
@@ -92,6 +95,16 @@ export default function ReportDetailPage() {
     [reportList],
   )
   const htmlReportUrl = getHtmlReportUrl(rootPath, reportName)
+  const handleExportHtml = () => {
+    downloadSingleReportHtml({
+      reportList,
+      modelName,
+      reportRef: reportName,
+      rootPath,
+      locale,
+      theme,
+    })
+  }
 
   const activeReport = useMemo(() => {
     const report = reportList.find((r) => r.dataset_name === activeDataset)
@@ -194,6 +207,8 @@ export default function ReportDetailPage() {
         totalSamples={totalSamples}
         htmlReportUrl={htmlReportUrl}
         reportsUrl={`/reports?root_path=${encodeURIComponent(rootPath)}`}
+        onExportHtml={handleExportHtml}
+        exportDisabled={reportList.length === 0}
       />
       <div className="flex min-w-0 items-start gap-4">
         {datasets.length > 1 && (

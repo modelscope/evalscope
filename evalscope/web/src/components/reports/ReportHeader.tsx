@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { ExternalLink, ArrowLeft } from 'lucide-react'
+import { Download, ExternalLink, ArrowLeft } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import Button from '@/components/ui/Button'
 
@@ -9,6 +9,8 @@ interface Props {
   totalSamples: number
   htmlReportUrl: string
   reportsUrl: string
+  onExportHtml?: () => void
+  exportDisabled?: boolean
 }
 
 export default function ReportHeader({
@@ -17,6 +19,8 @@ export default function ReportHeader({
   totalSamples,
   htmlReportUrl,
   reportsUrl,
+  onExportHtml,
+  exportDisabled = false,
 }: Props) {
   const { t } = useLocale()
   const navigate = useNavigate()
@@ -30,6 +34,17 @@ export default function ReportHeader({
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+        {onExportHtml && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onExportHtml}
+            disabled={exportDisabled}
+          >
+            <Download size={14} />
+            {t('reportDetail.exportHtml')}
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"

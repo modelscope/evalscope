@@ -325,4 +325,39 @@ describe('report workspace', () => {
     expect(screen.getByText('Report list')).toBeInTheDocument()
     expect(params().get('root_path')).toBe('/saved')
   })
+  it('exports the loaded report as an offline HTML download and disables export when empty', async () => {
+    const createObjectUrl = vi.fn(() => 'blob:evalscope-test')
+    const revokeObjectUrl = vi.fn()
+    let downloadedName = ''
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedName = this.download
+    })
+    const prevCreate = globalThis.URL.createObjectURL
+    const prevRevoke = globalThis.URL.revokeObjectURL
+    globalThis.URL.createObjectURL = createObjectUrl
+    globalThis.URL.revokeObjectURL = revokeObjectUrl
+
+    try {
+      await renderDetail()
+      fireEvent.click(screen.getByRole('button', { name: 'Export HTML' }))
+      expect(createObjectUrl).toHaveBeenCalledTimes(1)
+      expect(clickSpy).toHaveBeenCalledTimes(1)
+      expect(downloadedName).toBe('test-model-a-report.html')
+      expect(revokeObjectUrl).toHaveBeenCalledWith('blob:evalscope-test')
+      const [blob] = createObjectUrl.mock.calls[0] as unknown as [Blob]
+      const html = await blob.text()
+      expect(html).toContain('<!doctype html>')
+      expect(html).not.toMatch(/<script\b/i)
+      expect(html).not.toMatch(/https?:\/\//i)
+
+      cleanup()
+      vi.mocked(api.loadReport).mockResolvedValue({ ...REPORT, datasets: [], report_list: [] })
+      await renderDetail()
+      expect(screen.getByRole('button', { name: 'Export HTML' })).toBeDisabled()
+    } finally {
+      globalThis.URL.createObjectURL = prevCreate
+      globalThis.URL.revokeObjectURL = prevRevoke
+      clickSpy.mockRestore()
+    }
+  })
 })
