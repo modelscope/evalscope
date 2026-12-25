@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, type ReactElement } from 'react'
+import { useCallback, useEffect, useReducer, type ReactElement, type ReactNode } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Skeleton from '@/components/ui/Skeleton'
@@ -38,6 +38,7 @@ export interface ChartFrameProps {
   height?: number
   className?: string
   title?: string
+  action?: ReactNode
   /** Authoritative data-table fallback presenting the same data. */
   fallbackTable: DataTableModel
   /** Preflight timeout in milliseconds; defaults to 10000. */
@@ -122,6 +123,7 @@ export default function ChartFrame({
   height = 400,
   className,
   title,
+  action,
   fallbackTable,
   preflightTimeoutMs = DEFAULT_PREFLIGHT_TIMEOUT_MS,
   onRetry,
@@ -215,8 +217,9 @@ export default function ChartFrame({
       )}
     >
       {title && (
-        <div className="px-4 py-2.5 border-b border-[var(--border)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)]">
           <h4 className="text-sm font-semibold text-[var(--text)]">{title}</h4>
+          {action}
         </div>
       )}
       {isError ? (

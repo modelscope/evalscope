@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import ChartFrame from '@/components/charts/ChartFrame'
 import type { DataTableModel } from '@/components/common/DataTableFallback'
@@ -8,6 +9,7 @@ interface PlotlyChartProps {
   height?: number
   className?: string
   title?: string
+  action?: ReactNode
 }
 
 /**
@@ -18,7 +20,7 @@ interface PlotlyChartProps {
  * fallback. Keeping this wrapper avoids parallel chart implementations while
  * allowing feature pages to migrate without changing their visual API.
  */
-export default function PlotlyChart({ src, fallbackTable, height, className, title }: PlotlyChartProps) {
+export default function PlotlyChart({ src, fallbackTable, height, className, title, action }: PlotlyChartProps) {
   const { theme } = useTheme()
   return (
     <ChartFrame
@@ -28,6 +30,7 @@ export default function PlotlyChart({ src, fallbackTable, height, className, tit
       height={height}
       className={className}
       title={title}
+      action={action}
     />
   )
 }

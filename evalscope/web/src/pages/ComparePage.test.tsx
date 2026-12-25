@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { loadFixture } from '@/test/loadFixture'
@@ -22,8 +23,8 @@ vi.mock('@/contexts/ReportsContext', () => ({
 }))
 
 vi.mock('@/components/charts/PlotlyChart', () => ({
-  default: ({ src, title }: { src: string; title?: string }) => (
-    <div data-testid="comparison-chart" data-src={src}>{title}</div>
+  default: ({ src, title, action }: { src: string; title?: string; action?: ReactNode }) => (
+    <div data-testid="comparison-chart" data-src={src}>{title}{action}</div>
   ),
 }))
 
@@ -294,6 +295,90 @@ describe('ComparePage', () => {
     useReportCacheMock.mockReturnValue({ loadMultiReports: vi.fn(async () => []), loading: false, reportCache: {} })
     await renderPage()
     expect(screen.getByRole('button', { name: 'Export HTML' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Export radar HTML' })).toBeDisabled()
+    expect(screen.getByText(/No comparable scores/)).toBeInTheDocument()
+  })
+
+  it('downloads only the requested radar and follows the current selection and theme', async ({ onTestFinished }) => {
+    localStorage.setItem('evalscope-locale', 'zh')
+    localStorage.setItem('evalscope-theme', 'light')
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<html>radar</html>', {
+      headers: { 'Content-Type': 'text/html', 'Content-Disposition': 'attachment; filename=evalscope-radar.html' },
+    }))
+    const create = vi.fn(() => 'blob:radar')
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = create
+      static revokeObjectURL = revoke
+    })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe('evalscope-radar.html')
+      expect(this.href).toBe('blob:radar')
+    })
+    onTestFinished(() => {
+      request.mockRestore()
+      click.mockRestore()
+      vi.unstubAllGlobals()
+    })
+    await renderPage()
+    expect(request).not.toHaveBeenCalled()
+    for (const refs of [runNames, runNames.slice(1)]) {
+      if (refs.length === 3) fireEvent.click(screen.getAllByRole('checkbox')[0])
+      const button = screen.getByRole('button', { name: '导出雷达图 HTML' })
+      await act(async () => { fireEvent.click(button) })
+      const url = new URL(String(request.mock.lastCall![0]), 'http://localhost')
+      expect(url.pathname).toBe('/api/v1/reports/charts/radar')
+      expect(url.searchParams.getAll('report')).toEqual(refs)
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        root_path: 'outputs', offline: '1', theme: 'light', lang: 'zh',
+      })
+      expect(screen.getByTestId('comparison-chart').dataset.src).not.toContain('offline')
+      expect(document.querySelector('a[download]')).toBeNull()
+      act(() => vi.advanceTimersByTime(1000))
+      expect(revoke).toHaveBeenLastCalledWith('blob:radar')
+    }
+    expect(click).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports empty, failed and non-attachment responses without saving a file', async ({ onTestFinished }) => {
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response('online iframe', { headers: { 'Content-Type': 'text/html' } }))
+      .mockRejectedValueOnce(new TypeError('Network error'))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    onTestFinished(() => {
+      request.mockRestore()
+      click.mockRestore()
+    })
+    await renderPage()
+    const button = screen.getByRole('button', { name: 'Export radar HTML' })
+    for (const message of [/No comparable scores/, /Could not export/, /Could not export/, /Could not export/]) {
+      await act(async () => { fireEvent.click(button) })
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      expect(button).toBeEnabled()
+    }
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it('cancels an unfinished download when the selected reports change', async ({ onTestFinished }) => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation((_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+    onTestFinished(() => { request.mockRestore() })
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Export radar HTML' }))
+    expect(screen.getByRole('button', { name: 'Exporting radar…' })).toBeDisabled()
+    const signal = request.mock.lastCall![1]!.signal!
+    expect(signal.aborted).toBe(false)
+    await act(async () => { fireEvent.click(screen.getAllByRole('checkbox')[0]) })
+    expect(signal.aborted).toBe(true)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const retry = screen.getByRole('button', { name: 'Export radar HTML' })
+    fireEvent.click(retry)
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+    expect(screen.getByRole('alert')).toHaveTextContent(/Could not export/)
+    expect(retry).toBeEnabled()
   })
 
   it('downloads the visible scores after each baseline or mode change', async ({ onTestFinished }) => {

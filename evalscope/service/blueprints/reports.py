@@ -10,6 +10,7 @@ import mimetypes
 import os
 import shutil
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
@@ -17,6 +18,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from flask import Blueprint, Response, jsonify, request, send_file
 from flask.typing import ResponseReturnValue
+from jinja2 import Environment, PackageLoader
 from pydantic import ValidationError
 
 from evalscope.constants import PLOTLY_CDN_URL, PLOTLY_THEME
@@ -78,6 +80,7 @@ logger = get_logger()
 bp_reports = Blueprint('reports', __name__, url_prefix='/api/v1/reports')
 
 _DEFAULT_ROOT = OUTPUT_DIR
+_CHART_CONFIG = {'responsive': True, 'displaylogo': False}
 
 # Allowed extensions for the media proxy (security: do not serve arbitrary files)
 _MEDIA_EXTENSIONS = {
@@ -963,10 +966,34 @@ def _render_chart_html(fig: Optional[go.Figure]) -> Tuple[str, int, dict]:
         )
 
     _apply_chart_theme(fig, request.args.get('theme', 'dark'))
-    html = fig.to_html(full_html=True, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
+    html = fig.to_html(full_html=True, include_plotlyjs=False, config=_CHART_CONFIG)
     plotly_script = f'<script src="{PLOTLY_CDN_URL}" charset="utf-8"></script>'
     html = html.replace('</head>', f'<style>body{{margin:0}}</style>{plotly_script}\n</head>')
     return html, 200, {'Content-Type': 'text/html'}
+
+
+def _export_radar(fig: Optional[go.Figure], refs: List[ReportRef], theme: str) -> ResponseReturnValue:
+    # A report with no bounded scores drops out before grouping. Disjoint groups produce empty traces.
+    if fig is None or len(fig.data) != len(refs) or any(len(trace.r) == 0 for trace in fig.data):
+        return jsonify({'error': 'No comparable datasets shared by all selected reports'}), 422
+
+    _apply_chart_theme(fig, theme)
+    # Plotly interprets markup in legends, axis labels and hover text. Escape after matching the raw slot names.
+    for trace in fig.data:
+        trace.name = escape(trace.name, quote=False)
+        trace.theta = [escape(label, quote=False) for label in trace.theta]
+        trace.customdata = [[escape(value, quote=False) for value in row] for row in trace.customdata]
+
+    env = Environment(loader=PackageLoader('evalscope.report', 'template'), autoescape=True)
+    html = env.get_template('compare_radar.html.j2').render(
+        chart=fig.to_html(full_html=False, include_plotlyjs=True, config=_CHART_CONFIG, default_height='75vh'),
+        refs=refs,
+        theme='light' if theme == 'light' else 'dark',
+        lang='zh' if request.args.get('lang') == 'zh' else 'en',
+    )
+    return Response(
+        html, mimetype='text/html', headers={'Content-Disposition': 'attachment; filename=evalscope-radar.html'}
+    )
 
 
 @bp_reports.route('/charts/<chart_type>', methods=['GET'])
@@ -977,6 +1004,8 @@ def get_compare_chart(chart_type: str) -> ResponseReturnValue:
         root_path (str): output root directory
         report    (str): repeated ``{run_id}/{model_id}`` reference (one per compared report)
         theme     (str): 'light' | 'dark'; defaults to the existing dark report theme
+        offline   (str): '1' to download the radar with Plotly.js embedded
+        lang      (str): 'en' | 'zh' for the offline radar
     """
     if chart_type not in ('radar', 'grouped_bar'):
         return jsonify({'error': f'Unknown comparison chart type: {chart_type}'}), 400
@@ -988,13 +1017,20 @@ def get_compare_chart(chart_type: str) -> ResponseReturnValue:
     if not refs:
         return jsonify({'error': 'at least one report is required'}), 400
 
+    offline_radar = chart_type == 'radar' and request.args.get('offline') == '1'
+    if offline_radar and len(refs) < 2:
+        return jsonify({'error': 'Radar export requires at least two reports'}), 400
+
     try:
         quality_df = get_comparison_quality_report_df(load_multi_report_groups(_root_path(), refs))
         fig = None
         if chart_type == 'radar':
             fig = plot_multi_report_radar(quality_df)
+            theme = request.args.get('theme', 'dark')
             if fig is not None:
-                _match_radar_slots(fig, refs, request.args.get('theme', 'dark'))
+                _match_radar_slots(fig, refs, theme)
+            if offline_radar:
+                return _export_radar(fig, refs, theme)
         elif not quality_df.empty:
             color_seq = ['#816DF8', '#0F9C7E', '#fbbf24', '#a78bfa', '#63b3ed']
             fig = px.bar(
