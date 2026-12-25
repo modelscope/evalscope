@@ -35,8 +35,8 @@ JSONType = Literal['string', 'integer', 'number', 'boolean', 'array', 'object', 
 class JSONSchema(BaseModel):
     """JSON Schema for type."""
 
-    type: Optional[JSONType] = Field(default=None)
-    """JSON type of tool parameter."""
+    type: Optional[Union[JSONType, List[JSONType]]] = Field(default=None)
+    """JSON type of tool parameter, or a list of allowed types such as ``['string', 'null']``."""
 
     format: Optional[str] = Field(default=None)
     """Format of the parameter (e.g. date-time)."""
@@ -80,6 +80,12 @@ class JSONSchema(BaseModel):
         if isinstance(values, dict) and isinstance(values.get('type'), str):
             try:
                 values['type'] = python_type_to_json_type(values['type'])
+            except ValueError:
+                pass
+        # JSON Schema allows a list of types, e.g. ['string', 'null'] for a nullable field.
+        elif isinstance(values, dict) and isinstance(values.get('type'), list):
+            try:
+                values['type'] = [python_type_to_json_type(t) if isinstance(t, str) else t for t in values['type']]
             except ValueError:
                 pass
         return values
