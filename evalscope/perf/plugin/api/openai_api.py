@@ -20,19 +20,19 @@ logger = get_logger()
 class OpenaiPlugin(DefaultApiPlugin):
     """Base of openai interface."""
 
-    def __init__(self, param: Arguments):
+    def __init__(self, param: Arguments, *, tokenizer: Any = None):
         """Initialize the OpenaiPlugin.
 
         Args:
             param (Arguments): Configuration object containing parameters
                 such as the tokenizer path and model details. If a tokenizer
                 path is provided, it is used to initialize the tokenizer.
+            tokenizer: Optional tokenizer shared within a trace run.
         """
         super().__init__(param=param)
-        if param.tokenizer_path is not None:
+        self.tokenizer = tokenizer
+        if tokenizer is None and param.tokenizer_path is not None:
             self.tokenizer = load_tokenizer(param.tokenizer_path)
-        else:
-            self.tokenizer = None
 
     def build_request(self, messages: Union[List[Dict], str, List[int], Dict], param: Arguments = None) -> Dict:
         """Build the openai format request based on prompt, dataset
@@ -178,7 +178,6 @@ class OpenaiPlugin(DefaultApiPlugin):
         return []
 
     def __compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False):
-
         def _set(key: str, value: Any) -> None:
             if preserve_existing:
                 payload.setdefault(key, value)
@@ -205,11 +204,6 @@ class OpenaiPlugin(DefaultApiPlugin):
             _set('stop', param.stop)
         if param.stream is not None:
             _set('stream', param.stream)
-        if payload.get('stream') is True:
-            if not preserve_existing or 'stream_options' not in payload:
-                payload['stream_options'] = {'include_usage': True}
-        else:
-            payload.pop('stream_options', None)
         if param.stop_token_ids is not None:
             _set('stop_token_ids', param.stop_token_ids)
         if param.temperature is not None:
@@ -224,6 +218,12 @@ class OpenaiPlugin(DefaultApiPlugin):
                     payload.setdefault(k, v)
             else:
                 payload.update(param.extra_args)
+
+        # extra_args can supply both stream and stream_options.
+        if payload.get('stream') is True:
+            payload.setdefault('stream_options', {'include_usage': True})
+        else:
+            payload.pop('stream_options', None)
         return payload
 
     def parse_responses(self, responses: List[Dict], request: str = None, **kwargs) -> tuple[int, int]:

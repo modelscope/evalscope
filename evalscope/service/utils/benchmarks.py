@@ -176,9 +176,8 @@ def build_benchmark_entry(name: str) -> Dict[str, Any]:
 
     Returns:
         A dict containing ``name``, ``meta``, ``description``, and several
-        convenience top-level fields for frontend consumption.  ``meta`` includes
-        all top-level benchmark data fields except ``readme`` (e.g. ``meta``,
-        ``statistics``, ``sample_example``, ``updated_at``).  The
+        convenience top-level fields for frontend consumption. Sample totals
+        and per-subset sizes come from the cached dataset statistics. The
         ``description`` field has two sub-keys, ``'zh'`` and ``'en'``, each
         containing ``full`` and ``sections`` parsed from the corresponding
         readme.  A key is ``None`` when the readme for that language is absent.
@@ -195,7 +194,15 @@ def build_benchmark_entry(name: str) -> Dict[str, Any]:
     }
 
     meta = data.get('meta', {})
-    statistics = data.get('statistics', {})
+    statistics = data.get('statistics') or {}
+    # Only complete breakdowns can be used to apply per-subset sampling limits.
+    subset_stats = statistics.get('subset_stats')
+    subset_sizes = None
+    if isinstance(subset_stats, list) and all(
+        isinstance(item, dict) and isinstance(item.get('sample_count'), int) and item['sample_count'] >= 0
+        for item in subset_stats
+    ):
+        subset_sizes = [item['sample_count'] for item in subset_stats]
 
     # Flatten metrics to list[str]: extract key name if item is a dict
     raw_metrics = meta.get('metrics', [])
@@ -208,6 +215,7 @@ def build_benchmark_entry(name: str) -> Dict[str, Any]:
         'category': meta.get('category', 'llm'),
         'subset_list': meta.get('subset_list', []),
         'total_samples': statistics.get('total_samples', 0),
+        'subset_sizes': subset_sizes,
         'few_shot_num': meta.get('few_shot_num', 0),
         'dataset_id': meta.get('dataset_id', ''),
         'paper_url': meta.get('paper_url') or None,

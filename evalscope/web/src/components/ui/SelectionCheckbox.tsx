@@ -1,9 +1,10 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Minus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface SelectionCheckboxProps {
   checked: boolean
+  mixed?: boolean
   label: string
   onClick: (event: MouseEvent<HTMLButtonElement>) => void
   disabled?: boolean
@@ -13,6 +14,7 @@ interface SelectionCheckboxProps {
 
 export default function SelectionCheckbox({
   checked,
+  mixed = false,
   label,
   onClick,
   disabled = false,
@@ -23,7 +25,7 @@ export default function SelectionCheckbox({
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={mixed ? 'mixed' : checked}
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
@@ -38,14 +40,14 @@ export default function SelectionCheckbox({
         aria-hidden="true"
         className={cn(
           'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[var(--radius-xs)] border-2 transition-all duration-150',
-          checked && 'text-[var(--text-on-filled)]',
+          (checked || mixed) && 'text-[var(--text-on-filled)]',
         )}
         style={{
-          borderColor: checked ? 'var(--accent)' : 'var(--border-strong)',
-          background: checked ? 'var(--accent)' : 'transparent',
+          borderColor: checked || mixed ? 'var(--accent-fill)' : 'var(--border-strong)',
+          background: checked || mixed ? 'var(--accent-fill)' : 'transparent',
         }}
       >
-        {checked && <Check size={10} strokeWidth={3} />}
+        {mixed ? <Minus size={12} strokeWidth={3} /> : checked && <Check size={10} strokeWidth={3} />}
       </span>
       {children}
     </button>

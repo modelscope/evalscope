@@ -34,7 +34,7 @@ HPD-v2 (Human Preference Dataset v2) is a text-to-image benchmark that evaluates
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `hpdv2` |
-| **Dataset ID** | [AI-ModelScope/T2V-Eval-Prompts](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary) |
+| **Dataset ID** | [evalscope/T2V-Eval-Prompts](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary) |
 | **Paper** | N/A |
 | **Tags** | `TextToImage` |
 | **Metrics** | `HPSv2.1Score` |

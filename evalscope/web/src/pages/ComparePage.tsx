@@ -29,7 +29,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
-import type { MergedPrediction, PerModelFilter } from '@/components/compare/compareSlots'
+import { matchesPrediction, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
 // Types                                                               //
@@ -38,6 +38,11 @@ import type { MergedPrediction, PerModelFilter } from '@/components/compare/comp
 /** Stable placeholders so an unresolved read keeps a single identity. */
 const EMPTY_REPORT_LIST: ReportData[] = []
 const EMPTY_MERGED: MergedPrediction[] = []
+
+function commonNames(sets: Set<string>[]): string[] {
+  const [first, ...rest] = sets
+  return first ? [...first].filter(name => rest.every(set => set.has(name))) : []
+}
 
 // ------------------------------------------------------------------ //
 // Main Component                                                      //
@@ -74,9 +79,10 @@ export default function ComparePage() {
     () => predictionSelection.filter((name) => reportNames.includes(name)),
     [predictionSelection, reportNames],
   )
-  const [selectedDs, setSelectedDs] = useState('')
-  const [selectedSubset, setSelectedSubset] = useState('')
-  const [perModelFilter, setPerModelFilter] = useState<Record<string, PerModelFilter>>({})
+  const [predictionVisited, setPredictionVisited] = useState(false)
+  const [pickedDs, setSelectedDs] = useState('')
+  const [pickedSubset, setSelectedSubset] = useState('')
+  const [perModelFilter, setPerModelFilter] = useState<PredictionFilter>({})
   const [threshold, setThreshold] = useState(0.99)
 
   // Sync root path
@@ -91,11 +97,6 @@ export default function ComparePage() {
     { enabled: reportNames.length >= 2, fallbackMessage: t('common.loadError') },
   )
   const reports = scores.data ?? EMPTY_REPORT_LIST
-  const predictionMetricsByReport = useMemo(() => Object.fromEntries(
-    reports.filter(r => r.dataset_name === selectedDs).map(r => [
-      (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
-    ]),
-  ), [reports, selectedDs])
   // Resolved either way: a failure is still an answer, and the view stops waiting.
   const dataLoaded = !scores.loading && (scores.data !== undefined || Boolean(scores.error))
   const scoreLoadError = scores.error
@@ -142,10 +143,7 @@ export default function ComparePage() {
 
     const reportKeys = reportNames.filter((n) => byReport[n])
     const dsLists = reportKeys.map((k) => datasetsByReport[k])
-    const common = dsLists.length
-      ? [...dsLists.reduce((a, b) => new Set([...a].filter((x) => b.has(x))))]
-      : []
-    const commonSet = new Set(common)
+    const commonSet = new Set(commonNames(dsLists))
     const scoreGroups = Object.values(groups)
       .filter((group) => commonSet.has(group.datasetId))
       .sort((left, right) => (
@@ -194,12 +192,7 @@ export default function ComparePage() {
 
   const predCommonDatasets = useMemo(() => {
     if (predictionReportNames.length < 2) return []
-    const dsLists = predictionReportNames.map((name) => {
-      const cached = reportCache[name]
-      return cached ? new Set(cached.datasets) : new Set<string>()
-    })
-    if (dsLists.some((s) => s.size === 0)) return []
-    return [...dsLists.reduce((a, b) => new Set([...a].filter((x) => b.has(x))))]
+    return commonNames(predictionReportNames.map(name => new Set(reportCache[name]?.datasets)))
   }, [predictionReportNames, reportCache])
 
   const predictionDatasetLabels = useMemo(() => {
@@ -210,40 +203,28 @@ export default function ComparePage() {
     return labels
   }, [reportCache])
 
-  useEffect(() => {
-    const applyDefault = () => {
-      if (activeTab === 'prediction' && predCommonDatasets.length > 0 && !selectedDs) {
-        setSelectedDs(predCommonDatasets[0])
-      }
-    }
-    applyDefault()
-  }, [activeTab, predCommonDatasets, selectedDs])
-
-  const subsets = useMemo(() => {
-    if (!selectedDs || predictionReportNames.length < 1) return []
-    const cached = reportCache[predictionReportNames[0]]
-    if (!cached) return []
-    const report = cached.report_list.find((r) => r.dataset_name === selectedDs)
-    if (!report) return []
-    const subs: string[] = []
-    for (const m of report.metrics) {
-      for (const c of m.categories) {
-        if (c.name.length && c.name.join('/') === '-') continue
-        for (const s of c.subsets) {
-          if (s.name !== 'overall_score' && !subs.includes(s.name)) subs.push(s.name)
+  // Resolve both selectors before fetching. A newly added report may lack the previous dataset or subset.
+  const selectedDs = predCommonDatasets.includes(pickedDs) ? pickedDs : predCommonDatasets[0] ?? ''
+  const predictionMetricsByReport = useMemo(() => Object.fromEntries(
+    reports.filter(r => r.dataset_name === selectedDs).map(r => [
+      (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
+    ]),
+  ), [reports, selectedDs])
+  const subsets = useMemo(() => commonNames(predictionReportNames.map(name => {
+    const names = new Set<string>()
+    for (const metric of predictionMetricsByReport[name] ?? []) {
+      for (const category of metric.categories) {
+        if (category.name.join('/') === '-') continue
+        for (const subset of category.subsets) {
+          if (!subset.is_aggregate && subset.name !== 'overall_score') names.add(subset.name)
         }
       }
     }
-    return subs
-  }, [selectedDs, predictionReportNames, reportCache])
+    return names
+  })), [predictionMetricsByReport, predictionReportNames])
+  const selectedSubset = subsets.includes(pickedSubset) ? pickedSubset : subsets[0] ?? ''
 
-  useEffect(() => {
-    const applyDefault = () => {
-      if (subsets.length > 0 && !selectedSubset) setSelectedSubset(subsets[0])
-    }
-    applyDefault()
-  }, [subsets, selectedSubset])
-
+  const pageScope = `${scanToken}\0${rootPath}\0${selectedDs}\0${selectedSubset}\0${predictionReportNames.join(';')}`
   const predictionsResource = useAsyncResource(
     async (signal) => {
       const results = await Promise.all(
@@ -263,39 +244,27 @@ export default function ComparePage() {
           indexMap.get(p.Index)!.models[modelName] = p
         }
       })
-      return [...indexMap.values()].filter((row) =>
+      const rows = [...indexMap.values()].filter((row) =>
         predictionReportNames.every((m) => row.models[m]),
       )
+      return { pageScope, rows }
     },
-    [rootPath, predictionReportNames, selectedDs, selectedSubset],
+    [pageScope],
     {
-      enabled: Boolean(selectedDs && selectedSubset) && predictionReportNames.length >= 2,
+      enabled: predictionVisited && Boolean(selectedDs && selectedSubset),
       fallbackMessage: t('common.loadError'),
     },
   )
-  const mergedPredictions = predictionsResource.data ?? EMPTY_MERGED
-  const predictionsLoading = predictionsResource.loading
-  const predictionsError = predictionsResource.error
+  const { data, loading: predictionsLoading, error: predictionsError } = predictionsResource
+  const mergedPredictions = !predictionsError && data?.pageScope === pageScope ? data.rows : EMPTY_MERGED
 
   // A fresh set of samples starts at the first one: the page number is scoped to
   // the sample set it was chosen in, so new data reverts to page 1 by comparison.
-  const pageScope = `${rootPath}\0${selectedDs}\0${selectedSubset}\0${predictionReportNames.join(';')}`
   const [page, setPage] = useScopedState(pageScope, 1)
 
   // Filtered predictions using per-model constraints
   const filtered = useMemo(() => {
-    return mergedPredictions.filter((row) =>
-      predictionReportNames.every((name) => {
-        const f = perModelFilter[name] ?? 'any'
-        if (f === 'any') return true
-        // The threshold is a view-only filter (above/below), not a pass/fail
-        // verdict. A sample without a usable score matches neither side.
-        const score = row.models[name]?.NScore
-        if (score == null) return false
-        const above = score >= threshold
-        return f === 'above' ? above : !above
-      }),
-    )
+    return mergedPredictions.filter(row => matchesPrediction(row.models, predictionReportNames, perModelFilter, threshold))
   }, [mergedPredictions, perModelFilter, threshold, predictionReportNames])
 
   // Fraction of samples per model that sit above the view filter (full set).
@@ -382,10 +351,10 @@ export default function ComparePage() {
   }
 
   return (
-    <div className="page-enter mx-auto flex w-full max-w-[1600px] flex-col gap-5">
+    <div className="page-enter flex min-w-0 flex-col gap-4">
       <Breadcrumb items={[{ label: t('reports.title'), href: '/reports' }, { label: t('compare.title') }]} />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <CompareReportRail
           activeTab={activeTab}
           reportNames={reportNames}
@@ -408,7 +377,7 @@ export default function ComparePage() {
           {incompatibilityReason && (
             <Callout
               variant="warning"
-              icon={<AlertCircle size={18} className="text-[var(--warning-color)]" />}
+              icon={<AlertCircle size={18} className="text-[var(--warning-text)]" />}
               className="gap-3"
             >
               <div className="flex flex-col gap-0.5">
@@ -430,7 +399,7 @@ export default function ComparePage() {
           )}
 
           <Tabs
-            className="mb-4 w-fit"
+            className="w-fit max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:items-stretch max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs"
             tabs={[
               {
                 key: 'score',
@@ -444,7 +413,10 @@ export default function ComparePage() {
               },
             ]}
             activeKey={activeTab}
-            onChange={(k) => setActiveTab(k as 'score' | 'prediction')}
+            onChange={(key) => {
+              if (key === 'prediction') setPredictionVisited(true)
+              setActiveTab(key as 'score' | 'prediction')
+            }}
             panels={{
               'compare-score-panel': loading && !dataLoaded ? (
                 <div className="flex flex-col gap-4">

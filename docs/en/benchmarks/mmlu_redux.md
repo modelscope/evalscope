@@ -37,7 +37,7 @@ MMLU-Redux is an improved version of the MMLU benchmark with corrected answers. 
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `mmlu_redux` |
-| **Dataset ID** | [AI-ModelScope/mmlu-redux-2.0](https://modelscope.cn/datasets/AI-ModelScope/mmlu-redux-2.0/summary) |
+| **Dataset ID** | [evalscope/mmlu-redux-2.0](https://modelscope.cn/datasets/evalscope/mmlu-redux-2.0/summary) |
 | **Paper** | N/A |
 | **Tags** | `Knowledge`, `MCQ` |
 | **Metrics** | `accuracy` |

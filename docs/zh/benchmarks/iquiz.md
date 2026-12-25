@@ -33,7 +33,7 @@ IQuiz 是一个中文基准测试，用于评估 AI 模型在智商（IQ）和�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `iquiz` |
-| **数据集 ID** | [AI-ModelScope/IQuiz](https://modelscope.cn/datasets/AI-ModelScope/IQuiz/summary) |
+| **数据集 ID** | [evalscope/IQuiz](https://modelscope.cn/datasets/evalscope/IQuiz/summary) |
 | **论文** | N/A |
 | **标签** | `Chinese`, `Knowledge`, `MCQ` |
 | **指标** | `accuracy` |

@@ -7,7 +7,7 @@ import type { EvalInvokeResponse } from '@/api/types'
 import TasksPage from './TasksPage'
 
 const { submitEvalTask, submitPerfTask } = vi.hoisted(() => ({ submitEvalTask: vi.fn(), submitPerfTask: vi.fn() }))
-vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(), submitEvalTask, getEvalLog: vi.fn(), stopEvalTask: vi.fn() }))
+vi.mock('@/api/eval', () => ({ evalOptions: vi.fn(async () => ({ datasets: [], environments: {} })), submitEvalTask, getEvalLog: vi.fn(), stopEvalTask: vi.fn() }))
 vi.mock('@/api/perf', () => ({ submitPerfTask, getPerfLog: vi.fn(), stopPerfTask: vi.fn() }))
 vi.mock('@/components/eval/EvalConfigForm', () => ({
   default: ({ selection: { draft }, onChange, onSubmit }: {
@@ -32,7 +32,8 @@ vi.mock('@/components/tasks/TaskRunMonitor', () => ({
 }))
 
 function Address() {
-  return <output data-testid="address">{useLocation().search}</output>
+  const { search, state } = useLocation()
+  return <output data-testid="address" data-budget={Boolean(state?.budget)}>{search}</output>
 }
 
 function renderAt(search = '') {
@@ -52,6 +53,22 @@ afterEach(() => {
 })
 
 describe('TasksPage', () => {
+  it('prefills a selection from the cost estimator without starting a task', () => {
+    const budget = { datasets: 'arc,gsm8k', limitMode: 'count', limit: '10', repeats: 2 }
+    render(
+      <LocaleProvider>
+        <MemoryRouter initialEntries={[{ pathname: '/tasks', search: '?tab=eval', state: { budget } }]}>
+          <TasksPage /><Address />
+        </MemoryRouter>
+      </LocaleProvider>,
+    )
+    expect(screen.getByLabelText('Eval draft')).toHaveValue('arc,gsm8k,')
+    expect(submitEvalTask).not.toHaveBeenCalled()
+    expect(screen.getByTestId('address')).toHaveAttribute('data-budget', 'true')
+    fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'gsm8k,' } })
+    expect(screen.getByTestId('address')).toHaveAttribute('data-budget', 'false')
+  })
+
   it('opens the active task directly and keeps the draft on return', () => {
     renderAt()
     fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'draft' } })
@@ -87,6 +104,7 @@ describe('TasksPage', () => {
       .mockImplementationOnce(() => new Promise(() => {}))
     renderAt()
     fireEvent.change(screen.getByLabelText('Eval draft'), { target: { value: 'draft' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     const first = submitEvalTask.mock.calls[0][1]
     expect(screen.getByTestId('monitor')).toHaveTextContent(first)
@@ -104,6 +122,7 @@ describe('TasksPage', () => {
     renderAt()
     const draft = () => screen.getByLabelText('Eval draft')
     fireEvent.change(draft(), { target: { value: 'draft' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })) })
     expect(screen.getByText('Unknown dataset')).toHaveAttribute('role', 'alert')
     expect(screen.getByTestId('address')).toHaveTextContent(/^\?tab=eval$/)

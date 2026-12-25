@@ -6,7 +6,7 @@ dataset_args:
   gpqa_diamond:
     aggregation: mean
     data_statistics: null
-    dataset_id: AI-ModelScope/gpqa_diamond
+    dataset_id: evalscope/gpqa_diamond
     default_subset: default
     description: '
 
@@ -98,7 +98,7 @@ dataset_args:
   gsm8k:
     aggregation: mean
     data_statistics: null
-    dataset_id: AI-ModelScope/gsm8k
+    dataset_id: evalscope/gsm8k
     default_subset: default
     description: '
 
@@ -245,7 +245,7 @@ dataset_args:
   iquiz:
     aggregation: mean
     data_statistics: null
-    dataset_id: AI-ModelScope/IQuiz
+    dataset_id: evalscope/IQuiz
     default_subset: default
     description: '
 

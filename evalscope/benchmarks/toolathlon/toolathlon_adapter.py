@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
 from evalscope.api.dataset import DatasetDict, MemoryDataset, Sample
+from evalscope.api.dataset.dataset import resolve_dataset_limit
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.metric import Score
 from evalscope.api.model import Model, ModelOutput
@@ -174,7 +175,7 @@ not a local reimplementation of the MCP environments or official evaluator.
 - Aggregate scores are read from official statistics, including `average_success_rate`, with count and per-task
   fallbacks for compatible service outputs
 - Missing, non-finite, or out-of-range scores fail validation instead of being silently reported as zero
-- EvalScope evaluation semantics are versioned as `v1.1`; the wrapper follows Toolathlon service protocol `1.3`
+- EvalScope evaluation semantics are versioned as `v1.2`; the wrapper follows Toolathlon service protocol `1.3`
 - Runtime requires `httpx`, `websockets`, and an OpenAI-compatible endpoint reachable from the EvalScope process
 - The shared public service has queue and IP-based usage limits; use a dedicated or self-hosted service for sustained
   evaluation
@@ -290,7 +291,7 @@ EXTRA_PARAMS = {
         subset_list=['default'],
         prompt_template='{question}',
         extra_params=EXTRA_PARAMS,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class ToolathlonAdapter(AgentAdapter):
@@ -300,6 +301,10 @@ class ToolathlonAdapter(AgentAdapter):
 
     def load(self) -> tuple[DatasetDict, None]:
         task_list = self._resolve_task_list()
+        if not task_list:
+            # An empty task list would omit task_list_content from the service request.
+            return DatasetDict({'default': MemoryDataset([], name='toolathlon', location=self.dataset_id)}), None
+
         sample = Sample(
             input='Run Toolathlon official remote evaluation service.',
             target='',
@@ -408,9 +413,8 @@ class ToolathlonAdapter(AgentAdapter):
         task_list = [str(task).strip() for task in task_list if str(task).strip()]
         if not task_list:
             task_list = list(DEFAULT_TASK_LIST)
-        if isinstance(self.limit, int) and self.limit > 0:
-            task_list = task_list[: self.limit]
-        return task_list
+        limit = resolve_dataset_limit(self.limit, len(task_list))
+        return task_list[:limit]
 
     def _empty_to_none(self, value: Optional[str]) -> Optional[str]:
         if value is None:

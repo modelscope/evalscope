@@ -1,12 +1,22 @@
-import { apiDeleteValidated, apiValidated } from './client'
+import { apiDeleteValidated, apiPostValidated, apiValidated } from './client'
 import type {
   DeletePerfRunResponse,
   ListPerfRunsResponse,
   PerfDetailResponse,
+  PerfOptionsResponse,
+  PerfPreviewResponse,
   PerfRequestsResponse,
   PerfRunsListResponse,
 } from './types'
 import { createTaskApi } from './task'
+
+export function perfOptions(api: string, signal: AbortSignal) {
+  return apiValidated<PerfOptionsResponse>('/api/v1/perf/options', { params: { api }, signal })
+}
+
+export function previewPerf(payload: Record<string, unknown>, signal: AbortSignal) {
+  return apiPostValidated<PerfPreviewResponse>('/api/v1/perf/preview', payload, { signal })
+}
 
 const perfTaskApi = createTaskApi('perf')
 

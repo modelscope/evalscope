@@ -46,7 +46,7 @@ GPQA (Graduate-Level Google-Proof Q&A) Diamond is a challenging benchmark of 198
 - Only uses train split (validation set is private)
 - Challenging benchmark for measuring expert-level reasoning
 """,
-        dataset_id='AI-ModelScope/gpqa_diamond',
+        dataset_id='evalscope/gpqa_diamond',
         metric_list=['acc'],
         few_shot_num=0,
         few_shot_mode='fixed',

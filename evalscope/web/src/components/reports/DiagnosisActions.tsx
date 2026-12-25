@@ -1,3 +1,4 @@
+import { ChevronDown, RefreshCw, Settings2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { runDiagnosis } from '@/api/reports'
 import type { DiagnosisRunRequest } from '@/api/generated/contracts'
@@ -49,15 +50,18 @@ export default function DiagnosisActions({ rootPath, reportName, datasetName, re
   }
 
   return (
-    <div className="flex flex-wrap items-start gap-3">
+    <div className="flex min-w-0 flex-wrap items-start gap-2">
       <Button size="sm" variant={ready ? 'outline' : 'primary'} disabled={running} onClick={() => void analyze({ level: 'facts' })}>
+        {ready && <RefreshCw size={14} />}
         {t(ready ? 'diagnosis.updateFacts' : 'diagnosis.generateFacts')}
       </Button>
-      {ready && <details className="pt-1 text-sm">
-        <summary className="diagnosis-link w-fit cursor-pointer">{t('diagnosis.modelOptions')}</summary>
-        <form onSubmit={submitModel} className="mt-2 max-w-3xl space-y-3 rounded-md border border-[var(--border)] p-3">
+      {ready && <details className="group min-w-0 text-sm open:basis-full">
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--accent-dim)] px-3 py-2 text-[13px] font-medium text-[var(--accent)] [&::-webkit-details-marker]:hidden">
+          <Settings2 size={14} />{t('diagnosis.modelOptions')}<ChevronDown size={14} className="group-open:rotate-180" />
+        </summary>
+        <form onSubmit={submitModel} className="mt-2 space-y-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card2)] p-4">
           <p className="text-xs text-[var(--text-muted)]">{t('diagnosis.modelInputNotice', { count: limit + 1 })}</p>
-          <fieldset disabled={running} className="grid grid-cols-2 gap-3">
+          <fieldset disabled={running} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <Field id="diagnosis-model" name="model" labelKey="diagnosis.analysisModel" required>
               {(aria) => <input {...aria} required className={FORM_INPUT_CLASS} />}
             </Field>

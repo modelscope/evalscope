@@ -8,6 +8,7 @@ from evalscope.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from evalscope.perf.core.http_client import AioHttpClient
+    from evalscope.perf.core.trace_router import TraceRouter
     from evalscope.perf.plugin.api.base import ApiPluginBase
 
 logger = get_logger()
@@ -31,7 +32,7 @@ class BenchmarkStrategy(ABC):
     def __init__(
         self,
         args: Arguments,
-        api_plugin: 'ApiPluginBase',
+        api_plugin: 'ApiPluginBase | TraceRouter',
         client: 'AioHttpClient',
         queue: asyncio.Queue,
     ) -> None:

@@ -29,9 +29,9 @@
 
 **EvalScope** 是[魔搭社区](https://modelscope.cn/)开源的模型评测与性能测试框架，支持大语言模型、多模态模型、Agent、Embedding、Reranker 和图像生成模型等。
 
-你可以在公开基准或自己的业务数据上比较候选模型，检查训练前后哪些题目的回答发生了变化，也可以测试推理服务在不同并发下的延迟和吞吐量。评测完成后，在 Web Dashboard 中查看逐题回答、评分依据和 Agent 工具调用记录。
+[快速开始](https://evalscope.readthedocs.io/zh-cn/latest/get_started/basic_usage.html) · [支持的评测集](https://evalscope.readthedocs.io/zh-cn/latest/get_started/supported_dataset/index.html) · [自定义评测](https://evalscope.readthedocs.io/zh-cn/latest/advanced_guides/custom_dataset/index.html) · [性能测试](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/index.html) · [Agent 评测](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/agent/index.html) · [WebUI](https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html)
 
-[快速开始](https://evalscope.readthedocs.io/zh-cn/latest/get_started/basic_usage.html) · [支持的评测集](https://evalscope.readthedocs.io/zh-cn/latest/get_started/supported_dataset/index.html) · [自定义评测](https://evalscope.readthedocs.io/zh-cn/latest/advanced_guides/custom_dataset/index.html) · [性能测试](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/index.html) · [Agent 评测](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/agent/index.html)
+<a href="https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html#webui-comparison"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/scores-zh.webp" alt="对比三个模型在八个评测集上的得分和相对变化" width="100%"></a>
 
 ## ✨ 主要特性
 
@@ -40,44 +40,28 @@
 - **🤖 Agent 评测**　给模型配置工具，或直接评测 Claude Code、Codex 等 Agent。可在 Docker 或 [E2B 沙箱](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#e2b)中运行代码，回放每一步的工具调用和返回结果。
 - **📝 自定义评测**　使用自己的数据，配置提示词、答案提取规则和评分指标，也可以让裁判模型评估开放式回答。
 - **⚡ 推理性能测试**　模拟多轮对话或回放实际请求，测量延迟和吞吐量，寻找满足服务质量要求的并发数。
-- **📊 结果分析**　在仪表盘中比较模型得分，打开未通过的样本，核对原始回答、参考答案和评分记录。
+- **📊 结果分析**　比较模型得分，在[结果诊断](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/diagnosis.html)中定位失败样本，核对原始回答、参考答案和评分记录。
 - **⚔️ 竞技场**　对比候选模型和基线模型对同一问题的回答，计算胜率和 Elo 排名。
 - **🔧 扩展与集成**　接入新的模型、评测集和指标，或使用 OpenCompass、VLMEvalKit、RAGEval 等评测后端。
 
-## 📊 可视化效果展示
-
-以下截图使用模拟数据。点击图片可查看大图。
+## 📊 WebUI
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-zh.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/comparison-zh.webp" alt="对比三个模型在六个评测集上的得分" width="100%"></a>
-      <br>对比三个模型在六个评测集上的得分
-    </td>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-zh.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/dashboard-zh.webp" alt="查看同一模型在 ARC 上的 16 次评测结果" width="100%"></a>
-      <br>查看同一模型在 ARC 上的 16 次评测结果
-    </td>
+    <th width="50%">逐题对比</th>
+    <th width="50%">Agent 工具调用</th>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-zh.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/diagnosis-zh.webp" alt="定位失败样本中缺失的工具参数" width="100%"></a>
-      <br>定位失败样本中缺失的工具参数
+    <td align="center">
+      <a href="https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html#webui-predictions"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/predictions-zh.webp" alt="并排检查三个模型返回的订单金额和发货状态" width="100%"></a>
     </td>
-    <td align="center" width="50%">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-zh.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/trace-zh.webp" alt="查看 Agent 的调用顺序、工具返回值和最终回答" width="100%"></a>
-      <br>查看 Agent 的调用顺序、工具返回值和最终回答
-    </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
-      <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/latency.webp" alt="对比不同并发下的请求延迟和首个 Token 延迟" width="100%"></a>
-      <br>对比不同并发下的请求延迟和首个 Token 延迟
+    <td align="center">
+      <a href="https://evalscope.readthedocs.io/zh-cn/latest/user_guides/agent/index.html#trace"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/trace-zh.webp" alt="Agent 根据订单号查询运单，再查询预计送达时间" width="100%"></a>
     </td>
   </tr>
 </table>
 
-按[可视化指南](https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html)加载仓库中的[示例报告](examples/viz)，选择 IFEval，即可比较 `qwen-plus` 和 `qwen3-max` 对同一条指令的回答，无需调用模型。要查看工具调用过程，可运行 [Agent 轨迹示例](examples/agent/otel_trace_import.py)。
+[对比仓库自带的两份 IFEval 报告](https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html#webui-quickstart)无需 API Key。导入已有的工具调用记录可参考 [OpenTelemetry 示例](examples/agent/otel_trace_import.py)。
 
 ## 🎉 内容更新
 
@@ -142,24 +126,24 @@
 - 🔥 **[2025.07.14]** 支持"人类最后的考试"([Humanity's-Last-Exam](https://modelscope.cn/datasets/cais/hle))，这一高难度评测基准，使用方法[参考](https://evalscope.readthedocs.io/zh-cn/latest/benchmarks/hle.html)。
 - 🔥 **[2025.07.03]** 重构了竞技场模式，支持自定义模型对战，输出模型排行榜，以及对战结果可视化，使用[参考](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/arena.html)。
 - 🔥 **[2025.06.28]** 优化自定义数据集评测，支持无参考答案评测；优化LLM裁判使用，预置"无参考答案直接打分" 和 "判断答案是否与参考答案一致"两种模式，使用[参考](https://evalscope.readthedocs.io/zh-cn/latest/advanced_guides/custom_dataset/llm.html#qa)
-- 🔥 **[2025.06.19]** 新增支持[BFCL-v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3)评测基准，用于评测模型在多种场景下的函数调用能力，使用[参考](https://evalscope.readthedocs.io/zh-cn/latest/third_party/bfcl_v3.html)。
+- 🔥 **[2025.06.19]** 新增支持[BFCL-v3](https://modelscope.cn/datasets/evalscope/bfcl_v3)评测基准，用于评测模型在多种场景下的函数调用能力，使用[参考](https://evalscope.readthedocs.io/zh-cn/latest/third_party/bfcl_v3.html)。
 - 🔥 **[2025.06.02]** 新增支持大海捞针测试（Needle-in-a-Haystack），指定`needle_haystack`即可进行测试，并在`outputs/reports`文件夹下生成对应的heatmap，直观展现模型性能，使用[参考](https://evalscope.readthedocs.io/zh-cn/latest/third_party/needle_haystack.html)。
 - 🔥 **[2025.05.29]** 新增支持[DocMath](https://modelscope.cn/datasets/yale-nlp/DocMath-Eval/summary)和[FRAMES](https://modelscope.cn/datasets/iic/frames/summary)两个长文档评测基准，使用注意事项请查看[文档](https://evalscope.readthedocs.io/zh-cn/latest/get_started/supported_dataset/index.html)
 - 🔥 **[2025.05.16]** 模型服务性能压测支持设置多种并发，并输出性能压测报告，[参考示例](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/quick_start.html#id3)。
-- 🔥 **[2025.05.13]** 新增支持[ToolBench-Static](https://modelscope.cn/datasets/AI-ModelScope/ToolBench-Static)数据集，评测模型的工具调用能力，参考[使用文档](https://evalscope.readthedocs.io/zh-cn/latest/third_party/toolbench.html)；支持[DROP](https://modelscope.cn/datasets/AI-ModelScope/DROP/dataPeview)和[Winogrande](https://modelscope.cn/datasets/AI-ModelScope/winogrande_val)评测基准，评测模型的推理能力。
+- 🔥 **[2025.05.13]** 新增支持[ToolBench-Static](https://modelscope.cn/datasets/evalscope/ToolBench-Static)数据集，评测模型的工具调用能力，参考[使用文档](https://evalscope.readthedocs.io/zh-cn/latest/third_party/toolbench.html)；支持[DROP](https://modelscope.cn/datasets/evalscope/DROP/dataPeview)和[Winogrande](https://modelscope.cn/datasets/evalscope/winogrande_val)评测基准，评测模型的推理能力。
 - 🔥 **[2025.04.29]** 新增Qwen3评测最佳实践，[欢迎阅读📖](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/qwen3.html)
 - 🔥 **[2025.04.27]** 支持文生图评测：支持MPS、HPSv2.1Score等8个指标，支持EvalMuse、GenAI-Bench等评测基准，参考[使用文档](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/aigc/t2i.html)
 - 🔥 **[2025.04.10]** 模型服务压测工具支持`/v1/completions`端点（也是vLLM基准测试的默认端点）
 - 🔥 **[2025.04.08]** 支持OpenAI API兼容的Embedding模型服务评测，查看[使用文档](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/backend/rageval_backend/mteb.html#api-dashscope-openai)
-- 🔥 **[2025.03.27]** 新增支持[AlpacaEval](https://www.modelscope.cn/datasets/AI-ModelScope/alpaca_eval/dataPeview)和[ArenaHard](https://modelscope.cn/datasets/AI-ModelScope/arena-hard-auto-v0.1/summary)评测基准，使用注意事项请查看[文档](https://evalscope.readthedocs.io/zh-cn/latest/get_started/supported_dataset/index.html)
+- 🔥 **[2025.03.27]** 新增支持[AlpacaEval](https://www.modelscope.cn/datasets/evalscope/alpaca_eval/dataPeview)和[ArenaHard](https://modelscope.cn/datasets/evalscope/arena-hard-auto-v0.1/summary)评测基准，使用注意事项请查看[文档](https://evalscope.readthedocs.io/zh-cn/latest/get_started/supported_dataset/index.html)
 - 🔥 **[2025.03.20]** 模型推理服务压测支持random生成指定范围长度的prompt，参考[使用指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/examples.html#id4)
 - 🔥 **[2025.03.13]** 新增支持[LiveCodeBench](https://www.modelscope.cn/datasets/evalscope/livecodebench_code_generation_lite_parquet/summary)代码评测基准，指定`live_code_bench`即可使用；支持QwQ-32B 在LiveCodeBench上评测，参考[最佳实践](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/eval_qwq.html)。
-- 🔥 **[2025.03.11]** 新增支持[SimpleQA](https://modelscope.cn/datasets/AI-ModelScope/SimpleQA/summary)和[Chinese SimpleQA](https://modelscope.cn/datasets/AI-ModelScope/Chinese-SimpleQA/summary)评测基准，用与评测模型的事实正确性，指定`simple_qa`和`chinese_simpleqa`使用。同时支持指定裁判模型，参考[相关参数说明](https://evalscope.readthedocs.io/zh-cn/latest/get_started/parameters.html)。
+- 🔥 **[2025.03.11]** 新增支持[SimpleQA](https://modelscope.cn/datasets/AI-ModelScope/SimpleQA/summary)和[Chinese SimpleQA](https://modelscope.cn/datasets/evalscope/Chinese-SimpleQA/summary)评测基准，用与评测模型的事实正确性，指定`simple_qa`和`chinese_simpleqa`使用。同时支持指定裁判模型，参考[相关参数说明](https://evalscope.readthedocs.io/zh-cn/latest/get_started/parameters.html)。
 - 🔥 **[2025.03.07]** 新增QwQ-32B模型评测最佳实践，评测了模型的推理能力以及推理效率，参考[📖QwQ-32B模型评测最佳实践](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/eval_qwq.html)。
 - 🔥 **[2025.03.04]** 新增支持[SuperGPQA](https://modelscope.cn/datasets/m-a-p/SuperGPQA/summary)数据集，其覆盖 13 个门类、72 个一级学科和 285 个二级学科，共 26,529 个问题，指定`super_gpqa`即可使用。
 - 🔥 **[2025.03.03]** 新增支持评测模型的智商和情商，参考[📖智商和情商评测最佳实践](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/iquiz.html)，来测测你家的AI有多聪明？
 - 🔥 **[2025.02.27]** 新增支持评测推理模型的思考效率，参考[📖思考效率评测最佳实践](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/think_eval.html)，该实现参考了[Overthinking](https://doi.org/10.48550/arXiv.2412.21187) 和 [Underthinking](https://doi.org/10.48550/arXiv.2501.18585)两篇工作。
-- 🔥 **[2025.02.25]** 新增支持[MuSR](https://modelscope.cn/datasets/AI-ModelScope/MuSR)和[ProcessBench](https://www.modelscope.cn/datasets/Qwen/ProcessBench/summary)两个模型推理相关评测基准，datasets分别指定`musr`和`process_bench`即可使用。
+- 🔥 **[2025.02.25]** 新增支持[MuSR](https://modelscope.cn/datasets/evalscope/MuSR)和[ProcessBench](https://www.modelscope.cn/datasets/Qwen/ProcessBench/summary)两个模型推理相关评测基准，datasets分别指定`musr`和`process_bench`即可使用。
 - 🔥 **[2025.02.18]** 支持AIME25数据集，包含15道题目（Grok3 在该数据集上得分为93分）
 - 🔥 **[2025.02.13]** 支持DeepSeek蒸馏模型评测，包括AIME24, MATH-500, GPQA-Diamond数据集，参考[最佳实践](https://evalscope.readthedocs.io/zh-cn/latest/best_practice/deepseek_r1_distill.html)；支持指定`eval_batch_size`参数，加速模型评测
 - 🔥 **[2025.01.20]** 支持可视化评测结果，包括单模型评测结果和多模型评测结果对比，参考[📖可视化评测结果](https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html)
@@ -266,7 +250,7 @@ pip install 'evalscope[service]'
 evalscope service --host 127.0.0.1 --outputs outputs
 ```
 
-打开终端打印的地址，默认为 [http://127.0.0.1:9000/dashboard](http://127.0.0.1:9000/dashboard)。
+打开终端打印的地址，默认为 [http://127.0.0.1:9000/dashboard](http://127.0.0.1:9000/dashboard)。也可以在 WebUI 中[估算费用并创建任务](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/web_tasks.html)。
 
 ## 📈 进阶用法
 
@@ -330,15 +314,11 @@ evalscope perf \
 
 第一轮以并发 1 发送 10 个请求，第二轮以并发 4 发送 20 个请求。默认情况下，每轮开始前还会发送一次连通性检查请求。正式请求使用同一条提示词，适合检查服务和熟悉报告。使用付费 API 时请留意调用费用。
 
-先检查请求成功率，再比较首个 token 的等待时间（TTFT）、后续每个 token 的平均生成时间（TPOT）、相邻输出间隔（ITL）和吞吐量。每次运行的结果目录中包含 `performance_summary.txt` 和 `perf_report.html`。
+先检查请求成功率，再比较首个 token 的等待时间（TTFT）、后续每个 token 的平均生成时间（TPOT）、相邻输出间隔（ITL）和吞吐量。结果保存在运行目录的 `performance_summary.txt` 和 `perf_report.html` 中，也可以在 [WebUI 中查看每条请求](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/quick_start.html#web-dashboard)。
 
 要估算实际业务负载下的性能，可以[调整输入输出长度、回放请求](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/examples.html)，或[模拟多轮对话](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/multi_turn.html)。如果已有延迟和成功率目标，可以用 [SLA 自动调优](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/sla_auto_tune.html)搜索符合要求的最大并发数。
 
-下图用模拟数据展示三个模型的吞吐量。在这个例子中，并发数从 8 增至 16，每秒完成的请求数几乎没有增加。查看[性能测试教程](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/quick_start.html)了解如何设置多档并发。
-
-<p align="center">
-    <a href="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/1_51/throughput.webp" alt="不同并发下的请求吞吐量和 Token 吞吐量" width="100%"></a>
-</p>
+<a href="https://evalscope.readthedocs.io/zh-cn/latest/get_started/visualization.html#webui-performance"><img src="https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/perf-zh.webp" alt="三个服务在 12 档并发下的延迟、吞吐量和请求成功率" width="100%"></a>
 
 ## 🧪 其他评测后端
 EvalScope 默认使用 Native 后端。若已有其他框架的评测配置，可选择对应的后端。

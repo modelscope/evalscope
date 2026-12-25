@@ -87,6 +87,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
         subset_list=['officeqa_pro'],
         default_subset='officeqa_pro',
         metric_list=['acc'],
+        evaluation_version='v1.1',
         few_shot_num=0,
         eval_split='train',
         prompt_template='{question}',
@@ -94,6 +95,7 @@ _CONTAINER_CORPUS_DIR = '/corpus'
 )
 class OfficeQAAdapter(AgentLoopAdapter):
     strategy_name: str = 'function_calling'
+    provides_agent_environment = True
     max_steps_default: int = 15
 
     def __init__(self, **kwargs: Any) -> None:

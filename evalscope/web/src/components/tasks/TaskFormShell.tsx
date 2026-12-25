@@ -8,6 +8,7 @@ interface Props {
   toolbar?: ReactNode
   onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void
   children: ReactNode
+  summary?: ReactNode
   moreParams: ReactNode
   moreParamsLabel: string
   showMore: boolean
@@ -20,33 +21,35 @@ export default function TaskFormShell({
   toolbar,
   onSubmit,
   children,
+  summary,
   moreParams,
   moreParamsLabel,
   showMore,
   onToggleMore,
 }: Props) {
   return (
-    <Card className="max-sm:[&>div]:p-4">
+    <Card className="[&>div]:p-4 sm:[&>div]:px-5">
       <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="type-title-md">{title}</h2>
         {toolbar}
       </div>
       <form id={formId} onSubmit={onSubmit} className="space-y-4" noValidate>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{children}</div>
+        <div className="grid grid-cols-1 gap-x-5 gap-y-3 md:grid-cols-2">{children}</div>
         <button
           type="button"
           aria-expanded={showMore}
           onClick={onToggleMore}
-          className="coarse-target flex cursor-pointer items-center gap-1 text-xs text-[var(--accent)] hover:underline"
+          className="coarse-target flex cursor-pointer items-center gap-1 text-sm text-[var(--accent)] hover:underline"
         >
           {moreParamsLabel}
           {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
         {showMore && (
-          <Card className="!p-0">
-            <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">{moreParams}</div>
-          </Card>
+          <div className="border-t border-[var(--border)] pt-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{moreParams}</div>
+          </div>
         )}
+        {summary}
       </form>
     </Card>
   )

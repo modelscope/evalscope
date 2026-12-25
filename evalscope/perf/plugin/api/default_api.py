@@ -57,6 +57,43 @@ def _parse_chat_delta(delta: Any) -> tuple[str, bool]:
     return '', False
 
 
+def _choices_are_malformed(choices: Any) -> bool:
+    """Return True when a truthy ``choices`` value is not a list of objects.
+
+    Malformed entries must fail the request instead of being silently skipped:
+    otherwise a broken server response would be counted as a successful request
+    with an empty assistant message, and multi-turn runs would send the next turn
+    with that empty history.
+    """
+    if not isinstance(choices, list):
+        return True
+    return any(not isinstance(choice, dict) for choice in choices)
+
+
+def _malformed_choices_error(choices: Any) -> str:
+    """Build the in-band error message for a malformed ``choices`` value."""
+    detail = json.dumps(choices, ensure_ascii=False)
+    return f'Malformed choices in response: {detail[:200]}'
+
+
+def _select_primary_choice(choices: list[Dict[str, Any]]) -> Dict[str, Any] | None:
+    """Return the candidate that owns the conversation history (candidate 0).
+
+    An explicit ``index == 0`` wins over unindexed siblings. When no choice is
+    explicitly index 0, the first unindexed choice keeps compatibility with
+    servers that omit ``index``. Only one candidate is ever returned, so
+    ambiguous or duplicate entries are never concatenated into the history.
+    """
+    unindexed: Dict[str, Any] | None = None
+    for choice in choices:
+        index = choice.get('index')
+        if index == 0:
+            return choice
+        if index is None and unindexed is None:
+            unindexed = choice
+    return unindexed
+
+
 class StreamedResponseHandler:
     """Handles streaming HTTP responses by accumulating chunks until complete
     messages are available."""
@@ -208,30 +245,42 @@ class DefaultApiPlugin(ApiPluginBase):
                                 appended = False
                                 if choices := data.get('choices'):
                                     has_response_event = True
-                                    if data.get('object') == 'text_completion':
-                                        content = choices[0].get('text') or ''
-                                        has_output = bool(content)
+                                    if _choices_are_malformed(choices):
+                                        output.error = _malformed_choices_error(choices)
                                     else:
-                                        delta = choices[0].get('delta', {})
-                                        content, has_output = _parse_chat_delta(delta)
-                                    if has_output:
-                                        # First token
-                                        if last_output_timestamp is None:
-                                            output.first_chunk_latency = timestamp - st
+                                        # With `n > 1` a single SSE event may carry several candidates, and
+                                        # their order is not guaranteed. Keep the conversation history on
+                                        # candidate 0 only, while any candidate's output starts the clock.
+                                        primary_choice = _select_primary_choice(choices)
+                                        primary_content = ''
+                                        has_output = False
+                                        for choice in choices:
+                                            if data.get('object') == 'text_completion':
+                                                content = choice.get('text') or ''
+                                                choice_has_output = bool(content)
+                                            else:
+                                                content, choice_has_output = _parse_chat_delta(choice.get('delta', {}))
+                                            if choice is primary_choice:
+                                                primary_content = content
+                                            has_output = has_output or choice_has_output
+                                        if has_output:
+                                            # First token
+                                            if last_output_timestamp is None:
+                                                output.first_chunk_latency = timestamp - st
 
-                                        # Decoding phase
-                                        else:
-                                            output.inter_chunk_latency.append(timestamp - last_output_timestamp)
+                                            # Decoding phase
+                                            else:
+                                                output.inter_chunk_latency.append(timestamp - last_output_timestamp)
 
-                                        last_output_timestamp = timestamp
-                                    if last_output_timestamp is not None:
-                                        # An empty delta after the first output is still a decode step
-                                        # (a partial multi-byte token, the EOS step).
-                                        output.n_decode_chunks += 1
+                                            last_output_timestamp = timestamp
+                                        if last_output_timestamp is not None:
+                                            # An empty delta after the first output is still a decode step
+                                            # (a partial multi-byte token, the EOS step).
+                                            output.n_decode_chunks += 1
 
-                                    generated_text += content
-                                    output.response_messages.append(data)
-                                    appended = True
+                                        generated_text += primary_content
+                                        output.response_messages.append(data)
+                                        appended = True
                                 if usage := data.get('usage'):
                                     has_response_event = True
                                     output.prompt_tokens = usage.get('prompt_tokens')
@@ -262,9 +311,16 @@ class DefaultApiPlugin(ApiPluginBase):
                         payload: Any
                         try:
                             payload = await response.json()
-                        except Exception:
-                            # Fallback to text if JSON parsing fails
+                        except aiohttp.ContentTypeError:
+                            # Other application/* types may carry plain text.
                             payload = await response.text()
+                        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                            output.error = f'Invalid JSON response: {exc}'
+                            payload = ''
+                        if payload is None:
+                            # aiohttp also returns None for an empty or whitespace-only body.
+                            output.error = 'Empty or null JSON response.'
+                            payload = ''
 
                         timestamp = time.perf_counter()
                         output.completed_time = timestamp
@@ -276,14 +332,18 @@ class DefaultApiPlugin(ApiPluginBase):
                             # Extract generated text from choices
                             text = ''
                             if choices := payload.get('choices'):
-                                first = choices[0] if choices else {}
-                                # Chat Completions format
-                                msg = first.get('message') or {}
-                                if isinstance(msg, dict) and msg.get('content') is not None:
-                                    text = (msg.get('content') or '') + (msg.get('reasoning_content') or '')
+                                if _choices_are_malformed(choices):
+                                    output.error = _malformed_choices_error(choices)
                                 else:
-                                    # Legacy Completions format
-                                    text = first.get('text') or ''
+                                    # Candidate 0 owns the conversation history, as in the streaming branch.
+                                    first = _select_primary_choice(choices) or {}
+                                    # Chat Completions format
+                                    msg = first.get('message') or {}
+                                    if isinstance(msg, dict) and msg.get('content') is not None:
+                                        text = (msg.get('content') or '') + (msg.get('reasoning_content') or '')
+                                    else:
+                                        # Legacy Completions format
+                                        text = first.get('text') or ''
                             generated_text = text
 
                             # Extract usage if provided

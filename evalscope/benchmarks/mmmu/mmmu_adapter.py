@@ -97,7 +97,7 @@ MMMU (Massive Multi-discipline Multimodal Understanding) is a comprehensive benc
 - For open questions: "ANSWER: [ANSWER]" format expected
 - Evaluates on validation split (test set requires submission)
 """,
-        dataset_id='AI-ModelScope/MMMU',
+        dataset_id='evalscope/MMMU',
         hf_dataset_id='MMMU/MMMU',
         hf_dataset_revision='21d1d90a93c7450d30bddb579d7b510c00b8a9ab',
         subset_list=SUBSET_LIST,

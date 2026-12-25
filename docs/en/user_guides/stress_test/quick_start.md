@@ -23,6 +23,8 @@ pip install -e '.[perf]'
 :::
 ::::
 
+For high-concurrency runs, use Python 3.12 or later when possible. Record the Python and `aiohttp` versions for each run when comparing results. EvalScope measures time to first token (TTFT) on the client, so task scheduling and request upload can contribute to the reported time.
+
 ## Basic Usage
 
 The example uses Qwen2.5-0.5B-Instruct served by vLLM on an A100, with 1,024 input and 1,024 output tokens. Start an OpenAI-compatible service and set the URL, model name and tokenizer path to match it. If the service requires authentication, set the API key as described in the [parameters guide](./parameters.md).
@@ -221,14 +223,42 @@ In multi-turn mode, two additional tables are output: **Per-Trace Metrics** (tra
 
 ## Visualizing Test Results
 
+### View a performance report offline
+
+By default, `perf_report.html` loads Plotly.js from a CDN. To save a separate copy with interactive charts, point
+`output_dir` at the directory containing the `parallel_*` or `rate_*` subdirectories of a completed test.
+
+```python
+from evalscope.perf.utils.report.generate_report import gen_perf_html_report
+
+gen_perf_html_report(
+    output_dir='outputs/<timestamp>/<model>',
+    results={},
+    args=None,
+    output_html_name='perf_report_offline.html',
+    offline=True,
+)
+```
+
+This reads the saved results without rerunning the test. Embedding Plotly.js once adds a few MB. Copy just
+`perf_report_offline.html` to the offline machine and open it in a browser. No server is needed.
+
 ### Web Dashboard
 
-The EvalScope Web Dashboard discovers performance test results under its output root. Start the service after the test completes, then open the **Performance** page:
+After the test, start the service from the directory containing `outputs`. If it is already running, scan the output root in **Performance**.
 
 ```bash
-pip install 'evalscope[service]' -U
-evalscope service --outputs outputs
+pip install -U 'evalscope[service]'
+evalscope service --host 127.0.0.1 --outputs outputs
 ```
+
+Open a report in **Performance** and select **Runs → Requests**. All eight requests below succeeded, but responses 2 and 6 hit the 512-token limit and were cut short.
+
+![Two of eight successful requests reached the output limit, with reasoning and text token counts shown separately](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/requests-en.webp)
+
+Request 2 used 352 tokens for reasoning, leaving 160 for the answer. For incomplete answers, check whether the provider counts reasoning tokens toward the output limit. A dash means no value was recorded.
+
+To [compare latency and throughput](../../get_started/visualization.md#compare-performance-runs), set several concurrency levels when [creating the load test](../web_tasks.md#create-a-load-test).
 
 ### Using WandB
 

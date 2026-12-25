@@ -4,20 +4,22 @@
 ## Overview
 
 MSR-VTT is a large-scale open-domain video captioning benchmark for evaluating video-to-text generation.
-The native adapter groups records by `video_id`, so multiple annotation rows for one video become one sample
-with multiple reference captions.
 
 ## Task Description
 
 - **Task Type**: Video captioning
 - **Input**: Video clip or URL
 - **Output**: One concise natural-language caption
-- **Domains**: Open-domain video understanding and description
+- **Domain**: Open-domain video understanding and description
+
+## Key Features
+
+- The adapter groups annotations by `video_id` so each video has multiple reference captions.
+- Default data source: `evalscope/msr-vtt` on ModelScope, `validation` split
+- Hugging Face `VLM2Vec/MSR-VTT` remains available by setting `dataset_hub="huggingface"` in TaskConfig
 
 ## Evaluation Notes
 
-- Default data source: `AI-ModelScope/msr-vtt` on ModelScope, `validation` split
-- Hugging Face `VLM2Vec/MSR-VTT` remains available by setting `dataset_hub="huggingface"` in TaskConfig
 - Primary metric: **CIDEr**
 - Additional metrics: BLEU-1/2/3/4, METEOR, ROUGE-L
 - Set `extra_params.video_dir` to prefer local media files over URL metadata
@@ -28,7 +30,7 @@ with multiple reference captions.
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `msr_vtt` |
-| **Dataset ID** | [AI-ModelScope/msr-vtt](https://modelscope.cn/datasets/AI-ModelScope/msr-vtt/summary) |
+| **Dataset ID** | [evalscope/msr-vtt](https://modelscope.cn/datasets/evalscope/msr-vtt/summary) |
 | **Paper** | [Paper](https://www.microsoft.com/en-us/research/publication/msr-vtt-a-large-video-description-dataset-for-bridging-video-and-language/) |
 | **Tags** | `ImageCaptioning`, `MultiModal`, `Video` |
 | **Metrics** | `Bleu_1`, `Bleu_2`, `Bleu_3`, `Bleu_4`, `METEOR`, `ROUGE_L`, `CIDEr` |
@@ -61,7 +63,7 @@ with multiple reference captions.
 {
   "input": [
     {
-      "id": "36044e4b",
+      "id": "28f537f3",
       "content": [
         {
           "text": "Describe the video in one concise sentence."
@@ -83,7 +85,7 @@ with multiple reference captions.
       "a family is having coversation"
     ],
     "subset": "default",
-    "dataset_id": "AI-ModelScope/msr-vtt",
+    "dataset_id": "evalscope/msr-vtt",
     "dataset_hub": "modelscope",
     "video": "https://www.youtube.com/watch?v=A9pM9iOuAzM",
     "start": 116.03,

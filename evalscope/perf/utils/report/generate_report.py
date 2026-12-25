@@ -6,7 +6,7 @@ to ``perf_charts``, and final rendering to a Jinja2 template.
 
 Public API
 ----------
-    gen_perf_html_report(output_dir, results, args, output_html_name) -> str
+    gen_perf_html_report(output_dir, results, args, output_html_name, *, offline=False) -> str
 """
 
 from __future__ import annotations
@@ -30,10 +30,11 @@ from .summary import (
     build_summary_table,
     format_summary_rows,
     has_mixed_prompt_lengths,
+    percentile_table_columns,
 )
 
 logger = get_logger()
-PERF_HTML_MARKER = '<!-- evalscope-perf-render:v4 -->'
+PERF_HTML_MARKER = '<!-- evalscope-perf-render:v6 -->'
 
 
 def is_current_perf_report(report_file: str) -> bool:
@@ -69,7 +70,7 @@ def _build_run_section(run, is_embedding_flag: bool) -> Dict[str, Any]:
         # benchmark_summary.json displayed as a stat grid
         'summary_items': build_summary_items(run.summary, is_embedding_flag),
         # percentile table
-        'percentile_columns': list(pct[0].keys()) if pct else [],
+        'percentile_columns': percentile_table_columns(run, pct),
         'percentile_rows': [
             [
                 '—' if value is None or isinstance(value, float) and not math.isfinite(value) else value
@@ -94,14 +95,17 @@ def gen_perf_html_report(
     results: dict,
     args: Any,
     output_html_name: str = 'perf_report.html',
+    *,
+    offline: bool = False,
 ) -> str:
-    """Generate a self-contained interactive HTML performance benchmark report.
+    """Generate an interactive HTML performance benchmark report.
 
     Args:
-        output_dir:       Root output directory (contains ``parallel_*`` subdirs).
+        output_dir:       Root output directory (contains ``parallel_*`` or ``rate_*`` subdirectories).
         results:          Dict returned by ``run_multi_benchmark`` (may be empty).
-        args:             Arguments namespace with benchmark configuration.
+        args:             Benchmark arguments, or ``None`` to use the stored API type.
         output_html_name: Output filename (default: ``perf_report.html``).
+        offline:          Embed Plotly.js from the installed Plotly package instead of loading it from the CDN.
 
     Returns:
         Absolute path to the generated HTML file, or ``''`` on failure.
@@ -112,7 +116,7 @@ def gen_perf_html_report(
         raise ImportError('jinja2 is required: pip install jinja2') from exc
 
     try:
-        import plotly  # noqa: F401
+        import plotly
     except ImportError as exc:
         raise ImportError('plotly is required: pip install plotly') from exc
 
@@ -179,6 +183,7 @@ def gen_perf_html_report(
         run_sections=[_build_run_section(r, input_only) for r in runs],
         default_lang=DEFAULT_LANGUAGE,
         plotly_cdn_url=PLOTLY_CDN_URL,
+        plotly_js=plotly.offline.get_plotlyjs() if offline else None,
     )
 
     out_path = os.path.join(output_dir, output_html_name)

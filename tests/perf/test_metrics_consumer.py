@@ -8,6 +8,7 @@ request even when ``args.visualizer`` is None (the default), where
 happen when a visualizer is actually configured.
 """
 import asyncio
+import sys
 from typing import Any, List
 
 import pytest
@@ -123,3 +124,45 @@ class TestVisualizerFastPath:
         metric_messages = [msg for msg in logged if msg.startswith('{')]
         assert len(metric_messages) == 2
         assert all('"Success Requests"' in msg for msg in metric_messages)
+
+
+def _inserted_per_turn(tmp_path, monkeypatch, n_requests: int, maxsize: int) -> List[int]:
+    """Queue n_requests results, then return how many the consumer stored in each event loop turn."""
+    inserted: List[BenchmarkData] = []
+    monkeypatch.setattr(metrics_consumer, 'insert_benchmark_data', lambda cursor, data: inserted.append(data))
+
+    async def go() -> List[int]:
+        queue: asyncio.Queue = asyncio.Queue(maxsize=maxsize)
+        completed = asyncio.Event()
+        for i in range(n_requests):
+            queue.put_nowait(_bench_data(i))
+        completed.set()
+        consumer = asyncio.create_task(
+            statistic_benchmark_metric(queue, _make_args(tmp_path), _DummyPlugin(), completed)
+        )
+        seen = [0]
+        while not consumer.done():
+            await asyncio.sleep(0)
+            seen.append(len(inserted))
+        await consumer
+        return [after - before for before, after in zip(seen, seen[1:])]
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize('maxsize', [0, 40])
+def test_burst_of_results_does_not_block_the_event_loop(tmp_path, monkeypatch, maxsize) -> None:
+    """Other tasks must run between two queued results, or their timestamps are late."""
+    per_turn = _inserted_per_turn(tmp_path, monkeypatch, n_requests=20, maxsize=maxsize)
+
+    assert sum(per_turn) == 20
+    assert max(per_turn) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason='wait_for() always suspends before Python 3.12')
+def test_consumer_catches_up_when_the_queue_is_more_than_half_full(tmp_path, monkeypatch) -> None:
+    """A full queue would block finished requests and lower the real concurrency."""
+    per_turn = _inserted_per_turn(tmp_path, monkeypatch, n_requests=20, maxsize=20)
+
+    assert sum(per_turn) == 20
+    assert max(per_turn) > 1

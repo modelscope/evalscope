@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-import type { LoadReportResponse, ReportData } from '@/api/types'
+import { loadFixture } from '@/test/loadFixture'
+import { getPredictions } from '@/api/reports'
+import type { LoadReportResponse, PredictionsResponse, ReportData } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
+import { ThemeProvider } from '@/contexts/ThemeContext'
 
 const useScanMock = vi.hoisted(() => vi.fn())
 const useReportCacheMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/api/reports', async (original) => ({
+  ...(await original<typeof import('@/api/reports')>()),
+  getPredictions: vi.fn(),
+}))
 
 vi.mock('@/contexts/ReportsContext', () => ({
   useScan: useScanMock,
@@ -79,14 +87,14 @@ const reportCache = Object.fromEntries(
   } satisfies LoadReportResponse]),
 )
 
-async function renderPage() {
+async function renderPage(refs: string[] = runNames) {
   const params = new URLSearchParams()
-  for (const ref of runNames) params.append('report', ref)
+  for (const ref of refs) params.append('report', ref)
   params.set('root_path', 'outputs')
   const view = render(
     <MemoryRouter initialEntries={[`/compare?${params.toString()}`]}>
       <LocaleProvider>
-        <ComparePage />
+        <ThemeProvider><ComparePage /></ThemeProvider>
       </LocaleProvider>
     </MemoryRouter>,
   )
@@ -108,6 +116,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.mocked(getPredictions).mockReset()
   vi.clearAllMocks()
   localStorage.clear()
 })
@@ -135,6 +144,10 @@ describe('ComparePage', () => {
     expect(screen.getAllByRole('group', { name: /^Filter: / })).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }))
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Above filter' })[0])
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'All Below' }))
     expect(screen.getByRole('button', { name: 'All Below' })).toHaveAttribute('aria-pressed', 'true')
     screen.getAllByRole('button', { name: 'Below filter' }).forEach((button) => {
@@ -162,21 +175,68 @@ describe('ComparePage', () => {
     expect(screen.getAllByRole('checkbox').filter((checkbox) => checkbox.getAttribute('aria-checked') === 'true')).toHaveLength(3)
   })
 
+  it('switches to shared datasets and subsets and clears old predictions after a failed read', async () => {
+    const dataset = (run: number, name: string, subsets: string[]) => {
+      const report = makeReport(runNames[run], 1)
+      report.dataset_name = name
+      report.metrics[0].categories = [{
+        name: ['default'], score: 1, num: 1,
+        subsets: subsets.map(name => ({ name, score: 1, num: 1 })),
+      }]
+      return { ...report, _reportRef: runNames[run] }
+    }
+    const groups = runNames.map((_, i) => i < 2
+      ? [dataset(i, 'gsm8k', ['test', 'main']), dataset(i, 'gpqa', ['default'])]
+      : [dataset(i, 'gsm8k', ['main'])])
+    useReportCacheMock.mockReturnValue({
+      loadMultiReports: vi.fn(async () => groups.flat()),
+      loading: false,
+      reportCache: Object.fromEntries(groups.map((group, i) => [
+        runNames[i], { report_list: group, datasets: group.map(r => r.dataset_name) },
+      ])),
+    })
+    const read = vi.mocked(getPredictions)
+    read.mockResolvedValue(loadFixture<PredictionsResponse>('predictions-tool-trace'))
+    await renderPage()
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    expect(screen.getAllByText('Prediction')).toHaveLength(3)
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
+    fireEvent.click(screen.getByRole('tab', { name: /Score Comparison/ }))
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    expect(read).toHaveBeenCalledTimes(3)
+    const third = screen.getByRole('checkbox', { name: /Prediction Comparison: DeepSeek/ })
+    fireEvent.click(third)
+    await act(async () => { fireEvent.change(screen.getByLabelText('Select Dataset'), { target: { value: 'gpqa' } }) })
+    expect(screen.getAllByText('Prediction')).toHaveLength(2)
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('default')
+    read.mockClear()
+    read.mockRejectedValue(new Error('Predictions unavailable'))
+    await act(async () => { fireEvent.click(third) })
+    expect(screen.getByText('Predictions unavailable')).toBeVisible()
+    expect(screen.getByLabelText('Select Dataset')).toHaveValue('gsm8k')
+    expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
+    expect(read.mock.calls.map(([, , ds, subset]) => ds + '/' + subset)).toEqual(Array(3).fill('gsm8k/main'))
+    expect(screen.queryByText('Prediction')).toBeNull()
+  })
+
   it('shows full model labels and recomputes signed baseline deltas', async () => {
     await renderPage()
 
     const longLabel = 'Qwen3-235B-A22B-Thinking-2507 · gsm8k'
     expect(screen.getAllByTitle(longLabel).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 better · 0 tied · 0 worse')).toHaveLength(2)
     const positiveDelta = screen.getAllByText('+10 pp')[0]
     expect(positiveDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
     expect(screen.getByText('Baseline mode')).toBeInTheDocument()
     expect(screen.getByLabelText('Higher is better')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[1] } })
+    expect(screen.getAllByText('0 better · 0 tied · 1 worse')).toHaveLength(3)
     expect(screen.getAllByText('-10 pp').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Absolute' }))
     expect(screen.getByLabelText('Baseline')).toBeDisabled()
+    expect(screen.queryByText(/better ·/)).toBeNull()
   })
 
   it('colors a lower-is-better decrease as an improvement', async () => {
@@ -197,6 +257,7 @@ describe('ComparePage', () => {
     await renderPage()
 
     const improvedDelta = screen.getAllByText('-10 pp')[0]
+    expect(improvedDelta.closest('tr')).toHaveTextContent('1 better · 0 tied · 0 worse')
     expect(improvedDelta).toHaveClass('text-[var(--success)]')
     expect(improvedDelta.closest('td')?.getAttribute('style')).toContain('var(--success)')
   })
@@ -224,7 +285,90 @@ describe('ComparePage', () => {
     expect(screen.getByRole('columnheader', { name: /gsm8k.*WER ↓/ })).toBeInTheDocument()
     expect(screen.getByText('20%')).toBeInTheDocument()
     expect(screen.getByText('10%')).toBeInTheDocument()
+    expect(screen.getAllByText(/better ·/)).toHaveLength(1)
     expect(screen.queryByText(/80 pp/)).not.toBeInTheDocument()
     expect(screen.queryByText('0 pp')).not.toBeInTheDocument()
+  })
+
+  it('disables the HTML export when the score matrix has no rows', async () => {
+    useReportCacheMock.mockReturnValue({ loadMultiReports: vi.fn(async () => []), loading: false, reportCache: {} })
+    await renderPage()
+    expect(screen.getByRole('button', { name: 'Export HTML' })).toBeDisabled()
+  })
+
+  it('downloads the visible scores after each baseline or mode change', async ({ onTestFinished }) => {
+    const refs = ['run/A&B<lite>', ...runNames.slice(1, 3)]
+    const data = refs.map((ref, index) => ({
+      ...makeReport(ref, [0, 0.5, 0.3][index], index === 2 ? 'lower_is_better' : 'higher_is_better'),
+      _reportRef: ref, dataset_pretty_name: 'Math & <Logic>',
+    }))
+    useReportCacheMock.mockReturnValue({ loadMultiReports: vi.fn(async () => data), loading: false, reportCache: {} })
+    localStorage.setItem('evalscope-locale', 'zh')
+    localStorage.setItem('evalscope-theme', 'light')
+    await renderPage(refs)
+
+    const create = vi.fn<(blob: Blob) => string>(() => 'blob:score-matrix')
+    const revoke = vi.fn()
+    const originalURL = URL
+    vi.stubGlobal('URL', class extends originalURL {
+      static createObjectURL = create
+      static revokeObjectURL = revoke
+    })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toMatch(/^evalscope-score-comparison-\d{8}-\d{6}\.html$/)
+      expect(this.href).toBe('blob:score-matrix')
+      expect(this.isConnected).toBe(true)
+    })
+    onTestFinished(() => {
+      click.mockRestore()
+      vi.stubGlobal('URL', originalURL)
+    })
+
+    const button = screen.getByRole('button', { name: '导出 HTML' })
+    expect(button).toBeEnabled()
+    const table = screen.getByRole<HTMLTableElement>('table')
+    const contents = (table: HTMLTableElement): string[][] => Array.from(table.rows, row =>
+      Array.from(row.cells, cell => cell.textContent),
+    )
+
+    async function download(): Promise<Document> {
+      fireEvent.click(button)
+      expect(document.querySelector('a[download]')).toBeNull()
+      const blob = create.mock.lastCall![0]
+      expect(blob).toBeInstanceOf(Blob)
+      expect(blob.type).toBe('text/html;charset=utf-8')
+      act(() => vi.advanceTimersByTime(999))
+      expect(revoke).toHaveBeenCalledTimes(create.mock.calls.length - 1)
+      act(() => vi.advanceTimersByTime(1))
+      expect(revoke).toHaveBeenLastCalledWith('blob:score-matrix')
+      expect(revoke).toHaveBeenCalledTimes(create.mock.calls.length)
+      const doc = new DOMParser().parseFromString(await blob.text(), 'text/html')
+      expect(contents(doc.querySelector('table')!)).toEqual(contents(table))
+      expect(doc.documentElement.lang).toBe('zh')
+      expect(doc.documentElement.dataset.theme).toBe('light')
+      return doc
+    }
+
+    const initial = await download()
+    expect(initial.querySelector('tbody th')?.getAttribute('title')).toBe('A&B<lite> · gsm8k')
+    expect(initial.querySelector('tbody th')?.textContent).toBe('A&B<lite>基准')
+    expect(initial.querySelectorAll('tbody th')[1]?.getAttribute('title')).toBe('Qwen3-235B-A22B-Thinking-2507 · gsm8k')
+    expect(initial.querySelectorAll('tbody th')[1]?.textContent).toBe('Qwen3-235B-A22B-Thinking-25071 优 · 0 平 · 0 劣')
+    expect(initial.querySelector('thead')?.textContent).toContain('Math & <Logic>')
+    expect(initial.querySelector('tbody td')?.textContent).toBe('0%基准')
+    expect(initial.querySelectorAll('tbody td')[1].textContent).toBe('—')
+    expect(initial.body.textContent).toContain('+50 pp')
+    fireEvent.change(screen.getByLabelText('基准'), { target: { value: refs[1] } })
+    const switched = await download()
+    expect(switched.querySelector('tbody th')?.getAttribute('title')).toBe('A&B<lite> · gsm8k')
+    expect(switched.querySelector('tbody th')?.textContent).toBe('A&B<lite>0 优 · 0 平 · 1 劣')
+    expect(switched.body.textContent).toContain('-50 pp')
+    fireEvent.click(screen.getByRole('button', { name: '绝对分数' }))
+    const absolute = await download()
+    expect(within(table.rows[1]).getByText('0%')).toHaveClass('text-[var(--text)]')
+    expect(within(table.rows[1]).getByText('—')).toHaveClass('text-[var(--text-muted)]')
+    expect(absolute.body.textContent).not.toMatch(/基准| pp|优 ·/)
+    expect(absolute.querySelector('tbody td')?.textContent).toBe('0%')
+    expect(click).toHaveBeenCalledTimes(3)
   })
 })

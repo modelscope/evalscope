@@ -116,6 +116,44 @@ V4_1_EXTRA_PARAMS['exclude_task_names'] = {
     'value': None,
 }
 
+SCIENCE_V0_1_EXTRA_PARAMS = deepcopy(V4_EXTRA_PARAMS)
+SCIENCE_V0_1_EXTRA_PARAMS['environment_kwargs']['description'] += (
+    ' E2B provider options such as docker_host go under `kwargs`. '
+    'Leave prebuilt_template_id unset to preserve the official verifier image.'
+)
+SCIENCE_V0_1_EXTRA_PARAMS['task_names'].update(
+    description=(
+        'Optional Harbor task names or glob patterns, '
+        'e.g. terminal-bench-science/symbolic-regression or terminal-bench-science/inverse-*.'
+    ),
+)
+SCIENCE_V0_1_EXTRA_PARAMS['exclude_task_names'] = {
+    'type': 'list',
+    'description': (
+        'Optional Harbor task names or glob patterns to exclude, '
+        'e.g. terminal-bench-science/onsager-ising-lean for lower-storage environments.'
+    ),
+    'value': None,
+}
+
+
+def _validate_e2b_no_prebuilt_template(
+    environment_type: str,
+    environment_kwargs: Any,
+    benchmark_label: str,
+) -> None:
+    """Keep the official verifier image when using E2B."""
+    provider_kwargs = environment_kwargs.get('kwargs') if isinstance(environment_kwargs, Mapping) else None
+    if (
+        environment_type == 'e2b'
+        and isinstance(provider_kwargs, Mapping)
+        and provider_kwargs.get('prebuilt_template_id') is not None
+    ):
+        raise ValueError(
+            f'{benchmark_label} on E2B does not support environment_kwargs.kwargs.prebuilt_template_id. '
+            'Remove this option so Harbor uses the official verifier image.'
+        )
+
 
 def _validate_environment_requirements(environment_type: str):
     environment_type = (environment_type or '').strip().lower()
@@ -453,22 +491,18 @@ class _TerminalBenchBase(AgentAdapter):
         return trace, messages
 
     @staticmethod
-    def _extract_valid_reward(result: Any) -> float:
-        if not isinstance(result, dict):
-            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+    def _format_exception_error(trial_uri: str, exception_info: Any) -> str:
+        if isinstance(exception_info, dict):
+            exc_type = exception_info.get('exception_type') or exception_info.get('type') or 'UnknownHarborError'
+            exc_msg = exception_info.get('message') or exception_info.get('exception_message')
+            exc_msg = exc_msg or 'no message provided'
+        else:
+            exc_type = type(exception_info).__name__
+            exc_msg = str(exception_info)
+        return f'Terminal-Bench trial {trial_uri} failed with {exc_type}: {exc_msg}'
 
-        trial_uri = result.get('trial_uri') or '<unknown>'
-        exception_info = result.get('exception_info')
-        if exception_info:
-            if isinstance(exception_info, dict):
-                exc_type = exception_info.get('exception_type') or exception_info.get('type') or 'UnknownHarborError'
-                exc_msg = exception_info.get('message') or exception_info.get('exception_message')
-                exc_msg = exc_msg or 'no message provided'
-            else:
-                exc_type = type(exception_info).__name__
-                exc_msg = str(exception_info)
-            raise RuntimeError(f'Terminal-Bench trial {trial_uri} failed with {exc_type}: {exc_msg}')
-
+    @staticmethod
+    def _extract_reward_value(result: dict[str, Any], trial_uri: str) -> float:
         verifier_result = result.get('verifier_result')
         if verifier_result is None:
             raise RuntimeError(
@@ -499,6 +533,18 @@ class _TerminalBenchBase(AgentAdapter):
         if not math.isfinite(reward) or not 0.0 <= reward <= 1.0:
             raise RuntimeError(f'Terminal-Bench trial {trial_uri} returned an invalid reward: {reward!r}.')
         return reward
+
+    @classmethod
+    def _extract_valid_reward(cls, result: Any) -> float:
+        if not isinstance(result, dict):
+            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+
+        trial_uri = result.get('trial_uri') or '<unknown>'
+        exception_info = result.get('exception_info')
+        if exception_info:
+            raise RuntimeError(cls._format_exception_error(trial_uri, exception_info))
+
+        return cls._extract_reward_value(result, trial_uri)
 
     def match_score(
         self,
@@ -711,18 +757,7 @@ class TerminalBenchV4_1Adapter(_TerminalBenchBase):
     def __init__(self, **kwargs: Any) -> None:
         """Keep the official verifier image when using E2B."""
         super().__init__(**kwargs)
-        provider_kwargs = (
-            self.environment_kwargs.get('kwargs') if isinstance(self.environment_kwargs, Mapping) else None
-        )
-        if (
-            self.environment_type == 'e2b'
-            and isinstance(provider_kwargs, Mapping)
-            and provider_kwargs.get('prebuilt_template_id') is not None
-        ):
-            raise ValueError(
-                'Terminal-Bench 4.1 on E2B does not support environment_kwargs.kwargs.prebuilt_template_id. '
-                'Remove this option so Harbor uses the official verifier image.'
-            )
+        _validate_e2b_no_prebuilt_template(self.environment_type, self.environment_kwargs, 'Terminal-Bench 4.1')
 
     def _snapshot_tasks_dir(self) -> Path:
         """Download the ModelScope snapshot once and return its tasks directory."""
@@ -753,3 +788,91 @@ class TerminalBenchV4_1Adapter(_TerminalBenchBase):
 
     def _dataset_location(self) -> str:
         return str(self._snapshot_tasks_dir())
+
+
+@register_benchmark(
+    BenchmarkMeta(
+        name='terminal_bench_science_v0_1',
+        pretty_name='Terminal-Bench-Science-0.1',
+        tags=[Tags.CODING],
+        description="""
+## Overview
+
+Terminal-Bench-Science 0.1 evaluates agents on 70 scientific research workflow tasks across five domains using the official Harbor harness.
+
+## Task Description
+
+- **Task Type**: Command-line agent evaluation
+- **Input**: Scientific task instructions, datasets, and an isolated container environment
+- **Output**: Research artifacts and task completion checked by the official separate verifier
+- **Domain**: Life sciences, physical sciences, mathematical sciences, engineering sciences, and earth sciences
+
+## Key Features
+
+- Pinned to Harbor Hub release **0.1.0** with content-addressed task versions.
+- 70 CPU-only tasks (0 GPU tasks), all using separate verifier environments, including 5 Docker Compose multi-container tasks.
+- Task budgets inherit upstream settings (8-hour agent timeout, 1–4 CPUs, 2–16 GB RAM, 2–50 GB storage with a 10 GB median and 50 GB maximum on `terminal-bench-science/onsager-ising-lean`).
+
+## Evaluation Notes
+
+- Accuracy is the mean of valid official verifier rewards (0 or 1); failed trials and invalid rewards are excluded as errors.
+- Requires Python 3.12+, Harbor 0.28.0 to below 1.0.0, and `pip install 'evalscope[terminal_bench]'`.
+  The default setup uses Docker and terminus-2.
+- Tasks build from Dockerfiles/Compose definitions rather than prebuilt images; on E2B, leave `environment_kwargs.kwargs.prebuilt_template_id` unset so Harbor preserves the separate verifier environment.
+- Use `task_names` or `exclude_task_names` with Harbor Hub task names (for example `terminal-bench-science/symbolic-regression` or `terminal-bench-science/onsager-ising-lean`) for subset runs or lower-storage hosts.
+- [Setup and usage](https://evalscope.readthedocs.io/en/latest/third_party/terminal_bench.html)
+""",
+        dataset_id='https://hub.harborframework.com/datasets/terminal-bench-science/terminal-bench-science/0.1.0',
+        dataset_revision='0.1.0',
+        metric_list=['acc'],
+        eval_split='test',
+        prompt_template='{question}',
+        extra_params=SCIENCE_V0_1_EXTRA_PARAMS,
+        evaluation_version='v1.0',
+    )
+)
+class TerminalBenchScienceV0_1Adapter(_TerminalBenchBase):
+    """Run the pinned Terminal-Bench-Science 0.1 dataset through Harbor."""
+
+    hub_dataset_name = 'terminal-bench-science/terminal-bench-science'
+    min_harbor_version = '0.28.0'
+    max_harbor_version = '1.0.0'
+
+    def __init__(self, **kwargs: Any) -> None:
+        """Keep the official verifier image when using E2B."""
+        super().__init__(**kwargs)
+        _validate_e2b_no_prebuilt_template(self.environment_type, self.environment_kwargs, 'Terminal-Bench-Science 0.1')
+
+    def _build_dataset_config(self) -> Any:
+        from harbor.models.job.config import DatasetConfig
+
+        return DatasetConfig(
+            name=self.hub_dataset_name,
+            ref=self.benchmark_meta.dataset_revision,
+            task_names=self.extra_params.get('task_names'),
+            exclude_task_names=self.extra_params.get('exclude_task_names'),
+            overwrite=self.force_redownload,
+            download_dir=Path(os.path.join(DEFAULT_EVALSCOPE_CACHE_DIR, self.name)),
+        )
+
+    @classmethod
+    def _extract_valid_reward(cls, result: Any) -> float:
+        if not isinstance(result, dict):
+            raise RuntimeError('Terminal-Bench trial <unknown> returned an invalid result: expected an object.')
+
+        reward_valid = result.get('reward_valid')
+        if reward_valid is None:
+            return super()._extract_valid_reward(result)
+
+        trial_uri = result.get('trial_uri') or '<unknown>'
+        if not isinstance(reward_valid, bool):
+            raise RuntimeError(
+                f'Terminal-Bench trial {trial_uri} returned an invalid result: reward_valid must be a boolean.'
+            )
+        if not reward_valid:
+            exception_info = result.get('exception_info')
+            if exception_info:
+                raise RuntimeError(cls._format_exception_error(trial_uri, exception_info))
+            raise RuntimeError(f'Terminal-Bench trial {trial_uri} returned an invalid result: reward_valid is false.')
+
+        return cls._extract_reward_value(result, trial_uri)

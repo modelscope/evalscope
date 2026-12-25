@@ -23,7 +23,7 @@ from .utils import DEFAULT_PROMPT, group_caption_records, optional_float
 
 logger = get_logger()
 
-MODELSCOPE_DATASET_ID = 'AI-ModelScope/msr-vtt'
+MODELSCOPE_DATASET_ID = 'evalscope/msr-vtt'
 HUGGINGFACE_DATASET_ID = 'VLM2Vec/MSR-VTT'
 
 
@@ -35,20 +35,22 @@ HUGGINGFACE_DATASET_ID = 'VLM2Vec/MSR-VTT'
 ## Overview
 
 MSR-VTT is a large-scale open-domain video captioning benchmark for evaluating video-to-text generation.
-The native adapter groups records by `video_id`, so multiple annotation rows for one video become one sample
-with multiple reference captions.
 
 ## Task Description
 
 - **Task Type**: Video captioning
 - **Input**: Video clip or URL
 - **Output**: One concise natural-language caption
-- **Domains**: Open-domain video understanding and description
+- **Domain**: Open-domain video understanding and description
+
+## Key Features
+
+- The adapter groups annotations by `video_id` so each video has multiple reference captions.
+- Default data source: `evalscope/msr-vtt` on ModelScope, `validation` split
+- Hugging Face `VLM2Vec/MSR-VTT` remains available by setting `dataset_hub="huggingface"` in TaskConfig
 
 ## Evaluation Notes
 
-- Default data source: `AI-ModelScope/msr-vtt` on ModelScope, `validation` split
-- Hugging Face `VLM2Vec/MSR-VTT` remains available by setting `dataset_hub="huggingface"` in TaskConfig
 - Primary metric: **CIDEr**
 - Additional metrics: BLEU-1/2/3/4, METEOR, ROUGE-L
 - Set `extra_params.video_dir` to prefer local media files over URL metadata

@@ -564,7 +564,6 @@ class DefaultEvaluator(Evaluator):
             report = self.benchmark.generate_report(
                 scores=agg_score_dict, model_name=self.model_name, output_dir=report_path
             )
-            report.judge_summary = summarize_judge_runs(self._sample_scores_by_subset.values())
         else:
             report = Report(
                 name=self.benchmark_name,
@@ -573,6 +572,7 @@ class DefaultEvaluator(Evaluator):
                 dataset_description=self.benchmark.description,
                 model_name=self.model_name,
             )
+        report.judge_summary = summarize_judge_runs(self._sample_scores_by_subset.values())
         report.execution_summary = execution_summary
 
         # Generate and display a summary table of results

@@ -27,7 +27,7 @@ Toolathlon 是一个面向现实场景、长周期工具使用的智能体基准
 - 主要指标为官方 Toolathlon 评分器报告的准确率（accuracy）
 - 聚合分数从官方统计中读取，包括 `average_success_rate`，并为兼容的服务输出提供计数和按任务回退机制
 - 缺失、非有限值或超出范围的分数将导致验证失败，而非静默报告为零
-- EvalScope 评估语义版本为 `v1.1`；本封装遵循 Toolathlon 服务协议 `1.3`
+- EvalScope 评估语义版本为 `v1.2`；本封装遵循 Toolathlon 服务协议 `1.3`
 - 运行时依赖 `httpx`、`websockets`，且 EvalScope 进程需能访问 OpenAI 兼容端点
 - 共享公共服务存在队列和基于 IP 的使用限制；如需持续评估，请使用专用或自托管服务
 

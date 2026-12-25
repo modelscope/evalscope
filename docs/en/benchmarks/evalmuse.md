@@ -33,7 +33,7 @@ EvalMuse is a text-to-image benchmark that evaluates the quality and semantic al
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `evalmuse` |
-| **Dataset ID** | [AI-ModelScope/T2V-Eval-Prompts](https://modelscope.cn/datasets/AI-ModelScope/T2V-Eval-Prompts/summary) |
+| **Dataset ID** | [evalscope/T2V-Eval-Prompts](https://modelscope.cn/datasets/evalscope/T2V-Eval-Prompts/summary) |
 | **Paper** | N/A |
 | **Tags** | `TextToImage` |
 | **Metrics** | `FGA_BLIP2Score` |

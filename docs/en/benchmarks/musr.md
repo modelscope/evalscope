@@ -34,7 +34,7 @@ MuSR (Multistep Soft Reasoning) is a benchmark for evaluating complex reasoning 
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `musr` |
-| **Dataset ID** | [AI-ModelScope/MuSR](https://modelscope.cn/datasets/AI-ModelScope/MuSR/summary) |
+| **Dataset ID** | [evalscope/MuSR](https://modelscope.cn/datasets/evalscope/MuSR/summary) |
 | **Paper** | N/A |
 | **Tags** | `MCQ`, `Reasoning` |
 | **Metrics** | `accuracy` |

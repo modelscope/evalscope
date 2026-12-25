@@ -35,6 +35,16 @@ from .utils.rich_display import print_summary
 logger = get_logger()
 
 
+def _write_perf_html_report(output_path: str, results: dict, args: Arguments) -> None:
+    """Write ``perf_report.html``. A report failure must not fail the benchmark."""
+    try:
+        report_path = gen_perf_html_report(output_path, results, args)
+        if report_path:
+            logger.info(f'HTML report generated: {report_path}')
+    except Exception as e:
+        logger.warning(f'Failed to generate HTML report: {e}')
+
+
 def run_one_benchmark(args: Arguments, output_path: str = None):
     """Run a single benchmark with given parallel/rate and number settings."""
     if isinstance(args.parallel, list):
@@ -102,6 +112,8 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
     """Run multiple benchmarks with different parallel/rate and number combinations."""
     args.validate_prompt_length_sweep()
     results = {}
+    # Trace replay distinguishes an omitted limit (all records) from an explicit cap.
+    limit_supplied = 'number' in args.model_fields_set
     sweep_attr = 'rate' if args.open_loop else 'parallel'
     sweep_list = getattr(args, sweep_attr)
     desc = 'Running[perf-open-loop]' if args.open_loop else 'Running[perf]'
@@ -125,7 +137,7 @@ def run_multi_benchmark(args: Arguments, output_path: str = None):
             }
         )
         # Trace replay uses all records unless --number was explicitly supplied.
-        if 'number' not in args.model_fields_set:
+        if not limit_supplied:
             run_args.model_fields_set.discard('number')
         run_name = f'{sweep_attr}_{sweep_val}_number_{number}'
         if len(prompt_pairs) > 1:
@@ -161,6 +173,7 @@ def run_perf_benchmark(args):
         SLA mode returns pressure-keyed benchmark results with tuning details
         available as Python attributes. Other modes return benchmark results in
         the format {parallel_x_number_x: {metrics: ..., percentiles: ...}}.
+        Both modes write ``perf_report.html`` when benchmark artifacts are present.
     """
     # Check if args is a dictionary or Namespace
     if isinstance(args, dict):
@@ -184,6 +197,7 @@ def run_perf_benchmark(args):
 
     if args.sla_auto_tune:
         results = run_sla_auto_tune(args, run_one_benchmark)
+        _write_perf_html_report(output_path, results, args)
         return results
 
     # Initialize visualizer
@@ -206,13 +220,7 @@ def run_perf_benchmark(args):
         results = run_multi_benchmark(args, output_path=output_path)
 
     # Generate HTML report
-
-    try:
-        report_path = gen_perf_html_report(output_path, results, args)
-        if report_path:
-            logger.info(f'HTML report generated: {report_path}')
-    except Exception as e:
-        logger.warning(f'Failed to generate HTML report: {e}')
+    _write_perf_html_report(output_path, results, args)
 
     return results
 

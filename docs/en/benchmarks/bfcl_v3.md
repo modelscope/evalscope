@@ -35,7 +35,7 @@ BFCL (Berkeley Function Calling Leaderboard) v3 is the first comprehensive and e
 | Property | Value |
 |----------|-------|
 | **Benchmark Name** | `bfcl_v3` |
-| **Dataset ID** | [AI-ModelScope/bfcl_v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3/summary) |
+| **Dataset ID** | [evalscope/bfcl_v3](https://modelscope.cn/datasets/evalscope/bfcl_v3/summary) |
 | **Paper** | N/A |
 | **Tags** | `Agent`, `FunctionCalling` |
 | **Metrics** | `accuracy` |

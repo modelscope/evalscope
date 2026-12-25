@@ -34,7 +34,7 @@ BFCL（Berkeley Function Calling Leaderboard）v3 是首个全面且可执行的
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `bfcl_v3` |
-| **数据集ID** | [AI-ModelScope/bfcl_v3](https://modelscope.cn/datasets/AI-ModelScope/bfcl_v3/summary) |
+| **数据集ID** | [evalscope/bfcl_v3](https://modelscope.cn/datasets/evalscope/bfcl_v3/summary) |
 | **论文** | N/A |
 | **标签** | `Agent`, `FunctionCalling` |
 | **指标** | `accuracy` |

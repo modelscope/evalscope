@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { comparisonDeltaBackground, computeDeltaRanges, signedDifference } from './scoreMatrix'
+import { buildScoreMatrix, comparisonDeltaBackground, computeDeltaRanges, signedDifference } from './scoreMatrix'
 import type { MetricSemantics } from '@/domain/metric'
 
 const HIGHER_IS_BETTER: MetricSemantics = {
@@ -130,5 +130,81 @@ describe('computeDeltaRanges', () => {
     const ranges = computeDeltaRanges(sparseRows, ['a', 'b', 'c'], 'a')
     expect(ranges.accuracy).toBeCloseTo(0.1)
     expect(ranges.wer).toBe(0)
+  })
+})
+
+describe('buildScoreMatrix', () => {
+  it('resolves row label and title precedence including an empty display name', () => {
+    const matrix = buildScoreMatrix({
+      data: [{ dataset_id: 'gsm8k', dataset: 'GSM8K', metric: 'Accuracy ↑', a: 0.8, b: 0.8, c: 0.8, d: 0.8 }],
+      reportKeys: ['a', 'b', 'c', 'd'],
+      scoreSemantics: { gsm8k: HIGHER_IS_BETTER },
+      displayNames: { a: 'Short A', b: '', c: 'Only Name' },
+      displayLabels: { a: 'Short A · gsm8k', b: 'Full B · gsm8k' },
+      mode: 'absolute',
+      baseline: 'a',
+      baselineLabel: 'Baseline',
+    })
+
+    expect(matrix.rows.map(({ key, label, title }) => ({ key, label, title }))).toEqual([
+      { key: 'a', label: 'Short A', title: 'Short A · gsm8k' },
+      { key: 'b', label: 'Full B · gsm8k', title: 'Full B · gsm8k' },
+      { key: 'c', label: 'Only Name', title: 'Only Name' },
+      { key: 'd', label: 'd', title: 'd' },
+    ])
+  })
+
+  it('counts better, equal and worse verdicts per candidate and omits baseline, incomparable and unscored rows', () => {
+    const data = [
+      { dataset_id: 'higher_win', dataset: 'D1', metric: 'Acc ↑', base: 0.5, cand: 0.8 },
+      { dataset_id: 'lower_win', dataset: 'D2', metric: 'WER ↓', base: 0.5, cand: 0.2 },
+      { dataset_id: 'tied', dataset: 'D3', metric: 'Acc ↑', base: 0.4, cand: 0.4 },
+      { dataset_id: 'lower_loss', dataset: 'D4', metric: 'WER ↓', base: 0.3, cand: 0.6 },
+      { dataset_id: 'diagnostic', dataset: 'D5', metric: 'Tokens', base: 10, cand: 20, diagOnly: 30 },
+      { dataset_id: 'unknown', dataset: 'D6', metric: 'Raw', base: 1, cand: 2, diagOnly: 3 },
+      { dataset_id: 'missing_cand', dataset: 'D7', metric: 'Acc ↑', base: 0.5, cand: null },
+      { dataset_id: 'missing_base', dataset: 'D8', metric: 'Acc ↑', base: undefined, cand: 0.9 },
+      { dataset_id: 'nan_cand', dataset: 'D9', metric: 'Acc ↑', base: 0.5, cand: Number.NaN },
+    ]
+    const scoreSemantics: Record<string, MetricSemantics | undefined> = {
+      higher_win: HIGHER_IS_BETTER,
+      lower_win: LOWER_IS_BETTER,
+      tied: HIGHER_IS_BETTER,
+      lower_loss: LOWER_IS_BETTER,
+      diagnostic: NO_DIRECTION,
+      missing_cand: HIGHER_IS_BETTER,
+      missing_base: HIGHER_IS_BETTER,
+      nan_cand: HIGHER_IS_BETTER,
+    }
+
+    const baselineMatrix = buildScoreMatrix({
+      data,
+      reportKeys: ['base', 'cand', 'diagOnly'],
+      scoreSemantics,
+      displayNames: {},
+      displayLabels: {},
+      mode: 'baseline',
+      baseline: 'base',
+      baselineLabel: 'Baseline',
+    })
+    expect(baselineMatrix.rows[0].record).toBeNull()
+    expect(baselineMatrix.rows[1].record).toEqual({ better: 2, equal: 1, worse: 1 })
+    expect(baselineMatrix.rows[2].record).toBeNull()
+    expect(baselineMatrix.rows[0].cells[6].style.color).toBe('var(--text)')
+    expect(baselineMatrix.rows[1].cells[6].style.color).toBe('var(--text-muted)')
+    expect(baselineMatrix.rows[1].cells[4].delta).toEqual({ text: '+10 pp', tone: 'text-muted' })
+    expect(baselineMatrix.rows[1].cells[7].delta).toEqual({ text: '—', tone: 'text-muted' })
+
+    const absoluteMatrix = buildScoreMatrix({
+      data,
+      reportKeys: ['base', 'cand', 'diagOnly'],
+      scoreSemantics,
+      displayNames: {},
+      displayLabels: {},
+      mode: 'absolute',
+      baseline: 'base',
+      baselineLabel: 'Baseline',
+    })
+    expect(absoluteMatrix.rows.map(row => row.record)).toEqual([null, null, null])
   })
 })

@@ -73,13 +73,13 @@ OlympiadBench is an Olympiad-level bilingual multimodal scientific benchmark fea
 - **Note**: `TP` (Theorem Proving) subsets cannot be auto-evaluated currently
 - Supports numerical precision/error thresholds for approximate answers
 """,
-        dataset_id='AI-ModelScope/OlympiadBench',
+        dataset_id='evalscope/OlympiadBench',
         hf_dataset_id='Hothan/OlympiadBench',
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
         eval_split='train',
         prompt_template='{question}\nPlease reason step by step, and put your final answer within \\boxed{{}}.',
-        evaluation_version='v1.4',
+        evaluation_version='v1.5',
     )
 )
 class OlympiadBenchAdapter(VisionLanguageAdapter):
@@ -105,6 +105,7 @@ class OlympiadBenchAdapter(VisionLanguageAdapter):
             answer_type=answer_type,
             is_multiple_answer=is_multiple_answer,
             unit=unit,
+            context=record.get('context'),
         )
         # Construct content list
         content_list: List[Content] = []

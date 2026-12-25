@@ -177,12 +177,17 @@ describe('EvalConfigForm sandbox payload', () => {
     expect(screen.getByLabelText('Code execution pool size')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('leaves the E2B connection unspecified when inheriting server settings', () => {
+  it('requires an explicit E2B connection and pins the official endpoint', () => {
     const onSubmit = renderForm()
     fillRequiredAndExpand()
     fireEvent.change(screen.getByLabelText(/^Engine/), { target: { value: 'e2b' } })
     submit()
-    expect(onSubmit.mock.calls[0][0].sandbox).toEqual({ enabled: true, engine: 'e2b' })
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('E2B connection'), { target: { value: 'official' } })
+    submit()
+    expect(onSubmit.mock.calls[0][0].sandbox).toEqual({
+      enabled: true, engine: 'e2b', manager_config: { api_url: 'https://api.e2b.app', domain: 'e2b.app' },
+    })
   })
 
   it('reveals an invalid E2B address and keeps the environment open through correction', () => {

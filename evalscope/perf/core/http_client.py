@@ -6,7 +6,9 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 
 from evalscope.perf.arguments import Arguments
+from evalscope.perf.core.trace_router import TraceRouter
 from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
+from evalscope.perf.utils.body_meta import BODY_META_API
 from evalscope.utils.argument_utils import SECRET_HEADER_KEYS, get_secret_value
 from evalscope.utils.logger import get_logger
 
@@ -44,7 +46,7 @@ class AioHttpClient:
     def __init__(
         self,
         args: Arguments,
-        api_plugin: 'ApiPluginBase',
+        api_plugin: 'ApiPluginBase | TraceRouter',
     ):
         self.url = args.url
         self.headers = {'user-agent': 'modelscope_bench', **self._get_runtime_headers(args.headers or {})}
@@ -104,31 +106,40 @@ class AioHttpClient:
             BenchmarkData: The benchmark data object containing request and response information.
         """
         start_time = time.perf_counter()
+        request_id = None
+        api = None
         try:
-            headers, request_id = self.api_plugin.extract_body_meta(body, self.headers)
-            # Delegate the request processing to the API plugin
-            output = await self.api_plugin.process_request(self.client, self.url, headers, body)
+            plugin, url = self.api_plugin, self.url
+            if isinstance(plugin, TraceRouter):
+                api = body[BODY_META_API]
+                plugin = plugin.plugins[api]
+                url = plugin.param.url
+            headers, request_id = plugin.extract_body_meta(body, self.headers)
+            output = await plugin.process_request(self.client, url, headers, body)
             if not output.success:
                 if output.start_time <= 0:
                     output.start_time = start_time
                 if output.completed_time < output.start_time:
                     output.completed_time = time.perf_counter()
-            if request_id:
-                output.request_id = request_id
-            return output
         except asyncio.TimeoutError as e:
             logger.error(
                 f'TimeoutError: total_timeout: {self.total_timeout}, connect_timeout: {self.connect_timeout}, read_timeout: {self.read_timeout}. Please set longer timeout.'  # noqa: E501
             )
-            return self._failure_record(body, str(e), start_time)
+            output = self._failure_record(body, str(e), start_time)
         except aiohttp.ClientConnectionError as e:
             logger.error(e)
-            return self._failure_record(body, str(e), start_time)
+            output = self._failure_record(body, str(e), start_time)
         except Exception as e:
             if propagate_unexpected_errors:
                 raise
             logger.error(e)
-            return self._failure_record(body, str(e), start_time)
+            output = self._failure_record(body, str(e), start_time)
+
+        if request_id:
+            output.request_id = request_id
+        if api is not None:
+            output.api = api
+        return output
 
     @staticmethod
     def _failure_record(body, error: str, start_time: float) -> BenchmarkData:

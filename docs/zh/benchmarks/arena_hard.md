@@ -34,7 +34,7 @@ ArenaHard 是一个具有挑战性的基准测试，通过竞争性成对比较�
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `arena_hard` |
-| **数据集ID** | [AI-ModelScope/arena-hard-auto-v0.1](https://modelscope.cn/datasets/AI-ModelScope/arena-hard-auto-v0.1/summary) |
+| **数据集ID** | [evalscope/arena-hard-auto-v0.1](https://modelscope.cn/datasets/evalscope/arena-hard-auto-v0.1/summary) |
 | **论文** | N/A |
 | **标签** | `Arena`, `InstructionFollowing` |
 | **指标** | `win_rate` |

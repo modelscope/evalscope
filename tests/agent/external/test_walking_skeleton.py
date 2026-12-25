@@ -14,6 +14,7 @@ Also covers:
 """
 
 import asyncio
+from unittest.mock import patch
 
 import anthropic
 import pytest
@@ -25,6 +26,7 @@ from evalscope.api.agent import AgentTrace, EventType
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.model import GenerateConfig, Model, ModelOutput
+from evalscope.api.tool import ToolChoice, ToolFunction
 from evalscope.models.mockllm import MockLLM
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
@@ -124,6 +126,52 @@ def test_bridge_rejects_unknown_trial_token(tmp_path):
 
     status = AsyncioLoopRunner.run(_go())
     assert status == 401
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize(
+    ('choice', 'expected', 'names'),
+    [
+        ({'type': 'tool', 'name': 'get_weather'}, ToolFunction(name='get_weather', arguments={}), ['get_weather']),
+        ({'type': 'any'}, 'any', ['get_time', 'get_weather']),
+        ({'type': 'none'}, 'none', []),
+        ({'type': 'auto'}, 'auto', ['get_time', 'get_weather']),
+        (None, 'auto', ['get_time', 'get_weather']),
+    ],
+)
+def test_anthropic_tool_choice_reaches_model(
+    stream: bool, choice: dict | None, expected: ToolChoice, names: list[str]
+) -> None:
+    async def run() -> None:
+        model = _build_mock_model('ok')
+        proxy = await ModelProxyServer.get_or_start()
+        tools = [{'name': name, 'input_schema': {'type': 'object'}} for name in ('get_time', 'get_weather')]
+        async with (
+            proxy.trial_session(model=model, framework='mock') as session,
+            anthropic.AsyncAnthropic(
+                base_url=f'{proxy.base_url}/anthropic', auth_token=session.token, max_retries=0
+            ) as client,
+        ):
+            with patch.object(model.api, 'generate_async', wraps=model.api.generate_async) as generate:
+                response = await client.messages.create(
+                    model='mock-claude',
+                    max_tokens=64,
+                    messages=[{'role': 'user', 'content': 'Weather today?'}],
+                    tools=tools,
+                    stream=stream,
+                    **({'tool_choice': choice} if choice is not None else {}),
+                )
+                if stream:
+                    assert 'message_stop' in [event.type async for event in response]
+                else:
+                    assert response.content[0].text == 'ok'
+
+        generate.assert_awaited_once()
+        forwarded = generate.await_args.kwargs
+        assert forwarded['tool_choice'] == expected
+        assert [tool.name for tool in forwarded['tools']] == names
+
+    AsyncioLoopRunner.run(run())
 
 
 def test_anthropic_sdk_streaming_round_trip():

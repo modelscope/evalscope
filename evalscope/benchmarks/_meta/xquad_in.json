@@ -1,0 +1,216 @@
+{
+  "meta": {
+    "pretty_name": "XQuAD-IN",
+    "dataset_id": "google/IndicGenBench_xquad_in",
+    "paper_url": "https://aclanthology.org/2024.acl-long.595/",
+    "tags": [
+      "MultiLingual",
+      "ReadingComprehension"
+    ],
+    "metrics": [
+      "f1"
+    ],
+    "few_shot_num": 1,
+    "eval_split": "test",
+    "train_split": "train",
+    "subset_list": [
+      "en",
+      "as",
+      "bn",
+      "gu",
+      "hi",
+      "kn",
+      "ml",
+      "mr",
+      "or",
+      "pa",
+      "ta",
+      "te",
+      "ur"
+    ],
+    "description": "\n## Overview\n\nXQuAD-IN evaluates reading comprehension in English and 12 Indic languages, on professional translations of XQuAD.\n\n## Task Description\n\n- **Task Type**: Multilingual Question Answering\n- **Input**: A passage and a question in the subset's language\n- **Output**: A short answer in the same language\n- **Domain**: Wikipedia passages\n\n## Key Features\n\n- 15,470 test questions across 13 language subsets, 1,190 for each language.\n- Uses the paper's prompt and one example from the same language's `train` split by default.\n\n## Evaluation Notes\n\n- Scores the first non-empty line using SQuAD-style Token-F1, taking the best match over the reference answers.\n- Answers are normalized as in SQuAD v1.1: lowercase, no ASCII punctuation, no English articles. The paper leaves the\n  normalization open, so this is EvalScope's reproducible default.\n- SQuAD v1.1 keeps script-specific marks, so `दिल्ली` does not match a reference `दिल्ली।` that ends in a danda. Set\n  `normalization` to `mlqa` in `extra_params` to remove all Unicode punctuation instead. Those scores are not\n  comparable with the paper.\n- The `indic` category's `macro_score` gives equal weight to its 12 languages. English is reported separately.\n- Licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).\n",
+    "prompt_template": "{context}\n\nQ: {question}\nA:",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {
+      "normalization": {
+        "type": "str",
+        "description": "Answer normalization of Token-F1. `squad` removes ASCII punctuation (SQuAD v1.1). `mlqa` removes all Unicode punctuation, such as a trailing danda; its scores are not comparable with the paper.",
+        "value": "squad",
+        "choices": [
+          "squad",
+          "mlqa"
+        ]
+      }
+    },
+    "sandbox_config": {},
+    "category": "llm",
+    "primary_metric": {
+      "name": "f1",
+      "aggregation": "mean",
+      "dimensions": {}
+    }
+  },
+  "statistics": {
+    "total_samples": 15470,
+    "subset_stats": [
+      {
+        "name": "en",
+        "sample_count": 1190,
+        "prompt_length_mean": 1725.39,
+        "prompt_length_min": 1062,
+        "prompt_length_max": 4268,
+        "prompt_length_std": 403.99,
+        "target_length_mean": 18.95
+      },
+      {
+        "name": "as",
+        "sample_count": 1190,
+        "prompt_length_mean": 1708.43,
+        "prompt_length_min": 1051,
+        "prompt_length_max": 3893,
+        "prompt_length_std": 382.59,
+        "target_length_mean": 19.02
+      },
+      {
+        "name": "bn",
+        "sample_count": 1190,
+        "prompt_length_mean": 1827.56,
+        "prompt_length_min": 1129,
+        "prompt_length_max": 4241,
+        "prompt_length_std": 418.77,
+        "target_length_mean": 20.41
+      },
+      {
+        "name": "gu",
+        "sample_count": 1190,
+        "prompt_length_mean": 1833.73,
+        "prompt_length_min": 1152,
+        "prompt_length_max": 4539,
+        "prompt_length_std": 415.95,
+        "target_length_mean": 18.82
+      },
+      {
+        "name": "hi",
+        "sample_count": 1190,
+        "prompt_length_mean": 1889.13,
+        "prompt_length_min": 1140,
+        "prompt_length_max": 4496,
+        "prompt_length_std": 430.49,
+        "target_length_mean": 21.05
+      },
+      {
+        "name": "kn",
+        "sample_count": 1190,
+        "prompt_length_mean": 1956.62,
+        "prompt_length_min": 1235,
+        "prompt_length_max": 4501,
+        "prompt_length_std": 416.95,
+        "target_length_mean": 20.65
+      },
+      {
+        "name": "ml",
+        "sample_count": 1190,
+        "prompt_length_mean": 2030.34,
+        "prompt_length_min": 1232,
+        "prompt_length_max": 4781,
+        "prompt_length_std": 452.27,
+        "target_length_mean": 22.26
+      },
+      {
+        "name": "mr",
+        "sample_count": 1190,
+        "prompt_length_mean": 1776.19,
+        "prompt_length_min": 1088,
+        "prompt_length_max": 4044,
+        "prompt_length_std": 394.64,
+        "target_length_mean": 18.29
+      },
+      {
+        "name": "or",
+        "sample_count": 1190,
+        "prompt_length_mean": 1719.94,
+        "prompt_length_min": 1044,
+        "prompt_length_max": 4258,
+        "prompt_length_std": 407.53,
+        "target_length_mean": 19.26
+      },
+      {
+        "name": "pa",
+        "sample_count": 1190,
+        "prompt_length_mean": 1758.09,
+        "prompt_length_min": 1058,
+        "prompt_length_max": 4080,
+        "prompt_length_std": 387.43,
+        "target_length_mean": 18.21
+      },
+      {
+        "name": "ta",
+        "sample_count": 1190,
+        "prompt_length_mean": 2264.05,
+        "prompt_length_min": 1438,
+        "prompt_length_max": 5323,
+        "prompt_length_std": 491.39,
+        "target_length_mean": 23.46
+      },
+      {
+        "name": "te",
+        "sample_count": 1190,
+        "prompt_length_mean": 1778.89,
+        "prompt_length_min": 1083,
+        "prompt_length_max": 4077,
+        "prompt_length_std": 396.24,
+        "target_length_mean": 20.35
+      },
+      {
+        "name": "ur",
+        "sample_count": 1190,
+        "prompt_length_mean": 1665.12,
+        "prompt_length_min": 1015,
+        "prompt_length_max": 3920,
+        "prompt_length_std": 379.25,
+        "target_length_mean": 17.67
+      }
+    ],
+    "prompt_length": {
+      "mean": 1841.04,
+      "min": 1015,
+      "max": 5323,
+      "std": 443.45
+    },
+    "target_length_mean": 19.88,
+    "computed_at": "2026-12-21T19:40:21.979127"
+  },
+  "sample_example": {
+    "data": {
+      "input": [
+        {
+          "id": "de902e78",
+          "content": "On 20 May 2009, May and Taylor performed \"We Are the Champions\" live on the season finale of American Idol with winner Kris Allen and runner-up Adam Lambert providing a vocal duet. In mid-2009, after the split of Queen + Paul Rodgers, the Que ... [TRUNCATED 1593 chars] ... acking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.\n\nQ: How many points did the Panthers defense surrender?\nA:"
+        }
+      ],
+      "target": [
+        "308"
+      ],
+      "id": 0,
+      "group_id": 0,
+      "metadata": {
+        "context": "The Panthers defense gave up just 308 points, ranking sixth in the league, while also leading the NFL in interceptions with 24 and boasting four Pro Bowl selections. Pro Bowl defensive tackle Kawann Short led the team in sacks with 11, while  ... [TRUNCATED 682 chars] ... e team with a career high seven interceptions, while also racking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.",
+        "question": "How many points did the Panthers defense surrender?",
+        "answer_language": "en",
+        "id": "56beb4343aeaaa14008c925b"
+      }
+    },
+    "subset": "en",
+    "truncated": true
+  },
+  "readme": {
+    "en": "# XQuAD-IN\n\n\n## Overview\n\nXQuAD-IN evaluates reading comprehension in English and 12 Indic languages, on professional translations of XQuAD.\n\n## Task Description\n\n- **Task Type**: Multilingual Question Answering\n- **Input**: A passage and a question in the subset's language\n- **Output**: A short answer in the same language\n- **Domain**: Wikipedia passages\n\n## Key Features\n\n- 15,470 test questions across 13 language subsets, 1,190 for each language.\n- Uses the paper's prompt and one example from the same language's `train` split by default.\n\n## Evaluation Notes\n\n- Scores the first non-empty line using SQuAD-style Token-F1, taking the best match over the reference answers.\n- Answers are normalized as in SQuAD v1.1: lowercase, no ASCII punctuation, no English articles. The paper leaves the\n  normalization open, so this is EvalScope's reproducible default.\n- SQuAD v1.1 keeps script-specific marks, so `दिल्ली` does not match a reference `दिल्ली।` that ends in a danda. Set\n  `normalization` to `mlqa` in `extra_params` to remove all Unicode punctuation instead. Those scores are not\n  comparable with the paper.\n- The `indic` category's `macro_score` gives equal weight to its 12 languages. English is reported separately.\n- Licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `xquad_in` |\n| **Dataset ID** | [google/IndicGenBench_xquad_in](https://modelscope.cn/datasets/google/IndicGenBench_xquad_in/summary) |\n| **Paper** | [Paper](https://aclanthology.org/2024.acl-long.595/) |\n| **Tags** | `MultiLingual`, `ReadingComprehension` |\n| **Metrics** | `f1` |\n| **Default Shots** | 1-shot |\n| **Evaluation Split** | `test` |\n| **Train Split** | `train` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 15,470 |\n| Prompt Length (Mean) | 1841.04 chars |\n| Prompt Length (Min/Max) | 1015 / 5323 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `en` | 1,190 | 1725.39 | 1062 | 4268 |\n| `as` | 1,190 | 1708.43 | 1051 | 3893 |\n| `bn` | 1,190 | 1827.56 | 1129 | 4241 |\n| `gu` | 1,190 | 1833.73 | 1152 | 4539 |\n| `hi` | 1,190 | 1889.13 | 1140 | 4496 |\n| `kn` | 1,190 | 1956.62 | 1235 | 4501 |\n| `ml` | 1,190 | 2030.34 | 1232 | 4781 |\n| `mr` | 1,190 | 1776.19 | 1088 | 4044 |\n| `or` | 1,190 | 1719.94 | 1044 | 4258 |\n| `pa` | 1,190 | 1758.09 | 1058 | 4080 |\n| `ta` | 1,190 | 2264.05 | 1438 | 5323 |\n| `te` | 1,190 | 1778.89 | 1083 | 4077 |\n| `ur` | 1,190 | 1665.12 | 1015 | 3920 |\n\n## Sample Example\n\n**Subset**: `en`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"de902e78\",\n      \"content\": \"On 20 May 2009, May and Taylor performed \\\"We Are the Champions\\\" live on the season finale of American Idol with winner Kris Allen and runner-up Adam Lambert providing a vocal duet. In mid-2009, after the split of Queen + Paul Rodgers, the Que ... [TRUNCATED 1593 chars] ... acking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.\\n\\nQ: How many points did the Panthers defense surrender?\\nA:\"\n    }\n  ],\n  \"target\": [\n    \"308\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"The Panthers defense gave up just 308 points, ranking sixth in the league, while also leading the NFL in interceptions with 24 and boasting four Pro Bowl selections. Pro Bowl defensive tackle Kawann Short led the team in sacks with 11, while  ... [TRUNCATED 682 chars] ... e team with a career high seven interceptions, while also racking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.\",\n    \"question\": \"How many points did the Panthers defense surrender?\",\n    \"answer_language\": \"en\",\n    \"id\": \"56beb4343aeaaa14008c925b\"\n  }\n}\n```\n\n*Note: Some content was truncated for display.*\n\n## Prompt Template\n\n**Prompt Template:**\n```text\n{context}\n\nQ: {question}\nA:\n```\n\n## Extra Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `normalization` | `str` | `squad` | Answer normalization of Token-F1. `squad` removes ASCII punctuation (SQuAD v1.1). `mlqa` removes all Unicode punctuation, such as a trailing danda; its scores are not comparable with the paper. Choices: ['squad', 'mlqa'] |\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets xquad_in \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['xquad_in'],\n    dataset_args={\n        'xquad_in': {\n            # subset_list: ['en', 'as', 'bn']  # optional, evaluate specific subsets\n            # extra_params: {}  # uses default extra parameters\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# XQuAD-IN\n\n\n## 概述\n\nXQuAD-IN 基于 XQuAD 的专业翻译，评估英语和 12 种印度语言的阅读理解能力。\n\n## 任务描述\n\n- **任务类型**: 多语言问答\n- **输入**: 使用子集对应语言的一段文章和一个问题\n- **输出**: 使用同一语言的简短答案\n- **领域**: 维基百科文章段落\n\n## 主要特点\n\n- 包含 15,470 道测试题，分布在 13 个语言子集中，每种语言 1,190 道。\n- 默认使用论文中的提示词以及同一语言 `train` 划分中的一个示例。\n\n## 评估说明\n\n- 使用 SQuAD 风格的 Token-F1 对第一个非空行进行评分，取与各参考答案匹配的最高分。\n- 答案按 SQuAD v1.1 的方式归一化：转为小写，去除 ASCII 标点和英语冠词。论文未明确说明归一化方式，因此这是 EvalScope 采用的可复现默认设置。\n- SQuAD v1.1 会保留各文字特有的标点，因此 `दिल्ली` 与以 danda 结尾的参考答案 `दिल्ली।` 不匹配。将 `extra_params` 中的 `normalization` 设为 `mlqa` 可改为去除所有 Unicode 标点，但所得分数与论文不可比。\n- `indic` 类别的 `macro_score` 对其 12 种语言赋予相等的权重。英语单独报告。\n- 采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `xquad_in` |\n| **数据集ID** | [google/IndicGenBench_xquad_in](https://modelscope.cn/datasets/google/IndicGenBench_xquad_in/summary) |\n| **论文** | [Paper](https://aclanthology.org/2024.acl-long.595/) |\n| **标签** | `MultiLingual`, `ReadingComprehension` |\n| **指标** | `f1` |\n| **默认示例数** | 1-shot |\n| **评估划分** | `test` |\n| **训练划分** | `train` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 15,470 |\n| 提示词长度 (平均值) | 1841.04 字符 |\n| 提示词长度 (最小/最大值) | 1015 / 5323 字符 |\n\n**各子集统计信息：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `en` | 1,190 | 1725.39 | 1062 | 4268 |\n| `as` | 1,190 | 1708.43 | 1051 | 3893 |\n| `bn` | 1,190 | 1827.56 | 1129 | 4241 |\n| `gu` | 1,190 | 1833.73 | 1152 | 4539 |\n| `hi` | 1,190 | 1889.13 | 1140 | 4496 |\n| `kn` | 1,190 | 1956.62 | 1235 | 4501 |\n| `ml` | 1,190 | 2030.34 | 1232 | 4781 |\n| `mr` | 1,190 | 1776.19 | 1088 | 4044 |\n| `or` | 1,190 | 1719.94 | 1044 | 4258 |\n| `pa` | 1,190 | 1758.09 | 1058 | 4080 |\n| `ta` | 1,190 | 2264.05 | 1438 | 5323 |\n| `te` | 1,190 | 1778.89 | 1083 | 4077 |\n| `ur` | 1,190 | 1665.12 | 1015 | 3920 |\n\n## 样例示例\n\n**子集**: `en`\n\n```json\n{\n  \"input\": [\n    {\n      \"id\": \"de902e78\",\n      \"content\": \"On 20 May 2009, May and Taylor performed \\\"We Are the Champions\\\" live on the season finale of American Idol with winner Kris Allen and runner-up Adam Lambert providing a vocal duet. In mid-2009, after the split of Queen + Paul Rodgers, the Que ... [TRUNCATED 1593 chars] ... acking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.\\n\\nQ: How many points did the Panthers defense surrender?\\nA:\"\n    }\n  ],\n  \"target\": [\n    \"308\"\n  ],\n  \"id\": 0,\n  \"group_id\": 0,\n  \"metadata\": {\n    \"context\": \"The Panthers defense gave up just 308 points, ranking sixth in the league, while also leading the NFL in interceptions with 24 and boasting four Pro Bowl selections. Pro Bowl defensive tackle Kawann Short led the team in sacks with 11, while  ... [TRUNCATED 682 chars] ... e team with a career high seven interceptions, while also racking up 88 tackles and Pro Bowl cornerback Josh Norman, who developed into a shutdown corner during the season and had four interceptions, two of which were returned for touchdowns.\",\n    \"question\": \"How many points did the Panthers defense surrender?\",\n    \"answer_language\": \"en\",\n    \"id\": \"56beb4343aeaaa14008c925b\"\n  }\n}\n```\n\n*注：部分内容为显示目的已被截断。*\n\n## 提示模板\n\n**提示模板：**\n```text\n{context}\n\nQ: {question}\nA:\n```\n\n## 额外参数\n\n| 参数 | 类型 | 默认值 | 描述 |\n|-----------|------|---------|-------------|\n| `normalization` | `str` | `squad` | Token-F1 的答案归一化方式。`squad` 去除 ASCII 标点（SQuAD v1.1）。`mlqa` 去除所有 Unicode 标点，例如末尾的 danda；其分数与论文不可比。可选值：['squad', 'mlqa'] |\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --api-url OPENAI_API_COMPAT_URL \\\n    --api-key EMPTY_TOKEN \\\n    --datasets xquad_in \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    api_url='OPENAI_API_COMPAT_URL',\n    api_key='EMPTY_TOKEN',\n    datasets=['xquad_in'],\n    dataset_args={\n        'xquad_in': {\n            # subset_list: ['en', 'as', 'bn']  # 可选，用于评估特定子集\n            # extra_params: {}  # 使用默认额外参数\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "2e5e7a3038859c88194a29954c0bfbbf",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-21T19:40:22.774955",
+  "translation_updated_at": "2026-12-21T19:40:48"
+}

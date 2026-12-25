@@ -9,6 +9,8 @@
 
 terminal_bench.md
 miniwob.md
+osworld_verified.md
+osworld_v2_1.md
 skillsbench.md
 toolathlon.md
 gaia.md

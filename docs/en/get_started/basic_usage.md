@@ -91,7 +91,7 @@ run_task(task_cfg="config.json")
 
 Look for the `main` row under `gsm8k`. If all five problems were scored, `Num` is 5. Two correct answers, for example, give 40% accuracy. This small run checks the workflow and cannot establish accuracy on the full dataset.
 
-Under `outputs/<timestamp>/`, open `reports/` for summaries and `reviews/` for individual scores and reference answers. You can also [inspect samples in the dashboard](visualization.md).
+Under `outputs/<timestamp>/`, open `reports/` for summaries and `reviews/` for individual scores and reference answers. You can also [inspect samples in the dashboard](visualization.md#installation-and-startup).
 
 **To evaluate more than one dataset**, change `--datasets gsm8k` to `--datasets gsm8k arc` and keep `--limit 5`. ARC has two subsets, so the run selects 15 problems in total. The table shows one local run. Scores may vary with the model revision and generation settings.
 

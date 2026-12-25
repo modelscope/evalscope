@@ -12,7 +12,7 @@ logger = get_logger()
     BenchmarkMeta(
         name='tifa160',
         pretty_name='TIFA-160',
-        dataset_id='AI-ModelScope/T2V-Eval-Prompts',
+        dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
 ## Overview
 

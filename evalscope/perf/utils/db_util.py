@@ -14,7 +14,7 @@ from tabulate import tabulate
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.utils.benchmark_util import BenchmarkData, BenchmarkMetrics
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
-from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult
+from evalscope.perf.utils.perf_models import BenchmarkSummary, PercentileResult, response_details
 from evalscope.perf.utils.trace_metrics import TraceLevelSummary
 from evalscope.perf.utils.workload_timeline import WorkloadThroughput, WorkloadTimeline
 from evalscope.utils.io_utils import current_time
@@ -37,8 +37,12 @@ class DatabaseColumns:
     MAX_GPU_MEMORY_COST = 'max_gpu_memory_cost'
     TIME_PER_OUTPUT_TOKEN = 'time_per_output_token'
     REQUEST_ID = 'request_id'
+    API = 'api'
     IS_STREAM = 'is_stream'
     CACHED_TOKENS = 'cached_tokens'
+    FINISH_REASON = 'finish_reason'
+    REASONING_TOKENS = 'reasoning_tokens'
+    TEXT_TOKENS = 'text_tokens'
 
 
 def load_prompt(prompt_path_or_text):
@@ -77,7 +81,11 @@ def create_result_table(cursor: sqlite3.Cursor, *, table: Literal['result', 'tra
                       {DatabaseColumns.TIME_PER_OUTPUT_TOKEN} REAL,
                       {DatabaseColumns.REQUEST_ID} TEXT,
                       {DatabaseColumns.IS_STREAM} INTEGER,
-                      {DatabaseColumns.CACHED_TOKENS} INTEGER
+                      {DatabaseColumns.CACHED_TOKENS} INTEGER,
+                      {DatabaseColumns.FINISH_REASON} TEXT,
+                      {DatabaseColumns.REASONING_TOKENS} INTEGER,
+                      {DatabaseColumns.TEXT_TOKENS} INTEGER,
+                      {DatabaseColumns.API} TEXT
                    )"""
     )
 
@@ -87,48 +95,33 @@ def insert_benchmark_data(
 ) -> None:
     if table not in ('result', 'transition'):
         raise ValueError(f'Unsupported benchmark table: {table}')
-    request = benchmark_data.request
-    inter_token_latencies = json.dumps(benchmark_data.inter_chunk_latency)
-    response_messages = encode_data(benchmark_data.response_messages)
-
-    # Columns common to both success and failure cases
-    common_columns = (
-        request,
-        benchmark_data.start_time,
-        inter_token_latencies,
-        benchmark_data.success,
-        response_messages,
-        benchmark_data.completed_time,
-        benchmark_data.request_id,
-        int(benchmark_data.is_stream),
-    )
-
+    values = {
+        DatabaseColumns.REQUEST: benchmark_data.request,
+        DatabaseColumns.START_TIME: benchmark_data.start_time,
+        DatabaseColumns.INTER_TOKEN_LATENCIES: json.dumps(benchmark_data.inter_chunk_latency),
+        DatabaseColumns.SUCCESS: benchmark_data.success,
+        DatabaseColumns.RESPONSE_MESSAGES: encode_data(benchmark_data.response_messages),
+        DatabaseColumns.COMPLETED_TIME: benchmark_data.completed_time,
+        DatabaseColumns.REQUEST_ID: benchmark_data.request_id,
+        DatabaseColumns.API: benchmark_data.api,
+        DatabaseColumns.IS_STREAM: int(benchmark_data.is_stream),
+        **response_details(benchmark_data.response_messages),
+    }
     if benchmark_data.success:
-        additional_columns = (
-            benchmark_data.query_latency,
-            benchmark_data.first_chunk_latency,
-            benchmark_data.prompt_tokens,
-            benchmark_data.completion_tokens,
-            benchmark_data.max_gpu_memory_cost,
-            benchmark_data.time_per_output_token,
-            benchmark_data.cached_tokens,
+        values.update(
+            {
+                DatabaseColumns.LATENCY: benchmark_data.query_latency,
+                DatabaseColumns.FIRST_CHUNK_LATENCY: benchmark_data.first_chunk_latency,
+                DatabaseColumns.PROMPT_TOKENS: benchmark_data.prompt_tokens,
+                DatabaseColumns.COMPLETION_TOKENS: benchmark_data.completion_tokens,
+                DatabaseColumns.MAX_GPU_MEMORY_COST: benchmark_data.max_gpu_memory_cost,
+                DatabaseColumns.TIME_PER_OUTPUT_TOKEN: benchmark_data.time_per_output_token,
+                DatabaseColumns.CACHED_TOKENS: benchmark_data.cached_tokens,
+            }
         )
-        query = f"""INSERT INTO {table}(
-                      {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
-                      {DatabaseColumns.SUCCESS}, {DatabaseColumns.RESPONSE_MESSAGES}, {DatabaseColumns.COMPLETED_TIME},
-                      {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM},
-                      {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS},
-                      {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.MAX_GPU_MEMORY_COST},
-                      {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, {DatabaseColumns.CACHED_TOKENS}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-        cursor.execute(query, common_columns + additional_columns)
-    else:
-        query = f"""INSERT INTO {table}(
-                      {DatabaseColumns.REQUEST}, {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES},
-                      {DatabaseColumns.SUCCESS}, {DatabaseColumns.RESPONSE_MESSAGES}, {DatabaseColumns.COMPLETED_TIME},
-                      {DatabaseColumns.REQUEST_ID}, {DatabaseColumns.IS_STREAM}
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""
-        cursor.execute(query, common_columns)
+    columns = ', '.join(values)
+    placeholders = ', '.join('?' for _ in values)
+    cursor.execute(f'INSERT INTO {table} ({columns}) VALUES ({placeholders})', tuple(values.values()))
 
 
 def get_output_path(args: Arguments) -> str:
@@ -211,11 +204,12 @@ def get_percentile_results(
     # Create column index mapping
     col_indices = {col: idx for idx, col in enumerate(columns)}
 
-    # Stream-only subset for metrics that lack valid values on non-stream requests.
+    # Stream-specific timings require an observed first output.
     # Pure non-stream runs have no stream rows, so fall back to all rows to keep
     # their percentile output unchanged (backward compatible).
     stream_rows = [r for r in rows if r[col_indices[DatabaseColumns.IS_STREAM]]]
-    streaming_rows = stream_rows if stream_rows else rows
+    first_chunk_index = col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]
+    streaming_rows = [row for row in stream_rows if row[first_chunk_index] is not None] if stream_rows else rows
 
     is_embedding_rerank = Metrics.is_input_only(api_type)
 
@@ -256,7 +250,9 @@ def get_percentile_results(
         metrics = {
             # Stream-only; pure non-stream runs fall back to all rows (streaming_rows)
             PercentileMetrics.TTFT: [
-                row[col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]] * 1000 for row in streaming_rows
+                ttft * 1000
+                for row in streaming_rows
+                if (ttft := row[col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]]) is not None
             ],
             PercentileMetrics.ITL: [v * 1000 for v in inter_token_latencies_all],
             # Streamed replies without a decode phase (one token) have no TPOT; they
@@ -296,6 +292,8 @@ def get_percentile_results(
                 for row in rows
             ],
         }
+        if not metrics[PercentileMetrics.TTFT]:
+            del metrics[PercentileMetrics.TTFT]
         if steady_inter_token_latencies_all:
             metrics[PercentileMetrics.STEADY_ITL] = [v * 1000 for v in steady_inter_token_latencies_all]
         if pd_handoff_latencies:
@@ -410,7 +408,7 @@ def speed_benchmark_result(result_db_path: str):
     write_json_file(data, os.path.join(result_path, 'speed_benchmark.json'))
 
 
-def average_results(results_list: List[Dict]):
+def average_results(results_list: List[Dict]) -> Dict:
     """Average a list of per-run result dicts.
 
     Each element may be either:
@@ -422,47 +420,23 @@ def average_results(results_list: List[Dict]):
     if not results_list:
         return {}
 
-    # Normalise entries: unwrap BenchmarkSummary / PercentileResult to dicts if needed
-    def _to_metrics_dict(m):
-        if isinstance(m, BenchmarkSummary):
-            return m.to_dict()
-        return dict(m) if m else {}
-
-    def _to_perc_columns(p):
-        if isinstance(p, PercentileResult):
-            return p.to_columns()
-        return dict(p) if p else {}
-
     avg_metrics: Dict = {}
-    avg_perc: Dict = {}
+    metric_dicts = []
+    percentiles = []
+    for result in results_list:
+        metrics = result.get('metrics', result.get('summary')) or {}
+        if isinstance(metrics, BenchmarkSummary):
+            metrics = metrics.model_dump(by_alias=True, exclude_unset=True)
+        metric_dicts.append(metrics)
+        if metrics.get(Metrics.SUCCEED_REQUESTS) == 0:
+            continue
+        table = result.get('percentiles') or {}
+        percentiles.append(table if isinstance(table, PercentileResult) else PercentileResult.from_transposed(table))
 
-    # --- Metrics averaging ---
-    metric_dicts = [_to_metrics_dict(r.get('metrics', r.get('summary', {}))) for r in results_list]
-    metric_keys = metric_dicts[0].keys() if metric_dicts else []
-    for k in metric_keys:
+    for k in metric_dicts[0]:
         vals = [d.get(k, 0) for d in metric_dicts]
         vals = [v for v in vals if isinstance(v, (int, float))]
         if vals:
             avg_metrics[k] = sum(vals) / len(vals)
 
-    # --- Percentile averaging ---
-    first_perc_raw = results_list[0].get('percentiles', {})
-    if first_perc_raw:
-        perc_col_dicts = [_to_perc_columns(r.get('percentiles', {})) for r in results_list]
-        for k in perc_col_dicts[0].keys():
-            if k == PercentileMetrics.PERCENTILES:
-                avg_perc[k] = perc_col_dicts[0][k]
-                continue
-            lists = [d.get(k, []) for d in perc_col_dicts]
-            avg_list = []
-            if lists and lists[0]:
-                length = len(lists[0])
-                for i in range(length):
-                    col_vals = []
-                    for lst in lists:
-                        if i < len(lst) and isinstance(lst[i], (int, float)):
-                            col_vals.append(lst[i])
-                    avg_list.append(sum(col_vals) / len(col_vals) if col_vals else 0)
-            avg_perc[k] = avg_list
-
-    return {'metrics': avg_metrics, 'percentiles': avg_perc}
+    return {'metrics': avg_metrics, 'percentiles': PercentileResult.average(percentiles).to_columns()}

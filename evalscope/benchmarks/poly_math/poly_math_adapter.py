@@ -38,7 +38,7 @@ LEVEL_LIST = ['low', 'medium', 'high', 'top']
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='poly_math',
         pretty_name='PolyMath',
         tags=[Tags.MATH, Tags.REASONING, Tags.MULTI_LINGUAL],
@@ -131,40 +131,54 @@ class PolyMathAdapter(DefaultDataAdapter):
     def _on_generate_report_end(self, report: Report, output_dir, **kwargs):
         """
         Finalize the report generation process. Calculate the difficulty-weighted accuracy (DW-ACC)
-        per language and the overall DW-ACC, and append as a new category to each metric.
+        per language and the overall DW-ACC from the mean accuracy, and append them as a new metric.
         """
         from evalscope.report import Category, Metric
 
         WEIGHT_DENOMINATOR = 15  # 1 + 2 + 4 + 8 for ['low','medium','high','top']
 
-        for metric in report.metrics:
-            # Collect all subsets by name for easy lookup (e.g., "en-low")
-            subset_dict: Dict[str, Subset] = {}
-            for category in metric.categories:
-                for subset in category.subsets:
-                    subset_dict[subset.name] = subset
+        # With repeats the report also holds pass@k, vote@k or pass^k of the accuracy; DW-ACC weights its mean.
+        # `clipped_mean` gives the same value as `mean` for accuracies in [0, 1].
+        accuracy = next(
+            (
+                m
+                for m in report.metrics
+                if m.identity.name == 'accuracy' and m.identity.aggregation in ('mean', 'clipped_mean')
+            ),
+            None,
+        )
+        if accuracy is None:
+            return
 
-            # Compute per-language DW-ACC
-            dw_subsets: List[Subset] = []
-            for language in SUBSET_LIST:
-                weighted_sum = 0.0
-                total_num = 0
-                for i, level in enumerate(LEVEL_LIST):
-                    s = subset_dict.get(f'{language}-{level}')
-                    if s is not None:
-                        weighted_sum += (2**i) * s.score
-                        total_num += s.num
-                # missing subsets contribute 0 by design
-                if total_num == 0:
-                    continue
-                dw_acc = weighted_sum / WEIGHT_DENOMINATOR
-                dw_subsets.append(Subset(name=language, score=dw_acc, num=total_num))
+        # Collect all subsets by name for easy lookup (e.g., "en-low")
+        subset_dict: Dict[str, Subset] = {}
+        for category in accuracy.categories:
+            for subset in category.subsets:
+                subset_dict[subset.name] = subset
 
-            # Overall DW-ACC: unweighted average across languages
-            if dw_subsets:
-                overall_score = sum(s.score for s in dw_subsets) / len(dw_subsets)
-                overall_num = sum(s.num for s in dw_subsets)
-                dw_subsets.append(Subset(name='OVERALL', score=overall_score, num=overall_num))
+        # Compute per-language DW-ACC
+        dw_subsets: List[Subset] = []
+        for language in SUBSET_LIST:
+            weighted_sum = 0.0
+            total_num = 0
+            for i, level in enumerate(LEVEL_LIST):
+                s = subset_dict.get(f'{language}-{level}')
+                if s is not None:
+                    weighted_sum += (2**i) * s.score
+                    total_num += s.num
+            # missing subsets contribute 0 by design
+            if total_num == 0:
+                continue
+            dw_acc = weighted_sum / WEIGHT_DENOMINATOR
+            dw_subsets.append(Subset(name=language, score=dw_acc, num=total_num))
+
+        # Overall DW-ACC: unweighted average across languages. OVERALL summarizes the language rows, so it is marked
+        # as an aggregate to keep its samples from counting twice, and its score is the metric's score: a mean
+        # weighted by sample counts would let a larger language outweigh the others.
+        if dw_subsets:
+            overall_score = sum(s.score for s in dw_subsets) / len(dw_subsets)
+            overall_num = sum(s.num for s in dw_subsets)
+            dw_subsets.append(Subset(name='OVERALL', score=overall_score, num=overall_num, is_aggregate=True))
 
         # Append DW-ACC metric
         if dw_subsets:
@@ -176,5 +190,10 @@ class PolyMathAdapter(DefaultDataAdapter):
             )
             semantics = get_semantics_resolver().resolve(self.name, identity).semantics
             report.metrics.append(
-                Metric(identity=identity, categories=[Category(name='-', subsets=dw_subsets)], semantics=semantics)
+                Metric(
+                    identity=identity,
+                    score=overall_score,
+                    categories=[Category(name='-', subsets=dw_subsets, score=overall_score)],
+                    semantics=semantics,
+                )
             )

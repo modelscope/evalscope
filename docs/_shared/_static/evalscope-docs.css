@@ -47,3 +47,36 @@
     display: none;
   }
 }
+
+.evalscope-zoom {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+
+dialog.evalscope-screenshot {
+  max-width: 96vw;
+  max-height: 96vh;
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0.5rem;
+}
+
+.evalscope-screenshot::backdrop {
+  background: rgb(0 0 0 / 72%);
+}
+
+.evalscope-screenshot img {
+  max-width: 96vw;
+  max-height: calc(96vh - 2.75rem);
+  cursor: zoom-out;
+}
+
+.evalscope-screenshot button {
+  display: block;
+  margin-left: auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.5rem;
+}

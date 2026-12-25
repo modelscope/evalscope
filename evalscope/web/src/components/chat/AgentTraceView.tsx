@@ -1,5 +1,5 @@
 import { scrollToContent } from './scrollToContent'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import {
   AlertTriangle,
   Cpu,
@@ -8,14 +8,12 @@ import {
   Check,
   Play,
   Square,
-  ChevronDown,
-  ChevronRight,
 } from 'lucide-react'
 import type { ChatMessage, AgentTrace, AgentTraceEvent, Finding } from '@/api/types'
 import { useLocale } from '@/contexts/LocaleContext'
 import { fmtMs } from '@/utils/formatUtils'
 import { contentToText } from '@/domain/chat/messageText'
-import { type Role } from './roleConfig'
+import { type Role, stepLabel } from './roleConfig'
 import { MessageRow, SystemPromptRow, HeaderPerfChip } from './MessageComponents'
 import { ToolCallsGroup } from './ToolCallComponents'
 import { bubbleAccent } from '@/components/ui/ChatBubble'
@@ -240,7 +238,7 @@ export function TraceEventPill({ event }: { event: AgentTraceEvent }) {
     : ''
   return (
     <span
-      className="inline-flex items-center gap-[3px] px-[6px] py-[1px] rounded-[3px] bg-transparent border text-[0.58rem] font-mono font-medium opacity-85 whitespace-nowrap"
+      className="inline-flex items-center gap-[3px] px-[6px] py-[1px] rounded-[3px] bg-transparent border max-w-full text-[11px] font-mono font-medium"
       style={{ borderColor: cfg.color, color: cfg.color }}
     >
       <Icon size={9} />
@@ -272,8 +270,6 @@ export function StepBlock({
 }) {
   const { t } = useLocale()
   const stepRef = useRef<HTMLDivElement>(null)
-  const [expanded, setExpanded] = useState(Boolean(group.assistant && contentToText(group.assistant.content).trim()) || group.traceEvents.some(e => e.type === 'env_reset' || e.type === 'error'))
-  const open = highlighted || expanded
   useEffect(() => {
     if (highlighted && !highlightId) scrollToContent(stepRef.current)
   }, [highlighted, highlightId])
@@ -350,19 +346,21 @@ export function StepBlock({
       ].join(' ')}
     >
       <button
-        onClick={() => { setExpanded(!open); if (highlighted) onStepClick(group.step) }}
-        aria-label={[t('trace.step'), group.step, entries.map(e => e.function).join(', ') || t('trace.assistant'), ...findings.map(f => t(`diagnosis.finding.${f.category}`))].join(' ')}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded border border-[var(--border)] px-3 py-2 text-left text-sm hover:bg-[var(--bg-card2)]"
+        type="button"
+        onClick={() => onStepClick(group.step)}
+        aria-label={[t('trace.step'), group.step, stepLabel(group, t), ...findings.map(f => t(`diagnosis.finding.${f.category}`))].join(' ')}
+        aria-pressed={highlighted}
+        className="flex w-full cursor-pointer flex-wrap items-center gap-2 rounded border-b border-dashed border-[var(--border)] px-2 py-2 text-left hover:bg-[var(--bg-card2)]"
       >
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span className="shrink-0 text-xs text-[var(--text-muted)]">{t('trace.step')} {group.step}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">{' '}{entries.map(e => e.function).join(', ') || (group.assistant ? t('trace.assistant') : t('trace.envExec'))}</span>
-        {findings.map((f,i) => <span key={i} className="text-xs text-[var(--danger)]">{t(`diagnosis.finding.${f.category}`)}</span>)}
-        {group.totalLatencyMs != null && <span className="text-xs text-[var(--text-muted)]">{fmtMs(group.totalLatencyMs)}</span>}
+        <span className="text-xs font-semibold">{t('trace.step')} {group.step}</span>
+        {group.totalLatencyMs != null && <span className="font-mono text-xs text-[var(--text-muted)]">{fmtMs(group.totalLatencyMs)}</span>}
+        {group.traceEvents.map((event, i) => <TraceEventPill key={i} event={event} />)}
+        {findings.map((finding, i) => (
+          <span key={i} className="text-xs text-[var(--danger)]">{t(`diagnosis.finding.${finding.category}`)}</span>
+        ))}
       </button>
 
-      {open && <div className="mt-2 flex flex-col gap-2">
+      <div className="mt-2 flex flex-col gap-2">
         {/* Initial environment observation precedes the first model turn. */}
         {resetMessages.map((m, i) => (
           <MessageRow
@@ -438,11 +436,7 @@ export function StepBlock({
             />
           )
         })}
-        <details className="px-3 text-xs text-[var(--text-muted)]">
-          <summary className="cursor-pointer py-2">{t('trace.recordDetails')}</summary>
-          <div className="flex flex-wrap gap-2">{group.traceEvents.map((ev,i) => <TraceEventPill key={i} event={ev} />)}</div>
-        </details>
-      </div>}
+      </div>
     </div>
   )
 }

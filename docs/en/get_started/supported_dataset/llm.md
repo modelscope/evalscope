@@ -57,6 +57,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `cross_ner` | [CrossNER](../../benchmarks/cross_ner.md) | `Knowledge`, `NER` |
 | `crosssum_in` | [CrossSum-IN](../../benchmarks/crosssum_in.md) | `MultiLingual` |
 | `data_collection` | [Data-Collection](../../benchmarks/data_collection.md) | `Custom` |
+| `delegate_ci` | [DelegateCI-Bench](../../benchmarks/delegate_ci.md) | `InstructionFollowing`, `Safety` |
 | `docmath` | [DocMath](../../benchmarks/docmath.md) | `LongContext`, `Math`, `Reasoning` |
 | `drivel_binary` | [DrivelologyBinaryClassification](../../benchmarks/drivel_binary.md) | `Yes/No` |
 | `drivel_multilabel` | [DrivelologyMultilabelClassification](../../benchmarks/drivel_multilabel.md) | `MCQ` |
@@ -183,6 +184,8 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 | `winogrande` | [Winogrande](../../benchmarks/winogrande.md) | `MCQ`, `Reasoning` |
 | `wmt24pp` | [WMT2024++](../../benchmarks/wmt24pp.md) | `MachineTranslation`, `MultiLingual` |
 | `wnut2017` | [WNUT2017](../../benchmarks/wnut2017.md) | `Knowledge`, `NER` |
+| `xorqa_in` | [XorQA-IN](../../benchmarks/xorqa_in.md) | `MultiLingual`, `ReadingComprehension` |
+| `xquad_in` | [XQuAD-IN](../../benchmarks/xquad_in.md) | `MultiLingual`, `ReadingComprehension` |
 | `xstest` | [XSTest](../../benchmarks/xstest.md) | `QA`, `Safety` |
 | `zebralogicbench` | [ZebraLogicBench](../../benchmarks/zebralogicbench.md) | `Reasoning` |
 
@@ -243,6 +246,7 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/cross_ner.md
 ../../benchmarks/crosssum_in.md
 ../../benchmarks/data_collection.md
+../../benchmarks/delegate_ci.md
 ../../benchmarks/docmath.md
 ../../benchmarks/drivel_binary.md
 ../../benchmarks/drivel_multilabel.md
@@ -369,6 +373,8 @@ Below is the list of supported LLM benchmarks. Click on a benchmark name for det
 ../../benchmarks/winogrande.md
 ../../benchmarks/wmt24pp.md
 ../../benchmarks/wnut2017.md
+../../benchmarks/xorqa_in.md
+../../benchmarks/xquad_in.md
 ../../benchmarks/xstest.md
 ../../benchmarks/zebralogicbench.md
 :::

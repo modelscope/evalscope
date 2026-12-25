@@ -153,7 +153,7 @@ Must be used with `--open-loop`; see [Production Traffic Replay](#production-tra
 
 | Mode | Description | Supports dataset-path |
 |------|-------------|----------------------|
-| `workload_trace` | Replays a recorded production-traffic JSONL verbatim — original timestamps, request bodies, and headers — for benchmarking against real-world load (bursty arrivals, heterogeneous requests, multi-model routing)<br>Each request carries its own `model`, preserving multi-model routing<br>**Requires `--open-loop` and `--dataset-path`**; `--model`/`--number` are optional (the trace carries its own model and count) | ✓ (Required) |
+| `workload_trace` | Replays a recorded production-traffic JSONL — original timestamps, request bodies, and headers — for benchmarking against real-world load (bursty arrivals, heterogeneous requests, multi-model routing)<br>Each request carries its own `model`, preserving multi-model routing<br>**Requires `--open-loop` and `--dataset-path`**; `--model`/`--number` are optional (the trace carries its own model and count) | ✓ (Required) |
 
 ## Input Construction
 
@@ -258,7 +258,7 @@ Available multi-turn datasets are listed in [Dataset Modes](#dataset-modes); for
 
 ## Production Traffic Replay
 
-Use `--dataset workload_trace` to replay recorded production traffic verbatim following its **original arrival timing**, closely matching real-world load. **Requires `--open-loop`**; no `--rate` is needed (arrival times come from the trace timestamps). See the full example at [Production Traffic Replay](./examples.md#production-traffic-replay).
+Use `--dataset workload_trace` to replay recorded production traffic following its **original arrival timing**, closely matching real-world load. **Requires `--open-loop`**; no `--rate` is needed (arrival times come from the trace timestamps). See the full example at [Production Traffic Replay](./examples.md#production-traffic-replay).
 
 The trace file is JSONL, one request record per line:
 
@@ -269,11 +269,14 @@ The trace file is JSONL, one request record per line:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `body` | ✓ | Complete request body (dict or JSON string), sent as-is |
+| `body` | ✓ | Complete request body (dict or JSON string). API plugin defaults still apply |
 | `timestamp` | ✓ | Arrival time (number or ISO-8601 string); only relative deltas matter; must be monotonically non-decreasing |
 | `headers` | | Per-request HTTP headers (merged with CLI headers, CLI wins; hop-by-hop headers are stripped) |
 | `request_id` | | Propagated to results for correlation with the original request |
+| `api` | | Optional per-request protocol, either `openai` or `openai_responses`. Omit to inherit `--api` |
 | `completion_tokens` | | Used together with `match_output_length` |
+
+If any row specifies a top-level `api`, all rows are checked before replay. Chat requires a nonempty array of message objects in `messages`. Responses requires a string or array in `input`. The two fields are mutually exclusive. Responses also accepts the aliases `responses` and `openai_response`. Null, unknown protocols and conflicting fields produce line-numbered errors. Per-row routing excludes `--query-template` and `--tokenize-prompt`. When Responses is present, it also excludes `match_output_length`. Files without any `api` fields retain single-protocol behavior.
 
 Replay behaviour is tuned via `--dataset-args`:
 

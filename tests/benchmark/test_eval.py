@@ -1081,6 +1081,14 @@ class TestNativeBenchmark(TestBenchmark):
         """Test CrossSum-IN benchmark with mock, English and an Indic language."""
         self._run_dataset_test('crosssum_in', dataset_args={'subset_list': ['en', 'hi']}, limit=2, use_mock=True)
 
+    def test_xquad_in_mock(self):
+        """Test XQuAD-IN benchmark with mock, English and an Indic language."""
+        self._run_dataset_test('xquad_in', dataset_args={'subset_list': ['en', 'hi']}, limit=2, use_mock=True)
+
+    def test_xorqa_in_mock(self):
+        """Test XorQA-IN benchmark with mock, one subset per answer language."""
+        self._run_dataset_test('xorqa_in', dataset_args={'subset_list': ['hi', 'hi-en']}, limit=2, use_mock=True)
+
     def test_global_mmlu_mock(self):
         """Test Global-MMLU benchmark with mock."""
         self._run_dataset_test('global_mmlu', dataset_args={'subset_list': ['en', 'hi']}, limit=2, use_mock=True)

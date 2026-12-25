@@ -36,7 +36,7 @@ export default function ScoreThresholdInput({
         min={0}
         max={1}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="w-24 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+        className="w-24 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
       />
     </div>
   )

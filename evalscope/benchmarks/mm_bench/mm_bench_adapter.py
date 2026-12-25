@@ -1,6 +1,7 @@
 from typing import Any, Dict, List
 
-from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter, VisionLanguageAdapter
+from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
+from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
@@ -53,11 +54,14 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
         metric_list=['acc'],
         eval_split='test',
         prompt_template=MULT_CHOICE_PROMPT,
+        evaluation_version='v1.1',
     )
 )
-class CCBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
+class CCBenchAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError('CCBench shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         answers_list: List[str] = [record.get('A', ''), record.get('B', ''), record.get('C', ''), record.get('D', '')]
@@ -72,7 +76,12 @@ class CCBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             input=[ChatMessageUser(content=content_list)],
             choices=answers_list,
             target=label_answer,
-            metadata={'index': record.get('index'), 'category': record.get('category'), 'source': record.get('source')},
+            metadata={
+                'question': record['question'],
+                'index': record.get('index'),
+                'category': record.get('category'),
+                'source': record.get('source'),
+            },
         )
 
 
@@ -115,12 +124,14 @@ MMBench is a systematically designed benchmark for evaluating vision-language mo
         metric_list=['acc'],
         eval_split='dev',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
-class MMBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
+class MMBenchAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError('MMBench shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         answers_list: List[str] = [record.get('A', ''), record.get('B', ''), record.get('C', ''), record.get('D', '')]
@@ -142,6 +153,7 @@ class MMBenchAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
             choices=answers_list,
             target=label_answer,
             metadata={
+                'question': question,
                 'index': record.get('index'),
                 'category': record.get('category'),
                 'source': record.get('source'),

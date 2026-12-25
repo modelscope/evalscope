@@ -32,6 +32,14 @@ class TaskStatusResponse(ApiResponseModel):
 
 
 class TaskConfigSummary(ApiResponseModel):
+    model_id: Optional[str] = None
+    sandbox_engine: Optional[str] = None
+    e2b_provider: Optional[Literal['official', 'aliyun', 'custom']] = None
+    agent_mode: Optional[str] = None
+    agent_max_steps: Optional[int | Dict[str, int]] = None
+    agent_framework: Optional[str] = None
+    judge_strategy: Optional[str] = None
+    judge_models: Optional[List[str]] = None
     datasets: Optional[List[str]] = None
     limit: Optional[float] = None
     limit_mode: Optional[Literal['count', 'percent', 'all']] = None

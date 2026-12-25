@@ -708,7 +708,7 @@ class EmbeddingSummaryRenderer(BaseSummaryRenderer):
 # ---------------------------------------------------------------------------
 
 
-def print_summary(all_results, args: Arguments):
+def print_summary(all_results, args: Arguments, *, averaged_percentiles: bool = False) -> None:
     """Print the test-results summary to stdout and save it to a text file."""
     is_emb = Metrics.is_input_only(args.api)
     analyzer = EmbeddingResultAnalyzer() if is_emb else LLMResultAnalyzer()
@@ -733,6 +733,8 @@ def print_summary(all_results, args: Arguments):
     with open(summary_file, 'w', encoding='utf-8') as f:
         file_console = Console(file=f, width=120, force_terminal=False)
         dc = DualConsole(console, file_console)
+        if averaged_percentiles:
+            dc.print('Percentile values are averaged across runs. P99 is the average of per-run P99s.')
         for bounds, result in summaries:
             if bounds:
                 dc.print(Text(f'Prompt length: {bounds.replace("_", "-")}', style='bold'))

@@ -37,7 +37,7 @@ OlympiadBench 是一个奥林匹克级别的双语多模态科学基准测试，
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `olympiad_bench` |
-| **数据集 ID** | [AI-ModelScope/OlympiadBench](https://modelscope.cn/datasets/AI-ModelScope/OlympiadBench/summary) |
+| **数据集 ID** | [evalscope/OlympiadBench](https://modelscope.cn/datasets/evalscope/OlympiadBench/summary) |
 | **论文** | N/A |
 | **标签** | `Math`, `Reasoning` |
 | **指标** | `accuracy` |

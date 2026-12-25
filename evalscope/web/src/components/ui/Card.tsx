@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ChevronDown } from 'lucide-react'
-import Eyebrow from './Eyebrow'
 
 interface CardProps {
   children: ReactNode
@@ -17,7 +16,7 @@ export default function Card({ children, className, title, badge, collapsible }:
   return (
     <div
       className={cn(
-        'rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]',
+        'rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)]',
         className,
       )}
     >
@@ -30,7 +29,7 @@ export default function Card({ children, className, title, badge, collapsible }:
           onClick={collapsible ? () => setCollapsed((c) => !c) : undefined}
         >
           <div className="flex items-center gap-2">
-            <Eyebrow>{title}</Eyebrow>
+            <h3 className="type-title-md">{title}</h3>
             {badge}
           </div>
           {collapsible && (
@@ -45,7 +44,7 @@ export default function Card({ children, className, title, badge, collapsible }:
           )}
         </div>
       )}
-      {!collapsed && <div className="p-5">{children}</div>}
+      {!collapsed && <div className="min-w-0 p-4 sm:px-5">{children}</div>}
     </div>
   )
 }

@@ -278,7 +278,7 @@ Select the evaluation report and click load to view the model's output for each 
 
 ## Model Thinking Efficiency Evaluation
 
-Next, we will measure the thinking efficiency of the Qwen-32B model using the [MATH-500](https://www.modelscope.cn/datasets/AI-ModelScope/MATH-500) dataset and compare it with three other models (DeepSeek-R1, QwQ-32B, etc.). We assess the model's performance from six dimensions:
+Next, we will measure the thinking efficiency of the Qwen-32B model using the [MATH-500](https://www.modelscope.cn/datasets/evalscope/MATH-500) dataset and compare it with three other models (DeepSeek-R1, QwQ-32B, etc.). We assess the model's performance from six dimensions:
 
 - Reasoning Tokens $T$: Total number of reasoning content tokens during model inference, typically the portion before the `</think>` tag.
 - First Correct Tokens $\hat{T}$: Number of tokens from the start to the first recognizable correct answer position during model inference.

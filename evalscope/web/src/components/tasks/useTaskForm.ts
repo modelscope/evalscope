@@ -68,8 +68,11 @@ export function useTaskForm({ kind, validate, onValidateConnection, domOrder, mo
 export function focusField(id: string) {
   const field = document.getElementById(id)
   if (!field) return
-  const details = field.closest('details')
-  if (details) details.open = true
+  let details = field.closest('details')
+  while (details) {
+    details.open = true
+    details = details.parentElement?.closest('details') ?? null
+  }
   field.focus({ preventScroll: true })
   field.scrollIntoView?.({ block: 'center' })
 }
