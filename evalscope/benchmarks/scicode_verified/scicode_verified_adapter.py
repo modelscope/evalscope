@@ -66,10 +66,13 @@ COPY process_data.py test_util.py test_data.h5 /workspace/
 ENV PYTHONPATH="/workspace"
 """
 
-# Runs the composed grading script under each environment, pass if any (short-circuits on the first pass). The
-# script is passed base64-encoded; executed by the sandbox's base interpreter.
-OR_WRAPPER = """import base64, os, subprocess, sys, tempfile, time
-_src = base64.b64decode('{b64}').decode()
+# Runs the composed grading script under each environment, pass if any (short-circuits on the first pass). An
+# environment passes if the script exits with code 0 and prints the random marker appended after its tests (the
+# SciCode-Verified harness checks the exit code only). The script is passed base64-encoded; executed by the
+# sandbox's base interpreter.
+OR_WRAPPER = """import base64, os, secrets, subprocess, sys, tempfile, time
+_marker = f'__EVALSCOPE_TESTS_COMPLETED_{{secrets.token_hex(16)}}__'
+_src = base64.b64decode('{b64}').decode() + f'\\nprint({{_marker!r}}, flush=True)\\n'
 _fd, _path = tempfile.mkstemp(suffix='.py', dir='/tmp'); os.write(_fd, _src.encode()); os.close(_fd)
 _env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1', NUMEXPR_NUM_THREADS='1')
 _workspace = {workspace!r}
@@ -81,7 +84,8 @@ for _label, _py in {envs!r}:
     _t0 = time.time()
     try:
         _p = subprocess.run([_py, _path], capture_output=True, text=True, timeout={timeout}, env=_env, cwd=_cwd)
-        _ok, _out = _p.returncode == 0, (_p.stdout or '') + (_p.stderr or '')
+        _out = (_p.stdout or '') + (_p.stderr or '')
+        _ok = _p.returncode == 0 and _marker in _out
     except subprocess.TimeoutExpired:
         _ok, _out = False, 'Timeout: step exceeded {timeout} s'
     print('SCV_ENV', _label, 'PASS' if _ok else 'FAIL', f'{{time.time() - _t0:.1f}}s', flush=True)
@@ -131,7 +135,7 @@ SciCode-Verified evaluates scientific code generation on expert-corrected SciCod
         metric_list=['main_problem_pass_rate', 'subproblem_pass_rate'],
         primary_metric='main_problem_pass_rate',
         eval_split='test',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         review_timeout=2 * ENV_TIMEOUT + 60,
         prompt_template=INITIAL_PROMPT,
         extra_params={
@@ -374,6 +378,11 @@ class SciCodeVerifiedAdapter(SciCodeAdapter):
         return OR_WRAPPER.format(
             b64=b64, envs=list(self.grading_envs), timeout=ENV_TIMEOUT, workspace=GRADING_WORKSPACE
         )
+
+    def _run_tests(self, code: str) -> tuple[Dict[str, Any], bool]:
+        """The wrapper checks the completion marker itself and exits with code 0 only if an environment passed."""
+        result = self.execute_code_in_sandbox(code=code, timeout=self.review_timeout, language='python')
+        return result, result['status'] == 'success'
 
     def _verify_subproblem(self, subproblem: Dict[str, Any], state: TaskState) -> Score:
         """Grade one step (SciCodeAdapter) and record, from the wrapper's output, the verdict and grading time of

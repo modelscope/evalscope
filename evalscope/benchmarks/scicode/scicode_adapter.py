@@ -11,6 +11,7 @@ from evalscope.api.evaluator import TaskState
 from evalscope.api.messages.chat_message import ChatMessage, ChatMessageSystem, ChatMessageUser
 from evalscope.api.metric import AggScore, SampleScore, Score
 from evalscope.api.mixin import CodeExecutionSandboxMixin
+from evalscope.api.mixin.code_execution_sandbox_mixin import add_completion_marker, reached_completion_marker
 from evalscope.api.registry import register_benchmark
 from evalscope.api.sandbox import DockerImageSpec
 from evalscope.constants import Tags
@@ -67,7 +68,7 @@ SciCode is a challenging benchmark designed to evaluate language model capabilit
         metric_list=['main_problem_pass_rate', 'subproblem_pass_rate'],
         primary_metric='main_problem_pass_rate',
         eval_split='test',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         review_timeout=300,
         prompt_template=INITIAL_PROMPT,
         extra_params={
@@ -222,15 +223,15 @@ class SciCodeAdapter(CodeExecutionSandboxMixin, MultiTurnAdapter):
         """
         Verify if a subproblem is correct.
 
-        A subproblem is considered correct if all its test cases pass i.e. execute without erroring.
+        A subproblem is considered correct if all its test cases run and pass i.e. execute without erroring.
         """
         code = self._compose_code(subproblem, state)
         try:
-            result = self.execute_code_in_sandbox(code=code, timeout=self.review_timeout, language='python')
-            explanation = self._format_explanation(subproblem, code, result)
+            result, passed = self._run_tests(code)
+            explanation = self._format_explanation(subproblem, code, result, passed)
 
             return Score(
-                value={subproblem['step_number']: 1.0 if result['status'] == 'success' else 0.0},
+                value={subproblem['step_number']: 1.0 if passed else 0.0},
                 metadata={'executed_code': code, 'execution_result': result, 'explanation': explanation},
             )
         except Exception as e:
@@ -238,6 +239,12 @@ class SciCodeAdapter(CodeExecutionSandboxMixin, MultiTurnAdapter):
                 value={subproblem['step_number']: 0.0},
                 metadata={'executed_code': code, 'explanation': f'An error occurred during code execution: {e}'},
             )
+
+    def _run_tests(self, code: str) -> tuple[Dict[str, Any], bool]:
+        """Run a composed script and return the sandbox result and whether all its tests ran and passed."""
+        program, marker = add_completion_marker(code)
+        result = self.execute_code_in_sandbox(code=program, timeout=self.review_timeout, language='python')
+        return result, reached_completion_marker(result, marker)
 
     def _compose_code(self, subproblem: Dict[str, Any], state: TaskState) -> str:
         """
@@ -279,14 +286,16 @@ class SciCodeAdapter(CodeExecutionSandboxMixin, MultiTurnAdapter):
         )
         return code
 
-    def _format_explanation(self, subproblem: Dict[str, Any], code: str, result: Dict) -> str:
+    def _format_explanation(self, subproblem: Dict[str, Any], code: str, result: Dict, passed: bool) -> str:
         """Format the score explanation, based on the result of code execution."""
         subproblem_no = subproblem['step_number']
         explanation = ''
-        if result['status'] == 'success':
+        if passed:
             explanation += f'All test cases passed for subproblem {subproblem_no}.\n'
         else:
             explanation += 'Code did not pass all test cases.\n'
+            if result.get('status') == 'success':
+                explanation += 'The script exited with code 0 without printing the marker that follows its tests.\n'
             if result.get('stderr'):
                 explanation += f'Error details:\n```python\n{result["stderr"]}\n```\n'
         return explanation

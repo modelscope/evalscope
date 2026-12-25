@@ -6,6 +6,7 @@ the sandbox result contract: ``status == 'success'`` for a zero exit code, stdou
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -131,3 +132,61 @@ def test_adapter_match_score_needs_completion_marker(benchmark, case, monkeypatc
 
     assert len(calls) == 1
     assert score.value['acc'] is (case == 'correct')
+
+
+SCICODE_CORRECT = 'def add(a, b):\n    return a + b\n'
+SCICODE_WRONG = 'def add(a, b):\n    return a - b\n'
+# One answer per step, then the expected verdict of each step. The script of step 2 starts with the answer to step 1.
+SCICODE_CASES = {
+    'correct': ([SCICODE_CORRECT, SCICODE_CORRECT], [1.0, 1.0]),
+    'correct_with_main_block': (
+        [f"{SCICODE_CORRECT}\nif __name__ == '__main__':\n    print(add(1, 2))\n", SCICODE_CORRECT],
+        [1.0, 1.0],
+    ),
+    'wrong': ([SCICODE_WRONG, SCICODE_WRONG], [0.0, 0.0]),
+    'wrong_with_main_block_exit_0': (
+        [f"{SCICODE_WRONG}\nif __name__ == '__main__':\n    raise SystemExit(0)\n", SCICODE_WRONG],
+        [0.0, 0.0],
+    ),
+    'exit_in_step_1_wrong_step_2': ([f'{SCICODE_CORRECT}\nexit()\n', SCICODE_WRONG], [0.0, 0.0]),
+}
+
+
+@pytest.mark.parametrize('benchmark', ['scicode', 'scicode_verified'])
+@pytest.mark.parametrize('case', list(SCICODE_CASES))
+def test_scicode_match_score_needs_the_tests_to_finish(
+    benchmark: str, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Grade a two-step problem through each adapter's own match_score, with the offline sandbox double."""
+    from evalscope.api.dataset import Sample
+    from evalscope.api.evaluator import TaskState
+    from evalscope.api.messages import ChatMessageAssistant
+    from evalscope.api.registry import get_benchmark
+    from evalscope.benchmarks.scicode_verified import scicode_verified_adapter
+    from evalscope.config import TaskConfig
+
+    # Stand-ins for the two helper modules of the sandbox image: every target is 5.
+    (tmp_path / 'process_data.py').write_text('def process_hdf5_to_tuple(step, count):\n    return [5] * count\n')
+    (tmp_path / 'test_util.py').write_text('are_dicts_close = cmp_tuple_or_list = None\n')
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    monkeypatch.setattr(scicode_verified_adapter, 'GRADING_ENVS', (('2024', sys.executable), ('2025', sys.executable)))
+    adapter = get_benchmark(benchmark, TaskConfig(model='mock', datasets=[benchmark]))
+    adapter.execute_code_in_sandbox = lambda code, timeout, language: _sandbox_like(code)
+    answers, expected = SCICODE_CASES[case]
+    steps = [{'step_number': step, 'test_cases': ['assert add(2, 3) == target']} for step in ('5.1', '5.2')]
+    state = TaskState(
+        model='mock',
+        sample=Sample(input='', metadata={'problem_id': '5', 'required_dependencies': '', 'sub_steps': steps}),
+        messages=[ChatMessageAssistant(content=f'```python\n{answer}```') for answer in answers],
+    )
+
+    score = adapter.match_score('', '', '', state)
+
+    assert [score.value['5.1'], score.value['5.2']] == expected
+    assert score.value['main_problem'] == min(expected)
+    for step in ('5.1', '5.2'):
+        explanation = score.metadata[step]['explanation']
+        assert ('All test cases passed' in explanation) is (score.value[step] == 1.0)
+        # A failed step whose script exited with code 0 says why (scicode_verified's wrapper exits with code 1 instead).
+        exited_with_0 = score.metadata[step]['execution_result']['status'] == 'success'
+        assert ('exited with code 0' in explanation) is (exited_with_0 and score.value[step] == 0.0)
