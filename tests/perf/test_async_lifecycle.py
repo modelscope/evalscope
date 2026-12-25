@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import subprocess
 import sys
 import textwrap
@@ -10,6 +11,7 @@ import pytest
 from aiohttp import web
 
 import evalscope.perf.main as perf_main
+from evalscope.cli.start_perf import PerfBenchCMD
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.benchmark import run_benchmark
 from evalscope.perf.core import pipeline
@@ -106,6 +108,70 @@ def test_benchmark_pipeline_propagates_failure_and_cancels_peer(
 
     monkeypatch.setattr(pipeline, 'statistic_benchmark_metric', consumer)
     asyncio.run(run())
+
+
+def _is_frozen(obj: Any) -> bool:
+    return all(tracked is not obj for tracked in gc.get_objects())
+
+
+def test_overlapping_pipelines_keep_the_callers_freeze(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def consumer(
+        queue: asyncio.Queue, args: Arguments, api_plugin: Any, completed_event: asyncio.Event
+    ) -> Tuple[None, None, None, str]:
+        await completed_event.wait()
+        return None, None, None, ''
+
+    existing: List[Any] = []
+
+    async def run() -> List[bool]:
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def long_producer() -> None:
+            started.set()
+            await release.wait()
+
+        async def short_producer() -> None:
+            pass
+
+        def start(producer: Any) -> asyncio.Task:
+            return asyncio.create_task(
+                pipeline.run_benchmark_pipeline(producer, asyncio.Queue(), _make_args(), None)
+            )
+
+        long_run = start(long_producer())
+        await started.wait()
+        frozen = [_is_frozen(existing)]
+        await start(short_producer())
+        frozen.append(_is_frozen(existing))
+        release.set()
+        await long_run
+        return [*frozen, _is_frozen(existing)]
+
+    monkeypatch.setattr(pipeline, 'statistic_benchmark_metric', consumer)
+    gc.freeze()
+    try:
+        assert asyncio.run(run()) == [True, True, True]
+    finally:
+        gc.unfreeze()
+
+
+@pytest.mark.parametrize('entry_point', ['cli', 'service'])
+def test_entry_points_with_their_own_process_freeze(monkeypatch: pytest.MonkeyPatch, entry_point: str) -> None:
+    if entry_point == 'service':
+        pytest.importorskip('flask')
+        from evalscope.service.utils.process import run_perf_wrapper as run
+    else:
+        def run(args: Arguments) -> None:
+            PerfBenchCMD(args).execute()
+
+    existing: List[Any] = []
+    frozen: List[bool] = []
+    monkeypatch.setattr(perf_main, 'run_perf_benchmark', lambda args: frozen.append(_is_frozen(existing)))
+    try:
+        run(_make_args())
+    finally:
+        gc.unfreeze()
+    assert frozen == [True]
 
 
 @pytest.mark.parametrize('strategy_class', [ClosedLoopStrategy, OpenLoopStrategy])
