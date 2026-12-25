@@ -9,6 +9,7 @@ from functools import partial
 
 import pytest
 
+from evalscope.api.evaluator import Target
 from evalscope.benchmarks.general_qa_vqa_metrics import calculate_metric_score
 from evalscope.metrics import bleu_ngram_one_sample
 from evalscope.metrics.nlp.metrics import ANLS
@@ -122,3 +123,21 @@ def test_general_rouge_prefers_recall_on_equal_f_scores(references: list[str]) -
 
     assert scores['Rouge-L-R'] == 1.0
     assert scores['Rouge-L-P'] == 0.5
+
+
+def test_anls_accepts_native_answer_alternatives() -> None:
+    """A list of alternatives is scored by its best match instead of raising TypeError."""
+    metric = ANLS()
+    assert metric('Paris', ['London', 'Paris']) == 1.0
+    assert metric('Pari', ['London', 'Paris']) == pytest.approx(0.8)
+    assert metric('Paris', []) == 0.0
+
+
+def test_anls_prepare_reference_keeps_multiple_targets() -> None:
+    metric = ANLS()
+    assert metric.prepare_reference(Target(['London', 'Paris'])) == ['London', 'Paris']
+    assert metric('Pari', metric.prepare_reference(Target(['London', 'Paris']))) == pytest.approx(0.8)
+    # A single serialized list still goes through JSON decoding.
+    assert metric.prepare_reference(Target('["London", "Paris"]')) == '["London", "Paris"]'
+    assert metric('Paris', metric.prepare_reference(Target('["London", "Paris"]'))) == 1.0
+    assert metric('Paris', metric.prepare_reference(Target([]))) == 0.0
