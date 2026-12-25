@@ -2,7 +2,7 @@
 
 To conduct speed tests and obtain a speed benchmark report similar to the [official Qwen](https://qwen.readthedocs.io/en/latest/getting_started/speed_benchmark.html) report, as shown below:
 
-![image](./images/qwen_speed_benchmark.png)
+![Qwen generation speed and GPU memory use by quantization method and input length](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/performance/qwen-speed-benchmark.webp)
 
 You can specify the dataset for speed testing using `--dataset [speed_benchmark|speed_benchmark_long]`:
 

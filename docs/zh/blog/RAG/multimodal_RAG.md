@@ -12,7 +12,7 @@
 
 ### 评测流程
 
-![从图册提取图片，按问题检索，生成回答并逐题评分](./images/rag_pipeline.png)
+![从图册提取图片，按问题检索，生成回答并逐题评分](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/multimodal-evaluation-zh.webp)
 
 如果你在调检索器，可以用[图文检索评测](../../user_guides/backend/rageval_backend/clip_benchmark.md)检查相关图片是否排在前面。本文关注用户拿到的回答，评分时保留每次请求实际用过的图片。
 
