@@ -3,12 +3,15 @@
 import copy
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from evalscope import evaluation_versioning
+from evalscope.analysis import compare_replicates, compare_runs, diagnose_benchmark, validate_model_selection
 from evalscope.api.evaluator.cache import CacheManager
 from evalscope.api.registry import BENCHMARK_REGISTRY
 from evalscope.benchmarks.general_mcq.general_mcq_adapter import GeneralMCQAdapter
@@ -404,6 +407,60 @@ def test_failed_completion_snapshot_keeps_rerun_pending(
     assert recovered['review_pending'] is False
     assert recovered['cache_source']['fingerprint'] == original['fingerprint']
     assert local_run.cache_path('predictions').read_bytes() == prediction
+
+
+def test_shared_scoring_version_is_checked_across_saved_runs(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_task(local_run.config())
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+    monkeypatch.setattr(evaluation_versioning, 'SHARED_SCORING_VERSION', 'v99.0')
+    run_task(local_run.config(resume=True, rerun_review=True))
+    pair = (baseline, local_run.work_dir)
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_runs(*pair)
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_replicates({'seed': pair})
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        validate_model_selection({'base': pair, 'new': pair}, reference='base')
+
+
+def test_old_snapshot_requires_a_verifiable_scoring_version(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_task(local_run.config())
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+    snapshot = yaml_to_dict(str(local_run.snapshot_path))
+    entry = snapshot['evaluation_identity']['benchmarks'][BENCHMARK]
+    assert entry.pop('shared_scoring_version') == evaluation_versioning.SHARED_SCORING_VERSION
+    dict_to_yaml(snapshot, str(local_run.snapshot_path))
+    assert compare_runs(baseline, local_run.work_dir).common == 1
+
+    # Never assume the current scorer produced old reviews when the fingerprint disagrees.
+    monkeypatch.setattr(evaluation_versioning, 'SHARED_SCORING_VERSION', 'v99.0')
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_runs(local_run.work_dir, local_run.work_dir)
+    assert compare_runs(baseline, baseline).common == 1
+
+
+def test_analysis_uses_only_the_subsets_in_the_rescored_report(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.copyfile(local_run.dataset_dir / 'default_val.jsonl', local_run.dataset_dir / 'second_val.jsonl')
+    run_task(local_run.config(subsets=('default', 'second')))
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    run_task(local_run.config(subsets=('default',), resume=True, rerun_review=True))
+    comparison = compare_runs(baseline, local_run.work_dir)
+    assert (comparison.common, comparison.excluded) == (1, 1)
+    assert comparison.subsets['default'].common == 1 and comparison.subsets['second'] is None
+    assert diagnose_benchmark(str(local_run.work_dir), MODEL, BENCHMARK).coverage.samples == 1
+
+    # A stale file must not replace a missing active subset, even if the total row count matches.
+    local_run.cache_path('reviews').write_bytes(b'')
+    with pytest.raises(ValueError, match='Incomplete'):
+        compare_runs(baseline, local_run.work_dir)
 
 
 def test_empty_subset_during_rerun_does_not_keep_stale_reviews(

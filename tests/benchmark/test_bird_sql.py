@@ -15,6 +15,7 @@ from evalscope.benchmarks.bird_sql.utils import execute_sql, extract_sql
 from evalscope.config import TaskConfig
 
 GOLD = "SELECT name FROM customers WHERE city = 'Hangzhou'"
+ZERO_ROW_SQL = 'SELECT name FROM customers WHERE 0'
 RECORD: Dict[str, Any] = {
     'question_id': 7,
     'db_id': 'shop',
@@ -94,6 +95,7 @@ def test_sample_rows_in_schema(db_root: Path) -> None:
     'completion',
     [
         f'```sql\n{GOLD};\n```',
+        f'```SQLite\n{GOLD};\n```',
         "Think...\n```sql\nSELECT 1\n```\nFixed:\n```sql\nSELECT c.name FROM customers c WHERE c.city LIKE 'Hang%' ORDER BY 1 DESC\n```",
         # duplicates and order are ignored, as in the official evaluation_ex.py
         "```sql\nSELECT name FROM customers WHERE city = 'Hangzhou' UNION ALL SELECT 'Ann'\n```",
@@ -126,6 +128,37 @@ def test_wrong_or_unsafe_queries_score_zero(db_root: Path, completion: str) -> N
     assert score.value == {'accuracy': 0.0}
     # nothing was written to the database used by later samples
     assert execute_sql(db_root / 'shop' / 'shop.sqlite', 'SELECT COUNT(*) FROM customers').rows == [(3,)]
+
+
+@pytest.mark.parametrize('completion', ['```sql\n-- no answer\n```', '/* no answer */'])
+def test_comments_do_not_match_empty_results(db_root: Path, completion: str) -> None:
+    adapter = _adapter(db_root)
+    sample = adapter.record_to_sample({**RECORD, 'SQL': ZERO_ROW_SQL})
+    score = _score(adapter, sample, completion)
+
+    assert score.value == {'accuracy': 0.0}
+    assert score.metadata['pred_error'] == 'empty query'
+    assert score.metadata['gold_empty'] is True
+
+
+def test_valid_query_can_match_empty_results(db_root: Path) -> None:
+    adapter = _adapter(db_root)
+    sample = adapter.record_to_sample({**RECORD, 'SQL': ZERO_ROW_SQL})
+    score = _score(adapter, sample, '-- no matching customers\nSELECT name FROM customers WHERE id < 0')
+
+    assert score.value == {'accuracy': 1.0}
+    assert score.metadata['pred_error'] is None
+    assert score.metadata['gold_empty'] is True
+
+
+def test_comment_only_reference_is_an_error(db_root: Path) -> None:
+    adapter = _adapter(db_root)
+    sample = adapter.record_to_sample({**RECORD, 'SQL': '-- missing reference'})
+    score = _score(adapter, sample, ZERO_ROW_SQL)
+
+    assert score.value == {'accuracy': 0.0}
+    assert score.metadata['gold_error'] == 'empty query'
+    assert score.metadata['gold_empty'] is False
 
 
 def test_timeout_scores_zero(db_root: Path) -> None:

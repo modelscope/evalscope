@@ -17,6 +17,10 @@ class AnalyzeCMD(CLICommand):
     def define_args(parsers: ArgumentParserWithSubParsers) -> None:
         parser = parsers.add_parser('analyze', help='Analyze evaluation results; facts make no model calls.')
         parser.add_argument('--run-dir', required=True)
+        parser.add_argument(
+            '--baseline-dir',
+            help='Compare the current run with this earlier run on the same questions. Select one benchmark.',
+        )
         parser.add_argument('--model', action='append')
         parser.add_argument('--benchmark', action='append')
         parser.add_argument(
@@ -37,6 +41,9 @@ class AnalyzeCMD(CLICommand):
         from evalscope.api.analysis import AnalysisReportConfig
         from evalscope.report.diagnosis import diagnosis_dir
 
+        if getattr(self.args, 'baseline_dir', None):
+            self._compare()
+            return
         config = AnalysisReportConfig.from_source(self.args.analysis_config or '{}')
         if self.args.level:
             config.level = self.args.level
@@ -64,3 +71,30 @@ class AnalyzeCMD(CLICommand):
                 f'issue groups (all samples; may overlap): {patterns}; calls={report.cost.calls}; '
                 f'output={artifact}'
             )
+
+    def _compare(self) -> None:
+        from evalscope.analysis import compare_runs
+
+        args = self.args
+        if (
+            args.model
+            or args.analysis_config
+            or args.max_samples
+            or args.force
+            or args.level
+            or len(args.benchmark or []) > 1
+        ):
+            raise ValueError(
+                'Use --baseline-dir with --run-dir and optionally one --benchmark, without diagnosis options.'
+            )
+        result = compare_runs(args.baseline_dir, args.run_dir, benchmark=args.benchmark[0] if args.benchmark else None)
+        print(
+            f'{result.benchmark} | {result.baseline_model} -> {result.candidate_model}\n'
+            f'Pass rate {result.baseline_score:.2%} -> {result.candidate_score:.2%} ({result.delta * 100:+.2f} pp)\n'
+            f'Common: {result.common}  Excluded: {result.excluded}\n'
+            f'Fixed: {len(result.fixed)}  Regressed: {len(result.regressed)}'
+        )
+        for label, rows in [('Regressed', result.regressed), ('Fixed', result.fixed)]:
+            if rows:
+                examples = ', '.join(f'{row.subset}/{row.candidate_index}' for row in rows[:5])
+                print(f'{label} examples: {examples}')

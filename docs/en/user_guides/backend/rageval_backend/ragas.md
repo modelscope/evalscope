@@ -101,7 +101,8 @@ Inspect answers, retrieved passages and scores in `outputs/rag_predictions_score
 
 > Use when: You don't have existing evaluation data and want to automatically generate a question/answer/context test set from your documents.
 
-```{figure} images/generation_process.png
+```{figure} https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/qa-generation.webp
+:alt: How RAGAS generates questions from documents and validates question-answer pairs
 
 RAGAS uses an evolutionary generation paradigm inspired by [Evol-Instruct](https://arxiv.org/abs/2304.12244), systematically constructing questions with different characteristics (reasoning, conditional, multi-context, etc.) from the provided documents to ensure comprehensive evaluation coverage.
 ```
