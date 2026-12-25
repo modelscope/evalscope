@@ -14,9 +14,10 @@ safe because it has no such dependency.
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from evalscope.perf.multi_turn_args import MultiTurnArgs
+from evalscope.perf.plugin.api.asr_text import normalized_units
 
 
 class BaseDatasetArgs(BaseModel):
@@ -110,3 +111,30 @@ class MultiTurnDatasetArgs(MultiTurnArgs, BaseDatasetArgs):
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, extra='forbid')
+
+
+class ASRAudioArgs(BaseDatasetArgs):
+    """Reference and optional acceptance policy for a prepared WAV.
+
+    ``repeat`` is the number of logical transcription passes expected in the
+    reference, not a physical resampling or concatenation of the input file.
+    """
+
+    reference: str = Field(pattern=r'\S')
+    language: Literal['en', 'zh'] = 'en'
+    protocol: Literal['qwen', 'vibevoice'] = 'qwen'
+    repeat: Optional[int] = Field(default=None, ge=1)
+    max_tokens: Optional[int] = Field(default=None, ge=1)
+    wer_threshold: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False)
+    model: Optional[str] = Field(default=None, min_length=1)
+
+    @model_validator(mode='after')
+    def _validate_repeated_reference(self) -> 'ASRAudioArgs':
+        if self.repeat is not None and self.repeat > 1:
+            units = normalized_units(self.reference, self.language)
+            if not units or len(units) % self.repeat:
+                raise ValueError('Reference text must contain equal complete passes when repeat is set.')
+            step = len(units) // self.repeat
+            if any(units[i : i + step] != units[:step] for i in range(step, len(units), step)):
+                raise ValueError('Each reference pass must match the first pass when repeat is set.')
+        return self

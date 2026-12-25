@@ -1,3 +1,4 @@
+from .asr_audio import ASRAudioDataset
 from .base import DatasetPluginBase
 from .custom import CustomDatasetPlugin
 from .embedding_dataset import (

@@ -57,6 +57,7 @@ def _at_least_one(value: int) -> int:
 
 class Arguments(BaseArgument):
     _ignored_min_tokens: bool = PrivateAttr(default=False)
+    _asr_dataset: Any = PrivateAttr(default=None)
 
     # Model and API
     model: Optional[str] = None
@@ -479,7 +480,7 @@ class Arguments(BaseArgument):
     @classmethod
     def _validate_dataset_args(cls, v: Any) -> Any:
         if v is None or isinstance(v, dict):
-            return v
+            return dict(v) if isinstance(v, dict) else v
         if isinstance(v, str):
             try:
                 return json.loads(v)
@@ -634,7 +635,24 @@ class Arguments(BaseArgument):
                     raise ValueError(f'`num_workers` must be >= 0, got {coerced}')
                 self.num_workers = coerced
 
+        if self.api == 'asr' or self.dataset == 'asr_audio':
+            self._validate_asr_args()
+            self._asr_dataset = None
         return self
+
+    def _validate_asr_args(self) -> None:
+        """Validate the opt-in ASR settings without importing optional datasets for other APIs."""
+        from evalscope.perf.plugin.datasets.dataset_args import ASRAudioArgs
+
+        if self.api != 'asr' or self.dataset != 'asr_audio':
+            raise ValueError('asr_audio runs require --api asr.')
+        if self.open_loop or self.prompt or self.warmup_num != 0 or self.tokenize_prompt:
+            raise ValueError('asr_audio requires closed-loop dataset requests without prompt or warmup.')
+        if self.scenario is not None or self.sla_auto_tune:
+            raise ValueError('asr_audio does not support SLA tuning or scenarios.')
+        if not self.dataset_path:
+            raise ValueError('asr_audio requires an explicit PCM WAV path.')
+        ASRAudioArgs(**(self.dataset_args or {}))
 
     def _validate_sla_settings(self) -> None:
         """Reject SLA settings that cannot describe a meaningful search."""
@@ -801,12 +819,17 @@ class Arguments(BaseArgument):
         # In open-loop mode concurrency is unbounded; set parallel=-1 so downstream
         # display layers render it as INF instead of a numeric value.
         self.parallel = [-1]
+        if self.api == 'asr':
+            return
         logger.info(
             'open-loop mode enabled: concurrency is unbounded (parallel set to -1 / INF). '
             f'Rate sweep: {self.rate}, number sweep: {self.number}.'
         )
 
     def _validate_closed_loop_sweep_params(self) -> None:
+        if len(self.number) != 1 or len(self.parallel) != 1:
+            if self.dataset == 'asr_audio':
+                raise ValueError('ASR audio runs support one number and one parallel value per invocation.')
         if len(self.number) != len(self.parallel):
             raise ValueError(
                 f'The length of number and parallel should be the same, '
@@ -828,7 +851,7 @@ class Arguments(BaseArgument):
         """
         original_path = self.outputs_dir
         try:
-            self.outputs_dir = path
+            self.outputs_dir = path if path is not None else original_path
             yield path
         finally:
             self.outputs_dir = original_path

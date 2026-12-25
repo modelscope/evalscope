@@ -56,7 +56,8 @@ class AioHttpClient:
         self.api_plugin = api_plugin
 
         # Configure connector similar to vLLM bench for better TTFT under load.
-        _conn_limit = 0 if (args.parallel is None or args.parallel <= 0) else args.parallel
+        parallel = args.parallel[0] if isinstance(args.parallel, list) else args.parallel
+        _conn_limit = 0 if (parallel is None or parallel <= 0) else parallel
         connector = aiohttp.TCPConnector(
             limit=_conn_limit,  # 0 means no limit in aiohttp; use parallel as limit if set
             limit_per_host=_conn_limit,
@@ -116,6 +117,14 @@ class AioHttpClient:
                 url = plugin.param.url
             headers, request_id = plugin.extract_body_meta(body, self.headers)
             output = await plugin.process_request(self.client, url, headers, body)
+            if plugin.api_name == 'asr' and (output.status_code is not None or output.success or output.start_time > 0):
+                if not isinstance(output.request_id, str) or not output.request_id.startswith(f'{request_id}:'):
+                    raise ValueError('The ASR response does not belong to the delivered request.')
+                if not output.success and not output.error:
+                    # Preserve the attempt error even if it happened during the
+                    # response body, instead of reporting it as a healthy request.
+                    raise ValueError('ASR attempt did not provide an error category.')
+                return output
             if not output.success:
                 if output.start_time <= 0:
                     output.start_time = start_time
@@ -135,7 +144,7 @@ class AioHttpClient:
             logger.error(e)
             output = self._failure_record(body, str(e), start_time)
 
-        if request_id:
+        if request_id and getattr(plugin, 'api_name', None) != 'asr':
             output.request_id = request_id
         if api is not None:
             output.api = api

@@ -27,6 +27,7 @@ class TqdmLogging(tqdm):
         logger: Optional[logging.Logger] = None,
         log_interval: Optional[float] = 30.0,
         track_progress: bool = False,
+        redirect_logging: bool = True,
         **kwargs,
     ):
         """
@@ -40,7 +41,13 @@ class TqdmLogging(tqdm):
                 avoid double-counting.
             *args, **kwargs: Arguments passed to original tqdm.
         """
-        super().__init__(*args, **kwargs)
+        # tqdm can fail or be interrupted during initialization. Preserve what
+        # was already set so its close() does not mask the original exception.
+        try:
+            super().__init__(*args, **kwargs)
+        except BaseException:
+            self.disable = True
+            raise
         self.custom_logger = logger
         self.log_interval = log_interval
         self.track_progress = track_progress
@@ -57,8 +64,9 @@ class TqdmLogging(tqdm):
         # Initialize logging redirection to prevent logger from interrupting tqdm progress bar
         # If logger is None, it defaults to redirecting the root logger
         loggers = [self.custom_logger] if self.custom_logger else None
-        self._redirect_tqdm = logging_redirect_tqdm(loggers=loggers)
-        self._redirect_tqdm.__enter__()
+        self._redirect_tqdm = logging_redirect_tqdm(loggers=loggers) if redirect_logging else None
+        if self._redirect_tqdm is not None:
+            self._redirect_tqdm.__enter__()
 
         # Bulk-update tracker for already-completed items passed via `initial`
         if self.initial and self.initial > 0:
@@ -95,7 +103,7 @@ class TqdmLogging(tqdm):
             self._log_status()
 
         # Exit logging redirection
-        if hasattr(self, '_redirect_tqdm'):
+        if getattr(self, '_redirect_tqdm', None) is not None:
             self._redirect_tqdm.__exit__(None, None, None)
             del self._redirect_tqdm
 

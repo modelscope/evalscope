@@ -63,6 +63,8 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
         # ``asyncio.sleep`` / I/O dispatch.  No-op on failure.
         install_uvloop_if_available()
 
+    # Give this OS thread a fresh loop rather than reusing the caller's selector loop in a worker.
+    asyncio.set_event_loop(None)
     loop = asyncio.new_event_loop()
     signal_state: Optional[ShutdownSignalState] = None
     # Only add signal handlers in main thread
@@ -89,14 +91,12 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
     finally:
         shutdown_event_loop(loop)
 
-    # Return unified format; key reflects the sweep dimension.  trace_summary
-    # is None for single-turn runs; workload_throughput is None for runs with
-    # no successful requests.  Downstream rendering (rich_display) checks for
-    # None before drawing the extra tables.
+    # Return unified format.  run_multi_benchmark has already normalized the sweep values;
+    # do not mutate a second benchmark's Arguments here or its suffix/key will be wrong.
     if args.open_loop:
-        key = f'rate_{args.rate}_number_{args.number}'
+        key = f'rate_{args.rate[0] if isinstance(args.rate, list) else args.rate}_number_{args.number[0] if isinstance(args.number, list) else args.number}'
     else:
-        key = f'parallel_{args.parallel}_number_{args.number}'
+        key = f'parallel_{args.parallel[0] if isinstance(args.parallel, list) else args.parallel}_number_{args.number[0] if isinstance(args.number, list) else args.number}'
     return {
         key: {
             'metrics': metrics_result,

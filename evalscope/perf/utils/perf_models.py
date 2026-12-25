@@ -83,6 +83,18 @@ class BenchmarkSummary(BaseModel):
     avg_decoded_tokens_per_iter: Optional[float] = Field(None, alias=Metrics.AVERAGE_DECODED_TOKENS_PER_ITER)
     approx_spec_acceptance_rate: Optional[float] = Field(None, alias=Metrics.APPROX_SPECULATIVE_ACCEPTANCE_RATE)
 
+    # --- ASR (optional) ---
+    audio_seconds: Optional[float] = Field(None, alias='audio_seconds_per_request')
+    audio_throughput: Optional[float] = Field(None, allow_inf_nan=False)
+    audio_strict_valid_requests: Optional[int] = Field(None, alias='strict_valid_requests')
+    body_valid_requests: Optional[int] = Field(None, alias='body_valid_requests')
+    timestamp_valid_requests: Optional[int] = Field(None, alias='timestamp_valid_requests')
+    quality_evaluated_requests: Optional[int] = None
+    reference_correct_requests: Optional[int] = Field(None, alias='reference_correct_requests')
+    wer_of_delivered: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    reference_wer_threshold: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    source_audio_sha256: Optional[str] = Field(None, pattern=r'^[0-9a-f]{64}$')
+
     def measured_average(self, field: str) -> Optional[float]:
         """Read a recorded non-negative average, excluding defaults and unavailable values."""
         if field not in self.model_fields_set:
@@ -299,6 +311,15 @@ class BenchmarkSummary(BaseModel):
                     )
                 )
 
+        if self.audio_throughput is not None or self.audio_strict_valid_requests is not None:
+            rows.append(('── ASR Audio ──', ''))
+            if self.audio_seconds is not None:
+                rows.append(('Audio seconds/request', f'{self.audio_seconds:.3f}'))
+            if self.audio_throughput is not None:
+                rows.append(('Audio throughput (audio-s/s)', f'{self.audio_throughput:.3f}'))
+            if self.audio_strict_valid_requests is not None:
+                rows.append(('Strict valid requests', str(self.audio_strict_valid_requests)))
+
         raw = tabulate(rows, headers=['Metric', 'Value'], tablefmt='simple_outline', colalign=('left', 'right'))
 
         return raw
@@ -315,8 +336,9 @@ class PercentileRow(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     percentile: str = Field('', alias=PercentileMetrics.PERCENTILES)
-    latency: Optional[float] = Field(None, alias=PercentileMetrics.LATENCY)
+    latency: Optional[float] = Field(None, alias=PercentileMetrics.LATENCY, allow_inf_nan=False)
     ttft: Optional[float] = Field(None, alias=PercentileMetrics.TTFT)
+    completion_latency: Optional[float] = Field(None, alias=PercentileMetrics.COMPLETION_LATENCY, allow_inf_nan=False)
     itl: Optional[float] = Field(None, alias=PercentileMetrics.ITL)
     steady_itl: Optional[float] = Field(None, alias=PercentileMetrics.STEADY_ITL)
     pd_handoff_latency: Optional[float] = Field(None, alias=PercentileMetrics.PD_HANDOFF_LATENCY)

@@ -1,4 +1,5 @@
 from .anthropic_api import AnthropicMessagesPlugin
+from .asr_api import ASRPlugin
 from .base import ApiPluginBase
 from .custom_api import CustomPlugin
 from .decision_api import AutoTrustPerfPlugin, SystemOnePerfPlugin

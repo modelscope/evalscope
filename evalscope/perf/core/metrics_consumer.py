@@ -45,9 +45,11 @@ async def statistic_benchmark_metric(
         ``workload_timeline`` always accumulates regardless of mode, callers
         may inspect ``n_points`` before rendering downstream tables.
     """
+    concurrency = args.parallel[0] if isinstance(args.parallel, list) else args.parallel
+    rate = args.rate[0] if isinstance(args.rate, list) else args.rate
     accumulator = MetricsAccumulator(
-        concurrency=args.parallel,
-        rate=args.rate,
+        concurrency=concurrency,
+        rate=rate,
         enable_pd_metrics=args.enable_pd_metrics,
         device_count=args.device_count,
     )
@@ -57,7 +59,7 @@ async def statistic_benchmark_metric(
     warmup_count = args.warmup_count
 
     # Stream inserts to DB to avoid accumulating all results in memory.
-    commit_every = args.db_commit_interval
+    commit_every = args.db_commit_interval if args.api != 'asr' else 1
     processed_since_commit = 0
 
     with sqlite3.connect(result_db_path, check_same_thread=False) as con:
@@ -87,6 +89,7 @@ async def statistic_benchmark_metric(
             logger=logger,
             log_interval=HEARTBEAT_INTERVAL_SEC,
             track_progress=True,
+            redirect_logging=False,
         ) as pbar:
             while not (completed_event.is_set() and benchmark_data_queue.empty()):
                 try:
@@ -142,7 +145,28 @@ async def statistic_benchmark_metric(
                 # Workload timeline tracks cumulative tokens vs time for the
                 # Overall / Last-window / Steady-state throughput breakdown.
                 workload_timeline.feed(benchmark_data)
-                insert_benchmark_data(cursor, benchmark_data)
+                if args.api != 'asr':
+                    insert_benchmark_data(cursor, benchmark_data)
+                elif (
+                    not benchmark_data.success
+                    and benchmark_data._asr_attempt is not None
+                    and benchmark_data._asr_attempt.error is not None
+                ):
+                    cursor.execute(
+                        'INSERT INTO result(start_time, completed_time, inter_token_latencies, success, response_messages, '
+                        'api, request_id, is_stream, latency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        (
+                            benchmark_data.start_time,
+                            benchmark_data.completed_time,
+                            json.dumps([]),
+                            0,
+                            '',
+                            'asr',
+                            str(benchmark_data.request_id),
+                            0,
+                            benchmark_data.query_latency,
+                        ),
+                    )
                 processed_since_commit += 1
                 if processed_since_commit >= commit_every:
                     await asyncio.to_thread(con.commit)

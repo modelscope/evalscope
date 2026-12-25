@@ -167,7 +167,7 @@ async def get_requests(
 
 def _log_warmup_handoff(args: Arguments) -> None:
     """Warn when warmup cannot keep the start-up burst out of the measured window."""
-    parallel = args.parallel
+    parallel = args.parallel[0] if isinstance(args.parallel, list) else args.parallel
     warmup_count = args.warmup_count
 
     if args.exclude_warmup_overlap and warmup_count > 0:
@@ -224,7 +224,8 @@ async def run_benchmark(
     if args.open_loop:
         queue: asyncio.Queue = asyncio.Queue()
     else:
-        queue = asyncio.Queue(maxsize=max(1, args.parallel * args.queue_size_multiplier))
+        concurrency = args.parallel[0] if isinstance(args.parallel, list) else args.parallel
+        queue = asyncio.Queue(maxsize=max(1, concurrency * args.queue_size_multiplier))
 
     client = AioHttpClient(args, api_plugin)
     async with client:

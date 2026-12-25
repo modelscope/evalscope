@@ -100,9 +100,12 @@ def insert_benchmark_data(
         DatabaseColumns.START_TIME: benchmark_data.start_time,
         DatabaseColumns.INTER_TOKEN_LATENCIES: json.dumps(benchmark_data.inter_chunk_latency),
         DatabaseColumns.SUCCESS: benchmark_data.success,
-        DatabaseColumns.RESPONSE_MESSAGES: encode_data(benchmark_data.response_messages),
+        DatabaseColumns.RESPONSE_MESSAGES: ''
+        if benchmark_data.api == 'asr'
+        else encode_data(benchmark_data.response_messages),
         DatabaseColumns.COMPLETED_TIME: benchmark_data.completed_time,
         DatabaseColumns.REQUEST_ID: benchmark_data.request_id,
+        DatabaseColumns.LATENCY: benchmark_data.query_latency,
         DatabaseColumns.API: benchmark_data.api,
         DatabaseColumns.IS_STREAM: int(benchmark_data.is_stream),
         **response_details(benchmark_data.response_messages),
@@ -195,6 +198,8 @@ def get_percentile_results(
 
     percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
+    if api_type == 'asr' and not os.path.exists(result_db_path):
+        return PercentileResult()
     with closing(sqlite3.connect(result_db_path)) as con:
         cursor = con.cursor()
         cursor.execute(query_sql)
@@ -326,6 +331,12 @@ def summary_result(
 ) -> Tuple['BenchmarkSummary', 'PercentileResult', Optional['TraceLevelSummary'], Optional['WorkloadThroughput']]:
     result_path = os.path.dirname(result_db_path)
     write_json_file(args.to_dict(), os.path.join(result_path, 'benchmark_args.json'))
+    if args.api == 'asr' and args.dataset == 'asr_audio':
+        from evalscope.perf.plugin.api.asr_report import asr_summary
+
+        summary, percentile_result = asr_summary(args, metrics, result_path)
+        logger.info(f'Save the summary to: {result_path}')
+        return summary, percentile_result, trace_summary, None
 
     # Build BenchmarkSummary from the legacy create_message dict
     raw_metrics_dict = metrics.create_message(api_type=args.api, enable_pd_metrics=args.enable_pd_metrics)

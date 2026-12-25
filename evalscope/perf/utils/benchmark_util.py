@@ -40,6 +40,7 @@ class BenchmarkData:
     success: bool = False
     is_stream: bool = False
     response_messages: List[Any] = field(default_factory=list)
+    _asr_attempt: Any = field(default=None, repr=False)
 
     # --- Derived timing (populated by finalize) ---
     query_latency: float = 0.0
@@ -185,6 +186,7 @@ class MetricsAccumulator:
     # --- Request counts ---
     n_total: int = 0
     n_success: int = 0
+    asr_attempts: Optional[list[Any]] = field(default_factory=list)
 
     # --- Wall-clock time window (private; exposed via wall_time property) ---
     _wall_start: Optional[float] = field(default=None, repr=False)
@@ -265,6 +267,9 @@ class MetricsAccumulator:
         if data.is_warmup:
             return  # Warmup requests are excluded from all metrics
 
+        if data.api == 'asr':
+            self._update_asr(data, api_plugin)
+            return
         self.n_total += 1
         if data.is_stream:
             self.n_stream_total += 1
@@ -335,6 +340,35 @@ class MetricsAccumulator:
 
         self._update_wall_time(data)
 
+    def _update_asr(self, data: BenchmarkData, api_plugin) -> None:
+        """Count all ASR attempts and separately accumulate its transport/quality metrics."""
+        attempt = data._asr_attempt
+        if attempt is not None and (
+            getattr(type(api_plugin), 'api_name', None) != 'asr'
+            or attempt.data is not data
+            or api_plugin._finished.pop(data.request_id, None) is not attempt
+        ):
+            raise ValueError('ASR accounting requires the matching completed attempt.')
+        self.n_total += 1
+        self._update_wall_time(data)
+        if hasattr(self, 'asr_attempts'):
+            self.asr_attempts.append(attempt)
+        if not attempt.delivered:
+            return
+        self.n_success += 1
+        self.n_non_stream_total += 1
+        self.total_latency += data.query_latency
+
+    def _build_asr_fields(self, r: int, api_type: Optional[str]) -> dict:
+        if api_type not in ('asr', 'embedding', 'rerank', 'openai_embedding', 'openai_rerank'):
+            return {}
+        result = {}
+        if self.avg_latency >= 0:
+            result[Metrics.AVERAGE_LATENCY] = round(self.avg_latency, r)
+        if self.qps >= 0:
+            result[Metrics.REQUEST_THROUGHPUT] = round(self.qps, r)
+        return result
+
     def _update_wall_time(self, data: BenchmarkData) -> None:
         """Expand the wall-clock window to cover *data*'s lifecycle.
 
@@ -368,7 +402,10 @@ class MetricsAccumulator:
             return numerator / denominator if denominator else default
 
         try:
-            avg_latency = _safe_div(self.total_latency, n)
+            avg_latency = _safe_div(
+                self.total_latency,
+                self.n_non_stream_total if self.asr_attempts is not None else self.n_non_stream_success,
+            )
             # Streaming-specific metrics use stream-only denominators to avoid
             # pollution from non-stream requests (whose first_chunk_latency equals
             # the full query latency and whose TPOT is 0). Pure non-stream runs
@@ -487,6 +524,7 @@ class MetricsAccumulator:
             avg_subsequent_turn_ttft=avg_subsequent_turn_ttft,
             avg_decoded_tokens_per_iter=avg_decoded_tokens_per_iter,
             device_count=resolved_device_count,
+            asr_attempts=list(self.asr_attempts) if self.asr_attempts is not None else None,
         )
 
     def log_cache_coverage_warning(self) -> None:
@@ -535,6 +573,7 @@ class BenchmarkMetrics:
     stream_requests: int = 0
     non_stream_requests: int = 0
     total_time: float = 0.0
+    asr_attempts: Optional[list[Any]] = None
 
     # --- Latency averages ---
     avg_latency: float = -1
@@ -589,6 +628,8 @@ class BenchmarkMetrics:
             if Metrics.is_input_only(api_type)
             else self._build_llm_fields(ndigits, enable_pd_metrics)
         )
+        if api_type == 'asr':
+            specific = self._build_asr_fields(ndigits, api_type)
         if api_type in ('systemone', 'autotrust'):
             specific[Metrics.INPUT_TOKEN_THROUGHPUT] = round(self.avg_prompt_tokens * self.qps, ndigits)
             specific['Not Applicable Metrics'] = [
