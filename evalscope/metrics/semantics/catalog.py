@@ -254,6 +254,7 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'dpg_score',
         'oneig_alignment_score',
         'oneig_text_score',
+        'soft_tifa_score',
         'unit_acc',
         'xl_puzzle_acc',
     ),
