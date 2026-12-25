@@ -2,6 +2,8 @@
 
 Diagnostics connect a score to samples worth inspecting and available evidence. The default `facts` level reads existing reviews, predictions and Agent traces, computes deterministic statistics, and makes no LLM calls or evaluation requests.
 
+To find questions the new model fixed or started getting wrong, see [Compare evaluation runs](compare.md).
+
 ## Usage
 
 Analyze saved results:

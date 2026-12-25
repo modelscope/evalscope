@@ -9,7 +9,7 @@
 [Introduction](get_started/introduction.md) · [Installation](get_started/installation.md) · [Sample reports (no API key required)](get_started/visualization.md#compare-the-sample-reports)
 
 - Try five GSM8K questions from the [command line](get_started/basic_usage.md), or estimate costs and start a task in the [WebUI](user_guides/web_tasks.md).
-- [Compare saved reports](get_started/visualization.md#multi-model-comparison) or use [Arena](user_guides/arena.md) to have a judge compare two models’ answers.
+- [Compare saved reports](get_started/visualization.md#multi-model-comparison), [find regressions](user_guides/compare.md) or use [Arena](user_guides/arena.md) to have a judge compare two models’ answers.
 - [Measure latency and throughput](user_guides/stress_test/index.md) at different concurrency levels.
 - Use a [custom dataset](advanced_guides/custom_dataset/index.md) or [connect your own model](advanced_guides/custom_model.md).
 
@@ -40,6 +40,7 @@ user_guides/arena.md
 user_guides/sandbox.md
 user_guides/agent/index.md
 user_guides/diagnosis.md
+user_guides/compare.md
 user_guides/service.md
 :::
 
