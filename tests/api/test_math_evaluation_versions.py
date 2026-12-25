@@ -48,6 +48,7 @@ def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str
         'olympiad_bench': 'v1.5',
         'docmath': 'v1.3',
         'chartqa': 'v1.5',
+        'competition_math': 'v1.3',
         'tir_bench': 'v1.3',
         'math_verse': 'v1.3',
         'math_vista': 'v1.4',
