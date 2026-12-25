@@ -80,6 +80,14 @@ def detect_unit(context: str) -> str:
     return ''
 
 
+def _significant_text(text: str) -> str:
+    """Keep the non-numeric part of a hybrid answer, excluding OfficeQA's unit words."""
+    text = re.sub(r'-?\d+\.?\d*%?|,', '', normalize_text(text).lower())
+    text = re.sub(r'\b(?:(?:trillion|billion|million|thousand|hundred)s?|percent(?:age)?)\b', '', text)
+    cleaned = ' '.join(re.sub(r'[^\w\s]', ' ', text).split())
+    return cleaned if len(cleaned) >= 2 else ''
+
+
 def is_year(num: float) -> bool:
     """Check if a number is likely a year."""
     return 1900 <= num <= 2100 and num == int(num)
@@ -113,6 +121,13 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
 
     # Case 1: Both have numbers → numeric comparison
     if gt_numbers and pred_numbers:
+        # The reference scorer also requires text overlap for dates and answers such as [0.012, surplus].
+        gt_text = _significant_text(ground_truth)
+        if gt_text:
+            pred_text = _significant_text(predicted)
+            if not pred_text or (gt_text not in pred_text and pred_text not in gt_text):
+                return 0.0
+
         if len(gt_numbers) > 1 and _BRACKETED_NUMBERS_RE.fullmatch(ground_truth.strip()):
             # List positions correspond to different quantities in the question.
             if not any(is_year(value) for value, _ in gt_numbers):
