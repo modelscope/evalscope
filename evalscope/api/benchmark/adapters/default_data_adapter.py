@@ -483,6 +483,8 @@ class DefaultDataAdapter(DataAdapter):
         from evalscope.agent.external.adapter import run_external_agent
 
         return run_external_agent(
+            benchmark=self.name,
+            task_config=self._task_config,
             config=self._task_config.agent_config,
             model=model,
             sample=sample,
@@ -555,7 +557,9 @@ class DefaultDataAdapter(DataAdapter):
             TaskState: Complete state object for the inference task
         """
         return TaskState(
-            model=model.name,
+            model=model_output.model
+            if getattr(getattr(self, '_task_config', None), 'agent_config', None) and model_output.model
+            else model.name,
             sample=sample,
             messages=sample.input + [model_output.message],
             output=model_output,

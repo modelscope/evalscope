@@ -99,7 +99,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
           </p>
         )}
         <EvalGroup group="sandbox" issue={errorFor('eval-sandbox')} {...{ draft, options, onChange }}>
-          <Field
+          {!selection.sharedE2B && <Field
             id="eval-sandboxEngine"
             name="sandbox_engine"
             labelKey="eval.sandboxEngine"
@@ -124,7 +124,7 @@ export default function EvalSandboxFields({ selection, onChange, errorFor }: Pro
                 ))}
               </select>
             )}
-          </Field>
+          </Field>}
           {selected === 'docker' && (
             <>
               {input('sandboxUrl', 'manager_config', 'base_url')}

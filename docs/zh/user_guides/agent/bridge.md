@@ -1,19 +1,15 @@
-# 外部 Agent Bridge 模式
+# 通过 Agent Bridge 转发请求
 
-用 Agent Bridge 可以让同一个模型通过不同的 Agent CLI 做题，或固定 CLI 比较多个模型。EvalScope 把 CLI 的请求转给兼容 OpenAI Chat Completions 的模型服务，并保存交互轨迹。
+当模型只提供 Chat Completions，而 Codex 需要 Responses 或 Claude Code 需要 Messages 时，可以让 EvalScope 转换请求。需要逐次检查模型交互，或希望将模型密钥留在运行 EvalScope 的机器上，也可以使用 Bridge。
 
-> 想给 GSM8K / AIME 等常规 benchmark 套上模型自带的多轮工具调用循环，请参见 [内置 AgentLoop 模式](native.md)。
+在[单题示例](execution.md)的 `TaskConfig` 中替换这两项。沙箱获得临时令牌。
 
-## 何时使用
+```python
+agent_config = {'framework': 'codex', 'route': 'bridge'}
+sandbox = 'docker'
+```
 
-- **评测成品 Agent CLI 在某 benchmark 上的能力**
-  例：Claude Code 在 SWE-bench Pro 上的代码修复得分、Codex 在 GAIA 上的工具调用能力。
-
-- **对比同一 Agent CLI 接到不同后端模型时的表现**
-  例：把 claude-code 分别接到 qwen3-max、deepseek-v3、自训模型上跑同一套题，横评后端模型对 Agent 任务的支撑能力。
-
-- **后端模型只懂 OpenAI Chat Completions，但你想驱动 claude-code / codex**
-  bridge 在中间自动把 Anthropic Messages / OpenAI Responses 翻译成后端能听懂的 Chat Completions——后端无需原生支持这些协议。
+Docker 容器需要能访问宿主机。用 E2B 时，部署方需设置 `EVALSCOPE_BRIDGE_PORT`，并将 `EVALSCOPE_BRIDGE_PUBLIC_URL` 指向转发到该端口的 HTTPS 地址。确保沙箱能用 `curl` 访问它。每个端口只连接一个运行进程。E2B Bridge 默认逐题执行，显式设置时请使用 `eval_batch_size=1`。Direct 和使用动态端口的 Docker Bridge 可以并发运行。没有可访问的地址时，优先用[直连](execution.md)。
 
 ## 快速开始
 
@@ -58,8 +54,8 @@ run_task(TaskConfig(
 
 | 字段 | 说明 | 推荐值 |
 |------|------|--------|
-| `framework` | 选哪个 CLI | `claude-code` / `codex` / `opencode` / `gemini-cli` / `hermes` / `deepseek-harness` |
-| `environment` | 运行位置 | `local`（开发）/ `docker`（生产） |
+| `framework` | 要运行的 CLI，例如 `codex`、`claude-code` 或 `dsh` | 见上表 |
+| `environment` | 旧配置中的运行位置。新任务在 `TaskConfig` 中设置 `sandbox` 即可 | `local` / `docker` / `e2b` |
 | `environment_extra` | 环境构造参数 | Docker 镜像、超时、挂载等环境专属设置 |
 | `timeout` | 单样本壁钟超时(秒) | 数学题 120，代码修复 1800+ |
 | `skills_dir` | 可选的本机 Agent Skills 目录 | EvalScope 会在启动 runner 前让 skills 可用 |
@@ -162,39 +158,12 @@ docker build -f evalscope/agent/external/dockerfiles/Dockerfile.deepseek-harness
 
 ### 使用镜像
 
-在 `ExternalAgentConfig` 中设置 `environment='docker'`，并把构造参数放在 `environment_extra`：
+在普通文本任务（如 GSM8K）的 `TaskConfig` 中设置以下两项。镜像名应与构建时的标签一致。Codex、Claude Code 和 DSH 的 Dockerfile 默认固定版本，如需切换版本，构建时传入 `--build-arg CLI_VERSION=<版本>`。
 
 ```python
-import os
-
-from evalscope import TaskConfig, run_task
-from evalscope.agent.external import ExternalAgentConfig
-
-task_config = TaskConfig(
-    model='qwen3.8-flash',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.environ['DASHSCOPE_API_KEY'],
-    eval_type='openai_api',
-    datasets=['gsm8k'],
-    limit=1,
-    agent_config=ExternalAgentConfig(
-        framework='claude-code',
-        environment='docker',
-        environment_extra={
-            'sandbox_config': {
-                'image': 'evalscope-claude-code:latest',
-                'network_enabled': True,
-            },
-        },
-        kwargs={
-            'auto_install': False,  # 镜像已预装，跳过安装
-        },
-    ),
-)
-run_task(task_config)
+agent_config = {'framework': 'claude-code', 'route': 'bridge'}
+sandbox = {'engine': 'docker', 'default_config': {'image': 'evalscope-claude-code:latest'}}
 ```
-
-其他 CLI 只需替换 `framework` 和 `image`:
 
 | framework | 推荐镜像 |
 |-----------|----------|
@@ -207,33 +176,7 @@ run_task(task_config)
 
 ### DeepSeek Harness 示例
 
-```python
-from evalscope.agent.external import ExternalAgentConfig
-
-agent_config = ExternalAgentConfig(
-    framework='deepseek-harness',
-    environment='docker',
-    environment_extra={
-        'sandbox_config': {
-            'image': 'evalscope-deepseek-harness:0.1.5-rc.2',
-            'network_enabled': True,
-        },
-    },
-    kwargs={
-        'model_name': 'qwen3.8-flash',
-        'auto_install': False,
-        'permission_mode': 'danger-full-access',
-    },
-)
-```
-
-runner 会在隔离的 `DSH_HOME` 内配置 `evalscope-bridge` provider，并把 `OPENAI_API_KEY` 设为 bridge 的短期 token。`baseURL` 必须是 `{bridge}/openai/v1`，协议必须是 `openai-completions`。默认 `permission_mode='danger-full-access'` 让无头批处理自动通过工具权限；代码任务应使用 Docker 或 benchmark 提供的隔离环境。
-
-```{note}
-- 部分 Dockerfile 内已配置国内镜像源(阿里云 apt/pip/npm)；DeepSeek Harness 镜像使用 npm 官方源，以确保获取锁定的预览版。
-- 如需自定义基础镜像或安装额外依赖，可在对应 Dockerfile 上进行修改。
-- `network_enabled: True` 允许容器访问网络(部分 CLI 运行时需要)。
-```
+使用上表中的 DSH 镜像时，将 `framework` 改为 `'dsh'`，并替换 `image`。批量执行时 CLI 可以自动执行命令，请在隔离的工作区运行。
 
 ## 常见问题
 
@@ -244,7 +187,7 @@ runner 会在隔离的 `DSH_HOME` 内配置 `evalscope-bridge` provider，并把
 - **opencode**:runner 会自动写 `~/.config/opencode/opencode.json` 注册模型;如果 Trace 为空，检查 `home_override` 是否指向了一个已有配置覆盖了 bridge 端点。
 - **gemini-cli**:需要 `--non-interactive` 模式;如果容器内 `gemini` 命令找不到，确认已使用预构建镜像或设置 `auto_install=True`。
 - **hermes**:runner 通过 `config.yaml` 注入 `provider: custom` + bridge URL;若 Trace 为空，检查 Hermes 版本是否 ≥ v0.17。
-- **deepseek-harness**:确认没有以 `home_override` 覆盖隔离的 `DSH_HOME`；若 Trace 为空，检查 custom provider 的 `baseURL` 是 `{bridge}/openai/v1`、`api` 是 `openai-completions`。runner 已设置 `supportsDeveloperRole: false`，因为当前 bridge 接收 `system` 而非 `developer` 消息。DSH 是预览版，升级锁定版本后必须重新运行 E2E 测试。
+- **DSH**。检查自定义的 `home_override` 是否带有已有的模型配置。升级 CLI 后，先用一道题检查工具调用和返回是否完整。
 - **Docker 场景**:macOS / Windows 的 Docker Desktop 原生提供 `host.docker.internal`;Linux 由 EvalScope 自动注入，通常无需手动配置。
 
 **自动安装失败 / npm 包拉不下来**

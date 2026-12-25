@@ -109,6 +109,9 @@ export interface WebApiContracts {
   sample_diagnoses_response: SampleDiagnosesResponse;
   task_status_response: TaskStatusResponse;
   tool_call: PredictionToolCall;
+  trace_detail_response: TraceDetailResponse;
+  trace_list_response: TraceListResponse;
+  trace_score_response: TraceScoreResponse;
   value_range: ValueRange;
   [k: string]: any;
 }
@@ -1291,4 +1294,43 @@ export interface DiagnosticSource {
 export interface TaskStatusResponse {
   status: string;
   task_id: string;
+}
+/**
+ * Selected record with its original parent relationships.
+ */
+export interface TraceDetailResponse {
+  agent_trace?: AgentTrace | null;
+  messages?: ChatMessage[] | null;
+  nodes: {
+    [k: string]: any;
+  }[];
+  version: string;
+}
+/**
+ * Available records in this service's trace store.
+ */
+export interface TraceListResponse {
+  records: TraceSummary[];
+}
+/**
+ * One source record available for review.
+ */
+export interface TraceSummary {
+  attempt: string | null;
+  execution?: {
+    [k: string]: string | null;
+  } | null;
+  key: string;
+  source: string;
+  spans: number;
+  trace_id: string;
+}
+/**
+ * Frozen evidence ID and independent recorded evaluation results.
+ */
+export interface TraceScoreResponse {
+  reports: {
+    [k: string]: any;
+  };
+  snapshot: string;
 }

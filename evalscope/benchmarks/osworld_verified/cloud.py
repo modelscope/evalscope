@@ -27,16 +27,9 @@ _NETWORK = {
 
 
 def _create(template: str, key: str, timeout: int) -> Any:
-    try:
-        from e2b import Sandbox
-    except ImportError as exc:
-        raise RuntimeError('Install e2b>=2.63.0 to run OSWorld.') from exc
+    from evalscope.api.sandbox.e2b import create_private_sandbox
 
-    sandbox = Sandbox.create(template=template, api_key=key, secure=True, network=_NETWORK, timeout=timeout)
-    if not sandbox.traffic_access_token:
-        sandbox.kill()
-        raise RuntimeError('E2B did not return a private traffic token.')
-    return sandbox
+    return create_private_sandbox(template, key, timeout, _NETWORK)
 
 
 class Evaluator:

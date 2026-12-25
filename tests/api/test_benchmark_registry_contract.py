@@ -18,7 +18,7 @@ import pytest
 from evalscope import benchmarks as benchmark_plugins
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.registry import BENCHMARK_REGISTRY, LazyRegistry, get_benchmark
-from evalscope.benchmarks import _INDEX_PATH, adapter_modules, build_index
+from evalscope.benchmarks import _INDEX_PATH, adapter_modules
 
 # A benchmark whose name matches its module leaf.
 SIMPLE_NAME = 'gsm8k'
@@ -120,7 +120,7 @@ def test_every_registered_entry_carries_a_usable_adapter() -> None:
 # --- generated index -------------------------------------------------------------
 
 
-def test_committed_index_matches_the_registry() -> None:
+def test_committed_index_matches_the_registry(fresh_interpreter: Dict[str, Any]) -> None:
     """``_index.json`` is generated; a stale copy must be regenerated, not edited.
 
     Run ``evalscope benchmark-info --update-index`` (or ``make docs-update``) to refresh.
@@ -128,17 +128,17 @@ def test_committed_index_matches_the_registry() -> None:
     with open(_INDEX_PATH, encoding='utf-8') as f:
         committed: Dict[str, str] = json.load(f)
 
-    assert committed == build_index(), (
+    assert committed == fresh_interpreter['index'], (
         'evalscope/benchmarks/_index.json is out of date; '
         'regenerate it with `evalscope benchmark-info --update-index`'
     )
 
 
-def test_index_covers_every_registered_name() -> None:
+def test_index_covers_every_registered_name(fresh_interpreter: Dict[str, Any]) -> None:
     with open(_INDEX_PATH, encoding='utf-8') as f:
         committed = json.load(f)
 
-    assert set(committed) == set(BENCHMARK_REGISTRY.keys())
+    assert set(committed) == set(fresh_interpreter['names'])
 
 
 def test_index_only_points_at_discoverable_adapter_modules() -> None:
@@ -200,7 +200,9 @@ def fresh_interpreter() -> Dict[str, Any]:
         observations['modules_grew_by_one_lookup'] = len(sys.modules) - after_import
         observations['registered_after_one_lookup'] = dict.__len__(BENCHMARK_REGISTRY)
 
-        observations['registered_after_enumeration'] = len(list(BENCHMARK_REGISTRY.keys()))
+        # Other test modules may register example or offline adapters during collection.
+        observations['names'] = list(BENCHMARK_REGISTRY.keys())
+        observations['index'] = evalscope.benchmarks.build_index()
         print(json.dumps(observations))
         """
     )
@@ -230,7 +232,7 @@ def test_resolving_one_benchmark_loads_only_a_few_modules(fresh_interpreter: Dic
 
 
 def test_full_enumeration_still_loads_the_whole_catalog(fresh_interpreter: Dict[str, Any]) -> None:
-    assert fresh_interpreter['registered_after_enumeration'] >= 250
+    assert len(fresh_interpreter['names']) >= 250
 
 
 def test_subpackage_attributes_are_not_shadowed_by_star_imports(fresh_interpreter: Dict[str, Any]) -> None:

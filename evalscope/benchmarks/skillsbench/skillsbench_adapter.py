@@ -151,6 +151,9 @@ task Docker image, runs the selected agent or oracle in that image, then execute
 class SkillsBenchAdapter(AgentAdapter):
     """SkillsBench adapter for the current task.md + verifier/test.sh contract."""
 
+    supports_external_agent = True
+    owns_agent_environment = True
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.tasks_dir = Path(str(self.extra_params.get('tasks_dir') or self.dataset_id)).expanduser()
@@ -271,7 +274,9 @@ class SkillsBenchAdapter(AgentAdapter):
             env = self._build_environment(sample)
             try:
                 result = run_external_agent(
+                    benchmark=self.name,
                     config=agent_config,
+                    task_config=self._task_config,
                     model=model,
                     sample=sample,
                     environment_override=env,

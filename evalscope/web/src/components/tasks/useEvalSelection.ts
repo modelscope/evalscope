@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { evalOptions } from '@/api/eval'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
-import { datasetNames, requirements, type EvalDraft } from './evalConfig'
+import { datasetEnvironment, datasetNames, requirements, type EvalDraft } from './evalConfig'
 
 /** Keep inactive connection settings in the draft, outside templates and requests. */
 export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
@@ -21,8 +21,18 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
   const execution = requirements(datasets, draft.dataset_args, options)
   if (draft.agent_config.mode === 'native' && datasets.some(name => options?.benchmarks?.[name]?.inference === 'single'))
     execution.useSandbox = true
+  const sharedE2B = draft.agent_config.mode === 'external' && !execution.required.length && (
+    draft.agent_config.environment === 'e2b' ||
+    execution.environments.some(([name]) => datasetEnvironment(draft.dataset_args, name) === 'e2b')
+  )
+  const connected = sharedE2B ? {
+    ...draft,
+    sandbox: draft.sandbox.engine === 'e2b' ? draft.sandbox : { enabled: true, engine: 'e2b' },
+    e2bProvider: draft.e2bProvider || 'official',
+  } : draft
+  if (sharedE2B) execution.useSandbox = true
   const effective = execution.useSandbox
-    ? draft
+    ? connected
     : {
         ...draft,
         sandbox: {},
@@ -30,7 +40,7 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
         sandboxE2BKey: '',
         omitted: draft.omitted.filter((key) => key !== 'sandbox' && key !== 'sandboxE2BKey'),
       }
-  return { draft, options, pending, reload, lookupFailed: Boolean(error && names === lookup), execution, effective }
+  return { draft: connected, sharedE2B, options, pending, reload, lookupFailed: Boolean(error && names === lookup), execution, effective }
 }
 
 export type EvalSelection = ReturnType<typeof useEvalSelection>

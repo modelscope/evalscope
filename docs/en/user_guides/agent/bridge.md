@@ -1,19 +1,15 @@
-# External Agent Bridge Mode
+# Forward requests with Agent Bridge
 
-Use Agent Bridge to compare different agent CLIs with one model, or different models with the same CLI. EvalScope forwards CLI requests to an OpenAI Chat Completions compatible service and records the conversation.
+Bridge lets Codex and Claude Code use a model that only offers Chat Completions. You can also use it to inspect individual model interactions or keep the model key on the machine running EvalScope.
 
-> To wrap GSM8K / AIME and other regular benchmarks in the model's own multi-turn tool-use loop, see [Native AgentLoop Mode](native.md).
+Change these two settings in the [single-task example](execution.md). The sandbox receives a temporary token.
 
-## When to use
+```python
+agent_config = {'framework': 'codex', 'route': 'bridge'}
+sandbox = 'docker'
+```
 
-- **Benchmark an off-the-shelf agent CLI on a specific dataset.**
-  e.g. Claude Code's code-fix score on SWE-bench Pro, Codex's tool-use ability on GAIA.
-
-- **Compare the same agent CLI across different backend models.**
-  e.g. point claude-code at qwen3-max, deepseek-v3, your own fine-tuned model on the same task set to see which backend best supports agentic workloads.
-
-- **Your backend only speaks OpenAI Chat Completions, but you still want to drive claude-code / codex.**
-  The bridge transparently translates Anthropic Messages / OpenAI Responses into Chat Completions on the way out — the backend never needs to support those protocols natively.
+The Docker container needs access to its host. For E2B, set `EVALSCOPE_BRIDGE_PORT` and point `EVALSCOPE_BRIDGE_PUBLIC_URL` to an HTTPS proxy that forwards to that port. Check that `curl` in the sandbox can reach it. Use one process per port. E2B Bridge runs one sample at a time. If you set the batch size explicitly, use `eval_batch_size=1`. Direct and Docker Bridge with dynamic ports support concurrent samples. If the sandbox cannot reach the worker, use a [direct connection](execution.md).
 
 ## Quick start
 
@@ -58,8 +54,8 @@ Most-used `ExternalAgentConfig` fields:
 
 | Field | Description | Recommended |
 |-------|-------------|-------------|
-| `framework` | Which CLI to drive | `claude-code` / `codex` / `opencode` / `gemini-cli` / `hermes` / `deepseek-harness` |
-| `environment` | Where to run | `local` (dev) / `docker` (production) |
+| `framework` | CLI to run, such as `codex`, `claude-code` or `dsh` | See above |
+| `environment` | Legacy location setting. For new runs, set `sandbox` on `TaskConfig` | `local` / `docker` / `e2b` |
 | `environment_extra` | Environment constructor options | Docker image, timeout, mounts, and other environment-specific settings |
 | `timeout` | Per-sample wall-clock budget in seconds | 120 for math, 1800+ for code fixes |
 | `skills_dir` | Optional host Agent Skills directory | EvalScope makes the skills available before launching the runner |
@@ -162,39 +158,12 @@ docker build -f evalscope/agent/external/dockerfiles/Dockerfile.deepseek-harness
 
 ### Using images
 
-Set `environment='docker'` in `ExternalAgentConfig` and put constructor options under `environment_extra`:
+For a text benchmark such as GSM8K, set these two fields in `TaskConfig`. Use the tag you built. The Dockerfiles for Codex, Claude Code and DSH pin a default version. Pass `--build-arg CLI_VERSION=<version>` at build time to override it.
 
 ```python
-import os
-
-from evalscope import TaskConfig, run_task
-from evalscope.agent.external import ExternalAgentConfig
-
-task_config = TaskConfig(
-    model='qwen3.8-flash',
-    api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
-    api_key=os.environ['DASHSCOPE_API_KEY'],
-    eval_type='openai_api',
-    datasets=['gsm8k'],
-    limit=1,
-    agent_config=ExternalAgentConfig(
-        framework='claude-code',
-        environment='docker',
-        environment_extra={
-            'sandbox_config': {
-                'image': 'evalscope-claude-code:latest',
-                'network_enabled': True,
-            },
-        },
-        kwargs={
-            'auto_install': False,  # CLI is pre-installed, skip setup
-        },
-    ),
-)
-run_task(task_config)
+agent_config = {'framework': 'claude-code', 'route': 'bridge'}
+sandbox = {'engine': 'docker', 'default_config': {'image': 'evalscope-claude-code:latest'}}
 ```
-
-For other CLIs, just swap `framework` and `image`:
 
 | framework | Recommended image |
 |-----------|-------------------|
@@ -207,33 +176,7 @@ For other CLIs, just swap `framework` and `image`:
 
 ### DeepSeek Harness example
 
-```python
-from evalscope.agent.external import ExternalAgentConfig
-
-agent_config = ExternalAgentConfig(
-    framework='deepseek-harness',
-    environment='docker',
-    environment_extra={
-        'sandbox_config': {
-            'image': 'evalscope-deepseek-harness:0.1.5-rc.2',
-            'network_enabled': True,
-        },
-    },
-    kwargs={
-        'model_name': 'qwen3.8-flash',
-        'auto_install': False,
-        'permission_mode': 'danger-full-access',
-    },
-)
-```
-
-The runner creates an isolated `DSH_HOME` with an `evalscope-bridge` provider and injects the bridge's short-lived token through `OPENAI_API_KEY`. Its `baseURL` must be `{bridge}/openai/v1` and its protocol must be `openai-completions`. The default `permission_mode='danger-full-access'` auto-approves tools for headless batch runs; use Docker or a benchmark-provided isolated environment for coding tasks.
-
-```{note}
-- Some Dockerfiles include Chinese mirror sources (Aliyun apt/pip/npm); the DeepSeek Harness image uses the npm registry to obtain its pinned preview version.
-- Customize the base image or add extra dependencies by editing the corresponding Dockerfile.
-- `network_enabled: True` allows the container to access the network (some CLIs require it at runtime).
-```
+To use the DSH image, change `framework` to `'dsh'` and replace `image` with its tag from the table. Use an isolated workspace because the CLI can execute commands unattended.
 
 ## FAQ
 
@@ -244,7 +187,7 @@ The runner creates an isolated `DSH_HOME` with an `evalscope-bridge` provider an
 - **opencode**: the runner auto-writes `~/.config/opencode/opencode.json` to register the model; if the trace is empty, check whether `home_override` points to a directory with an existing config that overrides the bridge endpoint.
 - **gemini-cli**: requires `--non-interactive` mode; if the `gemini` command is not found in the container, confirm you are using the pre-built image or have `auto_install=True`.
 - **hermes**: the runner injects `provider: custom` + bridge URL via `config.yaml`; if the trace is empty, verify Hermes version ≥ v0.17.
-- **deepseek-harness**: do not override the isolated `DSH_HOME` unless necessary. If the trace is empty, verify the custom provider uses `{bridge}/openai/v1` with `api: openai-completions`. The runner sets `supportsDeveloperRole: false` because the current bridge accepts `system`, not `developer`, messages. DSH is a developer preview; rerun E2E tests after every version upgrade.
+- **DSH**. Check whether `home_override` points to an existing model configuration. After upgrading, run one task and check the tool calls and results.
 - **Docker scenarios**: Docker Desktop on macOS / Windows provides `host.docker.internal` natively; on Linux EvalScope injects it automatically. Usually no manual setup needed.
 
 **Auto-install fails / npm package can't be pulled**

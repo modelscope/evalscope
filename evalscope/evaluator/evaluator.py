@@ -524,7 +524,47 @@ class DefaultEvaluator(Evaluator):
             TaskState: The task state containing the prediction result.
         """
         logger.debug(f'\n{sample.pretty_print()}')
-        task_state = self.benchmark.run_inference(model=self.model, sample=sample, output_dir=model_prediction_dir)
+        directory = os.getenv('EVALSCOPE_TRACE_DIR')
+        if not directory or self.benchmark.name == 'recorded_agent':
+            return self.benchmark.run_inference(model=self.model, sample=sample, output_dir=model_prediction_dir)
+
+        from uuid import uuid4
+
+        from evalscope.trace.convert import capture, capture_failure
+
+        attempt = f'{self.benchmark.name}:{sample.id}:{uuid4().hex}'
+        run = os.path.basename(os.path.normpath(self.task_config.work_dir))
+        harbor = getattr(self.benchmark, 'manages_trial', False)
+        try:
+            task_state = self.benchmark.run_inference(model=self.model, sample=sample, output_dir=model_prediction_dir)
+        except Exception as exc:
+            agent = self.task_config.agent_config
+            if agent or harbor:
+                framework = getattr(agent, 'framework', None) or getattr(self.benchmark, 'agent_name', 'native')
+                engine = getattr(self.benchmark, 'environment_type', None) or getattr(agent, 'environment', None)
+                if not engine and self.task_config.sandbox.enabled:
+                    engine = self.task_config.sandbox.engine
+                try:
+                    capture_failure(
+                        directory,
+                        attempt,
+                        framework,
+                        engine,
+                        type(exc).__name__,
+                        run,
+                        'execution',
+                        partial=getattr(exc, 'trace_events', ()),
+                    )
+                except Exception as store_error:
+                    logger.warning(f'Failed to store agent error ({type(store_error).__name__})')
+            raise
+        if task_state.agent_trace:
+            try:
+                capture(task_state, directory, self.benchmark.name, harbor=harbor, attempt=attempt, run=run)
+            except Exception as exc:
+                logger.warning(
+                    f'Independent trace unavailable for {attempt} ({type(exc).__name__}); retaining prediction.'
+                )
         return task_state
 
     def _review_task_state(self, task_state: TaskState) -> SampleScore:

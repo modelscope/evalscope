@@ -1,8 +1,49 @@
-# Offline Agent Evaluation
+# Import and evaluate agent traces
 
-If your agent uses OpenTelemetry, you can evaluate past runs offline in EvalScope. Import the OTLP traces and matching test cases to review tool calls and their results for each case and score the agent’s replies against reference answers.
+Import a file or send traces directly from your agent. **You decide when to score them.** If you already have test cases with reference answers, see [batch evaluation](#batch).
 
-When the scoring rule changes, you can re-score the same records without running the agent or calling its tools again.
+## Start with a file
+
+Choose a private directory for traces. Replace `run.otlp.json` with your file. You can also import Collector JSONL, OTLP protobuf (`.pb`) or Harbor `trajectory.json`. Reading `trajectory.atif.jsonl` and `trajectory.atif-e.jsonl` requires `atif` 2.0. Conversion may omit v2-specific fields.
+
+```bash
+export EVALSCOPE_TRACE_DIR="$PWD/private-traces"
+evalscope trace import run.otlp.json
+evalscope trace list
+```
+
+Set `KEY` to the record key printed by the import command. Inspect the trace and score the entire task.
+
+```bash
+evalscope trace show "$KEY"
+evalscope trace score "$KEY"
+```
+
+For one subagent, set `AGENT_SPAN_ID` to its node ID from `show` and replace `42` with the reference answer. To rescore the same snapshot, set `SNAPSHOT_PATH` to the path printed by `score`.
+
+```bash
+evalscope trace score "$KEY" --root "$AGENT_SPAN_ID" --reference '42'
+evalscope trace rescore "$SNAPSHOT_PATH"
+```
+
+## Receive traces over HTTP
+
+Install `evalscope[service]`. Runs started with the same directory configured also save their traces there. Remove secrets from messages and tool output before sending them. Restrict access to the directory and token.
+
+Set `EVALSCOPE_TRACE_TOKEN`, run `evalscope service` and expand **Import or evaluate traces** on Reports. For a single sample open **Samples → Inspect and score trace**. Send `Authorization: Bearer <token>` on all trace requests. OTLP/HTTP accepts JSON or protobuf with optional gzip at `POST /v1/traces`. Both compressed and decoded payloads are limited to 8 MiB. Intake stores evidence without scoring. Duplicate spans are idempotent. A conflict rejects the batch.
+
+| Action | Endpoint |
+|---|---|
+| Browse | GET /api/v1/traces and GET /api/v1/traces/{key} |
+| Score | POST /api/v1/traces/score with `{"records":[{"key":"…","version":"…","root":"…","reference":"42"}]}` |
+| Rescore | POST /api/v1/traces/score with `{"snapshot":"…"}` |
+
+Use `--attempt` or the `X-EvalScope-Attempt` header to bind records explicitly. For whole tasks, `--usage-key` or `usage_key` selects one historical usage source. A subtree contains only descendants identified by parent IDs. Tool success uses known outcomes and reports coverage separately. Exact match requires a terminal answer. Replays write separate reports without launching the evaluated model or sandbox. Use `--judge-config` with a JudgeConfig JSON file for optional, separately billed judge calls.
+
+(batch)=
+## Batch evaluation with reference answers
+
+Use this workflow to match recordings to a fixed set of test cases and reference answers.
 
 ## Review a sample report and trace
 

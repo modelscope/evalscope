@@ -21,7 +21,8 @@ from evalscope.api.registry import register_runner
 from evalscope.utils.logger import get_logger
 
 from .base import AgentRunner, AgentRunResult, BridgeEndpoint, ExternalAgentTask, RunnerTimeoutError
-from .install_helper import ensure_node_via_apt, install_task_skills
+from .evidence import claude_result
+from .install_helper import ensure_node_via_apt, install_npm_cli, install_task_skills
 
 logger = get_logger()
 
@@ -60,6 +61,7 @@ class ClaudeCodeRunner(AgentRunner):
       networks or when the npm registry / GitHub CDN is rate-limiting.
     """
 
+    direct_protocol = 'anthropic_api'
     framework: str = 'claude-code'
 
     #: Default wall-clock budget (seconds) per install step. Cold apt+nodesource
@@ -139,15 +141,7 @@ class ClaudeCodeRunner(AgentRunner):
             runner_name='ClaudeCodeRunner',
         )
         # Discard npm's stdout (multi-MB on cold installs); keep stderr for diagnostics.
-        npm = await env.exec(
-            ['bash', '-c', f'set -e; npm install -g --no-fund --no-audit {self._npm_package} >/dev/null'],
-            timeout=self._install_timeout_s,
-        )
-        if npm.returncode != 0:
-            raise RuntimeError(
-                f'ClaudeCodeRunner.setup: `npm install -g {self._npm_package}` failed '
-                f'(rc={npm.returncode}). stderr={npm.stderr.strip()[-1000:]!r}'
-            )
+        await install_npm_cli(env, self._npm_package, self._install_timeout_s, type(self).__name__)
 
     async def run(
         self,
@@ -159,7 +153,7 @@ class ClaudeCodeRunner(AgentRunner):
             # ``ANTHROPIC_BASE_URL`` must be the root URL — the Anthropic
             # SDK appends ``/v1/messages`` itself, and matches the bridge's
             # ``/anthropic/v1/messages`` route via the ``/anthropic`` segment.
-            'ANTHROPIC_BASE_URL': f'{bridge.base_url}/anthropic',
+            'ANTHROPIC_BASE_URL': bridge.base_url if bridge.direct else f'{bridge.base_url}/anthropic',
             # Set both auth variants so the CLI uses whichever it prefers.
             'ANTHROPIC_API_KEY': bridge.trial_token,
             'ANTHROPIC_AUTH_TOKEN': bridge.trial_token,
@@ -191,7 +185,15 @@ class ClaudeCodeRunner(AgentRunner):
             # claude-code's documented invocation pattern).  Avoid variadic
             # flags like ``--allowedTools <tools...>`` before the positional
             # because they would consume the prompt as a tool value.
-            cmd: List[str] = ['claude', '--print', '--no-session-persistence', '--output-format', 'text']
+            cmd: List[str] = [
+                'claude',
+                '--print',
+                '--no-session-persistence',
+                '--output-format',
+                'stream-json' if bridge.direct else 'text',
+            ]
+            if bridge.direct:
+                cmd.append('--verbose')
             if self._bare:
                 cmd.append('--bare')
             if self._skip_permissions:
@@ -226,15 +228,22 @@ class ClaudeCodeRunner(AgentRunner):
                 f'stdout={len(result.stdout or "")}B stderr={len(result.stderr or "")}B '
                 f'timed_out={result.timed_out}'
             )
-            if result.timed_out:
-                raise RunnerTimeoutError(
-                    f'claude-code timed out after {task.timeout}s (returncode={result.returncode})'
-                )
-            if result.returncode != 0:
-                tail_stderr = (result.stderr or '').strip()[-2000:]
-                raise RuntimeError(f'claude-code exited with code {result.returncode}: {tail_stderr}')
+            if result.timed_out or result.returncode != 0:
+                if result.timed_out:
+                    error = RunnerTimeoutError(
+                        f'claude-code timed out after {task.timeout}s (returncode={result.returncode})'
+                    )
+                else:
+                    tail_stderr = (result.stderr or '').strip()[-2000:]
+                    error = RuntimeError(f'claude-code exited with code {result.returncode}: {tail_stderr}')
+                if bridge.direct:
+                    error.trace_events = tuple(claude_result(result.stdout or '', partial=True)[1])
+                raise error
+            answer, events = claude_result(result.stdout) if bridge.direct else (result.stdout.strip(), [])
             return AgentRunResult(
-                output=result.stdout.strip(),
+                output=answer,
+                final_answer=answer if bridge.direct else '',
+                events=events,
                 metrics={
                     'wall_time': result.duration,
                     'returncode': result.returncode,

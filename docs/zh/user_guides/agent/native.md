@@ -2,7 +2,7 @@
 
 让常规基准（GSM8K、AIME、IFEval、SWE-bench 等）变成**多轮工具调用**任务，评测模型自身的工具使用与多步推理能力。EvalScope 在每一轮执行 **生成 → 解析 → 调用工具 → 观察 → 再生成**，直到模型提交最终答案或达到步数上限，整个轨迹记录到 `AgentTrace` 用于 [可视化回放](index.md#trace-可视化)。
 
-> 想直接评测 Claude Code / Codex 等成品 Agent CLI，请参见 [外部 Agent Bridge 模式](bridge.md)。
+> 想用 Codex 或 Claude Code 跑题？请看[运行 Agent](execution.md)。
 
 ## 何时使用
 

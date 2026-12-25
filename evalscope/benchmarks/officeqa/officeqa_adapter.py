@@ -149,7 +149,9 @@ class OfficeQAAdapter(AgentLoopAdapter):
 
     def build_environment(self, sample: Sample) -> Optional[AgentEnvironment]:
         require_docker_engine(self._task_config)
-        if self._task_config.sandbox and self._task_config.sandbox.enabled:
+        from evalscope.agent.external.config import ExternalAgentConfig
+
+        if isinstance(self._task_config.agent_config, ExternalAgentConfig) or self._task_config.sandbox.enabled:
             from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
 
             sandbox_config = {
@@ -158,7 +160,12 @@ class OfficeQAAdapter(AgentLoopAdapter):
             }
             return EnclaveAgentEnvironment(
                 engine='docker',
-                sandbox_config=sandbox_config,
+                **(
+                    {'manager_config': self._task_config.sandbox.manager_config}
+                    if self._task_config.sandbox.manager_config.get('base_url')
+                    else {}
+                ),
+                sandbox_config={**self._task_sandbox_config(), **sandbox_config},
             )
 
         from evalscope.agent.environments.local import LocalAgentEnvironment

@@ -46,6 +46,11 @@ class JobBenchArtifactEnvironment(AgentEnvironment):
         self._artifact_dir = artifact_dir
         self._metadata = metadata
 
+    @property
+    def engine(self) -> str:
+        """Return the engine of the wrapped workspace."""
+        return self._env.engine
+
     async def exec(
         self,
         cmd: List[str],

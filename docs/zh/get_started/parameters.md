@@ -159,6 +159,8 @@
 
 ## Judge参数
 
+使用规则或官方测试评分时，通常无需设置 `judge`。需要模型裁判时，传入下面的 `judge.models`，或用 `judge='same'`（命令行 `--judge same`）复用被测模型连接。后者要求连接支持 Chat Completions，会产生单独的裁判请求。它保留基准默认评分策略。
+
 Native LLM Judge 通过一个 typed `judge` 对象配置：Python/YAML 使用 `judge={...}`，CLI 使用
 `--judge '<JSON object>'`。
 
@@ -226,7 +228,9 @@ Judge 短路直接判定样本时，得分 metadata 会记录 `judge_skipped=tru
 
 ## Sandbox参数
 
-EvalScope 使用嵌套的 `--sandbox` 配置（对应 `SandboxTaskConfig`）统一管理沙箱设置。
+用 `sandbox='docker'` 或 `sandbox='e2b'` 启用沙箱，命令行对应 `--sandbox docker` 或 `--sandbox e2b`。需要指定镜像时，使用 `sandbox={'enabled': True, 'engine': 'docker', 'default_config': {'image': 'my-image'}}`。
+
+E2B 默认读取 `E2B_API_KEY`。私有连接可在 `sandbox.manager_config` 中一次配置 `api_key`、`domain` 和 `api_url`。使用自定义连接运行 Harbor 任务时，将 `run_task` 放入 `if __name__ == '__main__':` 保护的入口。避免同时设置 `sandbox`、`agent_config.environment` 和基准的 `environment_type`。
 
 ### --sandbox 配置项
 
@@ -242,13 +246,15 @@ EvalScope 使用嵌套的 `--sandbox` 配置（对应 `SandboxTaskConfig`）统�
 
 ## Agent 参数
 
-通过 `--agent-config`（命令行）或 `TaskConfig.agent_config`（Python）选择[内置 AgentLoop](../user_guides/agent/native.md) 或[外部 Agent Bridge](../user_guides/agent/bridge.md)。例如，给 GSM8K 增加工具调用时使用内置模式，评测 Codex 等 CLI 时使用外部模式。
+[运行外部 CLI](../user_guides/agent/execution.md) 时，`agent_config='codex'` 与 `agent_config={'framework': 'codex'}` 等价。需要额外选项时才用字典。`route` 可选 `auto`（优先直连）、`direct`（只直连）或 [`bridge`](../user_guides/agent/bridge.md)（转发）。`eval_type` 可省略。
+
+**已有配置**。显式指定 `mode='external'` 或使用 `ExternalAgentConfig` 且未设置 `route` 时，仍走 Bridge。使用简写或指定 `route` 时，只含 `engine` 的沙箱配置即可启用。旧配置和内置 AgentLoop 的沙箱字典仍需 `enabled=True`。
 
 SWE-bench Agentic 等自带工具的基准支持调整 `strategy` 和 `max_steps`。内置模式下，`tools` 可添加工具，遇到同名工具时优先使用基准提供的实现。
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `--agent-config` | JSON | `mode` 默认为 `native`。选择 `external` 时还需指定 `framework`。 | `None`（沿用基准默认行为） |
+| `--agent-config` | 字符串或 JSON | 例如 `codex` 或 `{"framework":"codex","timeout":600}` | 沿用基准默认流程 |
 
 ### agent-config 配置项
 

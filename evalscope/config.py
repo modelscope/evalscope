@@ -7,9 +7,18 @@ import tempfile
 from argparse import Namespace
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from evalscope.agent.external.config import ExternalAgentConfig
+from evalscope.agent.external.routing import ExecutionRoute
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.analysis import AnalysisReportConfig
 from evalscope.api.dataset.dataset import _LIMIT_ERROR, validate_dataset_limit, validate_dataset_repeats
@@ -370,6 +379,7 @@ class TaskConfig(BaseArgument):
 
     # Agent configuration (native AgentLoop OR external-agent bridge,
     # discriminated by the ``mode`` field on the embedded config).
+    _derived_defaults: dict[str, Any] = PrivateAttr(default_factory=dict)
     agent_config: Optional[AgentConfigUnion] = None
     """Per-task agent configuration.
 
@@ -380,12 +390,12 @@ class TaskConfig(BaseArgument):
       :class:`AgentLoop`.
     * ``mode='external'`` → :class:`ExternalAgentConfig`; inference is
       delegated to a third-party CLI (claude-code, mock, ...) and the
-      bridge captures the LLM traffic into the same :class:`AgentTrace`.
+      trace contains CLI evidence or, when using Bridge, intercepted model traffic.
 
     AgentLoopAdapter subclasses keep benchmark defaults and consume supported
     explicit overrides from this field; adapters with bespoke loops may ignore
-    it. ``dict`` inputs accept ``{'mode': 'external',
-    'framework': 'claude-code'}`` style payloads."""
+    it. Pass a CLI name or a dict containing framework to prefer direct access.
+    Explicit mode='external' without a route keeps legacy Bridge behavior."""
 
     evalscope_version: Optional[str] = _evalscope_version
     """EvalScope version used for the evaluation."""
@@ -429,6 +439,26 @@ class TaskConfig(BaseArgument):
         else:
             raise ValueError('eval_config should be a dict or a file path string.')
 
+    @staticmethod
+    def normalize_execution_input(data: dict) -> dict:
+        """Expand execution shortcuts for Python, CLI and service validation without changing legacy defaults."""
+        values = dict(data)
+        agent = values.get('agent_config')
+        if isinstance(agent, str):
+            agent = {'framework': agent}
+        if isinstance(agent, dict) and 'framework' in agent and 'mode' not in agent:
+            agent = values['agent_config'] = {'mode': 'external', 'route': 'auto', **agent}
+
+        sandbox = values.get('sandbox')
+        if isinstance(sandbox, str) and sandbox in ('docker', 'e2b', 'volcengine'):
+            values['sandbox'] = {'enabled': True, 'engine': sandbox}
+        elif isinstance(sandbox, dict) and 'engine' in sandbox and 'enabled' not in sandbox:
+            # Native and pre-route configurations may contain an inactive sandbox draft.
+            fields = agent.model_fields_set if isinstance(agent, ExternalAgentConfig) else agent
+            if isinstance(fields, (dict, set)) and 'route' in fields:
+                values['sandbox'] = {**sandbox, 'enabled': True}
+        return values
+
     @field_validator('agent_config', mode='before')
     @classmethod
     def _validate_agent_config(cls, v: Any) -> Any:
@@ -441,26 +471,41 @@ class TaskConfig(BaseArgument):
         if isinstance(v, dict):
             mode = v.get('mode', 'native')
             if mode == 'external':
+                if 'environment_extra' in v:
+                    v = {**v, 'environment_extra': _secretize_api_keys(v['environment_extra'])}
                 return ExternalAgentConfig.model_validate(v)
             if mode == 'native':
                 return NativeAgentConfig.model_validate(v)
             raise ValueError(f'`agent_config.mode` must be "native" or "external", got {mode!r}.')
         raise ValueError(
-            f'`agent_config` must be a dict, NativeAgentConfig, ExternalAgentConfig or None, got {type(v).__name__}.'
+            f'`agent_config` must be a runner name, dict, NativeAgentConfig, ExternalAgentConfig or None, got {type(v).__name__}.'
         )
 
-    @model_validator(mode='before')
+    @model_validator(mode='wrap')
     @classmethod
-    def _migrate_deprecated_input(cls, data: Any) -> Any:
+    def _normalize_input(cls, data: Any, handler: ModelWrapValidatorHandler) -> 'TaskConfig':
         """Fold deprecated top-level input keys that are pure renames onto their canonical
         field, once at the public boundary. Deprecations that need the coerced field value
         (timeout/stream/n, sandbox legacy fields) run after validation."""
         if not isinstance(data, dict):
-            return data
-        values = dict(data)
+            return handler(data)
+        values = cls.normalize_execution_input(data)
+        # Reapply implicit defaults on update without overwriting explicitly pinned settings.
+        derived = {key: None for key in ('eval_type', 'model_id') if not values.get(key)}
+        if 'eval_batch_size' not in values:
+            derived['eval_batch_size'] = None
+        if values.get('judge') == 'same':
+            derived['judge'] = 'same'
+            if not isinstance(values.get('model'), str) or not values.get('api_url'):
+                raise ValueError("judge='same' requires a model ID and API URL.")
+            values['judge'] = {
+                'models': [dict(model_id=values['model'], api_key=values.get('api_key'), api_url=values['api_url'])]
+            }
         cls._migrate_judge_keys(values)
         cls._migrate_eval_type_alias(values)
-        return values
+        config = handler(values)
+        config._derived_defaults = derived
+        return config
 
     @staticmethod
     def _migrate_judge_keys(values: Dict[str, Any]) -> None:
@@ -525,10 +570,10 @@ class TaskConfig(BaseArgument):
     @model_validator(mode='after')
     def _post_init(self) -> 'TaskConfig':
         self._init_model_and_id()
+        self._init_default_sandbox_config()
         self._init_default_eval_batch_size()
         self._init_default_generation_config()
         self._init_default_model_args()
-        self._init_default_sandbox_config()
         self._parse_rag_eval_config()
 
         return self
@@ -568,6 +613,17 @@ class TaskConfig(BaseArgument):
             self.eval_type = (
                 EvalType.TEXT2IMAGE if self.model_task == ModelTask.IMAGE_GENERATION else EvalType.OPENAI_API
             )
+            if (
+                isinstance(self.agent_config, ExternalAgentConfig)
+                and self.agent_config.route != 'bridge'
+                and self.agent_config.framework not in ('harbor:oracle', 'harbor:terminus-2')
+            ):
+                from evalscope.api.registry import get_runner
+
+                self.eval_type = (
+                    getattr(get_runner(self.agent_config.framework.removeprefix('harbor:')), 'direct_protocol', None)
+                    or self.eval_type
+                )
             logger.info(f"api_url is provided, setting eval_type to '{self.eval_type}'.")
         elif (
             self.api_url is not None
@@ -643,6 +699,8 @@ class TaskConfig(BaseArgument):
     def _coerce_sandbox_config(value: Any) -> Optional[SandboxTaskConfig]:
         if value is None or isinstance(value, SandboxTaskConfig):
             return value
+        if isinstance(value, str):
+            raise ValueError('Expected a registered sandbox engine.')
         if isinstance(value, dict):
             return SandboxTaskConfig.model_validate(value)
         raise ValueError(f'`sandbox` must be a dict, SandboxTaskConfig or None, got {type(value).__name__}.')
@@ -678,6 +736,14 @@ class TaskConfig(BaseArgument):
         if self.model_task == ModelTask.TEXT_GENERATION and self.eval_type == EvalType.CHECKPOINT:
             self.model_args = DEFAULT_MODEL_ARGS_CHECKPOINT.copy()
 
+    def execution_route(self, benchmark: str) -> ExecutionRoute:
+        """Resolve one external execution for preview, inference and reporting."""
+        from evalscope.api.benchmark.execution import HarnessSupport
+        from evalscope.api.registry import BENCHMARK_REGISTRY
+
+        support = HarnessSupport.for_benchmark(BENCHMARK_REGISTRY[benchmark])
+        return support.validate(benchmark, self)
+
     def _init_default_sandbox_config(self) -> None:
         """Fold legacy sandbox fields onto ``self.sandbox`` and validate availability.
 
@@ -687,6 +753,13 @@ class TaskConfig(BaseArgument):
         """
         if self.sandbox is None:
             self.sandbox = self._build_sandbox_from_legacy_fields()
+            agent = self.agent_config
+            if isinstance(agent, ExternalAgentConfig) and not self._legacy_sandbox_fields_set():
+                engine = agent.environment_extra.get('engine') or agent.environment
+                if engine in ('docker', 'e2b') and agent.route != 'bridge':
+                    self.sandbox = SandboxTaskConfig(
+                        enabled=True, engine=engine, manager_config=agent.environment_extra.get('manager_config', {})
+                    )
         elif self._legacy_sandbox_fields_set():
             deprecated_warning(
                 logger,
@@ -698,7 +771,36 @@ class TaskConfig(BaseArgument):
 
         from evalscope.api.sandbox.e2b import check_e2b_task_config
 
-        check_e2b_task_config(self.sandbox, external_agent=isinstance(self.agent_config, ExternalAgentConfig))
+        if isinstance(self.agent_config, ExternalAgentConfig):
+            from evalscope.agent.external.routing import resolve_route
+
+            legacy_e2b = any(
+                self.dataset_args.get(name, {}).get('extra_params', {}).get('environment_type') == 'e2b'
+                for name in self.datasets or ()
+            )
+            if (
+                legacy_e2b
+                or self.agent_config.framework.startswith('harbor:')
+                or self.agent_config.route != 'bridge'
+                or self.sandbox.engine == 'e2b'
+            ):
+                if self.sandbox.engine == 'e2b' and not self.sandbox.enabled:
+                    raise ValueError("sandbox.engine='e2b' requires sandbox.enabled=True.")
+                from evalscope.api.registry import BENCHMARK_REGISTRY
+
+                managed = bool(self.datasets) and all(
+                    BENCHMARK_REGISTRY.is_registered(name)
+                    and getattr(BENCHMARK_REGISTRY[name].data_adapter, 'manages_trial', False)
+                    for name in self.datasets
+                )
+                # Validate before importing a provider. Never cache credentials or routing decisions.
+                route = resolve_route(self, engine='e2b' if managed and legacy_e2b else None, harbor=managed)
+                if route.public_bridge:
+                    # Each worker owns a separate event loop and would bind the same forwarded port.
+                    self.eval_batch_size = 1
+                if managed:
+                    return
+        check_e2b_task_config(self.sandbox)
         if not self.sandbox.enabled:
             return
 
@@ -735,10 +837,41 @@ class TaskConfig(BaseArgument):
         incoming_agent_config = other.get('agent_config')
         current_agent_config = current.get('agent_config')
         if isinstance(incoming_agent_config, dict) and isinstance(current_agent_config, dict):
-            incoming_mode = incoming_agent_config.get('mode')
-            if incoming_mode is not None and incoming_mode != current_agent_config.get('mode'):
+            mode = incoming_agent_config.get('mode')
+            framework = incoming_agent_config.get('framework')
+            if mode and mode != current_agent_config.get('mode'):
                 current['agent_config'] = {}
+            elif framework and framework != current_agent_config.get('framework'):
+                if mode or current_agent_config.get('mode') != 'external':
+                    current['agent_config'] = {}
+                else:
+                    # A partial switch keeps the workspace and credential policy, but drops CLI-specific flags.
+                    current_agent_config.pop('kwargs', None)
         merged = self._deep_merge(current, other)
+        if other.keys() & {
+            'agent_config',
+            'eval_batch_size',
+            'eval_type',
+            'api_url',
+            'api_key',
+            'model',
+            'model_id',
+            'sandbox',
+            'datasets',
+            'dataset_args',
+            'judge',
+        }:
+            for key, default in self._derived_defaults.items():
+                if key not in other:
+                    if key == 'eval_batch_size':
+                        merged.pop(key, None)
+                    else:
+                        merged[key] = default
+            validated = type(self).model_validate(merged)
+            for key in type(self).model_fields:
+                setattr(self, key, getattr(validated, key))
+            self._derived_defaults = validated._derived_defaults
+            return
         if isinstance(merged.get('generation_config'), dict):
             merged['generation_config'] = self._coerce_generation_config(merged['generation_config'])
         if isinstance(merged.get('sandbox'), dict):

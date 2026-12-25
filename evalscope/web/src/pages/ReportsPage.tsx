@@ -1,3 +1,4 @@
+import { TraceDisclosure } from '@/components/reports/TracePanel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLocale } from '@/contexts/LocaleContext'
@@ -303,6 +304,7 @@ export default function ReportsPage() {
 
   return (
     <div className="page-enter flex min-w-0 flex-col gap-4">
+      <TraceDisclosure />
       {/* Filters */}
       <ReportFiltersBar
         filters={filters}

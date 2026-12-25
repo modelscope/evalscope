@@ -185,7 +185,7 @@ def _merge_trace(trace: AgentTrace, view: TraceView) -> None:
             call.result_event_index = event_index
             if call.result_text is None and isinstance(payload.get('preview'), str):
                 call.result_text = payload['preview']
-            if call.error_type is None and payload.get('error'):
+            if call.error_type is None and payload.get('error') and payload['error'] != 'unknown':
                 call.error_type, call.error_source = str(payload['error']), 'structured'
         elif event_type in _LOOP_EVENT_TYPES or event_type not in _KNOWN_EVENT_TYPES:
             source, message = payload.get('source'), payload.get('message')

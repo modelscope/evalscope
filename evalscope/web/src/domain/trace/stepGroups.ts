@@ -27,7 +27,14 @@ export function isEnvironmentAttachment(message: ChatMessage): boolean {
   return message.role === 'user' && toolCallIds(message).length > 0
 }
 
+export function callId(event: AgentTraceEvent): string {
+  const id = event.payload.tool_call_id || event.payload.id
+  return typeof id === 'string' ? id : ''
+}
+
 export interface StepGroup {
+  displayStep?: number
+  terminalBatch?: boolean
   step: number
   /** Pre-agent messages (system/user) — only for step -1. */
   preAgentMessages: ChatMessage[]
@@ -65,7 +72,7 @@ export function buildTraceContext(
   const toolResultEvByCallId = new Map<string, AgentTraceEvent>()
   for (const ev of trace.events) {
     if (ev.type !== 'tool_result') continue
-    const id = typeof ev.payload?.id === 'string' ? ev.payload.id : null
+    const id = callId(ev)
     if (id) toolResultEvByCallId.set(id, ev)
   }
 
@@ -94,6 +101,13 @@ export function buildTraceContext(
   return { toolMsgByCallId, toolResultEvByCallId, consumedToolMsgIds }
 }
 
+// Bridge tools use either cmd or command. Keep the full arguments when a call carries other options.
+export function singleCommand(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || Object.keys(args).length !== 1) return
+  const command = 'cmd' in args ? args.cmd : 'command' in args ? args.command : undefined
+  return typeof command === 'string' ? command : undefined
+}
+
 /** One tool call together with whatever answered it. */
 export interface ToolCallEntry {
   id: string
@@ -101,6 +115,9 @@ export interface ToolCallEntry {
   arguments: unknown
   /** Resolved tool/observation message, if any. */
   result?: ChatMessage
+  observation?: AgentTraceEvent
+  command?: string
+  truncated?: boolean
   /** `latency_ms` from the matching `tool_result` event, if any. */
   latencyMs?: number | null
 }
@@ -142,28 +159,25 @@ export function resolveToolCalls(
   toolCallEvents: AgentTraceEvent[],
   links: ToolCallLinks,
 ): ToolCallEntry[] {
-  const latencyOf = (callId: string): number | null =>
-    links.toolResultEvByCallId?.get(callId)?.latency_ms ?? null
-
   const declared = assistant?.tool_calls ?? []
-  if (declared.length > 0) {
-    return declared.map((call) => ({
+  const byId = new Map(toolCallEvents.map(e => [callId(e), e]))
+  const calls = declared.length ? declared : toolCallEvents.map(event => ({
+    id: callId(event),
+    function: typeof event.payload.name === 'string' ? event.payload.name : '',
+    arguments: event.payload.arguments,
+  }))
+  return calls.map(call => {
+    const payload = byId.get(call.id)?.payload
+    const observation = call.id ? links.toolResultEvByCallId?.get(call.id) : undefined
+    return {
       id: call.id,
       function: call.function,
       arguments: call.arguments,
-      result: links.toolMsgByCallId.get(call.id),
-      latencyMs: latencyOf(call.id),
-    }))
-  }
-
-  return toolCallEvents.map((event) => {
-    const id = typeof event.payload.id === 'string' ? event.payload.id : ''
-    return {
-      id,
-      function: typeof event.payload.name === 'string' ? event.payload.name : '',
-      arguments: event.payload.arguments,
-      result: id ? links.toolMsgByCallId.get(id) : undefined,
-      latencyMs: id ? latencyOf(id) : null,
+      ...(typeof payload?.command === 'string' ? { command: payload.command } : {}),
+      ...(payload?.truncated ? { truncated: true } : {}),
+      observation,
+      result: call.id ? links.toolMsgByCallId.get(call.id) : undefined,
+      latencyMs: observation?.latency_ms ?? null,
     }
   })
 }
@@ -208,10 +222,16 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
   const messageById = new Map<string, ChatMessage>()
   for (const m of messages) if (m.id) messageById.set(m.id, m)
 
+  // Pair by call ID, even when outputs arrive out of order. Keep the stored trace untouched.
+  const stepByToolCallId = new Map<string, number>()
+  for (const event of trace.events) {
+    if (event.type === 'tool_call' && callId(event)) stepByToolCallId.set(callId(event), event.step)
+  }
   const stepEvents = new Map<number, AgentTraceEvent[]>()
   for (const ev of trace.events) {
-    if (!stepEvents.has(ev.step)) stepEvents.set(ev.step, [])
-    stepEvents.get(ev.step)!.push(ev)
+    const step = ev.type === 'tool_result' ? stepByToolCallId.get(callId(ev)) ?? ev.step : ev.step
+    if (!stepEvents.has(step)) stepEvents.set(step, [])
+    stepEvents.get(step)!.push(ev)
   }
 
   const referencedIds = new Set<string>()
@@ -236,7 +256,7 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
   }
 
   const sortedSteps = Array.from(stepEvents.keys()).sort((a, b) => a - b)
-  for (const step of sortedSteps) {
+  for (const [index, step] of sortedSteps.entries()) {
     const events = stepEvents.get(step)!
     let assistant: ChatMessage | null = null
     const tools: ChatMessage[] = []
@@ -260,6 +280,10 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
     }
     groups.push({
       step,
+      ...(trace.framework === 'terminus-2' && events.filter(e => e.type === 'tool_call').length > 1 &&
+        events.filter(e => e.type === 'tool_result').length === 1 &&
+        events.some(e => e.type === 'tool_result' && e.payload.shared !== false) ? { terminalBatch: true } : {}),
+      ...(trace.strategy === 'direct' ? { displayStep: sortedSteps[0] + index } : {}),
       preAgentMessages: [],
       assistant,
       tools,
@@ -269,15 +293,6 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
   }
 
   const groupByStep = new Map(groups.filter(group => group.step >= 0).map(group => [group.step, group]))
-  const stepByToolCallId = new Map<string, number>()
-  for (const [step, events] of stepEvents) {
-    for (const event of events) {
-      const callId = event.type === 'tool_call' && typeof event.payload.id === 'string'
-        ? event.payload.id
-        : null
-      if (callId) stepByToolCallId.set(callId, step)
-    }
-  }
   for (const message of messages) {
     if (!isEnvironmentAttachment(message)) continue
     const step = toolCallIds(message)

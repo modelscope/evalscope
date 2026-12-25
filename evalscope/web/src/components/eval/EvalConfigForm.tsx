@@ -99,7 +99,7 @@ export default function EvalConfigForm({
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
   const {
     names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
-    models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
+    models, strategy, canReuseJudge, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
   } = resolveEvalForm(effective, options, connection.api)
   const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name), ...graders.map(({ name }) => 'eval-grader-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
@@ -111,9 +111,12 @@ export default function EvalConfigForm({
     valueFor: () => draft,
   })
   const payload = { ...buildEvalPayload(active), ...connectionPayload(connection, 'eval') }
+  // The form offers Chat and Responses separately. Preserve that choice during harness routing.
+  if (activeMode === 'external' && connection.api === 'openai') payload.eval_type = 'openai_api'
   const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
   const { preview, check } = usePreview(valid && !selection.pending ? payload : null, fetchPreview, Boolean(options?.benchmarks))
   const result = preview?.value
+  const harborAgent = agent.framework === 'terminus-2' || String(agent.framework).startsWith('harbor:')
   const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
     : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
   const manual = preview?.manual ? preview : undefined
@@ -294,6 +297,12 @@ export default function EvalConfigForm({
                 {benchmarks.map(item => item.name + ' · ' + t(`eval.${item.scoring}`)).join(' / ')}
               </p>}
               {(needsJudge || !benchmarks.length) && <>
+              {canReuseJudge && <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={Boolean(active.reuseJudge)}
+                  onChange={e => onChange({ ...draft, reuseJudge: e.target.checked })} />
+                {t('eval.reuseJudge')}
+              </label>}
+              {!active.reuseJudge && <>
               {(!single.length || invalidJudge) && <>
               {control('judge', 'aggregation', 'aggregation', ['mean', 'median', 'majority_vote'])}
               {control('judge', 'repeats', 'judgeRepeats')}
@@ -335,6 +344,7 @@ export default function EvalConfigForm({
                 <p className="text-sm">{t('eval.multipleJudges', { count: models.length })}</p>
               )}
               </>}
+              </>}
             </>,
           )}
           {(modes.length > 0 || activeMode || draft.editor?.group === 'agent_config') && group(
@@ -346,13 +356,20 @@ export default function EvalConfigForm({
                 'agentMode',
                 modes,
                 Object.keys(agent).length ? (agent.mode ?? 'native') : '',
-                (mode) => update('agent_config', mode ? { mode } : {}),
+                (mode) => update('agent_config', mode === 'external' ? { mode, route: 'auto' } : mode ? { mode } : {}),
               )}
               {incompatible.length > 0 && <button className="text-sm text-[var(--accent)]" type="button"
                 onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>}
               {agent.mode === 'external' ? (
                 <>
-                  {control('agent_config', 'framework', 'framework', options?.runners ?? 'text')}
+                  {control('agent_config', 'framework', 'framework', options?.runners ?? 'text',
+                    agent.framework === 'harbor:terminus-2' ? 'terminus-2' : agent.framework, (value) => {
+                      const changed = patchField(agent, 'framework', value)
+                      if (value === 'terminus-2' || String(value).startsWith('harbor:')) changed.route = 'auto'
+                      update('agent_config', changed)
+                    })}
+                  {!harborAgent && control('agent_config', 'route', 'agentRoute', ['auto', 'direct', 'bridge'], agent.route ?? 'bridge')}
+                  {!harborAgent && !agent.route && <p className="text-xs">{t('eval.legacyBridge')}</p>}
                   {agentEnvironment && control('agent_config', 'environment', 'environment', options?.agent_environments ?? 'text')}
                   {control('agent_config', 'timeout', 'agentTimeout')}
                   <p className="text-xs text-[var(--text-muted)]">{t(agentEnvironment ? 'eval.externalHint' : 'eval.managedEnvironment')}</p>
@@ -420,7 +437,8 @@ export default function EvalConfigForm({
               {['loop','native'].includes(mode) && steps != null && ' · ' + t('eval.steps', { count: Number(steps) })}
               {result?.settings[item.name + '.strategy'] && ' · ' + result.settings[item.name + '.strategy']}
               {item.position_swap && needsJudge && ' · ' + t('eval.positionSwap') + ' ' + t((judge.position_swap && judge.position_swap !== 'auto' ? judge.position_swap === 'on' : item.swap_default) ? 'eval.true' : 'eval.false')}
-              {result?.settings[item.name + '.environment_type'] && ' · ' + result.settings[item.name + '.environment_type']}
+              {(result?.settings[item.name + '.agent_environment'] || result?.settings[item.name + '.environment_type']) &&
+                ' · ' + (result?.settings[item.name + '.agent_environment'] || result?.settings[item.name + '.environment_type'])}
               {result?.settings[item.name + '.grader_template'] && ' · ' + t('eval.graderTemplate') + ' ' + result.settings[item.name + '.grader_template']}
               {' · '}{t(`eval.${(strategy === 'auto' ? item.scoring : 'choice_' + strategy)}`)}
             </p>
@@ -433,8 +451,8 @@ export default function EvalConfigForm({
             {incompatible.map(i => i.name).join(', ')} · {t('eval.modeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>
           </p>}
-          {(fixedConflict || errors.sandboxEngine === 'eval.externalE2B') && <p className="text-[var(--danger)]" role="alert">
-            {fixedConflict ? t('eval.fixedConflict') : t('eval.externalE2B')}{' '}
+          {fixedConflict && <p className="text-[var(--danger)]" role="alert">
+            {t('eval.fixedConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>
           </p>}
           {errors.sandbox === 'eval.incompatibleSandbox' && <p role="alert" className="text-[var(--danger)]">
@@ -462,10 +480,14 @@ export default function EvalConfigForm({
               {draft.e2bProvider && result.environment === 'e2b' && ' · ' + (draft.e2bProvider === 'aliyun' ? 'Agent Sandbox' : t(draft.e2bProvider === 'custom' ? 'eval.customConnection' : 'eval.official'))}
             </p>
             <p>{t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats}</p>
-            {activeMode === 'external' && <p>{t('eval.framework')} · {String(agent.framework)} · {String(active.agent_config.environment ?? t('eval.managedEnvironment'))}</p>}
+            {activeMode === 'external' && <>
+              <p>{[t('eval.framework'), agent.framework, result.settings['agent_config.route'], result.settings['agent_config.protocol']].filter(Boolean).join(' · ')}</p>
+              {(result.settings['agent_config.route'] === 'direct' || ['harbor:codex', 'harbor:claude-code'].includes(String(agent.framework))) &&
+                <p className="text-xs">{t('eval.directNotice')}</p>}
+            </>}
             {Array.isArray(agent.tools) && agent.tools.length > 0 && <p>{t('eval.tools')} · {agent.tools.join(', ')}</p>}
             {active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
-            {needsJudge && <p>{t('eval.judgeModel')} · {models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
+            {needsJudge && <p>{t('eval.judgeModel')} · {active.reuseJudge ? result.model : models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ temperature: 'temperature', max_tokens: 'maxTokens', top_p: 'topP', top_k: 'topK', stream: 'stream',
                 timeout: 'timeout', retries: 'retries', reasoning_tokens: 'reasoningTokens', 'extra_body.enable_thinking': 'enableThinking' })

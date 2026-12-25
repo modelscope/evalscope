@@ -422,7 +422,18 @@ def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig')
 
 
 def _fingerprint_task_config(task_config: 'TaskConfig') -> Dict[str, Any]:
-    return _fingerprint_task_mapping(task_config.to_dict())
+    mapping = task_config.to_dict()
+    agent = task_config.agent_config
+    if getattr(agent, 'route', None) == 'auto':
+        from evalscope.agent.external.routing import resolve_route
+
+        route = (
+            task_config.execution_route(task_config.datasets[0])
+            if task_config.datasets
+            else resolve_route(task_config, harbor=agent.framework.startswith('harbor:'))
+        )
+        mapping['agent_config'] = {**mapping['agent_config'], 'resolved_route': route.route}
+    return _fingerprint_task_mapping(mapping)
 
 
 def _fingerprint_task_mapping(task_config: Dict[str, Any]) -> Dict[str, Any]:

@@ -3,8 +3,7 @@
 Drives a multi-turn :class:`AgentLoop` per sample with the built-in
 ``react`` strategy and a single ``bash`` tool inside a Docker sandbox.
 Per-sample attachment files (PDF / xlsx / images / ...) are exposed to the
-agent via a read-only volume mount of the dataset snapshot ``2023/<split>/``
-directory at ``/shared_files``.
+agent via a per-sample read-only file mount at ``/shared_files``.
 
 Mirrors the inspect_ai GAIA implementation
 (https://github.com/UKGovernmentBEIS/inspect_evals/blob/main/src/inspect_evals/gaia/)
@@ -12,14 +11,12 @@ for prompt template, attachment exposure path and scorer; deviates by:
 
 * Using only ``bash`` (no ``python`` or ``web_browser`` tool).
 * Using ``python:3.11-slim`` instead of ``aisiuk/inspect-tool-support``.
-* Mounting the whole split directory read-only instead of per-sample
-  ``sample.files`` copy (evalscope's ``Sample.files`` field is currently
-  not consumed by any environment).
 """
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from evalscope.agent.tools.bash import BASH_TOOL_INFO, run_bash
@@ -196,8 +193,14 @@ class GaiaAdapter(AgentLoopAdapter):
 
         require_docker_engine(self._task_config)
         volumes: Dict[str, Dict[str, str]] = {}
-        if self._host_files_dir and os.path.isdir(self._host_files_dir):
-            volumes[self._host_files_dir] = {'bind': _SHARED_FILES_DIR, 'mode': 'ro'}
+        filename = (sample.metadata or {}).get('file_name')
+        if filename:
+            if not self._host_files_dir or Path(filename).name != filename or filename.startswith('metadata.'):
+                raise ValueError('Invalid GAIA attachment name or missing attachment directory.')
+            source = Path(self._host_files_dir) / filename
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(f'Unavailable GAIA attachment: {filename}')
+            volumes[str(source)] = {'bind': f'{_SHARED_FILES_DIR}/{filename}', 'mode': 'ro'}
 
         defaults: Dict[str, Any] = {
             'image': _DEFAULT_DOCKER_IMAGE,
@@ -216,6 +219,11 @@ class GaiaAdapter(AgentLoopAdapter):
 
         return EnclaveAgentEnvironment(
             engine='docker',
+            **(
+                {'manager_config': self._task_config.sandbox.manager_config}
+                if self._task_config.sandbox.manager_config.get('base_url')
+                else {}
+            ),
             sandbox_config=sandbox_config,
             timeout=self._native_command_timeout(),
         )

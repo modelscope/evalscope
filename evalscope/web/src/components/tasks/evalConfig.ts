@@ -22,6 +22,7 @@ export interface EvalDraft extends Record<Group, Fields> {
   e2bProvider: string
   sandboxE2BKey: string
   judgeKey: string
+  reuseJudge?: boolean
   editor: { group: Group; text: string } | null
   omitted: string[]
 }
@@ -226,7 +227,9 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const activeMode = Object.keys(agent).length ? String(agent.mode ?? 'native') : ''
   const incompatible = benchmarks.filter(item => activeMode && !item.modes.includes(activeMode))
   const fixedBenchmarks = benchmarks.filter(item => item.fixed_agent_fields.length > 0)
-  const agentEnvironment = !benchmarks.length || benchmarks.some(item => !item.owns_environment)
+  const shared = agent.mode === 'external' && agent.route && agent.route !== 'bridge' &&
+    names.some(name => options?.environments?.[name]?.length) && draft.sandbox.enabled
+  const agentEnvironment = !shared && (!benchmarks.length || benchmarks.some(item => !item.owns_environment))
   const models = Array.isArray(judge.models) ? judge.models : []
   const strategy = String(judge.strategy ?? 'auto')
   const needsJudge = benchmarks.length
@@ -255,6 +258,8 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
       active.generation_config = patchField(active.generation_config, 'extra_body', patchField(body, 'enable_thinking', undefined))
     }
   }
+  const canReuseJudge = needsJudge && Object.keys(judge).every(k => k === 'strategy' && strategy === 'auto')
+  active.reuseJudge = canReuseJudge && draft.reuseJudge
   if (!swap.length && benchmarks.length && !single.length) active.judge = patchField(judge, 'position_swap', undefined)
   if (!agentEnvironment && agent.environment) active.agent_config = patchField(agent, 'environment', undefined)
   if (!needsJudge && benchmarks.length === names.length && benchmarks.length && !draft.editor) {
@@ -264,11 +269,15 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const errors = validateEvalDraft(active, options, true)
   if (incompatible.length || fixedConflict) errors.agent_config = 'eval.modeConflict'
   if (judgeConflict.length || invalidJudge) errors.judge = 'eval.judgeConflict'
-  if (needsJudge && !models.length) errors.judgeModel = 'eval.needJudge'
+  if (needsJudge && !models.length && !active.reuseJudge) errors.judgeModel = 'eval.needJudge'
+  if (agent.mode === 'external' && agent.framework && options?.runners &&
+      !options.runners.includes(agent.framework === 'harbor:terminus-2' ? 'terminus-2' : String(agent.framework))) {
+    errors.framework = 'eval.unsupportedRunner'
+  }
   if (agent.mode === 'external' && agentEnvironment && !agent.environment) errors.environment = 'eval.needEnvironment'
   return {
     names, benchmarks, modes, activeMode, incompatible, fixed: fixedBenchmarks.length > 0, fixedConflict, agentEnvironment,
-    models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
+    models, strategy, canReuseJudge, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
   }
 }
 
@@ -345,7 +354,7 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     if (domain && (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(domain) || validateApiUrl('https://' + domain, true))) {
       errors.sandboxE2BDomain = 'eval.sandboxE2BInvalidDomain'
     }
-    if (draft.agent_config.mode === 'external') errors.sandboxEngine = 'eval.externalE2B'
+
   }
   for (const group of GROUPS) {
     const error = groupError(group, draft[group], options)
@@ -391,6 +400,7 @@ export function buildEvalPayload(draft: EvalDraft): Fields {
     }
   }
   const judge = singleJudge(draft.judge)
+  if (draft.reuseJudge && !judge) payload.judge = 'same'
   if (draft.judgeKey && judge) {
     payload.judge = { ...draft.judge, models: [{ ...judge, api_key: draft.judgeKey }] }
   }

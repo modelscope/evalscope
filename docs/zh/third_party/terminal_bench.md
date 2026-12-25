@@ -113,7 +113,7 @@ modal token new
 
 然后在 `extra_params` 中设置 `'environment_type': 'modal'`。Harbor 根据任务配置选择 GPU，并管理独立 verifier 和 Compose 服务；账号需要能够申请这些资源。
 
-可通过 `agent_name` 选择外部 CLI agent，例如 `'claude-code'` 或 `'codex'`。这些工具自行处理推理和认证，使用各自凭据；只有 `terminus-2` 使用 EvalScope 的模型 API 桥接。
+要在同一模型上切换 Agent，请看[单题示例](../user_guides/agent/execution.md)。设置 `agent_config='codex'`、`'claude-code'`、`'dsh'` 或 `'terminus-2'`，用 `sandbox` 选择 Docker 或 E2B。Harbor 负责准备题目环境和执行官方测试。前三种 CLI 默认由 EvalScope 在题目环境中运行。
 使用 `eval_type='mock_llm'` 可避免创建不会用到的 EvalScope API 客户端；将 `model` 设置为所选 CLI 支持的模型，并在启动 EvalScope 前配置该工具的凭据。模型名称仍会传给 Harbor，但 `api_url` 和 `api_key` 不会配置外部 CLI。
 
 ### Terminal-Bench 2.0 / 2.1
@@ -221,7 +221,7 @@ dataset_args = {
 如需调整运行环境或超时，在 `dataset_args` 中为所选版本设置 `extra_params`。例如，使用 2.1 时，可在上面的 `TaskConfig` 中加入 `dataset_args={'terminal_bench_v2_1': {'extra_params': {'max_turns': 100}}}`，将每个任务的交互上限设为 100 轮。
 
 - `environment_type` (str)：运行基准测试的环境类型。默认为 `docker`。支持 `docker`、`daytona`、`e2b`、`modal`。
-- `agent_name` (str)：Harbor 中使用的代理类型。默认为 `terminus-2`。仅 `terminus-2` 使用 evalscope 配置的模型进行推理；其他代理（claude-code、codex、opencode 等）是独立 CLI 工具，使用各自的 API key。
+- `agent_name`（旧配置）选择 Harbor 自带的 Agent，默认 `terminus-2`。使用 Harbor 自带的 CLI 时按其要求配置凭据。新任务可用 `agent_config='harbor:codex'` 显式选择 Harbor 实现，避免同时设置两处。
 - `timeout_multiplier` (float)：超时倍率。默认为 1.0。
 - `agent_timeout_sec` / `verifier_timeout_sec` (float)：阶段最终超时秒数，不会再被 `timeout_multiplier` 二次放大。
 - `agent_timeout_multiplier` / `verifier_timeout_multiplier` (float)：覆盖全局倍率的阶段倍率；不得与同阶段绝对超时同时设置。

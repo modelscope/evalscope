@@ -20,6 +20,7 @@ import { bubbleAccent } from '@/components/ui/ChatBubble'
 import VirtualList from '@/components/ui/VirtualList'
 import {
   buildToolMessageIndex,
+  callId,
   buildTraceContext,
   isEnvironmentAttachment,
   resetMessageIdsOf,
@@ -332,6 +333,27 @@ export function StepBlock({
   )
 
   const entries = resolveToolCalls(group.assistant, toolCallEvents, ctx)
+  // Tool-only CLI events carry a message ID for pairing but have no assistant reply.
+  const assistant = group.assistant && (mg || group.assistant.content || !entries.length) ? group.assistant : null
+  const unpaired = group.traceEvents.filter(e => e.type === 'tool_result' && !e.message_id &&
+    (!callId(e) || !entries.some(entry => entry.id === callId(e))))
+  // Terminus sends a batch of keystrokes and gets one terminal screen back.
+  const shared = group.terminalBatch && entries.find(entry => entry.result || entry.observation)
+  const displayCalls = shared ? [{
+    ...shared, function: t('trace.terminalBatch') + ' × ' + entries.length,
+    command: entries.map(entry => {
+      const keys = (entry.arguments as { keystrokes?: unknown })?.keystrokes
+      return typeof keys === 'string' ? keys.trimEnd() : entry.function
+    }).join('\n'),
+  }] : entries
+  const tools = <ToolCallsGroup
+    calls={[...displayCalls, ...unpaired.map(event => ({
+      id: callId(event), function: String(event.payload.name || t('trace.toolResult')),
+      arguments: undefined, observation: event, latencyMs: event.latency_ms,
+    }))]}
+    highlightId={highlightId}
+    failedCallIds={findings.filter(f => f.category === 'tool_failure').flatMap(f => f.call_ids ?? [])}
+  />
   const residualTools = resolveResidualTools(group, entries, resetMessageIds, ctx.consumedToolMsgIds)
 
   return (
@@ -348,13 +370,15 @@ export function StepBlock({
       <button
         type="button"
         onClick={() => onStepClick(group.step)}
-        aria-label={[t('trace.step'), group.step, stepLabel(group, t), ...findings.map(f => t(`diagnosis.finding.${f.category}`))].join(' ')}
+        aria-label={[t('trace.step'), group.displayStep ?? group.step, stepLabel(group, t), ...findings.map(f => t(`diagnosis.finding.${f.category}`))].join(' ')}
         aria-pressed={highlighted}
         className="flex w-full cursor-pointer flex-wrap items-center gap-2 rounded border-b border-dashed border-[var(--border)] px-2 py-2 text-left hover:bg-[var(--bg-card2)]"
       >
-        <span className="text-xs font-semibold">{t('trace.step')} {group.step}</span>
+        <span className="text-xs font-semibold">{t('trace.step')} {group.displayStep ?? group.step}</span>
         {group.totalLatencyMs != null && <span className="font-mono text-xs text-[var(--text-muted)]">{fmtMs(group.totalLatencyMs)}</span>}
-        {group.traceEvents.map((event, i) => <TraceEventPill key={i} event={event} />)}
+        {group.traceEvents.filter(e => group.terminalBatch
+          ? e.type !== 'tool_call' || e === toolCallEvents[0]
+          : e.type !== 'tool_result' || e.message_id || !toolCallEvents.length).map((event, i) => <TraceEventPill key={i} event={event} />)}
         {findings.map((finding, i) => (
           <span key={i} className="text-xs text-[var(--danger)]">{t(`diagnosis.finding.${finding.category}`)}</span>
         ))}
@@ -372,25 +396,28 @@ export function StepBlock({
           />
         ))}
 
+        {group.traceEvents.map((event, index) => {
+          if (event.message_id) return null
+          if (event.token_usage) return <div key={index} className="px-2">{event.type === 'model_generate' ? headerPerf :
+            <HeaderPerfChip latency={null} ttft={null} tpot={null} inTok={event.token_usage.input ?? null}
+              outTok={event.token_usage.output ?? null} />}</div>
+          if (event.type === 'model_generate' && event.payload.model) return <small key={index}>{String(event.payload.model)}</small>
+          return null
+        })}
         {/* Assistant row */}
-        {group.assistant && (
+        {assistant && (
           <MessageRow
             role="assistant"
-            content={group.assistant.content}
-            msgId={group.assistant.id}
-            model={group.assistant.model}
+            content={assistant.content}
+            msgId={assistant.id}
+            model={assistant.model}
             highlightId={highlightId}
             headerExtra={headerPerf}
           >
-            {entries.length > 0 && (
-              <ToolCallsGroup
-                calls={entries}
-                highlightId={highlightId}
-                failedCallIds={findings.filter(f => f.category === 'tool_failure').flatMap(f => f.call_ids ?? [])}
-              />
-            )}
+            {tools}
           </MessageRow>
         )}
+        {!assistant && tools}
 
         {/* env_exec entries */}
         {envExecs.map((ev, i) => (

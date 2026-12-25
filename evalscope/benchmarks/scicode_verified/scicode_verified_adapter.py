@@ -17,7 +17,8 @@ from evalscope.api.messages import ChatMessageUser
 from evalscope.api.metric import Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
-from evalscope.api.sandbox import DockerImageSpec, SandboxEngine
+from evalscope.api.sandbox import DockerImageSpec
+from evalscope.api.sandbox.engine import uses_e2b
 from evalscope.constants import DEFAULT_EVALSCOPE_CACHE_DIR, HubType, Tags
 from evalscope.utils.logger import get_logger
 
@@ -226,7 +227,7 @@ class SciCodeVerifiedAdapter(SciCodeAdapter):
         src = Path(source_path).resolve()
         h5_md5 = self._md5(src)
         sandbox = self._task_config.sandbox if self._task_config is not None else None
-        if not (sandbox and sandbox.enabled and sandbox.engine == SandboxEngine.E2B):
+        if not uses_e2b(sandbox):
             self._prepare_sandbox_context(src, h5_md5)
         jsonl_path = hub.download_file(PROBLEMS_FILE)
         self.dataset_info = {

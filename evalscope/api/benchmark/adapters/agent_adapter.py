@@ -176,6 +176,8 @@ class AgentLoopAdapter(AgentAdapter):
         messages = self.build_initial_messages(sample)
         instruction = '\n\n'.join(m.text for m in messages if getattr(m, 'text', ''))
         return run_external_agent(
+            benchmark=getattr(self, 'name', None),
+            task_config=self._task_config,
             config=ac,
             model=model,
             sample=sample,

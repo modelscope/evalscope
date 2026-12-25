@@ -248,7 +248,7 @@ export function persistableEvalDraft(draft: EvalDraft): EvalDraft {
     ]),
     sandbox: pick(sandbox, ['enabled', 'engine', 'pool_size']),
     judge: pick(judge, ['strategy', 'aggregation', 'position_swap', 'repeats', 'min_valid_judges']),
-    agent_config: pick(agent, ['mode', 'strategy', 'framework', 'max_steps', 'environment', 'timeout']),
+    agent_config: pick(agent, ['mode', 'strategy', 'framework', 'route', 'allow_sandbox_credentials', 'max_steps', 'environment', 'timeout']),
     model_args: {},
     dataset_args: {},
   }

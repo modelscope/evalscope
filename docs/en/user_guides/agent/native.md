@@ -2,7 +2,7 @@
 
 Turn a regular benchmark (GSM8K, AIME, IFEval, SWE-bench, …) into a **multi-turn tool-use** task to evaluate the model's own tool-use and multi-step reasoning. EvalScope runs **generate → parse → call tool → observe → generate** on each iteration until the model submits a final answer or hits the step cap. The full trajectory is recorded as an `AgentTrace` for [replay in the UI](index.md#trace-visualization).
 
-> To evaluate an off-the-shelf agent CLI such as Claude Code / Codex, see [External Agent Bridge Mode](bridge.md).
+> To run Codex or Claude Code, see [Run an agent](execution.md).
 
 ## When to use
 

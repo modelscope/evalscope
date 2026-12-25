@@ -147,3 +147,23 @@ class AgentTrace(BaseModel):
 
 
 __all__ = ['AgentTrace', 'AgentTraceEvent', 'EventType']
+
+
+def failed_trace(
+    framework: str,
+    engine: str | None,
+    error: str,
+    *,
+    strategy: str = 'execution',
+    partial: tuple[AgentTraceEvent, ...] = (),
+) -> AgentTrace:
+    """Preserve a failed attempt without recording exception bodies or credentials."""
+    trace = AgentTrace(framework=framework, environment=engine, strategy=strategy)
+    trace.add_event(step=0, type=EventType.RUN_START, payload={'framework': framework})
+    if partial:
+        trace.events[0].timestamp = min(event.timestamp for event in partial)
+        trace.events.extend(partial)
+    last = max(event.step for event in trace.events)
+    trace.add_event(step=last + 1, type=EventType.ERROR, payload={'error': error})
+    trace.add_event(step=last + 2, type=EventType.RUN_END, payload={'status': 'failed'})
+    return trace

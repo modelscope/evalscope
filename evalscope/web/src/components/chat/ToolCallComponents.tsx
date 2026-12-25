@@ -6,7 +6,7 @@ import { useLocale } from '@/contexts/LocaleContext'
 import { MsgIdChip } from './MessageComponents'
 import { fmtMs } from '@/utils/formatUtils'
 import { contentToText } from '@/domain/chat/messageText'
-import type { ToolCallEntry } from '@/domain/trace/stepGroups'
+import { singleCommand, type ToolCallEntry } from '@/domain/trace/stepGroups'
 
 /** Strip vendor prefixes (e.g. `toolu_` from Anthropic) and keep the unique tail. */
 function shortToolId(id: string): string {
@@ -48,22 +48,32 @@ export function ToolCallsGroup({ calls, failedCallIds = [], highlightId }: { cal
 export function ToolCallEntryRow({ entry, failed = false, highlightId }: { entry: ToolCallEntry; failed?: boolean; highlightId?: string }) {
   const { t } = useLocale()
   const evidence = useContext(EvidenceByMessage)
-  const hasError = failed || Boolean(entry.result?.error)
+  const command = entry.command ?? singleCommand(entry.arguments)
+  const observation = entry.observation?.payload
+  const hasError = failed || Boolean(entry.result?.error) || observation?.error === true
+  const status = hasError ? t('trace.toolFailed') : observation?.error === false ? t('trace.succeeded') :
+    observation || entry.result ? t('trace.unknown') : t('trace.pending')
+  const output = entry.result ? contentToText(entry.result.content) || entry.result.error?.message || '' :
+    observation?.output ?? observation?.stdout
   const target = Boolean(highlightId && entry.result?.id?.startsWith(highlightId))
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { if (target) scrollToContent(ref.current) }, [target])
   const quotes = entry.result?.id ? (evidence[entry.result.id] ?? []) : []
 
   return (
-    <div ref={ref} className="min-w-0 rounded-md border border-[var(--border)] px-3 py-2">
+    <div ref={ref} data-tool-call={entry.id} className="min-w-0 rounded-md border border-[var(--border)] px-3 py-2">
       <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
         <Wrench size={12} className="shrink-0" />
         <span className="font-semibold">{entry.function}</span>
-        {hasError && <span className="text-[var(--danger)]">{t('diagnosis.finding.tool_failure')}</span>}
+        <span className={hasError ? 'text-[var(--danger)]' : observation?.error === false ? 'text-[var(--success)]' : 'text-[var(--text-muted)]'}>
+          {status}
+        </span>
+        {typeof observation?.exit_code === 'number' && <span>exit {observation.exit_code}</span>}
         {entry.latencyMs != null && <span className="text-[var(--text-muted)]">{fmtMs(entry.latencyMs)}</span>}
         {entry.id && <span title={entry.id} className="text-[var(--text-muted)]">#{shortToolId(entry.id)}</span>}
       </div>
-      {entry.arguments != null && (
+      {command && <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bg-deep)] p-2 text-sm leading-relaxed">{command}</pre>}
+      {!command && entry.arguments != null && (
         <div className="mt-2">
           <div className="mb-1 text-xs text-[var(--text-muted)]">{t('trace.arguments')}</div>
           <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded bg-[var(--bg-deep)] p-2 text-xs">
@@ -71,22 +81,24 @@ export function ToolCallEntryRow({ entry, failed = false, highlightId }: { entry
           </pre>
         </div>
       )}
-      {entry.result && (
+      {(entry.result || observation) && (
         <div className="mt-2">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             {hasError && <AlertTriangle size={13} className="text-[var(--danger)]" />}
             {t('trace.toolResult')}
-            {entry.result.id && <MsgIdChip msgId={entry.result.id} />}
+            {entry.result?.id && <MsgIdChip msgId={entry.result.id} />}
           </div>
           <pre className={`overflow-auto whitespace-pre-wrap rounded p-2 text-sm leading-relaxed ${hasError
             ? 'bg-[var(--danger-bg)] text-[var(--danger)]' : 'bg-[var(--bg-deep)]'} ${target || quotes.length ? '' : 'max-h-64'}`}>
             <EvidenceText
-              text={contentToText(entry.result.content) || entry.result.error?.message || ''}
+              text={typeof output === 'string' ? output || t('trace.emptyOutput') : t('trace.unrecordedOutput')}
               quotes={quotes}
             />
           </pre>
+          {typeof observation?.stderr === 'string' && observation.stderr && <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words text-sm">stderr · {observation.stderr}</pre>}
         </div>
       )}
+      {(entry.truncated || observation?.truncated) && <div className="text-xs">{t('trace.truncatedOutput')}</div>}
     </div>
   )
 }

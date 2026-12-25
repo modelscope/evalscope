@@ -109,6 +109,55 @@ function renderChatView(prediction: PredictionRow) {
 afterEach(cleanup)
 
 describe('ChatView rendering modes', () => {
+  it('pairs direct outputs by ID across steps, keeps orphaned evidence and never infers success', () => {
+    const prediction = structuredClone(tracedPrediction)
+    prediction.Messages = [{ id: 'initial', role: 'user', content: 'Find the file' }]
+    prediction.AgentTrace = { max_steps: 10, strategy: 'direct', events: [
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'a', name: 'shell', command: 'ls' } },
+      { step: 2, timestamp: 2, type: 'tool_call', payload: { id: 'b', name: 'shell', command: 'pwd' } },
+      { step: 3, timestamp: 3, type: 'tool_result', payload: { tool_call_id: 'b', output: '/tmp', error: false } },
+      { step: 4, timestamp: 4, type: 'tool_result', payload: { id: 'a', stderr: 'denied', exit_code: 2, error: true } },
+      { step: 5, timestamp: 5, type: 'tool_call', payload: { id: 'c', name: 'unfinished' } },
+      { step: 6, timestamp: 6, type: 'tool_result', payload: { id: 'orphan', output: 'partial', truncated: true } },
+    ] }
+    renderChatView(prediction)
+    const cards = document.querySelectorAll('[data-tool-call]')
+    expect(cards).toHaveLength(4)
+    expect(cards[0]).toHaveTextContent(/Failed.*exit 2.*ls.*denied/)
+    expect(cards[1]).toHaveTextContent(/Succeeded.*pwd.*[/]tmp/)
+    expect(cards[2]).toHaveTextContent('No return recorded')
+    expect(cards[3]).toHaveTextContent(/Status unknown.*partial.*Content truncated/)
+    expect(screen.getAllByText('/tmp')).toHaveLength(1)
+  })
+
+  it('shows Bridge shell commands directly and keeps extra options visible', () => {
+    const prediction = structuredClone(tracedPrediction)
+    prediction.Messages = [{ id: 'initial', role: 'user', content: 'Inspect files' }]
+    prediction.AgentTrace = { max_steps: 10, strategy: 'bridge', events: [
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'a', name: 'exec_command', arguments: { cmd: 'git status' } } },
+      { step: 2, timestamp: 2, type: 'tool_call', payload: { id: 'b', name: 'bash', arguments: { command: 'ls', cwd: '/app' } } },
+    ] }
+    renderChatView(prediction)
+    const cards = document.querySelectorAll('[data-tool-call]')
+    expect(cards[0].querySelector('pre')?.textContent).toBe('git status')
+    expect(cards[1]).toHaveTextContent('/app')
+    expect(screen.getByRole('navigation', { name: 'Sample contents' })).toHaveTextContent('git status')
+  })
+
+  it('renders one shared observation for a Terminus command batch', () => {
+    const prediction = structuredClone(tracedPrediction)
+    prediction.Messages = [{ id: 'initial', role: 'user', content: 'Run commands' }]
+    prediction.AgentTrace = { framework: 'terminus-2', max_steps: 2, events: [
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'a', arguments: { keystrokes: 'ls' } } },
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'b', arguments: { keystrokes: 'pwd' } } },
+      { step: 1, timestamp: 2, type: 'tool_result', payload: { id: 'b', output: 'terminal response' } },
+    ] }
+    renderChatView(prediction)
+    expect(document.querySelectorAll('[data-tool-call]')).toHaveLength(1)
+    expect(document.querySelector('[data-tool-call]')).toHaveTextContent(/shared output.*ls pwd.*terminal response/)
+    expect(screen.queryByText('No return recorded')).toBeNull()
+  })
+
   it('keeps full event payloads available beyond timeline previews', () => {
     const prediction = structuredClone(tracedPrediction)
     prediction.AgentTrace!.events[0].payload.raw_stdout = 'x'.repeat(1200) + 'trace tail retained'

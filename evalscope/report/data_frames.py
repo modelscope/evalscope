@@ -14,6 +14,7 @@ import pandas as pd
 from pydantic import ValidationError
 
 from evalscope.api.evaluator import CacheManager, ReviewResult
+from evalscope.api.messages import ChatMessage
 from evalscope.constants import DataCollection
 from evalscope.metrics.semantics import format_metric_value
 from evalscope.metrics.semantics.ranking import bounded_quality_ratio
@@ -284,7 +285,11 @@ def _absolutize_media_path(block: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _serialize_messages(review_result: ReviewResult) -> List[Dict[str, Any]]:
-    """Serialize a ReviewResult's message list into frontend-compatible dicts.
+    return serialize_messages(review_result.messages)
+
+
+def serialize_messages(messages: list[ChatMessage]) -> List[Dict[str, Any]]:
+    """Serialize messages into frontend-compatible dicts.
 
     Each entry follows the ChatMessage wire format expected by ``types.ts``:
 
@@ -306,7 +311,7 @@ def _serialize_messages(review_result: ReviewResult) -> List[Dict[str, Any]]:
     """
     messages_data = []
     try:
-        for m in review_result.messages:
+        for m in messages:
             if isinstance(m.content, list):
                 # Multimodal path – preserve all block types (image, audio,
                 # reasoning, text, …).  model_dump() mirrors the Python

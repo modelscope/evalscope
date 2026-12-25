@@ -4772,6 +4772,143 @@
       ],
       "type": "object"
     },
+    "TraceDetailResponse": {
+      "additionalProperties": false,
+      "description": "Selected record with its original parent relationships.",
+      "properties": {
+        "agent_trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTrace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "messages": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ChatMessage"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "nodes": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "TraceListResponse": {
+      "additionalProperties": false,
+      "description": "Available records in this service's trace store.",
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/TraceSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "records"
+      ],
+      "type": "object"
+    },
+    "TraceScoreResponse": {
+      "additionalProperties": false,
+      "description": "Frozen evidence ID and independent recorded evaluation results.",
+      "properties": {
+        "reports": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "snapshot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot",
+        "reports"
+      ],
+      "type": "object"
+    },
+    "TraceSummary": {
+      "additionalProperties": false,
+      "description": "One source record available for review.",
+      "properties": {
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "spans": {
+          "type": "integer"
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "trace_id",
+        "attempt",
+        "spans"
+      ],
+      "type": "object"
+    },
     "TraceUsage": {
       "additionalProperties": false,
       "description": "Mirrors `evalscope.api.model.model_output.ModelUsage`'s shape for the response contract.",
@@ -5040,11 +5177,23 @@
     "tool_call": {
       "$ref": "#/$defs/PredictionToolCall"
     },
+    "trace_detail_response": {
+      "$ref": "#/$defs/TraceDetailResponse"
+    },
+    "trace_list_response": {
+      "$ref": "#/$defs/TraceListResponse"
+    },
+    "trace_score_response": {
+      "$ref": "#/$defs/TraceScoreResponse"
+    },
     "value_range": {
       "$ref": "#/$defs/ValueRange"
     }
   },
   "required": [
+    "trace_list_response",
+    "trace_detail_response",
+    "trace_score_response",
     "config_response",
     "diagnosis_response",
     "diagnosis_run_request",
