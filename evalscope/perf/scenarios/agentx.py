@@ -184,6 +184,10 @@ def validate_agentx_arguments(args: 'Arguments') -> None:
         raise ValueError('AgentX supports only --api openai (OpenAI Chat Completions).')
     if args.open_loop or args.multi_turn or args.sla_auto_tune:
         raise ValueError('AgentX does not support --open-loop, --multi-turn, or --sla-auto-tune.')
+    if len(args.prompt_length_pairs()) > 1:
+        raise ValueError(
+            'Prompt-length sweeps are not supported with --scenario agentx because AgentX replays a fixed Weka trace.'
+        )
     if args.rate != [-1] and args.rate != -1:
         raise ValueError('AgentX uses closed-loop session-tree concurrency; --rate is not supported.')
     if args.warmup_num != 0:
