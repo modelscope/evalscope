@@ -1,6 +1,7 @@
 import base64
 import binascii
 import math
+import threading
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -360,26 +361,32 @@ class CLIPScore(T2IMetric):
         self.model_kwargs = kwargs
         self.model = None
         self._load_error = None
+        self._load_lock = threading.Lock()
 
     def _get_model(self) -> Any:
         if self.model is not None:
             return self.model
         if self._load_error is not None:
             raise RuntimeError(self._load_error)
-        try:
-            check_import(
-                ['torch', 'open_clip'],
-                ['torch', 'open_clip_torch'],
-                raise_error=True,
-                feature_name='CLIPScore metric',
-                extra='aigc',
-            )
-            self.model = self._load_model()
-        except ImportError as error:
-            # Missing imports are deterministic; do not retry them for every sample.
-            self._load_error = str(error)
-            raise
-        return self.model
+        with self._load_lock:
+            if self.model is not None:
+                return self.model
+            if self._load_error is not None:
+                raise RuntimeError(self._load_error)
+            try:
+                check_import(
+                    ['torch', 'open_clip'],
+                    ['torch', 'open_clip_torch'],
+                    raise_error=True,
+                    feature_name='CLIPScore metric',
+                    extra='aigc',
+                )
+                self.model = self._load_model()
+            except ImportError as error:
+                # Missing imports are deterministic; do not retry them for every sample.
+                self._load_error = str(error)
+                raise
+            return self.model
 
     def _load_model(self) -> Any:
         device, cache_dir = self._resolve_defaults(self.device, self.cache_dir)

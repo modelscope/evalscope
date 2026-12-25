@@ -2,6 +2,8 @@
 """CVTG-2K CLIPScore scoring, optional dependency and report regressions."""
 
 import json
+import threading
+import time
 
 import pytest
 
@@ -274,3 +276,88 @@ def test_cvtg_adapter_keeps_official_clipscore_args_when_overridden(monkeypatch)
     sample = _cvtg_score(configured, "sign 'hello'", 'image.png')
     assert sample.score.value == {'clipscore': 1.0}
     assert model.calls == [(['image.png'], ["A photo depicts sign 'hello'"])]
+
+
+def test_concurrent_first_scoring_calls_load_model_once(monkeypatch):
+    barrier = threading.Barrier(2, timeout=5.0)
+    load_calls = 0
+    load_lock = threading.Lock()
+    fake_model = _FakeClipModel({'a.png': 0.4, 'b.png': 0.2})
+
+    monkeypatch.setattr(metrics, 'check_import', lambda *args, **kwargs: None)
+
+    def slow_load(self):
+        nonlocal load_calls
+        with load_lock:
+            load_calls += 1
+        time.sleep(0.05)
+        return fake_model
+
+    monkeypatch.setattr(CLIPScore, '_load_model', slow_load)
+    metric = CLIPScore(
+        model='openai:ViT-L-14-quickgelu',
+        prompt_prefix='A photo depicts ',
+        score_scale=2.5,
+        clip_negative=True,
+    )
+    results = []
+    errors = []
+
+    def worker(image_path: str) -> None:
+        try:
+            barrier.wait()
+            results.append((image_path, metric.apply([image_path], ['prompt'])[0]))
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(path,)) for path in ('a.png', 'b.png')]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5.0)
+        assert not thread.is_alive()
+
+    assert not errors
+    assert dict(results) == {'a.png': pytest.approx(1.0), 'b.png': pytest.approx(0.5)}
+    assert load_calls == 1
+
+
+def test_concurrent_missing_dependency_checks_import_once(monkeypatch):
+    barrier = threading.Barrier(2, timeout=5.0)
+    import_calls = 0
+    calls_lock = threading.Lock()
+
+    def missing_dependency(module_name, package=None, **kwargs):
+        nonlocal import_calls
+        with calls_lock:
+            import_calls += 1
+        time.sleep(0.05)
+        raise ImportError(
+            "`torch` not found. Please run `pip install 'evalscope[aigc]'` to use CLIPScore metric."
+        )
+
+    monkeypatch.setattr(metrics, 'check_import', missing_dependency)
+    metric = CLIPScore(model='openai:ViT-L-14-quickgelu')
+    results = []
+    errors = []
+
+    def worker() -> None:
+        try:
+            barrier.wait()
+            results.append(metric.apply(['image.png'], ['prompt'])[0])
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5.0)
+        assert not thread.is_alive()
+
+    assert not errors
+    assert len(results) == 2
+    assert all(item.status is ScoreStatus.EXCLUDED for item in results)
+    assert all("pip install 'evalscope[aigc]'" in item.explanation for item in results)
+    assert results[0].explanation == results[1].explanation
+    assert import_calls == 1
