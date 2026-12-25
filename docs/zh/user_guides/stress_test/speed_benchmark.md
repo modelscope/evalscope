@@ -2,7 +2,7 @@
 
 若想进行速度测试（模型在单个请求下的标准速度），得到类似[Qwen官方](https://qwen.readthedocs.io/en/latest/getting_started/speed_benchmark.html)报告的速度基准，如下所示：
 
-![image](./images/qwen_speed_benchmark.png)
+![Qwen 不同量化方式和输入长度下的生成速度与显存占用](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/performance/qwen-speed-benchmark.webp)
 
 可以使用 `--dataset [speed_benchmark|speed_benchmark_long]`来指定速度测试的数据集：
 
