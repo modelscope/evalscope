@@ -13,9 +13,9 @@ from evalscope.api.evaluator.cache import CacheManager, ModelResult, ReviewResul
 from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
 from evalscope.config import TaskConfig
-from evalscope.constants import EvalType
+from evalscope.constants import EvalType, ScoreStatus
 from evalscope.run import setup_work_directory
-from evalscope.utils.io_utils import OutputsStructure
+from evalscope.utils.io_utils import OutputsStructure, jsonl_to_list
 
 
 def _make_task_state(sample_id: int, group_id: Optional[int] = None) -> TaskState:
@@ -128,6 +128,60 @@ def test_filter_review_cache_keeps_uncovered_states(tmp_path: Path) -> None:
 
     assert [score.sample_id for score in cached_scores] == [2]
     assert [state.sample_id for state in remaining_states] == [0, 1]
+
+
+@pytest.mark.parametrize('failure', [ScoreStatus.TRANSPORT_ERROR, ScoreStatus.PARSE_ERROR])
+def test_filter_review_cache_retries_reviews_whose_judge_failed(tmp_path: Path, failure: ScoreStatus) -> None:
+    manager = _make_manager(tmp_path)
+    states = [_make_task_state(i) for i in range(3)]
+    failed = _review_row(1, 0.0)
+    failed['sample_score']['score'] = {
+        'value': {},
+        'status': 'excluded',
+        'judge_summary': {'status': 'excluded', 'failures': {failure.value: 1}},
+    }
+    orphan = _review_row(99, 0.5)
+    review_file = _write_review_cache(manager, 'default', [_review_row(0, 1.0), failed, _review_row(2, 0.0), orphan])
+
+    cached_scores, remaining_states = manager.filter_review_cache('default', states)
+
+    assert [score.sample_id for score in cached_scores] == [0, 2]
+    assert [state.sample_id for state in remaining_states] == [1]
+    # The retried review must be the only row of its sample; unrelated rows stay as they were.
+    assert jsonl_to_list(review_file) == [_review_row(0, 1.0), _review_row(2, 0.0), orphan]
+    manager.save_review_cache('default', states[1], SampleScore(sample_id=1, score=Score(value={'acc': 1.0})))
+    manager.close()
+    assert [row['index'] for row in jsonl_to_list(review_file)] == [0, 2, 99, 1]
+    cached_scores, remaining_states = manager.filter_review_cache('default', states)
+    assert sorted(score.sample_id for score in cached_scores) == [0, 1, 2]
+    assert remaining_states == []
+
+
+@pytest.mark.parametrize(
+    ('status', 'judge_summary'),
+    [
+        # Usable although some judge requests failed.
+        ('degraded', {'status': 'degraded', 'failures': {'transport_error': 1}}),
+        # Unusable, but not because of the judge: another review would end the same way.
+        ('excluded', None),
+        ('invalid_session', None),
+        ('excluded', {'status': 'excluded', 'failures': {}}),
+    ],
+)
+def test_filter_review_cache_keeps_finished_reviews(
+    tmp_path: Path, status: str, judge_summary: Optional[Dict[str, Any]]
+) -> None:
+    manager = _make_manager(tmp_path)
+    row = _review_row(0, 1.0)
+    row['sample_score']['score'].update({'status': status, 'judge_summary': judge_summary})
+    review_file = Path(_write_review_cache(manager, 'default', [row]))
+    before = review_file.read_bytes()
+
+    cached_scores, remaining_states = manager.filter_review_cache('default', [_make_task_state(0)])
+
+    assert [score.score.status for score in cached_scores] == [ScoreStatus(status)]
+    assert remaining_states == []
+    assert review_file.read_bytes() == before
 
 
 def test_filter_review_cache_skips_malformed_and_schema_invalid_rows(

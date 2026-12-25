@@ -13,13 +13,17 @@ import pytest
 from evalscope import evaluation_versioning
 from evalscope.analysis import compare_replicates, compare_runs, diagnose_benchmark, validate_model_selection
 from evalscope.api.evaluator.cache import CacheManager
+from evalscope.api.mixin.llm_judge_mixin import LLMJudgeMixin
+from evalscope.api.model import ModelOutput
 from evalscope.api.registry import BENCHMARK_REGISTRY
 from evalscope.benchmarks.general_mcq.general_mcq_adapter import GeneralMCQAdapter
 from evalscope.config import TaskConfig
+from evalscope.constants import ScoringPolicy
 from evalscope.evaluator.evaluator import DefaultEvaluator
 from evalscope.models.mockllm import MockLLM
 from evalscope.run import run_task
-from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
+from evalscope.utils.io_utils import dict_to_yaml, jsonl_to_list, yaml_to_dict
+from tests.api.judge.helpers import ScriptedJudge
 
 BENCHMARK = 'general_mcq'
 SECOND_BENCHMARK = 'review_recovery_mcq'
@@ -97,6 +101,48 @@ def _assert_resume_blocked(local_run: LocalRun, **kwargs: Any) -> None:
     assert kwargs.get('datasets', (BENCHMARK,))[0] in str(error.value)
     assert 'rerun_review=True' in str(error.value)
     assert local_run.snapshot_path.read_bytes() == snapshot
+
+
+class _InterruptedJudge(ScriptedJudge):
+    """Judge whose endpoint stops answering after ``available`` requests."""
+
+    available = 1
+
+    def generate(self, messages: Any) -> ModelOutput:
+        if len(self.calls) >= self.available:
+            self.calls.append(messages)
+            raise ConnectionError('judge quota exhausted')
+        return super().generate(messages)
+
+
+def test_resume_reviews_only_the_samples_the_judge_could_not_score(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = {'question': 'Choose the second option.', 'A': 'first', 'B': 'second', 'answer': 'B'}
+    rows = [json.dumps({**row, 'id': str(index)}) for index in range(3)]
+    (local_run.dataset_dir / 'default_val.jsonl').write_text('\n'.join(rows) + '\n', encoding='utf-8')
+    judge = _InterruptedJudge(['{"verdict":"A"}', '{"verdict":"B"}'])
+    monkeypatch.setattr(LLMJudgeMixin, 'init_llm_judges', lambda self: [judge])
+    monkeypatch.setattr(GeneralMCQAdapter, 'scoring_policy', ScoringPolicy.JUDGE_ONLY)
+    settings = {'judge': {'models': [{'model_id': 'scripted'}]}}
+
+    report = run_task(local_run.config(**settings))[BENCHMARK]
+    assert (report.score, report.execution_summary.succeeded, report.execution_summary.errored) == (1, 1, 2)
+    assert len(judge.calls) == 3
+
+    # The judge is reachable again and grades the two remaining answers as wrong.
+    judge.calls.clear()
+    judge.replies, judge.available = ['{"verdict":"B"}'], 2
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    report = run_task(local_run.config(resume=True, **settings))[BENCHMARK]
+    assert report.score == pytest.approx(1 / 3, abs=1e-4)
+    assert (report.execution_summary.succeeded, report.execution_summary.incomplete) == (3, False)
+    assert len(judge.calls) == 2
+    assert sorted(item['index'] for item in jsonl_to_list(str(local_run.cache_path('reviews')))) == [0, 1, 2]
+    assert diagnose_benchmark(str(local_run.work_dir), MODEL, BENCHMARK).coverage.samples == 3
+
+    assert run_task(local_run.config(resume=True, **settings))[BENCHMARK].score == report.score
+    assert len(judge.calls) == 2
 
 
 @pytest.mark.parametrize('pattern', ['B', 'A'])
