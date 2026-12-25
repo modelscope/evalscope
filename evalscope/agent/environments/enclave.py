@@ -206,6 +206,11 @@ class EnclaveAgentEnvironment(AgentEnvironment):
     # Config defaults
     # ------------------------------------------------------------------
 
+    @property
+    def engine(self) -> str:
+        """Expose the actual backend for execution checks before provisioning."""
+        return self._engine.value
+
     def _apply_engine_defaults(self, sandbox_config: Dict[str, Any]) -> Dict[str, Any]:
         """Fill in engine-specific defaults for fields the caller didn't set.
 

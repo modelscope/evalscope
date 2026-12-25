@@ -35,6 +35,22 @@ def run_task(task_cfg: Union[str, dict, TaskConfig, List[TaskConfig], Namespace]
         logger.info('[dry-run] Parsed TaskConfig — skipping inference.')
         logger.info(task_cfg)
         return {}
+    from evalscope.agent.harbor.config import worker_environment
+
+    overrides = worker_environment(task_cfg)
+    if overrides and any(os.getenv(key) != value for key, value in overrides.items()):
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context('spawn')) as executor:
+            return executor.submit(_run_harbor_worker, task_cfg).result()
+    return run_single_task(task_cfg)
+
+
+def _run_harbor_worker(task_cfg: TaskConfig) -> dict:
+    from evalscope.agent.harbor.config import worker_environment
+
+    os.environ.update(worker_environment(task_cfg))
     return run_single_task(task_cfg)
 
 
@@ -156,6 +172,14 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
     from evalscope.report import Report, gen_html_report_file, gen_perf_table, gen_table
     from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
     from evalscope.utils.tqdm_utils import make_tracker
+
+    if getattr(task_config.agent_config, 'mode', None) == 'external':
+        from evalscope.api.registry import BENCHMARK_REGISTRY
+
+        for name in task_config.datasets:
+            meta = BENCHMARK_REGISTRY.get(name)
+            if meta is not None:
+                task_config.execution_route(name)
 
     # Initialize evaluator
     eval_results = {}

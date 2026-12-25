@@ -51,6 +51,9 @@ def create_app(outputs: str = None):
         pass  # flask-cors not installed; same-origin only
 
     # Register blueprints
+    from .blueprints.traces import bp_traces
+
+    app.register_blueprint(bp_traces)
     app.register_blueprint(bp_eval)
     app.register_blueprint(bp_perf)
     app.register_blueprint(bp_reports)

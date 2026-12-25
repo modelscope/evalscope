@@ -9,6 +9,7 @@ from evalscope.cli.start_app import StartAppCMD
 from evalscope.cli.start_eval import EvalCMD
 from evalscope.cli.start_perf import PerfBenchCMD
 from evalscope.cli.start_service import ServiceCMD
+from evalscope.cli.trace import TraceCMD
 
 
 def run_cmd():
@@ -22,6 +23,7 @@ def run_cmd():
     ServiceCMD.define_args(subparsers)
     BenchmarkInfoCMD.define_args(subparsers)
     AnalyzeCMD.define_args(subparsers)
+    TraceCMD.define_args(subparsers)
 
     args = parser.parse_args()
 

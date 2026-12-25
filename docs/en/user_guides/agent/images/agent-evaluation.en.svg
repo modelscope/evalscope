@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="906" viewBox="0 0 1280 906" role="img" aria-labelledby="title desc">
+<title id="title">Agent evaluation in EvalScope</title>
+<desc id="desc">TaskConfig selects the benchmark, agent and environment. EvalScope or Harbor prepares the workspace. CLI agents call the model directly or through Bridge. External agents can send traces for on-demand evaluation.</desc>
+<defs>
+  <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#fbfdff"/><stop offset="1" stop-color="#eef3f9"/></linearGradient>
+  <filter id="shadow" x="-10%" y="-15%" width="120%" height="135%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#1d3557" flood-opacity=".10"/></filter>
+  <marker id="blue" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#3b6fd8"/></marker>
+  <marker id="green" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#1f9d74"/></marker>
+  <marker id="gray" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#6b7f99"/></marker>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#1e2f47}
+    .title{font-size:29px;font-weight:700}.sub{font-size:16px;fill:#526782}.head{font-size:19px;fill:white;font-weight:650}
+    .label{font-size:17px;font-weight:650}.body{font-size:15px;fill:#485e79}.small{font-size:14px;fill:#526782}
+    .code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.7px;fill:#2c529d}
+    .zone{fill:white;stroke:#d7e0ea;stroke-width:1.5;filter:url(#shadow)}.card{fill:#f4f7fb;stroke:#dfe7f0;stroke-width:1.2}
+    .soft{fill:#f7f6fd;stroke:#e1ddf5;stroke-width:1.2}.mint{fill:#f2faf7;stroke:#cfe8df;stroke-width:1.2}
+    .blue,.green,.gray{fill:none;stroke-width:2.2;stroke-linejoin:round}
+    .blue{stroke:#3b6fd8;marker-end:url(#blue)}.green{stroke:#1f9d74;marker-end:url(#green)}
+    .gray{stroke:#6b7f99;stroke-width:2;stroke-dasharray:6 5;marker-end:url(#gray)}
+  </style>
+</defs>
+<rect width="1280" height="906" rx="18" fill="url(#bg)"/>
+<text class="title" x="41" y="47">Agent evaluation in EvalScope</text>
+<text class="sub" x="42" y="78">Choose a benchmark, agent and workspace in TaskConfig. Review scores and tool calls in the same report.</text>
+<rect class="zone" x="40" y="106" width="302" height="486" rx="17"/>
+<path fill="#3b6fd8" d="M40 154V123q0-17 17-17h268q17 0 17 17v31Z"/>
+<text class="head" x="60" y="137">Evaluation task</text>
+<rect class="zone" x="424" y="106" width="342" height="486" rx="17"/>
+<path fill="#6d5bd0" d="M424 154V123q0-17 17-17h308q17 0 17 17v31Z"/>
+<text class="head" x="444" y="137">Agent execution</text>
+<rect class="zone" x="848" y="106" width="392" height="486" rx="17"/>
+<path fill="#1f9d74" d="M848 154V123q0-17 17-17h358q17 0 17 17v31Z"/>
+<text class="head" x="868" y="137">Workspace and model</text>
+<rect class="card" x="58" y="172" width="266" height="79" rx="11"/>
+<text class="label" x="74" y="201">Start a run</text>
+<text class="body" x="74" y="228">Python  /  CLI  /  WebUI</text>
+<rect class="card" x="58" y="265" width="266" height="139" rx="11"/>
+<text class="label" x="74" y="294">Choose a benchmark</text>
+<text class="body" x="74" y="321">Standard · AIME, BBH</text>
+<text class="body" x="74" y="349">Agent tasks · GAIA</text>
+<text class="body" x="74" y="377">Harbor · Terminal-Bench</text>
+<rect class="card" x="58" y="418" width="266" height="156" rx="11"/>
+<text class="label" x="74" y="447">Example TaskConfig</text>
+<text class="code" x="74" y="475">datasets=['terminal_bench_v2']</text>
+<text class="code" x="74" y="501">agent_config='codex'</text>
+<text class="code" x="74" y="527">sandbox='e2b'</text>
+<text class="code" x="74" y="553">model='qwen3.8-flash'</text>
+<rect class="soft" x="442" y="172" width="306" height="117" rx="11"/>
+<text class="label" x="458" y="201">Built-in AgentLoop</text>
+<text class="body" x="458" y="228">EvalScope calls the model and tools.</text>
+<text class="body" x="458" y="253">Tool results feed the next turn.</text>
+<rect class="soft" x="442" y="303" width="306" height="140" rx="11"/>
+<text class="label" x="458" y="332">External CLI · EvalScope Runner</text>
+<text class="body" x="458" y="359">Codex  /  Claude Code  /  DSH</text>
+<text class="body" x="458" y="386">The runner launches the CLI.</text>
+<text class="body" x="458" y="413">The CLI decides when to use tools.</text>
+<rect class="soft" x="442" y="457" width="306" height="117" rx="11"/>
+<text class="label" x="458" y="486">Harbor agents</text>
+<text class="body" x="458" y="513">Terminus-2 calls the model on the host.</text>
+<text class="body" x="458" y="538">Commands run in the task workspace.</text>
+<rect class="mint" x="866" y="172" width="356" height="202" rx="11"/>
+<text class="label" x="882" y="202">Workspace · Local / Docker / E2B</text>
+<text class="body" x="882" y="231">ms-enclave manages standard sandboxes.</text>
+<text class="body" x="882" y="257">Some benchmarks provide a workspace.</text>
+<path d="M882 274H1206" stroke="#c9e2d9"/>
+<text class="label" x="882" y="302">Harbor Trial · Terminal-Bench</text>
+<text class="body" x="882" y="330">Prepares the task for the selected agent,</text>
+<text class="body" x="882" y="354">runs official tests and releases the workspace.</text>
+<rect class="mint" x="866" y="388" width="356" height="186" rx="11"/>
+<text class="label" x="882" y="418">How CLIs access the model</text>
+<rect class="zone" x="882" y="434" width="148" height="57" rx="9"/>
+<text class="label" x="894" y="457">Direct</text>
+<text class="small" x="894" y="478">Direct first</text>
+<path class="blue" d="M1031 462H1062"/>
+<rect class="zone" x="882" y="499" width="148" height="57" rx="9"/>
+<text class="label" x="894" y="522">Agent Bridge</text>
+<text class="small" x="894" y="543">Protocol translation</text>
+<path class="blue" d="M1031 527H1062"/>
+<rect class="zone" x="1065" y="434" width="141" height="122" rx="9"/>
+<text class="label" x="1135" y="463" text-anchor="middle">Model API</text>
+<text class="small" x="1135" y="489" text-anchor="middle">Responses</text>
+<text class="small" x="1135" y="512" text-anchor="middle">Messages</text>
+<text class="small" x="1135" y="535" text-anchor="middle">Chat Completions</text>
+<text class="small" x="383" y="249" text-anchor="middle">Run</text>
+<path class="blue" d="M342 261H424"/>
+<text class="small" x="383" y="438" text-anchor="middle">Result</text>
+<path class="green" d="M424 450H342"/>
+<text class="small" x="807" y="241" text-anchor="middle">Tools</text>
+<path class="blue" d="M766 253H848"/>
+<text class="small" x="807" y="320" text-anchor="middle">Output</text>
+<path class="green" d="M848 332H766"/>
+<text class="small" x="807" y="414" text-anchor="middle">Request</text>
+<path class="blue" d="M766 426H848"/>
+<path class="green" d="M191 593V652"/>
+<text class="small" x="203" y="628">Task outcome</text>
+<path class="gray" d="M595 593V652"/>
+<text class="small" x="607" y="628">Collect traces</text>
+<rect class="zone" x="40" y="655" width="1200" height="165" rx="17"/>
+<rect class="card" x="58" y="672" width="297" height="130" rx="11"/>
+<text class="label" x="74" y="701">Evaluation report · WebUI</text>
+<text class="body" x="74" y="728">Each benchmark defines its scoring.</text>
+<text class="body" x="74" y="756">Open Agent Trace under Samples.</text>
+<rect class="soft" x="424" y="672" width="342" height="130" rx="11"/>
+<text class="label" x="440" y="701">Agent Trace</text>
+<text class="body" x="440" y="728">AgentLoop, CLI, Bridge, Harbor ATIF</text>
+<text class="body" x="440" y="753">Calls and results appear together.</text>
+<text class="body" x="440" y="778">Store and score a task or a subagent.</text>
+<rect class="mint" x="848" y="672" width="374" height="130" rx="11"/>
+<text class="label" x="864" y="701">Independently run agents</text>
+<text class="body" x="864" y="728">Import a file or send traces via OTLP/HTTP.</text>
+<text class="body" x="864" y="756">Score on demand without rerunning the agent.</text>
+<path class="green" d="M423 740H357"/>
+<text class="small" x="389" y="728" text-anchor="middle">View</text>
+<path class="gray" d="M847 740H768"/>
+<text class="small" x="807" y="728" text-anchor="middle">Ingest</text>
+<rect class="card" x="40" y="838" width="1200" height="49" rx="12"/>
+<path class="blue" d="M62 863h45"/>
+<text class="small" x="119" y="868">Tasks and requests</text>
+<path class="green" d="M302 863h45"/>
+<text class="small" x="359" y="868">Results and output</text>
+<path class="gray" d="M550 863h45"/>
+<text class="small" x="607" y="868">Trace collection</text>
+<text class="small" x="818" y="868">Available agents and workspaces vary by benchmark.</text>
+</svg>

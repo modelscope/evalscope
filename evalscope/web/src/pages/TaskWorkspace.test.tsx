@@ -624,17 +624,17 @@ describe('Task workspace', () => {
     mount()
     fillConnection()
     vi.mocked(evalOptions).mockResolvedValueOnce({
-      datasets: ['mcp_atlas'], environments: { mcp_atlas: [] }, group_fields: {}, dataset_environments: {},
+      datasets: ['deepsearchqa'], environments: { deepsearchqa: [] }, group_fields: {}, dataset_environments: {},
       runners: ['codex'], agent_environments: ['local', 'docker'],
-      benchmarks: { mcp_atlas: {
+      benchmarks: { deepsearchqa: {
         inference: 'loop', modes: ['native', 'external'], steps: 100, strategy: 'function_calling',
         owns_environment: false, scoring: 'judge_only', judge_requirements: { auto: 'required' },
         fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
       } },
     })
-    await selectDataset('mcp_atlas')
+    await selectDataset('deepsearchqa')
     fireEvent.click(screen.getByText('More Parameters'))
-    change('eval-judgeModel', 'judge')
+    fireEvent.click(screen.getByLabelText(/Use the evaluated model as judge/))
     change('eval-agentMode', 'external')
     change('eval-framework', 'codex')
     fireEvent.click(screen.getByText('Start Evaluation'))
@@ -642,8 +642,10 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-sandboxEngine')).toBeNull()
     change('eval-environment', 'docker')
     fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].eval_type).toBe('openai_api')
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].judge).toBe('same')
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].agent_config).toEqual({
-      mode: 'external', framework: 'codex', environment: 'docker',
+      mode: 'external', framework: 'codex', route: 'auto', environment: 'docker',
     })
   })
 

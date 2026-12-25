@@ -163,6 +163,8 @@ Refer to the [other backend usage guide](../user_guides/backend/index.md)
 
 ## Judge Parameters
 
+For rules or official tests, you can usually omit `judge`. If a benchmark requires a judge, supply `judge.models` as below or use `judge='same'` (`--judge same`) to reuse the tested model’s connection. Reuse requires Chat Completions and incurs separate judge requests. The benchmark still selects the scoring policy.
+
 Native LLM judging is configured through one typed `judge` object. In Python/YAML use `judge={...}`; on the CLI use
 `--judge '<JSON object>'`.
 
@@ -235,7 +237,9 @@ removed `judge_worker_num` and `score_pattern` are rejected.
 
 ## Sandbox Parameters
 
-EvalScope manages sandbox settings via the nested `--sandbox` configuration (mapped to `SandboxTaskConfig`).
+Enable a sandbox with `sandbox='docker'` or `sandbox='e2b'` (`--sandbox docker` or `--sandbox e2b`). To select an image, use `sandbox={'enabled': True, 'engine': 'docker', 'default_config': {'image': 'my-image'}}`.
+
+E2B reads `E2B_API_KEY` by default. Set `api_key`, `domain` and `api_url` together in `sandbox.manager_config` for a private endpoint. Guard `run_task` with `if __name__ == '__main__':` when using a custom connection with Harbor. Avoid setting `sandbox`, `agent_config.environment` and the benchmark’s `environment_type` together.
 
 ### --sandbox Options
 
@@ -251,13 +255,15 @@ For full usage including local and remote manager examples, see [Sandbox Environ
 
 ## Agent Parameters
 
-Choose the [native AgentLoop](../user_guides/agent/native.md) or the [external Agent Bridge](../user_guides/agent/bridge.md) with `--agent-config` on the command line or `TaskConfig.agent_config` in Python. For example, use native mode to add tools to GSM8K or external mode to evaluate a CLI such as Codex.
+To [run an external CLI](../user_guides/agent/execution.md), `agent_config='codex'` and `agent_config={'framework': 'codex'}` are equivalent. Use a dictionary for extra settings. Set `route` to `auto` (prefer direct), `direct` (direct only) or [`bridge`](../user_guides/agent/bridge.md) (forward requests). You can omit `eval_type`.
+
+**Existing configurations**. Explicit `mode='external'` and `ExternalAgentConfig` still use Bridge when `route` is omitted. With shorthand or an explicit route, an `engine` entry enables the sandbox. For older configurations and native AgentLoop, set `enabled=True` in the sandbox dictionary.
 
 Benchmarks such as SWE-bench Agentic provide their own tools and let you change `strategy` and `max_steps`. In native mode, `tools` adds tools. When names match, the benchmark’s tool takes precedence.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `--agent-config` | JSON | `mode` defaults to `native`. For `external`, also specify `framework`. | `None` (use benchmark defaults) |
+| `--agent-config` | String or JSON | For example, `codex` or `{"framework":"codex","timeout":600}` | Benchmark default |
 
 ### agent-config Options
 

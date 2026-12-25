@@ -9,6 +9,12 @@ from evalscope.plugins import add_plugin_argument
 from evalscope.utils.argument_utils import parse_dataset_limit
 
 
+def _parse_selection(value: str) -> str | dict | None:
+    if value.strip() == 'null' or value.lstrip().startswith(('{', '"')):
+        return json.loads(value)
+    return value.strip()
+
+
 class ParseStrArgsAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         assert isinstance(values, str), 'args should be a string.'
@@ -128,7 +134,7 @@ def add_argument(parser: argparse.ArgumentParser):
     parser.add_argument('--stream', action='store_true', default=None, help='[Deprecated] Use --generation-config stream=True instead. Will be removed in v2.0.0.')  # noqa: E501
 
     # Native judge arguments
-    parser.add_argument('--judge', type=json.loads, default=None, help='The typed judge configuration as a JSON object.')
+    parser.add_argument('--judge', type=_parse_selection, default=None, help='Judge JSON or same to reuse the model connection.')
     parser.add_argument('--judge-strategy', type=str, default=None, help='[Deprecated] Use --judge JSON instead.')
     parser.add_argument('--judge-model-args', type=json.loads, default=None, help='[Deprecated] Use --judge JSON instead.')
     parser.add_argument('--analysis-report', action='store_true', default=False, help='Generate deterministic facts without model calls.')
@@ -140,10 +146,10 @@ def add_argument(parser: argparse.ArgumentParser):
     #   --agent-config '{"mode":"native","strategy":"react","max_steps":5}'
     # External example:
     #   --agent-config '{"mode":"external","framework":"claude-code","kwargs":{"model_name":"claude-opus-4-6"},"environment":"docker"}'
-    parser.add_argument('--agent-config', type=json.loads, default=None, help='Agent configuration as a JSON object. Mode discriminated: {"mode":"native", ...} for AgentLoop, {"mode":"external","framework":"claude-code", ...} for external CLI bridge.')  # noqa: E501
+    parser.add_argument('--agent-config', type=_parse_selection, default=None, help='Runner name or agent configuration as a JSON object. Mode discriminated: {"mode":"native", ...} for AgentLoop, {"mode":"external","framework":"claude-code", ...} for external CLI bridge.')  # noqa: E501
 
     # Sandbox-related arguments
-    parser.add_argument('--sandbox', type=json.loads, default=None, help='Unified sandbox configuration as a JSON string, e.g. \'{"enabled": true, "engine": "docker"}\'. Maps to TaskConfig.sandbox / SandboxTaskConfig.')  # noqa: E501
+    parser.add_argument('--sandbox', type=_parse_selection, default=None, help='Engine name or unified sandbox configuration as a JSON string, e.g. \'{"enabled": true, "engine": "docker"}\'. Maps to TaskConfig.sandbox / SandboxTaskConfig.')  # noqa: E501
     parser.add_argument('--use-sandbox', action='store_true', default=False, help='[Deprecated] Use --sandbox instead. Whether to use sandbox for model evaluation.')  # noqa: E501
     parser.add_argument('--sandbox-type', type=str, default='docker', help='[Deprecated] Use --sandbox instead. The sandbox type to use (e.g., docker, volcengine).')  # noqa: E501
     parser.add_argument('--sandbox-manager-config', type=json.loads, default='{}', help='[Deprecated] Use --sandbox instead. The sandbox manager config, should be a json string.')  # noqa: E501

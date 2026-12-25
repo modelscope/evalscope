@@ -1,29 +1,22 @@
-import json
 import math
 import os
 import shutil
-import uuid
-from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime
 from importlib.metadata import version
 from numbers import Real
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, Optional
 
 from packaging.version import Version
 
-from evalscope.api.agent import AgentTrace, AgentTraceEvent, EventType
-from evalscope.api.benchmark import AgentAdapter, BenchmarkMeta
-from evalscope.api.dataset import DatasetDict, DatasetHub, Sample, build_dataset_from_records
-from evalscope.api.evaluator import InferenceResult
-from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
+from evalscope.agent.harbor.config import validate_e2b_no_prebuilt_template as _validate_e2b_no_prebuilt_template
+from evalscope.api.benchmark import BenchmarkMeta
+from evalscope.api.benchmark.adapters.harbor import HarborAdapter
+from evalscope.api.benchmark.adapters.harbor import _phase_timeout_options as _phase_timeout_options
+from evalscope.api.dataset import DatasetHub
 from evalscope.api.metric import Score
-from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
-from evalscope.api.tool import ToolCall, ToolFunction
 from evalscope.constants import DEFAULT_EVALSCOPE_CACHE_DIR, Tags
-from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.import_utils import check_import
 from evalscope.utils.logger import get_logger
 
@@ -91,17 +84,17 @@ COMMON_EXTRA_PARAMS = {
     },
 }
 
-V4_EXTRA_PARAMS = deepcopy(COMMON_EXTRA_PARAMS)
-V4_EXTRA_PARAMS['max_turns'].update(
-    description='Maximum agent turns. None uses the Harbor agent default.',
-    value=None,
-)
-V4_EXTRA_PARAMS['task_names'] = {
+COMMON_EXTRA_PARAMS['task_names'] = {
     'type': 'list',
     'description': 'Optional Harbor task names or glob patterns, e.g. terminal-bench/ctr-optimization.',
     'value': None,
 }
 
+V4_EXTRA_PARAMS = deepcopy(COMMON_EXTRA_PARAMS)
+V4_EXTRA_PARAMS['max_turns'].update(
+    description='Maximum agent turns. None uses the Harbor agent default.',
+    value=None,
+)
 V4_1_EXTRA_PARAMS = deepcopy(V4_EXTRA_PARAMS)
 V4_1_EXTRA_PARAMS['environment_kwargs']['description'] += (
     ' E2B provider options such as docker_host go under `kwargs`. '
@@ -137,24 +130,6 @@ SCIENCE_V0_1_EXTRA_PARAMS['exclude_task_names'] = {
 }
 
 
-def _validate_e2b_no_prebuilt_template(
-    environment_type: str,
-    environment_kwargs: Any,
-    benchmark_label: str,
-) -> None:
-    """Keep the official verifier image when using E2B."""
-    provider_kwargs = environment_kwargs.get('kwargs') if isinstance(environment_kwargs, Mapping) else None
-    if (
-        environment_type == 'e2b'
-        and isinstance(provider_kwargs, Mapping)
-        and provider_kwargs.get('prebuilt_template_id') is not None
-    ):
-        raise ValueError(
-            f'{benchmark_label} on E2B does not support environment_kwargs.kwargs.prebuilt_template_id. '
-            'Remove this option so Harbor uses the official verifier image.'
-        )
-
-
 def _validate_environment_requirements(environment_type: str):
     environment_type = (environment_type or '').strip().lower()
     if environment_type != 'docker':
@@ -169,47 +144,17 @@ def _validate_environment_requirements(environment_type: str):
         )
 
 
-def _phase_timeout_options(
-    timeout_sec: Optional[float], timeout_multiplier: Optional[float], phase: str
-) -> Tuple[Optional[float], Optional[float]]:
-    if timeout_sec is not None and timeout_multiplier is not None:
-        raise ValueError(f'{phase}_timeout_sec cannot be combined with {phase}_timeout_multiplier.')
-    if timeout_sec is not None:
-        if timeout_sec <= 0:
-            raise ValueError(f'{phase}_timeout_sec must be positive.')
-        return float(timeout_sec), 1.0
-    if timeout_multiplier is not None and timeout_multiplier <= 0:
-        raise ValueError(f'{phase}_timeout_multiplier must be positive.')
-    return None, timeout_multiplier
-
-
-class _TerminalBenchBase(AgentAdapter):
+class _TerminalBenchBase(HarborAdapter):
     """Shared logic for Terminal-Bench adapters."""
 
-    hub_dataset_name: str = ''
     min_harbor_version: Optional[str] = None
     max_harbor_version: Optional[str] = None
-    _suppress_doc_sample_example = True
-    _suppress_doc_prompt_statistics = True
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
         check_import('harbor', extra='terminal_bench', raise_error=True, feature_name=self.pretty_name)
         self._check_harbor_version()
-        self.environment_type = self.extra_params.get('environment_type', 'docker')
-        self.agent_name = self.extra_params.get('agent_name', 'terminus-2')
-        self.timeout_multiplier = self.extra_params.get('timeout_multiplier', 1.0)
-        self.agent_timeout_sec, self.agent_timeout_multiplier = _phase_timeout_options(
-            self.extra_params.get('agent_timeout_sec'), self.extra_params.get('agent_timeout_multiplier'), 'agent'
-        )
-        self.verifier_timeout_sec, self.verifier_timeout_multiplier = _phase_timeout_options(
-            self.extra_params.get('verifier_timeout_sec'),
-            self.extra_params.get('verifier_timeout_multiplier'),
-            'verifier',
-        )
-        self.max_turns = self.extra_params.get('max_turns', 200)
-        self.environment_kwargs = self.extra_params.get('environment_kwargs', {})
 
     def _check_harbor_version(self) -> None:
         """Reject unsupported Harbor versions before any dataset or environment I/O."""
@@ -227,268 +172,14 @@ class _TerminalBenchBase(AgentAdapter):
                 "Please run `pip install --upgrade 'evalscope[terminal_bench]'`."
             )
 
-    def _build_dataset_config(self) -> Any:
-        """Return the Harbor dataset config this benchmark loads its tasks from."""
-        from harbor.models.job.config import DatasetConfig
-
-        return DatasetConfig(
-            name=self.hub_dataset_name,
-            ref=self.benchmark_meta.dataset_revision,
-            task_names=self.extra_params.get('task_names'),
-            overwrite=self.force_redownload,
-            download_dir=Path(os.path.join(DEFAULT_EVALSCOPE_CACHE_DIR, self.name)),
-        )
-
-    def _dataset_location(self) -> str:
-        """Return the location recorded for loaded samples."""
-        return self.hub_dataset_name
-
-    def load(self):
+    def _check_environment(self) -> None:
         _validate_environment_requirements(self.environment_type)
 
-        logger.info(f'Loading dataset for {self.pretty_name} from {self._dataset_location()}...')
-        task_configs = AsyncioLoopRunner.run(self._build_dataset_config().get_task_configs())
-
-        datasets = {}
-        dataset = build_dataset_from_records(
-            records=[tc.model_dump(mode='json') for tc in task_configs],
-            sample_fields=self.record_to_sample,
-            name=self.eval_split,
-            location=self._dataset_location(),
-            limit=self.limit,
-            repeats=self.repeats,
-            shuffle=self.shuffle,
-            seed=None,
-        )
-
-        datasets[self.eval_split] = dataset
-
-        test_dataset = DatasetDict(datasets)
-        return test_dataset, None
-
-    def record_to_sample(self, record) -> Sample:
-        return Sample(input='', metadata=record)
-
-    def _on_inference(self, model: Model, sample: Sample) -> InferenceResult:
-        from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TrialConfig, VerifierConfig
-        from harbor.models.trial.config import TaskConfig as TrialTaskConfig
-        from harbor.trial.trial import Trial
-
+    @staticmethod
+    def _llm_factory() -> Any:
         from .utils import HarborLLM
 
-        env_kwargs = {k: v for k, v in self.environment_kwargs.items() if k != 'type'}
-        environment_config = EnvironmentConfig(type=self.environment_type, **env_kwargs)
-
-        agent_kwargs = {} if self.agent_name == 'codex' else {'max_turns': self.max_turns}
-        if self.agent_name == 'terminus-2':
-            agent_kwargs.update(
-                {
-                    'parser_name': 'json',
-                    'enable_summarize': True,
-                    'proactive_summarization_threshold': 8000,
-                    'collect_rollout_details': False,
-                }
-            )
-
-        agent_config = AgentConfig(
-            name=self.agent_name,
-            model_name=model.name,
-            override_timeout_sec=self.agent_timeout_sec,
-            kwargs=agent_kwargs,
-        )
-
-        trial_task_config = TrialTaskConfig.model_validate(sample.metadata)
-        trial_config = TrialConfig(
-            task=trial_task_config,
-            trials_dir=Path(self.output_dir) / 'trials',
-            agent=agent_config,
-            verifier=VerifierConfig(override_timeout_sec=self.verifier_timeout_sec),
-            environment=environment_config,
-            timeout_multiplier=self.timeout_multiplier,
-            agent_timeout_multiplier=self.agent_timeout_multiplier,
-            verifier_timeout_multiplier=self.verifier_timeout_multiplier,
-        )
-
-        try:
-            harbor_llm = HarborLLM(model=model) if self.agent_name == 'terminus-2' else None
-
-            async def _run_trial():
-                trial = await Trial.create(trial_config)
-                if harbor_llm is not None:
-                    trial.agent._llm = harbor_llm
-                return await trial.run()
-
-            result = AsyncioLoopRunner.run(_run_trial())
-        except Exception as e:
-            if hasattr(e, 'exceptions'):
-                for i, sub_exc in enumerate(e.exceptions):
-                    logger.warning(f'--- Sub-exception {i + 1} ---')
-                    logger.warning(sub_exc)
-            else:
-                logger.warning(e)
-            raise e
-
-        result_dict = result.model_dump(mode='json')
-        sample.metadata['result'] = result_dict
-
-        output = ModelOutput.from_content(
-            model=model.name,
-            content=result_dict.get('trial_uri', ''),
-        )
-        trace, messages = self._load_harbor_trace(result_dict, harbor_llm.perf_metrics if harbor_llm else None)
-        return InferenceResult(output=output, trace=trace, messages=messages)
-
-    def _load_harbor_trace(
-        self,
-        result_dict: dict,
-        perf_metrics: Optional[List[Any]] = None,
-    ) -> Tuple[Optional[AgentTrace], Optional[List[ChatMessage]]]:
-        trial_uri = result_dict.get('trial_uri') or ''
-        if trial_uri.startswith('file://'):
-            trajectory_path = Path(trial_uri[7:]) / 'agent' / 'trajectory.json'
-        else:
-            return None, None
-        if not trajectory_path.exists():
-            return None, None
-        try:
-            raw = json.loads(trajectory_path.read_text())
-        except Exception:
-            return None, None
-
-        agent_info = raw.get('agent', {})
-        model_name = agent_info.get('model_name')
-        trace = AgentTrace(
-            framework=agent_info.get('name', 'harbor'),
-            environment=self.environment_type,
-        )
-        messages: List[ChatMessage] = []
-        perf_index = 0
-        prev_ts: Optional[float] = None
-
-        for step in raw.get('steps', []):
-            msg_id = uuid.uuid4().hex[:8]
-            source = step.get('source', '')
-            content = step.get('message', '')
-            step_id = step.get('step_id', 0)
-
-            ts_epoch: Optional[float] = None
-            ts_raw = step.get('timestamp')
-            if ts_raw:
-                try:
-                    ts_epoch = datetime.fromisoformat(ts_raw).timestamp()
-                except (ValueError, TypeError):
-                    pass
-
-            if source == 'agent':
-                latency_ms = round((ts_epoch - prev_ts) * 1000) if ts_epoch and prev_ts else None
-
-                tool_calls = []
-                for tc in step.get('tool_calls', []):
-                    tool_calls.append(
-                        ToolCall(
-                            id=tc.get('tool_call_id', uuid.uuid4().hex[:8]),
-                            function=ToolFunction(
-                                name=tc.get('function_name', 'bash_command'),
-                                arguments=tc.get('arguments', {}),
-                            ),
-                        )
-                    )
-                messages.append(
-                    ChatMessageAssistant(
-                        id=msg_id,
-                        content=content,
-                        model=model_name,
-                        tool_calls=tool_calls or None,
-                        perf_metrics=(
-                            perf_metrics[perf_index] if perf_metrics and perf_index < len(perf_metrics) else None
-                        ),
-                    )
-                )
-                perf_index += 1
-                token_usage = None
-                step_metrics = step.get('metrics')
-                if step_metrics:
-                    token_usage = {
-                        'input': step_metrics.get('prompt_tokens', 0),
-                        'output': step_metrics.get('completion_tokens', 0),
-                    }
-                trace.add(
-                    AgentTraceEvent(
-                        step=step_id,
-                        type=EventType.MODEL_GENERATE,
-                        message_id=msg_id,
-                        timestamp=ts_epoch or 0,
-                        latency_ms=latency_ms,
-                        token_usage=token_usage,
-                    )
-                )
-
-                for tc in tool_calls:
-                    trace.add(
-                        AgentTraceEvent(
-                            step=step_id,
-                            type=EventType.TOOL_CALL,
-                            timestamp=ts_epoch or 0,
-                            payload={'id': tc.id, 'name': tc.function.name, 'arguments': tc.function.arguments},
-                        )
-                    )
-
-                obs = step.get('observation', {})
-                results = obs.get('results', [])
-                for i, result in enumerate(results):
-                    tool_msg_id = uuid.uuid4().hex[:8]
-                    # Harbor batches N keystrokes per step but returns one
-                    # combined terminal observation.  Link the (single) result
-                    # to the last tool_call so the UI shows it after all calls.
-                    link_idx = len(tool_calls) - 1 if len(results) == 1 and tool_calls else i
-                    call_id = tool_calls[link_idx].id if link_idx < len(tool_calls) else None
-                    fn_name = tool_calls[link_idx].function.name if link_idx < len(tool_calls) else 'bash_command'
-                    messages.append(
-                        ChatMessageTool(
-                            id=tool_msg_id,
-                            content=result.get('content', ''),
-                            tool_call_id=call_id,
-                            function=fn_name,
-                        )
-                    )
-                    trace.add(
-                        AgentTraceEvent(
-                            step=step_id,
-                            type=EventType.TOOL_RESULT,
-                            message_id=tool_msg_id,
-                            timestamp=ts_epoch or 0,
-                            payload={'id': call_id},
-                        )
-                    )
-            else:
-                messages.append(ChatMessageUser(id=msg_id, content=content))
-                trace.add(
-                    AgentTraceEvent(
-                        step=step_id,
-                        type=EventType.ENV_EXEC,
-                        message_id=msg_id,
-                        timestamp=ts_epoch or 0,
-                        payload={'source': source},
-                    )
-                )
-
-            if ts_epoch:
-                prev_ts = ts_epoch
-
-        metrics = raw.get('final_metrics', {})
-        if metrics:
-            trace.add(
-                AgentTraceEvent(
-                    step=len(raw.get('steps', [])),
-                    type=EventType.SUBMIT,
-                    token_usage={
-                        'input': metrics.get('total_prompt_tokens', 0),
-                        'output': metrics.get('total_completion_tokens', 0),
-                        'cached': metrics.get('total_cached_tokens', 0),
-                    },
-                )
-            )
-        return trace, messages
+        return HarborLLM
 
     @staticmethod
     def _format_exception_error(trial_uri: str, exception_info: Any) -> str:

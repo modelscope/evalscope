@@ -183,7 +183,7 @@ class BridgeTraceRecorder:
         (incrementing step) + per-tool-call ``TOOL_CALL`` events on the new
         step. ``extract_tool_results`` returns ``(tc_id, text, is_error)``
         tuples — protocols that don't surface a structured error flag pass
-        ``is_error=False`` (the slot is reserved for future use).
+        ``is_error=None``. Do not infer success from the absence of a flag.
 
         ``messages_key`` selects the request-body field that holds the
         per-turn message list: ``'messages'`` for anthropic / openai chat,
@@ -207,7 +207,7 @@ class BridgeTraceRecorder:
                         step=next_step,
                         type=EventType.TOOL_RESULT,
                         message_id=msg.id,
-                        payload={'id': tc_id, 'error': 'unknown' if is_error else None},
+                        payload={'id': tc_id, 'error': 'unknown' if is_error is None else is_error},
                     )
 
             self._step += 1
@@ -383,8 +383,8 @@ class BridgeTraceRecorder:
         dropped from this turn's TOOL_RESULT events — they were already
         recorded on the prior turn that surfaced them.
 
-        Returns ``(tool_call_id, text, is_error)``; ``is_error`` is always
-        ``False`` because the OpenAI Chat Completions spec has no structured
+        Returns ``(tool_call_id, text, is_error)``; ``is_error`` is unknown
+        because the OpenAI Chat Completions spec has no structured
         error flag on tool messages (slot kept for protocol parity).
         """
         if not messages:
@@ -398,7 +398,7 @@ class BridgeTraceRecorder:
         out: List[tuple] = []
         for entry in tail:
             text = _user_text_from_content(entry.get('content', ''))
-            out.append((entry.get('tool_call_id'), text, False))
+            out.append((entry.get('tool_call_id'), text, None))
         return out
 
     def _extract_responses_tool_results(self, items: List[Any]) -> List[tuple]:
@@ -413,7 +413,7 @@ class BridgeTraceRecorder:
         ``tool_call_id``).
 
         Recognised output types must match the ``_TOOL_OUTPUT_ITEM_TYPES``
-        set in :mod:`translate_responses`. ``is_error`` is always ``False``
+        set in :mod:`translate_responses`. ``is_error`` is unknown
         (Responses spec has no structured error flag, parity with the
         openai chat path).
         """
@@ -456,7 +456,7 @@ class BridgeTraceRecorder:
                 )
             else:
                 text = str(raw_output)
-            out.append((entry.get('call_id'), text, False))
+            out.append((entry.get('call_id'), text, None))
         return out
 
     @staticmethod
@@ -478,7 +478,9 @@ class BridgeTraceRecorder:
                 text = ''.join(b.get('text', '') for b in raw if isinstance(b, dict) and b.get('type') == 'text')
             else:
                 text = str(raw)
-            out.append((block.get('tool_use_id'), text, bool(block.get('is_error', False))))
+            out.append(
+                (block.get('tool_use_id'), text, block.get('is_error') if type(block.get('is_error')) is bool else None)
+            )
         return out
 
     @staticmethod
@@ -518,7 +520,7 @@ class BridgeTraceRecorder:
                 resp = fr.get('response', {})
                 text = str(resp) if resp else ''
                 # Use name as the call_id since Gemini doesn't have a separate id field
-                out.append((name, text, False))
+                out.append((name, text, None))
         return out
 
     @staticmethod

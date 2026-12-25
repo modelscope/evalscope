@@ -96,7 +96,7 @@ evalscope service --host 127.0.0.1 --outputs outputs
 
 #### 样本详情
 
-选择子集，逐题查看问题、回答、参考答案和评分。点击图片可放大。[Agent 轨迹](../user_guides/agent/index.md#trace-可视化)中还可以查看工具参数和返回值。
+选择子集，逐题查看问题、回答、参考答案和评分。点击图片可放大。打开[Agent 轨迹](../user_guides/agent/index.md#trace-可视化)，从左侧选择步骤，在同一张卡片中核对工具参数和返回。直连记录取决于 CLI 输出，Bridge 还可以显示转发的模型请求。要[导入轨迹或单独评分](../advanced_guides/custom_dataset/recorded_agent.md)，请回到评测报告列表。
 
 #### 数据集导航
 

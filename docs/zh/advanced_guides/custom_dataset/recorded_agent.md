@@ -1,8 +1,49 @@
-# Agent 离线评测
+# 导入和评测 Agent 轨迹
 
-如果你的 Agent 已接入 OpenTelemetry，可以用 EvalScope 离线评测已有的运行记录。导入 OTLP 轨迹和对应的评测样本后，你可以逐题查看工具调用和返回结果，并根据参考答案为 Agent 的回答打分。
+已有 Agent 运行记录时，直接导入文件，或让 Agent 持续上报。**接收时只保存，评分由你发起**。如果你有一批配好参考答案的测试样本，见下方的[批量评测](#batch)。
 
-调整评分规则后，可以用同一批记录重新评分，无需再次运行 Agent 或调用工具。
+## 从文件开始
+
+选择一个私有目录保存轨迹。将 `run.otlp.json` 换成你的文件。也支持 Collector JSONL、OTLP protobuf（`.pb`）和 Harbor `trajectory.json`。读取 `trajectory.atif.jsonl` 和 `trajectory.atif-e.jsonl` 需要安装 `atif` 2.0，转换可能丢失 v2 专有字段。
+
+```bash
+export EVALSCOPE_TRACE_DIR="$PWD/private-traces"
+evalscope trace import run.otlp.json
+evalscope trace list
+```
+
+将导入结果中的记录键保存到 `KEY`。先查看轨迹，再评估整个任务。
+
+```bash
+evalscope trace show "$KEY"
+evalscope trace score "$KEY"
+```
+
+只评估某个子 Agent 时，把 `show` 显示的对应节点 ID 赋给 `AGENT_SPAN_ID`，将 `42` 换成参考答案。要复评同一份记录，把 `score` 输出的快照路径赋给 `SNAPSHOT_PATH`。
+
+```bash
+evalscope trace score "$KEY" --root "$AGENT_SPAN_ID" --reference '42'
+evalscope trace rescore "$SNAPSHOT_PATH"
+```
+
+## 通过 HTTP 接收轨迹
+
+安装 `evalscope[service]`。设置上述目录后再运行评测，EvalScope 也会将新轨迹保存到这里。对话和工具输出可能含敏感信息。请在发送前脱敏，并限制目录和令牌的访问权限。
+
+配置 `EVALSCOPE_TRACE_TOKEN` 后启动 `evalscope service`，在评测报告页展开“导入或评测执行轨迹”并输入令牌。也可以在已有报告的样本详情中选择“查看轨迹并独立评分”。外部 Agent 可向 `POST /v1/traces` 上报 OTLP/HTTP JSON 或 protobuf，支持 gzip，压缩前后各限 8 MiB。所有轨迹接口使用 `Authorization: Bearer <token>`。HTTP 接收仅保存数据，重复 span 幂等，冲突批次整体拒绝。
+
+| 操作 | 接口 |
+|---|---|
+| 查看记录和节点 | GET /api/v1/traces 和 GET /api/v1/traces/{key} |
+| 评分 | POST /api/v1/traces/score，提交 `{"records":[{"key":"…","version":"…","root":"…","reference":"42"}]}` |
+| 复评同一快照 | POST /api/v1/traces/score，提交 `{"snapshot":"…"}` |
+
+使用 `--attempt` 或请求头 `X-EvalScope-Attempt` 显式关联同一次任务。整条任务可通过 `--usage-key` 或 `usage_key` 选择一个来源统计历史用量。子树只沿父子关系展开，不从兄弟分支借用量。工具成功率只统计已知结果，同时报告覆盖率。缺少终局回答时不计算精确匹配。复评生成独立报告，不启动被测模型或沙箱。CLI 可用 `--judge-config` 传入 JudgeConfig JSON 文件，启用 LLM Judge 会额外调用裁判模型。
+
+(batch)=
+## 批量评测有参考答案的样本
+
+以下流程按样本匹配录制文件和参考答案，适合已有测试集的严格离线评测。
 
 ## 查看示例报告和轨迹
 

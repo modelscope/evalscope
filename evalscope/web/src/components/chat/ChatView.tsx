@@ -1,3 +1,4 @@
+import { TraceDisclosure } from '@/components/reports/TracePanel'
 import { stepLabel } from './roleConfig'
 import { scrollToContent } from './scrollToContent'
 import { useState, useCallback, useMemo, useRef, useId, useEffect } from 'react'
@@ -200,7 +201,7 @@ export default function ChatView({
           >
             <option value="" disabled>{t('trace.locateStep')}</option>
             {steps.map(group => <option key={group.step} value={group.step}>
-              {t('trace.step')} {group.step} · {stepLabel(group, t)}
+              {t('trace.step')} {group.displayStep ?? group.step} · {stepLabel(group, t)}
             </option>)}
           </select>}
           {!toolbar && steps.map((g) => {
@@ -224,7 +225,7 @@ export default function ChatView({
               >
                 <span className="flex items-center gap-2">
                   {flagged ? <AlertCircle size={13} /> : <List size={13} />}
-                  {t('trace.step')} {g.step}
+                  {t('trace.step')} {g.displayStep ?? g.step}
                 </span>
                 <span className="mt-1 block truncate pl-5 font-mono" title={label}>
                   {label}
@@ -258,6 +259,12 @@ export default function ChatView({
           )}
         </nav>
         <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+          {agentTrace && (
+            <TraceDisclosure
+              metadata={prediction.Metadata ?? null}
+              context={[agentTrace.framework, agentTrace.environment, agentTrace.strategy].filter(Boolean).join(' · ')}
+            />
+          )}
           {presentation === 'traced' && stepGroups && messages && agentTrace ? (
             <TracedTimeline
               groups={stepGroups}

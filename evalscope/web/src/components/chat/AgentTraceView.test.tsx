@@ -1,6 +1,7 @@
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { stepLabel } from './roleConfig'
 import { NudgeRow, TraceEventPill } from './AgentTraceView'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import type { AgentTraceEvent, ChatMessage } from '@/api/types'
@@ -158,4 +159,12 @@ it('reveals a searched result under its original call even when recorded on the 
     highlightStep={null} highlightId="result-0" onStepClick={() => {}} />)
   expect(screen.getByRole('button', { name: 'Step 0 read' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText('Complete searched result')).toBeInTheDocument()
+})
+
+it('labels message-free model steps consistently with their timeline entry', () => {
+  const group = {
+    step: 0, preAgentMessages: [], assistant: null, tools: [], totalLatencyMs: null,
+    traceEvents: [event({ type: 'model_generate' })],
+  }
+  expect(stepLabel(group, key => key)).toBe('trace.modelGenerate')
 })

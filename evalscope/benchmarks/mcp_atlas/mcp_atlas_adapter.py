@@ -73,6 +73,9 @@ class MCPAtlasAdapter(AgentLoopAdapter):
     strategy_name = 'function_calling'
     max_steps_default = 100
 
+    # The benchmark's per-sample MCP allowlist is currently implemented by AgentLoop.
+    supports_external_agent = False
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.mcp_server_url = str(self.extra_params.get('mcp_server_url') or DEFAULT_MCP_SERVER_URL)

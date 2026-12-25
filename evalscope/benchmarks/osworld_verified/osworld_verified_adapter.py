@@ -19,6 +19,7 @@ from evalscope.api.messages import ChatMessage, ChatMessageUser, ContentImage, C
 from evalscope.api.metric import Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
+from evalscope.api.sandbox.engine import uses_e2b
 from evalscope.api.tool import ToolCall
 from evalscope.constants import ScoreStatus, Tags
 from evalscope.report import Report
@@ -224,7 +225,7 @@ class OSWorldVerifiedAdapter(AgentLoopAdapter):
         if not self.accepts_agent_config(agent):
             raise ValueError('OSWorld supports only native function calling with the built-in desktop tool.')
         sandbox = self._task_config.sandbox if self._task_config else None
-        if sandbox and sandbox.enabled and sandbox.engine != 'e2b':
+        if sandbox and sandbox.enabled and not uses_e2b(sandbox):
             raise ValueError('OSWorld requires E2B.')
         config = self._task_sandbox_config()
         manager = sandbox.manager_config if sandbox else {}

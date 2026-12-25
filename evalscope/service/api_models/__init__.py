@@ -52,11 +52,15 @@ from .reports import (
     ReportSummary,
     ValueRange,
 )
+from .traces import TraceDetailResponse, TraceListResponse, TraceScoreResponse
 
 
 class WebApiContracts(BaseModel):
     """Schema-only root that keeps every public Web API type reachable for code generation."""
 
+    trace_list_response: TraceListResponse
+    trace_detail_response: TraceDetailResponse
+    trace_score_response: TraceScoreResponse
     config_response: ConfigResponse
     diagnosis_response: DiagnosisResponse
     diagnosis_run_request: DiagnosisRunRequest

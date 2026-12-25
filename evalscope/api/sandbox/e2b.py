@@ -7,6 +7,7 @@ import gzip
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict
+from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
@@ -64,14 +65,49 @@ def resolve_e2b_docker_image(image: str, manager_config: Dict[str, Any]) -> str:
     return resolver.final_image(image)
 
 
-def check_e2b_task_config(sandbox: 'SandboxTaskConfig', *, external_agent: bool) -> None:
+def _e2b_api_address(url: str) -> tuple[str, str | None, int, str]:
+    parsed = urlsplit(url)
+    default_port = 443 if parsed.scheme == 'https' else 80
+    return (
+        parsed.scheme,
+        parsed.hostname,
+        parsed.port if parsed.port is not None else default_port,
+        parsed.path.rstrip('/'),
+    )
+
+
+def matches_service_connection(domain: str | None, api_url: str | None) -> bool:
+    """Compare effective SDK targets before reusing an ambient service credential."""
+    if not domain and not api_url:
+        return True
+    from e2b import ConnectionConfig
+
+    default = ConnectionConfig()
+    requested = ConnectionConfig(domain=domain, api_url=api_url)
+    return requested.domain.lower() == default.domain.lower() and _e2b_api_address(
+        requested.api_url
+    ) == _e2b_api_address(default.api_url)
+
+
+def create_private_sandbox(template: str, key: str, timeout: int, network: dict) -> Any:
+    """Create an SDK desktop that requires a private traffic token for its control channel."""
+    try:
+        from e2b import Sandbox
+    except ImportError as exc:
+        raise RuntimeError('Install e2b>=2.63.0 to use private desktop sandboxes.') from exc
+    sandbox = Sandbox.create(template=template, api_key=key, secure=True, network=network, timeout=timeout)
+    if not sandbox.traffic_access_token:
+        sandbox.kill()
+        raise RuntimeError('E2B did not return a private traffic token.')
+    return sandbox
+
+
+def check_e2b_task_config(sandbox: 'SandboxTaskConfig') -> None:
     """Validate E2B settings locally without changing the user's configuration."""
     if str(sandbox.engine).strip().lower() != SandboxEngine.E2B.value:
         return
     if not sandbox.enabled:
         raise SandboxConfigError("sandbox.engine='e2b' requires sandbox.enabled=True.")
-    if external_agent:
-        raise SandboxConfigError('The e2b sandbox engine does not support ExternalAgentConfig yet; use a native agent.')
     _, _, _, manager_config_cls = get_enclave_types(SandboxEngine.E2B)
     from ms_enclave.sandbox.boxes.e2b_connection import require_e2b
 

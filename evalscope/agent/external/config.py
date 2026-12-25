@@ -76,6 +76,12 @@ class ExternalAgentConfig(BaseAgentConfig):
     :data:`evalscope.api.registry.RUNNER_REGISTRY` — unknown names fail
     fast with an "Available: [...]" hint."""
 
+    route: Literal['auto', 'direct', 'bridge'] = 'bridge'
+    """Legacy object configs use the bridge unless explicitly opted in."""
+
+    allow_sandbox_credentials: bool = True
+    """Compatibility switch. Prefer route='bridge' to keep the model key on the controller."""
+
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     """Bridge-level options."""
 
@@ -87,5 +93,11 @@ class ExternalAgentConfig(BaseAgentConfig):
     def _validate_framework(cls, v: str) -> str:
         from evalscope.api.registry import get_runner
 
+        if v == 'terminus-2':
+            return 'harbor:terminus-2'
+        if v == 'dsh':
+            return 'deepseek-harness'
+        if v in {'harbor:terminus-2', 'harbor:codex', 'harbor:claude-code', 'harbor:oracle'}:
+            return v
         get_runner(v)  # raises ValueError with available list on typo
         return v

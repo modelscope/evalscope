@@ -7,14 +7,14 @@ config on the command line, avoiding any persistent ``~/.codex/config.toml``
 edits.
 
 codex v0.133+ removed Chat Completions support and always speaks the
-Responses API — the bridge's ``/openai/v1/responses`` route is the only
-endpoint codex can actually hit.
+Responses API, either directly or through the bridge.
 
 The prompt is passed as the trailing positional argument (codex ``exec
 "<prompt>"``) rather than on stdin: it keeps the invocation visible in the
 run logs and independent of how each environment supplies stdin.
 """
 
+import json
 import shutil
 import tempfile
 from typing import Any, Dict, List, Optional
@@ -24,7 +24,8 @@ from evalscope.api.registry import register_runner
 from evalscope.utils.logger import get_logger
 
 from .base import AgentRunner, AgentRunResult, BridgeEndpoint, ExternalAgentTask, RunnerTimeoutError
-from .install_helper import ensure_node_via_apt, install_task_skills
+from .evidence import codex_events
+from .install_helper import ensure_node_via_apt, install_npm_cli, install_task_skills
 
 logger = get_logger()
 
@@ -79,6 +80,7 @@ class CodexRunner(AgentRunner):
     * Final answer file = ``/tmp/evalscope-codex-last.txt``
     """
 
+    direct_protocol = 'openai_responses_api'
     framework: str = 'codex'
 
     #: Default wall-clock budget (seconds) per install step. Overridable per-instance
@@ -141,19 +143,7 @@ class CodexRunner(AgentRunner):
             timeout_s=self._install_timeout_s,
             runner_name='CodexRunner',
         )
-        npm = await env.exec(
-            ['bash', '-c', f'set -e; npm install -g --no-fund --no-audit {self._npm_package} >/dev/null'],
-            timeout=self._install_timeout_s,
-        )
-        if npm.returncode != 0:
-            raise RuntimeError(
-                f'CodexRunner.setup: `npm install -g {self._npm_package}` failed '
-                f'(rc={npm.returncode}). stderr={npm.stderr.strip()[-1000:]!r}'
-            )
-
-    # ------------------------------------------------------------------
-    # run
-    # ------------------------------------------------------------------
+        await install_npm_cli(env, self._npm_package, self._install_timeout_s, type(self).__name__)
 
     async def run(
         self,
@@ -191,7 +181,8 @@ class CodexRunner(AgentRunner):
             config_pairs: List[str] = [
                 'model_provider="evalscope"',
                 'model_providers.evalscope.name="EvalScope Bridge"',
-                f'model_providers.evalscope.base_url="{bridge.base_url}/openai/v1"',
+                'model_providers.evalscope.base_url='
+                + json.dumps(bridge.base_url if bridge.direct else f'{bridge.base_url}/openai/v1'),
                 'model_providers.evalscope.env_key="EVALSCOPE_BRIDGE_TOKEN"',
                 'model_providers.evalscope.wire_api="responses"',
             ]
@@ -207,6 +198,10 @@ class CodexRunner(AgentRunner):
             # Always non-interactive: evalscope is a batch harness, there is no
             # operator to answer codex's permission prompts.
             cmd.append('--dangerously-bypass-approvals-and-sandbox')
+            if bridge.direct:
+                cmd.append('--json')
+                if '--skip-git-repo-check' not in self._extra_args:
+                    cmd.append('--skip-git-repo-check')
             cmd.extend(['--output-last-message', _CODEX_OUTPUT_FILE])
             cmd.extend(self._extra_args)
             # Positional prompt keeps the invocation visible in the run logs and
@@ -227,11 +222,17 @@ class CodexRunner(AgentRunner):
                 f'stdout={len(result.stdout or "")}B stderr={len(result.stderr or "")}B '
                 f'timed_out={result.timed_out}'
             )
-            if result.timed_out:
-                raise RunnerTimeoutError(f'codex timed out after {task.timeout}s (returncode={result.returncode})')
-            if result.returncode != 0:
-                tail_stderr = (result.stderr or '').strip()[-2000:]
-                raise RuntimeError(f'codex exited with code {result.returncode}: {tail_stderr}')
+            if result.timed_out or result.returncode != 0:
+                if result.timed_out:
+                    error = RunnerTimeoutError(
+                        f'codex timed out after {task.timeout}s (returncode={result.returncode})'
+                    )
+                else:
+                    tail_stderr = (result.stderr or '').strip()[-2000:]
+                    error = RuntimeError(f'codex exited with code {result.returncode}: {tail_stderr}')
+                if bridge.direct:
+                    error.trace_events = tuple(codex_events(result.stdout or ''))
+                raise error
 
             # codex writes the final assistant message to --output-last-message.
             # We read via a separate exec because env.exec doesn't expose
@@ -247,6 +248,8 @@ class CodexRunner(AgentRunner):
                 )
             return AgentRunResult(
                 output=output,
+                final_answer=output if bridge.direct else '',
+                events=codex_events(result.stdout) if bridge.direct else [],
                 metrics={
                     'wall_time': result.duration,
                     'returncode': result.returncode,

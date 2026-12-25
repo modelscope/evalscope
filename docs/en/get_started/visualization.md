@@ -95,7 +95,7 @@ Select an issue to inspect the affected samples and tool calls. Basic analysis u
 
 #### Samples tab
 
-Choose a subset to inspect prompts, responses, references and scores. Click an image to enlarge it. For tool arguments and results, open the [agent trace](../user_guides/agent/index.md#trace-visualization).
+Choose a subset to inspect prompts, responses, references and scores. Click an image to enlarge it. In [Agent Trace](../user_guides/agent/index.md#trace-visualization), select a step on the left to see tool arguments and results together. Direct shows what the CLI recorded. Bridge also shows forwarded model requests. Return to Reports to [import or score traces](../advanced_guides/custom_dataset/recorded_agent.md).
 
 #### Dataset Navigation
 
