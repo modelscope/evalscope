@@ -82,7 +82,7 @@ MMLU-Pro is an enhanced version of MMLU with increased difficulty and reasoning 
         hf_dataset_id='TIGER-Lab/MMLU-Pro',
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         few_shot_num=5,
         train_split='validation',
         eval_split='test',
@@ -111,7 +111,10 @@ class MMLUProAdapter(MultiChoiceAdapter):
 
     def sample_to_fewshot(self, sample: Sample) -> str:
         q_str = f"""Question:\n{str(sample.input)}"""
-        options = sample.choices if sample.choices is not None else []
+        # The validation split pads short option lists to ten entries. Keep the rationale's answer letter.
+        options = list(sample.choices or [])
+        while options and options[-1] == 'N/A' and chr(64 + len(options)) != sample.target:
+            options.pop()
         opt_str_list = []
         for i, opt in enumerate(options):
             opt_str_list.append(f"""{chr(65 + i)} {opt}""")
