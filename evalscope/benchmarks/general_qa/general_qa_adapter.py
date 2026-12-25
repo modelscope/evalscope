@@ -67,6 +67,8 @@ General-QA is a customizable question answering benchmark for evaluating languag
     )
 )
 class GeneralQAAdapter(DefaultDataAdapter):
+    choice_free = True
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 

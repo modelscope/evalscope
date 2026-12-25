@@ -203,9 +203,8 @@ def test_report_failure_after_review_commit_does_not_clear_pending(
     assert recovered['cache_source']['fingerprint'] == original['fingerprint']
 
 
-def test_partial_benchmark_success_preserves_unselected_pending_identity(
-    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def second_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
     import evalscope.api.registry as registry
 
     get_benchmark = registry.get_benchmark
@@ -220,6 +219,83 @@ def test_partial_benchmark_success_preserves_unselected_pending_identity(
         return GeneralMCQAdapter(benchmark_meta=metadata, task_config=config)
 
     monkeypatch.setattr(registry, 'get_benchmark', with_alias)
+
+
+@pytest.mark.parametrize('archive', ['boolean', 'integer', 'already-partial'])
+def test_partial_resume_preserves_choice_shuffle_validation(
+    local_run: LocalRun, second_benchmark: None, monkeypatch: pytest.MonkeyPatch, archive: str
+) -> None:
+    datasets = (BENCHMARK, SECOND_BENCHMARK)
+    assert run_task(local_run.config(datasets=datasets))[BENCHMARK].score == 1
+    snapshot = yaml_to_dict(str(local_run.snapshot_path))
+    identities = snapshot['evaluation_identity']['benchmarks']
+    for identity in identities.values():
+        identity.pop('shuffle_choices_validated', None)
+    snapshot['dataset_args'][BENCHMARK]['shuffle_choices'] = False if archive == 'boolean' else 0
+    dict_to_yaml(snapshot, str(local_run.snapshot_path))
+
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    prediction = local_run.cache_path('predictions')
+    review = local_run.cache_path('reviews')
+    artifacts = {path: path.read_bytes() for path in (prediction, review)}
+    assert run_task(local_run.config(datasets=(SECOND_BENCHMARK,), resume=True))[SECOND_BENCHMARK].score == 1
+    partial = yaml_to_dict(str(local_run.snapshot_path))
+    assert BENCHMARK not in partial['dataset_args']
+    preserved = partial['evaluation_identity']['benchmarks'][BENCHMARK]
+    assert preserved['fingerprint'] == identities[BENCHMARK]['fingerprint']
+
+    if archive == 'already-partial':
+        # A snapshot already rewritten by an older version lacks the original option and validation.
+        preserved.pop('shuffle_choices_validated', None)
+        dict_to_yaml(partial, str(local_run.snapshot_path))
+
+    if archive == 'boolean':
+        assert run_task(local_run.config(resume=True))[BENCHMARK].score == 1
+    else:
+        before = local_run.snapshot_path.read_bytes()
+        for rerun_review in (False, True):
+            with pytest.raises(ValueError, match='Cached.*shuffle_choices.*fresh predictions'):
+                run_task(local_run.config(resume=True, rerun_review=rerun_review))
+        assert local_run.snapshot_path.read_bytes() == before
+    assert {path: path.read_bytes() for path in artifacts} == artifacts
+
+
+@pytest.mark.parametrize('rerun_review', [False, True])
+def test_legacy_partial_resume_reuses_open_ended_qa(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch, rerun_review: bool
+) -> None:
+    qa = 'general_qa'
+    (local_run.dataset_dir / 'default.jsonl').write_text(
+        '{"question":"Name a yellow fruit.","answer":"banana"}\n', encoding='utf-8'
+    )
+    monkeypatch.setattr(MockLLM, 'default_output', 'banana')
+    initial = local_run.config(datasets=(BENCHMARK, qa))
+    initial.dataset_args[BENCHMARK]['shuffle_choices'] = False
+    initial.dataset_args[qa].pop('filters')
+    assert run_task(initial)[qa].score == 1
+    qa_prediction = local_run.cache_path('predictions', qa)
+    saved = qa_prediction.read_bytes()
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+
+    mcq_only = local_run.config(resume=True)
+    mcq_only.dataset_args[BENCHMARK]['shuffle_choices'] = False
+    run_task(mcq_only)
+    partial = yaml_to_dict(str(local_run.snapshot_path))
+    assert qa not in partial['dataset_args']
+    # An older partial snapshot retained the QA identity with no choice-validation result.
+    partial['evaluation_identity']['benchmarks'][qa].pop('shuffle_choices_validated', None)
+    dict_to_yaml(partial, str(local_run.snapshot_path))
+
+    qa_only = local_run.config(datasets=(qa,), resume=True, rerun_review=rerun_review)
+    qa_only.dataset_args[qa].pop('filters')
+    report = run_task(qa_only)[qa]
+    assert (report.score, report.num) == (1.0, 1)
+    assert qa_prediction.read_bytes() == saved
+
+
+def test_partial_benchmark_success_preserves_unselected_pending_identity(
+    local_run: LocalRun, second_benchmark: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     datasets = (BENCHMARK, SECOND_BENCHMARK)
     run_task(local_run.config(datasets=datasets))
     originals = local_run.identities()
