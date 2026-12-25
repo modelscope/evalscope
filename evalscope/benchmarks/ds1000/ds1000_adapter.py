@@ -91,7 +91,7 @@ the answer is checked by running it against the problem's test cases.
         prompt_template='{question}',
         review_timeout=120,
         sandbox_config={'image': 'python:3.10-slim', 'tools_config': {'python_executor': {}}},
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class DS1000Adapter(CodeExecutionSandboxMixin, DefaultDataAdapter):

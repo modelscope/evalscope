@@ -15,6 +15,7 @@ import secrets
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
+from evalscope.api.metric import MetricUnavailableError
 from evalscope.api.sandbox import (
     DockerImageSpec,
     PoolHandle,
@@ -37,6 +38,66 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 
+INFRASTRUCTURE_ERROR_KEY = 'infrastructure_error'
+"""Result key set when the sandbox could not run the code (as opposed to the code failing)."""
+
+_EXECUTOR_FAILURE_PREFIXES = ('Execution failed: ', 'Failed to upload Python script')
+"""Error text ms-enclave's executors return, with no output, when their own call fails.
+
+The executors catch exceptions from uploading the script or starting the command and return them as
+``ERROR`` results with an empty output and one of these messages, instead of raising. A program that
+runs and fails returns its own stderr instead.
+"""
+
+_POOL_WAIT_TIMEOUT_TEXT = 'waiting for available sandbox'
+"""Text of the ``TimeoutError`` the local and HTTP pool managers raise when no sandbox frees up."""
+
+_SANDBOX_GRACE_SECONDS = 15
+"""Margin over the program deadline: ms-enclave kills the program at its deadline (``timeout -k 5s``)
+and stops waiting for its output 10 s after it."""
+
+
+class _SandboxUnavailable(Exception):
+    """The pool or the transport raised: no sandbox gave a verdict on the program."""
+
+
+def _mentions_timeout(text: str) -> bool:
+    lowered = text.lower()
+    return 'timeout' in lowered or 'timed out' in lowered
+
+
+def _is_executor_failure(result: Dict[str, Any]) -> bool:
+    """True when an executor reports that it could not run the program, as returned by ms-enclave.
+
+    A timeout is left out: on a remote sandbox (VolcEngine) the request timeout is the program's own
+    deadline, so ``Execution failed: <timeout>`` can mean the program ran too long. Such a result
+    stays a failed attempt, as before.
+    """
+    from ms_enclave.sandbox.model import ExecutionStatus
+
+    error = result.get('error') or ''
+    if not (result.get('status') == ExecutionStatus.ERROR and not result.get('output') and isinstance(error, str)):
+        return False
+    if error.startswith('Failed to upload Python script'):
+        return True
+    reason = error[len('Execution failed: ') :] if error.startswith('Execution failed: ') else ''
+    return bool(reason.strip()) and not _mentions_timeout(reason)
+
+
+def _timeout_in_chain(exc: BaseException) -> bool:
+    """True when ``exc`` or an exception it was raised from is a timeout."""
+    import asyncio
+    import concurrent.futures as cf
+
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, (TimeoutError, asyncio.TimeoutError, cf.TimeoutError)):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def add_completion_marker(program: str) -> 'tuple[str, str]':
     """Append a line that prints a fresh random marker once everything before it has run.
 
@@ -49,7 +110,14 @@ def add_completion_marker(program: str) -> 'tuple[str, str]':
 
 
 def reached_completion_marker(result: Dict[str, Any], marker: str) -> bool:
-    """True when the program exited successfully and printed ``marker``."""
+    """True when the program exited successfully and printed ``marker``.
+
+    Raises:
+        MetricUnavailableError: The sandbox itself failed, so the solution was never judged and
+            the sample must be excluded rather than counted as a failed attempt.
+    """
+    if result.get(INFRASTRUCTURE_ERROR_KEY):
+        raise MetricUnavailableError(f'Sandbox execution unavailable: {result.get("error")}')
     return result.get('status') == 'success' and marker in (result.get('output') or '')
 
 
@@ -148,27 +216,63 @@ class EnclaveCodeExecutionBackend(CodeExecutionBackend):
                 parameters = {'code': code, 'language': language, 'run_timeout': timeout}
 
             if not self._pool_handle:
-                raise RuntimeError('Sandbox backend is not initialized')
+                raise _SandboxUnavailable('Sandbox backend is not initialized')
 
-            return await self._pool_handle.execute_tool(tool_name, parameters)
+            try:
+                return await self._pool_handle.execute_tool(tool_name, parameters)
+            except Exception as exc:
+                # A raised error comes from the pool or the transport, not from the program, unless
+                # it is a timeout: a remote request can time out while the program is still running,
+                # so only the pool's wait for a free sandbox is known to come before execution.
+                if _timeout_in_chain(exc) and _POOL_WAIT_TIMEOUT_TEXT not in str(exc):
+                    raise
+                raise _SandboxUnavailable(f'{type(exc).__name__}: {exc}') from exc
 
+        def _unavailable(error: str) -> Dict[str, Any]:
+            return {
+                'status': ExecutionStatus.ERROR,
+                'error': error,
+                INFRASTRUCTURE_ERROR_KEY: True,
+                'metadata': {'code': code, 'language': language},
+            }
+
+        budget = self._wait_budget() + timeout + _SANDBOX_GRACE_SECONDS
         try:
-            result = AsyncioLoopRunner.run(_execute_async(), timeout=timeout + 10)
-            return result.model_dump(exclude_none=True)
-        except (TimeoutError, asyncio.TimeoutError, cf.TimeoutError) as exc:
+            result = AsyncioLoopRunner.run(_execute_async(), timeout=budget)
+        except _SandboxUnavailable as exc:
+            logger.error(f'Sandbox could not run the code: {exc}')
+            return _unavailable(str(exc))
+        except Exception as exc:
+            if not _timeout_in_chain(exc):
+                logger.exception(f'Code execution in sandbox failed: {exc!r}')
+                return _unavailable(str(exc))
+            # A timeout of unknown origin may be the program running past its deadline, so it
+            # counts as a failed attempt. The budget includes the pool's wait for a free sandbox,
+            # so time spent queued is not charged to the program.
             logger.error(f'Code execution in sandbox timed out: {exc!r}')
             return {
                 'status': ExecutionStatus.TIMEOUT,
                 'error': 'Code execution timed out.',
                 'metadata': {'code': code, 'language': language},
             }
-        except Exception as exc:
-            logger.exception(f'Code execution in sandbox failed: {exc!r}')
-            return {
-                'status': ExecutionStatus.ERROR,
-                'error': str(exc),
-                'metadata': {'code': code, 'language': language},
-            }
+
+        dumped = result.model_dump(exclude_none=True)
+        if _is_executor_failure(dumped):
+            logger.error(f'Sandbox could not run the code: {dumped.get("error")}')
+            dumped[INFRASTRUCTURE_ERROR_KEY] = True
+        return dumped
+
+    def _wait_budget(self) -> float:
+        """Seconds the pool may wait for a free sandbox before it raises ``TimeoutError``.
+
+        Time spent queued must not count against the program's deadline: a sample that waits for a
+        busy pool has not run yet.
+        """
+        from ms_enclave.sandbox.model.constants import DEFAULT_POOL_EXECUTION_TIMEOUT
+
+        manager = getattr(self._pool_handle, 'manager', None)
+        configured = getattr(getattr(manager, 'config', None), 'timeout', None)
+        return float(configured or DEFAULT_POOL_EXECUTION_TIMEOUT)
 
     def stop(self) -> None:
         # Manager lifecycle is owned by SandboxService; we only drop our pool reference.
