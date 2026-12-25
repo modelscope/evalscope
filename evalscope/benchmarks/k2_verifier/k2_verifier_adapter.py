@@ -44,7 +44,7 @@ K2-Vendor-Verifier checks whether a third-party deployment of Kimi-K2 faithfully
 @register_benchmark(
     BenchmarkMeta(
         name='k2_verifier',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='K2-Vendor-Verifier',
         description=K2_VERIFIER_DESCRIPTION,
         tags=[Tags.FUNCTION_CALLING, Tags.AGENT],
@@ -78,7 +78,7 @@ class K2VerifierAdapter(FunctionCallAdapter):
         # arguments field, so we sanitize on load: replace the offending
         # arguments with '{}' so the sample is still usable as context.
         _sanitize_assistant_tool_call_args(messages)
-        should_call_tool = bool(record.get('should_call_tool', False))
+        should_call_tool = self.parse_tool_call_label(record.get('should_call_tool', False))
         official_finish_reason = record.get('official_finish_reason')
 
         return Sample(

@@ -41,7 +41,7 @@ def make_state(
     *,
     required: bool = False,
     stop_reason: str = 'tool_calls',
-    expected_call: bool = True,
+    expected_call: bool | str = True,
     cached_output: bool = False,
     sample_id: int = 0,
     tools: list[dict[str, Any]] | None = None,
@@ -174,7 +174,7 @@ def test_general_fc_pools_decisions_and_schema_attempts_across_subsets() -> None
 
 
 def test_evaluation_version_changes_with_scoring(adapter: FunctionCallAdapter) -> None:
-    assert adapter.benchmark_meta.evaluation_version == ('v1.2' if adapter.name == 'general_fc' else 'v1.1')
+    assert adapter.benchmark_meta.evaluation_version == ('v1.3' if adapter.name == 'general_fc' else 'v1.2')
 
 
 @pytest.mark.parametrize(('arguments', 'expected'), [
@@ -190,3 +190,18 @@ def test_minimax_command_array_check_is_preserved(arguments: list[str], expected
         },
     }}]
     assert schema_score(adapter, [adapter.calculate_metrics(make_state(adapter, arguments, tools=tools))]) == expected
+
+
+@pytest.mark.parametrize(('label', 'expected'), [('0', False), (' False ', False), ('1', True), ('true', True)])
+def test_text_tool_labels_match_boolean_scoring(adapter: FunctionCallAdapter, label: str, expected: bool) -> None:
+    for args, reason in [(None, 'stop'), (['{}'], 'tool_calls')]:
+        def score(value: bool | str) -> dict:
+            state = make_state(adapter, args, stop_reason=reason, expected_call=value)
+            return adapter.calculate_metrics(state).score.value
+
+        assert score(label) == score(expected)
+
+
+def test_unknown_tool_label_is_not_a_positive_example(adapter: FunctionCallAdapter) -> None:
+    with pytest.raises(ValueError, match='tool call label'):
+        make_state(adapter, None, expected_call='unknown')

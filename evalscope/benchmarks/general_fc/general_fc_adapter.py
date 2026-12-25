@@ -1,6 +1,6 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 import json
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, FunctionCallAdapter
 from evalscope.api.dataset import Sample
@@ -18,7 +18,7 @@ from evalscope.report.report import normalize_score
 @register_benchmark(
     BenchmarkMeta(
         name='general_fc',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         pretty_name='General-FunctionCalling',
         description="""
 ## Overview
@@ -71,7 +71,7 @@ class GeneralFCAdapter(FunctionCallAdapter):
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         messages = record.get('messages', [])
         tools = record.get('tools', [])
-        should_call_tool = record.get('should_call_tool', False)
+        should_call_tool = self.parse_tool_call_label(record.get('should_call_tool', False))
 
         # In case the fields are stored as JSON strings
         if isinstance(messages, str):
