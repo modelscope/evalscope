@@ -17,6 +17,7 @@ CONFIG_SKILL_SOURCE = 'config'
 TASK_BUNDLED_SKILL_SOURCE = 'task_bundled'
 DEFAULT_SKILLS_SANDBOX_DIR = '/tmp/evalscope-agent-skills'
 DEFAULT_SKILLS_INSTALL_DIR = '$HOME/.agents/skills'
+_FRONTMATTER_RE = re.compile(r'\A---[ \t]*\r?\n(.*?)(?<=\n)---[ \t]*(?=\r?\n|\Z)', re.DOTALL)
 
 
 class SkillMetadata(BaseModel):
@@ -54,13 +55,15 @@ def discover_skills(skills_dir: str | Path, *, path_prefix: str | None = None) -
             continue
         try:
             content = skill_file.read_text(encoding='utf-8')
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors.append(f'{skill_file}: {exc}')
             continue
-        frontmatter = parse_frontmatter(content)
+        frontmatter, parse_error = _parse_frontmatter(content)
         name = frontmatter.get('name') or skill_dir.name
         description = frontmatter.get('description') or ''
-        if not frontmatter.get('name') or not frontmatter.get('description'):
+        if parse_error is not None:
+            errors.append(f'{skill_file}: {parse_error}')
+        elif not frontmatter.get('name') or not frontmatter.get('description'):
             errors.append(f'{skill_file}: missing name or description frontmatter')
         display_base = path_prefix.rstrip('/') if path_prefix else str(skill_dir.parent)
         skills.append(
@@ -73,15 +76,25 @@ def discover_skills(skills_dir: str | Path, *, path_prefix: str | None = None) -
     return skills, errors
 
 
+def _parse_frontmatter(content: str) -> tuple[Dict[str, str], str | None]:
+    match = _FRONTMATTER_RE.match(content.removeprefix('\ufeff'))
+    if not match:
+        return {}, None
+    try:
+        parsed = yaml.safe_load(match.group(1))
+    except yaml.YAMLError as exc:
+        return {}, f'invalid YAML frontmatter: {exc}'
+    if parsed is None:
+        return {}, None
+    if not isinstance(parsed, dict):
+        return {}, 'frontmatter must be a YAML mapping'
+    return {str(key): '' if value is None else str(value) for key, value in parsed.items()}, None
+
+
 def parse_frontmatter(content: str) -> Dict[str, str]:
     """Parse YAML frontmatter key/value pairs from a skill file."""
-    match = re.match(r'^---\s*\n(.*?)\n---', content, re.DOTALL)
-    if not match:
-        return {}
-    parsed = yaml.safe_load(match.group(1)) or {}
-    if not isinstance(parsed, dict):
-        return {}
-    return {str(key): '' if value is None else str(value) for key, value in parsed.items()}
+    fields, _ = _parse_frontmatter(content)
+    return fields
 
 
 def format_skills_prompt(skills: List[SkillMetadata]) -> str:
