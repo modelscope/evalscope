@@ -94,6 +94,49 @@ class TestWideSearchSession(unittest.TestCase):
         self.assertEqual(values['row_recall'], 0.5)
         self.assertEqual(values['item_recall'], 0.5)
 
+    def test_normalized_duplicate_cannot_stand_in_for_a_missing_row(self) -> None:
+        values, diagnostics = self._score('| id | value |\n| --- | --- |\n| A | one |\n| **a** | one |')
+
+        self.assertEqual(diagnostics['matched_rows'], 1)
+        self.assertEqual(diagnostics['prediction_rows'], 1)
+        self.assertEqual(values['success_rate'], 0.0)
+        for level in ('row', 'item'):
+            self.assertEqual(values[f'{level}_precision'], 1.0)
+            self.assertEqual(values[f'{level}_recall'], 0.5)
+            self.assertAlmostEqual(values[f'{level}_f1'], 2 / 3)
+
+    def test_normalized_composite_keys_are_unique_on_both_sides(self) -> None:
+        evaluation = _evaluation()
+        evaluation['unique_columns'].append('year')
+        evaluation['required'].append('year')
+        evaluation['eval_pipeline']['year'] = {'preprocess': [], 'metric': ['exact_match']}
+        gold = 'id,value,year\nA,one,2024\na,one,2024\nA,two,2025\n'
+        header = '| id | value | year |\n| --- | --- | --- |\n'
+        prediction = header + '| A | one | 2024 |\n| a | one | 2024 |\n| A | two | 2025 |'
+        session = WideSearchSession.create(prediction, gold, evaluation)
+
+        values, diagnostics = session.score({})
+
+        self.assertEqual(diagnostics['matched_rows'], 2)
+        self.assertEqual(diagnostics['gold_rows'], 2)
+        self.assertEqual(diagnostics['prediction_rows'], 2)
+        self.assertEqual(values, {name: 1.0 for name in METRIC_NAMES})
+
+    def test_judge_aliases_keep_first_row_before_column_scoring(self) -> None:
+        prediction = '| id | value |\n| --- | --- |\n| Alpha | wrong |\n| A | one |\n| B | two |'
+        session = WideSearchSession.create(prediction, self.gold, _evaluation('llm_judge'))
+        key_maps = {'id': {'Alpha': 'A'}}
+
+        _, raw, _ = session.frames(preprocess=False)
+        self.assertEqual(raw['id'].tolist(), ['Alpha', 'A', 'B'])
+        inner, _ = session.inner_frame(primary_key_maps=key_maps)
+        self.assertEqual(inner['value_response'].tolist(), ['wrong', 'two'])
+        values, diagnostics = session.score({'value_llm_judge': [0.0, 1.0]}, primary_key_maps=key_maps)
+
+        self.assertEqual(diagnostics['prediction_rows'], 2)
+        self.assertEqual(values['row_f1'], 0.5)
+        self.assertEqual(values['item_f1'], 0.75)
+
     def test_invalid_table_returns_zero_scores(self) -> None:
         values, diagnostics = self._score('not a table')
 
@@ -301,7 +344,7 @@ class TestWideSearchAdapter(unittest.TestCase):
         self.assertEqual(sample_score.score.value, {name: 1.0 for name in METRIC_NAMES})
         prompt = adapter.llm_judge.generate.call_args.args[0][-1].content
         self.assertIn("['MIT', 'Oxford University']", prompt)
-        self.assertEqual(adapter.benchmark_meta.evaluation_version, 'v1.2')
+        self.assertEqual(adapter.benchmark_meta.evaluation_version, 'v1.3')
 
     def test_rule_only_judge_is_rejected_before_evaluation(self) -> None:
         config = TaskConfig(

@@ -248,17 +248,17 @@ class WideSearchSession:
         for column in self.required_columns:
             answer_df[column] = answer_df[column].astype(str)
             response_df[column] = response_df[column].astype(str)
-        response_df.drop_duplicates(subset=self.unique_columns, inplace=True)
-        answer_df.drop_duplicates(subset=self.unique_columns, inplace=True)
         for column, value_map in (primary_key_maps or {}).items():
             response_df[column] = response_df[column].apply(lambda value: value_map.get(value, value))
-        if not preprocess:
-            return answer_df, response_df, diagnostics
-        for column, pipeline in self.evaluation['eval_pipeline'].items():
-            for preprocess_name in pipeline.get('preprocess', []):
-                preprocess = PREPROCESSORS[preprocess_name]
-                response_df[column] = response_df[column].apply(preprocess)
-                answer_df[column] = answer_df[column].apply(preprocess)
+        if preprocess:
+            for column, pipeline in self.evaluation['eval_pipeline'].items():
+                for preprocess_name in pipeline.get('preprocess', []):
+                    preprocess = PREPROCESSORS[preprocess_name]
+                    response_df[column] = response_df[column].apply(preprocess)
+                    answer_df[column] = answer_df[column].apply(preprocess)
+        # Deduplicate the keys used at this stage: raw for the judge, aligned and normalized for the join.
+        response_df.drop_duplicates(subset=self.unique_columns, inplace=True)
+        answer_df.drop_duplicates(subset=self.unique_columns, inplace=True)
         return answer_df, response_df, diagnostics
 
     def inner_frame(
@@ -318,9 +318,8 @@ class WideSearchSession:
         row_scores = inner_scores.min(axis=1)
         true_positive_rows = float(row_scores.sum())
         true_positive_items = float(inner_scores.sum().sum())
-        answer_df, response_df, _ = self.frames(column_map, primary_key_maps)
-        prediction_rows = len(response_df) if response_df is not None else 0
-        gold_rows = len(answer_df) if answer_df is not None else 0
+        prediction_rows = diagnostics['prediction_rows']
+        gold_rows = diagnostics['gold_rows']
         row_precision = true_positive_rows / prediction_rows if prediction_rows else 0.0
         row_recall = true_positive_rows / gold_rows if gold_rows else 0.0
         item_precision = (
