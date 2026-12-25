@@ -260,6 +260,9 @@ def test_chinese_multi_select_keeps_numeric_labels_intact() -> None:
     adapter = get_benchmark('banking77', TaskConfig())
     sample = adapter.record_to_sample({'text': 'Wrong exchange rate for a cash withdrawal.', 'label': 76})
     state = TaskState(model='mock', sample=sample)
+    assert parse_answers_zh(state, multiple_correct=True, completion='答案：[51]') == {'51'}
+    assert parse_answers_zh(state, multiple_correct=True, completion='答案：[52]') == set()
+    assert parse_answers_zh(state, multiple_correct=True, completion='答案：[5 1]') == {'5', '1'}
     assert parse_answers_zh(state, multiple_correct=True, completion='答案：[10，51]') == {'10', '51'}
     assert parse_answers_zh(state, multiple_correct=True, completion='答案：[52，51]') == set()
 
