@@ -20,6 +20,8 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 Only one of the ten samples has different scores. Sample **#8** asks for a letter entirely in lowercase. The `qwen3-max` response scores zero because its signature, `[Your Name]`, contains two capital letters. The `qwen-plus` response earns full credit.
 
+You can also [compare these reports on the command line](../user_guides/compare.md) to list regressions.
+
 If the list is empty, check that `examples/viz/qwen-plus/reports` exists under the current directory. The screenshots below show other runs.
 
 ## Installation and Startup
