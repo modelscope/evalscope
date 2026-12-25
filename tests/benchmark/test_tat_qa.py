@@ -172,5 +172,13 @@ def test_revised_answer_does_not_inherit_scale_from_draft() -> None:
     draft = 'Answer: 1.2\nScale: million\n'
     # A correction expressed in base units should not be multiplied again.
     assert score_question(gold, *parse_response(draft + 'Final Answer: 1,200,000')) == (1.0, 1.0)
-    assert score_question(gold, *parse_response(draft + 'Final Answer: 1.2')) == (0.0, 0.0)
+    assert score_question(gold, *parse_response('Answer: 2\nScale: million\nFinal Answer: 1.2')) == (0.0, 0.0)
     assert score_question(gold, *parse_response(draft + 'Final Answer: 1200\nScale: thousand')) == (1.0, 1.0)
+
+
+def test_scale_is_preserved_until_the_answer_changes() -> None:
+    assert parse_response('Scale: million\nAnswer: 1.2') == (['1.2'], 'million')
+    draft = 'Answer: 1.2\nScale: million\nFinal Answer: **1.2**'
+    assert parse_response(draft) == (['1.2'], 'million')
+    assert parse_response(draft + '\nScale: none') == (['1.2'], '')
+    assert parse_response(draft + '\nAnswer: 2\nAnswer: 1.2') == (['1.2'], '')
