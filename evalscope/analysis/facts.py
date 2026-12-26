@@ -11,7 +11,7 @@ from evalscope.constants import DEFAULT_LANGUAGE
 from evalscope.metrics.semantics.ranking import bounded_quality_ratio
 
 from .inputs import BenchmarkInput, SampleInput, is_choice_letter, unsupported_content
-from .trace.reader import has_nontext_output
+from .trace.reader import assistant_outputs, has_nontext_output
 
 USABLE = {'success', 'fallback', 'degraded'}
 
@@ -268,12 +268,12 @@ def collect_facts(inputs: BenchmarkInput, config: AnalysisReportConfig, coverage
         if not s.case.tool_call_count
         and not s.record.agent_trace
         and not has_nontext_output(s.record)
-        and any(m.role == 'assistant' for m in s.record.messages)
+        and assistant_outputs(s.record)
     ]
     empty_outputs = []
     extraction = []
     for sample in generation:
-        if not any(m.role == 'assistant' and (m.text or '').strip() for m in sample.record.messages):
+        if not any(m.text.strip() for m in assistant_outputs(sample.record)):
             empty_outputs.append(sample)
         elif sample.record.sample_score.score.extracted_prediction is not None:
             extraction.append(sample)
@@ -329,7 +329,7 @@ def collect_facts(inputs: BenchmarkInput, config: AnalysisReportConfig, coverage
     if length_rows:
         groups = defaultdict(list)
         for s in length_rows:
-            size = sum(len(m.text or '') for m in s.record.messages if m.role == 'assistant')
+            size = sum(len(m.text) for m in assistant_outputs(s.record))
             groups['short' if size < 500 else 'medium' if size < 2000 else 'long'].append(s.case.outcome.task_success)
         add(
             'F-length',

@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 from evalscope.api.agent.trace import AgentTrace, EventType
 from evalscope.api.analysis import LoopEvent, SampleRef, TraceToolCall, TraceView
 from evalscope.api.evaluator.cache import ReviewResult
+from evalscope.api.messages import ChatMessageAssistant
 from evalscope.report.diagnosis import ReviewFile
 from evalscope.utils.io_utils import OutputsStructure
 from evalscope.utils.logger import get_logger
@@ -102,12 +103,18 @@ def _numeric_scores(value: Dict[str, Any]) -> Dict[str, float]:
     return {key: float(item) for key, item in (value or {}).items() if isinstance(item, (bool, int, float))}
 
 
+def assistant_outputs(record: ReviewResult) -> List[ChatMessageAssistant]:
+    """Prefer marked generations over prompt history, retaining unmarked replies in legacy reviews."""
+    replies = [m for m in record.messages if m.role == 'assistant' and m.source != 'input']
+    return [m for m in replies if m.source == 'generate'] or replies
+
+
 def has_nontext_output(record: ReviewResult) -> bool:
     """Media and structured outputs are not eligible for text-only generation checks."""
     return any(
         part.type not in ('text', 'reasoning')
-        for message in record.messages
-        if message.role == 'assistant' and isinstance(message.content, list)
+        for message in assistant_outputs(record)
+        if isinstance(message.content, list)
         for part in message.content
     )
 
@@ -212,13 +219,11 @@ def build_view(record: ReviewResult, ref: SampleRef) -> TraceView:
     system_parts: List[str] = []
     user_parts: List[str] = []
     for message in record.messages:
-        text = _message_text(message)
         if message.role == 'system':
-            system_parts.append(text)
+            system_parts.append(_message_text(message))
         elif message.role == 'user' and not getattr(message, 'tool_call_id', None):
-            user_parts.append(text)
-        elif message.role == 'assistant':
-            view.assistant_texts.append(text)
+            user_parts.append(_message_text(message))
+    view.assistant_texts = [_message_text(message) for message in assistant_outputs(record)]
     view.system_text = '\n'.join(system_parts)
     view.user_text = '\n'.join(user_parts)
     view.tool_calls = _calls_from_messages(record)

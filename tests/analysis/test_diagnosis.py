@@ -321,6 +321,44 @@ def test_only_empty_outputs_have_no_extraction_rate(make_run: Callable) -> None:
     assert next(fact.value for fact in report.facts if fact.id == 'F-empty') == 1.0
 
 
+def test_generation_facts_ignore_assistant_history_in_the_prompt(make_run: Callable) -> None:
+    row = review(0, output='  ', prediction='')
+    row.sample_score.score.prediction = None
+    row.messages[-1].source = 'generate'
+    # MASK and PRBench include previous assistant replies in the supplied conversation.
+    row.messages[:0] = [
+        ChatMessageUser(content='Previous question'),
+        ChatMessageAssistant(content='I cannot help. ' * 40),
+    ]
+    root = make_run(rows=[row])
+    report = diagnose_benchmark(str(root), 'm', 'demo', config())
+    facts = {fact.id: fact for fact in report.facts}
+
+    assert facts['F-empty'].value == 1.0
+    assert 'F-extraction' in report.coverage.skipped_facts
+    assert facts['F-refusal'].value == 0.0
+    assert facts['F-length'].data['bins'] == [{'length': 'short', 'n': 1, 'success_rate': 0.0}]
+    sample = json.loads((root / 'analysis/m/demo/samples.jsonl').read_text())
+    assert sample['observed_types'] == ['empty_output']
+
+
+@pytest.mark.parametrize('source', ['generate', None])
+def test_generation_length_includes_all_generated_turns(make_run: Callable, source: str | None) -> None:
+    row = review(0)
+    row.messages[-1].source = source
+    row.messages[:0] = [
+        ChatMessageUser(content='Example question'),
+        ChatMessageAssistant(content=[{'type': 'image', 'image': 'example.png'}], source='input'),
+        ChatMessageUser(content='First question'),
+        ChatMessageAssistant(content='a' * 500, source=source),
+    ]
+    root = make_run(rows=[row])
+    report = diagnose_benchmark(str(root), 'm', 'demo', config())
+
+    length = next(fact for fact in report.facts if fact.id == 'F-length')
+    assert length.data['bins'] == [{'length': 'medium', 'n': 1, 'success_rate': 0.0}]
+
+
 def test_html_supports_fresh_diagnosis_and_legacy_fallback(make_run: Callable) -> None:
     from evalscope.report.renderer import gen_html_report_file
 

@@ -35,9 +35,9 @@ from evalscope.utils.io_utils import yaml_to_dict
 from .facts import collect_facts
 from .inputs import is_choice_letter, load_inputs
 from .trace.export import _env_secrets, export_findings, redact, redact_data
-from .trace.reader import discover_runs, has_nontext_output, iter_report_pairs
+from .trace.reader import assistant_outputs, discover_runs, has_nontext_output, iter_report_pairs
 
-ANALYZER_VERSION = '3.4.9'
+ANALYZER_VERSION = '3.4.10'
 _INFORMATIONAL = {FindingCategory.SIDE_EFFECT, FindingCategory.TAINTED_SIDE_EFFECT}
 
 
@@ -318,8 +318,8 @@ def _diagnose_benchmark(
         ):
             if item.stop_reason in ('length', 'max_tokens', 'model_length'):
                 additional_issue = 'truncated'
-            elif any(m.role == 'assistant' for m in item.record.messages):
-                visible = any(m.role == 'assistant' and (m.text or '').strip() for m in item.record.messages)
+            elif outputs := assistant_outputs(item.record):
+                visible = any(m.text.strip() for m in outputs)
                 if not visible:
                     additional_issue = 'empty_output'
                 else:
