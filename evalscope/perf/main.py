@@ -5,6 +5,7 @@ import platform
 import threading
 import time
 from argparse import Namespace
+from itertools import product
 from typing import Optional
 
 from evalscope.constants import HEARTBEAT_INTERVAL_SEC
@@ -109,47 +110,49 @@ def run_one_benchmark(args: Arguments, output_path: str = None):
 
 def run_multi_benchmark(args: Arguments, output_path: str = None):
     """Run multiple benchmarks with different parallel/rate and number combinations."""
+    args.validate_prompt_length_sweep()
     results = {}
-    number_list = copy.deepcopy(args.number)
-
-    if args.open_loop:
-        sweep_attr = 'rate'
-        sweep_list = copy.deepcopy(args.rate)
-        run_name_fmt = 'rate_{sweep}_number_{number}'
-        desc = 'Running[perf-open-loop]'
-    else:
-        sweep_attr = 'parallel'
-        sweep_list = copy.deepcopy(args.parallel)
-        run_name_fmt = 'parallel_{sweep}_number_{number}'
-        desc = 'Running[perf]'
-
     # Trace replay distinguishes an omitted limit (all records) from an explicit cap.
     limit_supplied = 'number' in args.model_fields_set
-    total = len(number_list)
+    sweep_attr = 'rate' if args.open_loop else 'parallel'
+    sweep_list = getattr(args, sweep_attr)
+    desc = 'Running[perf-open-loop]' if args.open_loop else 'Running[perf]'
+    prompt_pairs = args.prompt_length_pairs()
+    configs = product(zip(args.number, sweep_list), prompt_pairs)
+    total = len(args.number) * len(prompt_pairs)
     pbar = tqdm(
-        enumerate(zip(number_list, sweep_list)),
+        enumerate(configs),
         total=total,
         desc=desc,
         logger=logger,
         log_interval=HEARTBEAT_INTERVAL_SEC,
     )
-    for i, (number, sweep_val) in pbar:
-        args.number = number
+    for i, ((number, sweep_val), (low, high)) in pbar:
+        run_args = args.model_copy(
+            update={
+                'number': number,
+                sweep_attr: sweep_val,
+                'min_prompt_length': low,
+                'max_prompt_length': high,
+            }
+        )
+        # Trace replay uses all records unless --number was explicitly supplied.
         if not limit_supplied:
-            args.model_fields_set.discard('number')
-        setattr(args, sweep_attr, sweep_val)
-
-        cur_run_name = run_name_fmt.format(sweep=sweep_val, number=number)
-        cur_output_path = os.path.join(output_path, cur_run_name)
+            run_args.model_fields_set.discard('number')
+        run_name = f'{sweep_attr}_{sweep_val}_number_{number}'
+        if len(prompt_pairs) > 1:
+            suffix = str(high) if low == high else f'{low}_{high}'
+            run_name += f'_prompt_{suffix}'
+        cur_output_path = os.path.join(output_path, run_name)
         os.makedirs(cur_output_path, exist_ok=True)
+        result = run_one_benchmark(run_args, output_path=cur_output_path)
+        if len(prompt_pairs) > 1:
+            (results[run_name],) = result.values()
+        else:
+            results.update(result)
 
-        benchmark_result = run_one_benchmark(args, output_path=cur_output_path)
-        results.update(benchmark_result)
-
-        # Auto-advance dataset_offset so the next run starts at a different position
-        # in the token vocabulary, preventing KV-cache hits from identical prompts.
+        # Advance the vocabulary offset to avoid KV-cache hits across runs.
         args.dataset_offset += number
-
         if i < total - 1:
             logger.info(f'Sleeping for {args.sleep_interval} seconds before the next run...')
             time.sleep(args.sleep_interval)
@@ -207,6 +210,7 @@ def run_perf_benchmark(args):
         server.start()
 
     total_count = sum(args.number) if isinstance(args.number, list) else args.number
+    total_count *= len(args.prompt_length_pairs())
     tracker_ctx = make_tracker(
         args.enable_progress_tracker, work_dir=output_path, pipeline='perf', total_count=total_count
     )

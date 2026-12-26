@@ -190,6 +190,7 @@ export default function PerfComparePage() {
     return Object.values(row.values).filter((cell) => cell.value !== null).map((cell) => cell.sampleCount)
   }))
   const sampleTier = worstSampleTier(percentileCounts)
+  const mixedPrompts = details?.some((run) => run.mixed_prompt_lengths)
   const hasEmptyRun = (details ?? []).some((run) => run.summary_rows.length === 0)
   const hasMissingMetric = (model?.groups ?? []).some((group) => group.rows.some((row) =>
     Object.values(row.values).some((cell) => cell.formatted.isMissing || cell.ambiguous),
@@ -454,7 +455,7 @@ export default function PerfComparePage() {
         </>
       )}
 
-      {details !== null && !loadError && (
+      {details !== null && !loadError && !mixedPrompts && (
         <div className="flex flex-wrap items-end gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
           <div>
             <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
@@ -483,7 +484,7 @@ export default function PerfComparePage() {
         </div>
       )}
 
-      {details !== null && pointCount <= 2 && !loadError && (
+      {details !== null && pointCount <= 2 && !loadError && !mixedPrompts && (
         <Callout
           variant="info"
           icon={<Info size={15} className="text-[var(--accent)]" />}
@@ -494,20 +495,28 @@ export default function PerfComparePage() {
         </Callout>
       )}
 
-      <PerfChartGroup
-        title={t('perf.archive.latencyGroup')}
-        charts={latencyCharts}
-        fallbackTable={chartFallback}
-        getChartUrl={(chart) => getPerfCompareChartUrl(rootPath, paths, chart, undefined, chartAxis === 'workload' ? undefined : chartAxis)}
-        loading={details === null}
-      />
-      <PerfChartGroup
-        title={t('perf.archive.throughputGroup')}
-        charts={THROUGHPUT_CHARTS}
-        fallbackTable={chartFallback}
-        getChartUrl={(chart) => getPerfCompareChartUrl(rootPath, paths, chart, undefined, chartAxis === 'workload' ? undefined : chartAxis)}
-        loading={details === null}
-      />
+      {mixedPrompts ? (
+        <Callout variant="info" icon={<Info size={15} />}>
+          {t('perf.archive.mixedPromptCharts')}
+        </Callout>
+      ) : (
+        <>
+          <PerfChartGroup
+            title={t('perf.archive.latencyGroup')}
+            charts={latencyCharts}
+            fallbackTable={chartFallback}
+            getChartUrl={(chart) => getPerfCompareChartUrl(rootPath, paths, chart, undefined, chartAxis === 'workload' ? undefined : chartAxis)}
+            loading={details === null}
+          />
+          <PerfChartGroup
+            title={t('perf.archive.throughputGroup')}
+            charts={THROUGHPUT_CHARTS}
+            fallbackTable={chartFallback}
+            getChartUrl={(chart) => getPerfCompareChartUrl(rootPath, paths, chart, undefined, chartAxis === 'workload' ? undefined : chartAxis)}
+            loading={details === null}
+          />
+        </>
+      )}
     </div>
   )
 }

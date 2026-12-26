@@ -627,6 +627,9 @@ class RunData(BaseModel):
             label = f'Open-loop / Number {self.number}'
         else:
             label = f'Rate {self.rate} rps / Number {self.number}'
+        if '_prompt_' in self.dir_name:
+            prompt_suffix = self.dir_name.split('_prompt_', 1)[1].replace('_', '-')
+            label = f'{label} / Prompt {prompt_suffix}'
         if self.repeats <= 1 or self.request_gate_passed is None:
             return label
         verdict = 'passed' if self.request_gate_passed else 'failed'

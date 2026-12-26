@@ -75,8 +75,8 @@ def _legacy_response_details(encoded: str | None) -> dict:
 # ---------------------------------------------------------------------------
 
 # Patterns for recognized run directory names
-_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)$')
-_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)$')
+_PARALLEL_RE = re.compile(r'^parallel_(\d+)_number_(\d+)(?:_prompt_(\d+(?:_\d+)?))?$')
+_RATE_RE = re.compile(r'^rate_(-?[\d.]+)_number_(\d+)(?:_prompt_(\d+(?:_\d+)?))?$')
 # SLA auto-tune stores each repetition under sla_tuning/ (see sla_run.py).
 _SLA_DIR_RE = re.compile(r'^sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')
 _SLA_REL_RE = re.compile(r'^sla_tuning/sla_(parallel|rate)_(-?[\d.]+)_run_(\d+)$')

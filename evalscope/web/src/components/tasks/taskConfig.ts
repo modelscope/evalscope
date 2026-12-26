@@ -3,6 +3,7 @@ import {
   FORM_MESSAGE_KEYS,
   parseNumericList,
   validateApiUrl,
+  validateIntegerList,
   validatePositiveIntegerList,
   validateRequestRate,
 } from '@/domain/form/validation'
@@ -159,13 +160,17 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
   const errors = collectNumericErrors([
     { id: 'maxTokens', value: draft.maxTokens, min: 1, step: 1 },
     { id: 'minTokens', value: draft.minTokens, min: 0, step: 1 },
-    { id: 'maxPromptLen', value: draft.maxPromptLen, min: 0, step: 1 },
-    { id: 'minPromptLen', value: draft.minPromptLen, min: 0, step: 1 },
   ])
   for (const field of ['parallel', 'number'] as const) {
     if ((field === 'parallel' && open) || (field === 'number' && (trace || unresolved) && !draft.number.trim())) continue
     const error = validatePositiveIntegerList(draft[field])
     if (error) errors[field] = error
+  }
+  for (const field of ['maxPromptLen', 'minPromptLen'] as const) {
+    if (draft[field].trim()) {
+      const error = validateIntegerList(draft[field], 0)
+      if (error) errors[field] = error
+    }
   }
   if (!trace && !unresolved) {
     if (open) {
@@ -181,8 +186,24 @@ export function validatePerfDraft(draft: PerfDraft, option?: PerfDatasetOption):
   const resolved = (key: string, input?: string) => input?.trim() ? Number(input) : option?.defaults[key]
   const exceeds = (min: string, max: unknown) => min.trim() && typeof max === 'number' && Number(min) > max
   if (exceeds(draft.minTokens, resolved('max_tokens', draft.maxTokens))) errors.minTokens = 'perf.task.invalidTokenRange'
-  if (exceeds(draft.minPromptLen, resolved('max_prompt_length', draft.maxPromptLen)))
-    errors.minPromptLen = 'perf.task.invalidPromptRange'
+  if (!errors.maxPromptLen && !errors.minPromptLen && draft.minPromptLen.trim()) {
+    const minPrompts = parseNumericList(draft.minPromptLen)
+    const defaultMaxPrompt = typeof option?.defaults['max_prompt_length'] === 'number' ? option.defaults['max_prompt_length'] : 131072
+    const maxPrompts = draft.maxPromptLen.trim() ? parseNumericList(draft.maxPromptLen) : [defaultMaxPrompt]
+    if (minPrompts.length > 1 && maxPrompts.length > 1 && minPrompts.length !== maxPrompts.length) {
+      errors.minPromptLen = 'perf.task.promptSweepLengthMismatch'
+    } else {
+      const count = Math.max(minPrompts.length, maxPrompts.length)
+      for (let i = 0; i < count; i++) {
+        const minVal = minPrompts[minPrompts.length === 1 ? 0 : i]
+        const maxVal = maxPrompts[maxPrompts.length === 1 ? 0 : i]
+        if (minVal > maxVal) {
+          errors.minPromptLen = 'perf.task.invalidPromptRange'
+          break
+        }
+      }
+    }
+  }
   for (const key of Object.keys(errors)) if (!enabled(key as PerfField)) delete errors[key]
   if (perfRequires(option, draft, 'tokenizer_path') && !draft.tokenizerPath.trim()) errors.tokenizerPath = FORM_MESSAGE_KEYS.required
   if (trace && draft.number.includes(',')) errors.number = 'perf.singleCount'
@@ -250,10 +271,16 @@ export function buildPerfPayload(draft: PerfDraft, connection: ModelConnection, 
   else payload.parallel = parseNumericList(draft.parallel)
   if (draft.number.trim()) payload.number = parseNumericList(draft.number)
   if (option.multi_turn) payload.multi_turn = true
-  for (const field of Object.keys(NUMERIC_FIELDS) as (keyof typeof NUMERIC_FIELDS)[]) {
+  for (const field of ['rate', 'maxTokens', 'minTokens'] as const) {
     const key = NUMERIC_FIELDS[field]
     if (!draft[field].trim() || !option.fields.includes(key)) continue
     payload[key] = field === 'rate' && open ? parseNumericList(draft.rate) : Number(draft[field])
+  }
+  for (const field of ['maxPromptLen', 'minPromptLen'] as const) {
+    const key = NUMERIC_FIELDS[field]
+    if (!draft[field].trim() || !option.fields.includes(key)) continue
+    const items = parseNumericList(draft[field])
+    payload[key] = items.length === 1 ? items[0] : items
   }
   if (draft.dataset.trim()) payload.dataset = draft.dataset.trim()
   if (draft.tokenizerPath.trim() && !option.trace) payload.tokenizer_path = draft.tokenizerPath.trim()

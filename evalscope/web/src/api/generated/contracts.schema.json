@@ -2912,6 +2912,10 @@
         "is_embedding": {
           "type": "boolean"
         },
+        "mixed_prompt_lengths": {
+          "default": false,
+          "type": "boolean"
+        },
         "model": {
           "type": "string"
         },
@@ -4553,6 +4557,12 @@
               "type": "integer"
             },
             {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
@@ -4579,6 +4589,12 @@
           "anyOf": [
             {
               "type": "integer"
+            },
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
             },
             {
               "type": "null"

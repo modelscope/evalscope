@@ -171,7 +171,8 @@ export default function PerfReportDetailPage() {
     )
   }
 
-  const tabs = singleRun
+  const hideCharts = singleRun || data.mixed_prompt_lengths
+  const tabs = hideCharts
     ? [
         { key: 'overview', label: t('perf.archive.overview'), panelId: 'perf-overview-panel' },
         { key: 'runs', label: t('perf.archive.runsTab'), panelId: 'perf-runs-panel' },
@@ -306,7 +307,7 @@ export default function PerfReportDetailPage() {
         onChange={(k) => setActiveTab(k as TabKey)}
         panels={{
           'perf-overview-panel': overviewPanel,
-          ...(!singleRun ? { 'perf-charts-panel': chartsPanel } : {}),
+          ...(!hideCharts ? { 'perf-charts-panel': chartsPanel } : {}),
           'perf-runs-panel': <PerfRunsTab rootPath={rootPath} path={path} mode={runMode} />,
         }}
       />
