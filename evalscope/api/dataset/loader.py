@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from typing import TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Optional, Union
 from uuid import uuid4
 
@@ -273,7 +273,7 @@ class RemoteDataLoader(DataLoader):
             try:
                 lock = FileLock(f'{cache_dir}.lock').acquire()
             except OSError as exc:
-                return self._load_read_only_cache(cache_dir, exc)
+                return self._load_read_only_cache(session, cache_dir, exc)
             with lock:
                 return self._load_cached_split(hub, session, cache_dir)
 
@@ -289,7 +289,9 @@ class RemoteDataLoader(DataLoader):
         )
         return os.path.join(cache_root, f'{safe_filename(self.data_id_or_path)}-{dataset_hash}')
 
-    def _load_read_only_cache(self, cache_dir: str, lock_error: OSError) -> MemoryDataset:
+    def _load_read_only_cache(
+        self, session: _DatasetLoadingSession, cache_dir: str, lock_error: OSError
+    ) -> MemoryDataset:
         """Allow prebuilt read-only caches when the filesystem prevents creating their lock."""
         import datasets
 
@@ -303,7 +305,8 @@ class RemoteDataLoader(DataLoader):
         if not os.path.isdir(read_path):
             raise lock_error
         with datasets.load_from_disk(read_path) as dataset:
-            return self._to_memory_dataset(dataset)
+            # Hugging Face writes casts and shuffle indices beside the source Arrow files by default.
+            return self._to_memory_dataset(dataset, lambda: session.media_cache_file(gettempdir()), read_only=True)
 
     def _load_cached_split(
         self,
@@ -342,6 +345,8 @@ class RemoteDataLoader(DataLoader):
         self,
         dataset: 'HFDataset',
         media_cache_file: Optional[Callable[[], str]] = None,
+        *,
+        read_only: bool = False,
     ) -> MemoryDataset:
         data_to_sample = record_to_sample_fn(self.sample_fields)
         path = self.data_id_or_path
@@ -353,7 +358,7 @@ class RemoteDataLoader(DataLoader):
 
         # shuffle if requested
         if self.shuffle:
-            dataset = dataset.shuffle(seed=self.seed)
+            dataset = dataset.shuffle(seed=self.seed, keep_in_memory=read_only)
 
         resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
         return _build_memory_dataset(
