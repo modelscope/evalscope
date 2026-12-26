@@ -1,7 +1,7 @@
 import copy
 import os
 import uuid
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -201,6 +201,8 @@ class CacheManager:
         orphan_rows = 0
         duplicate_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
+        # Sample of each row, or None for a row that is not a valid review
+        row_sample_ids: List[Any] = []
 
         # Process each cached review result
         for cache_item in cache_items:
@@ -209,8 +211,10 @@ class CacheManager:
                 cached_review_result = ReviewResult.from_cache_item(cache_item)
             except ValidationError as e:
                 logger.warning(f'Skipping invalid review cache row in {cache_file}: {e}')
+                row_sample_ids.append(None)
                 continue
             sample_score = cached_review_result.to_sample_score()
+            row_sample_ids.append(sample_score.sample_id)
             if sample_score.sample_id not in valid_sample_ids:
                 orphan_rows += 1
                 continue
@@ -220,7 +224,8 @@ class CacheManager:
 
         failed_ids = {sample_id for sample_id, score in cached_by_sample_id.items() if self._judge_failed(score)}
         if failed_ids:
-            self._remove_review_rows(cache_file, cache_items, failed_ids)
+            kept = [item for item, sample_id in zip(cache_items, row_sample_ids) if sample_id not in failed_ids]
+            self._replace_review_cache(cache_file, kept)
             logger.info(f'Retrying {len(failed_ids)} cached reviews whose judge requests failed: {cache_file}')
 
         cached_sample_scores: List[SampleScore] = [
@@ -249,15 +254,14 @@ class CacheManager:
         return not score.status.is_usable and score.judge_summary is not None and bool(score.judge_summary.failures)
 
     @staticmethod
-    def _remove_review_rows(cache_file: str, cache_items: List[Dict[str, Any]], sample_ids: Set[Any]) -> None:
-        """Atomically rewrite *cache_file* without the reviews of *sample_ids*.
+    def _replace_review_cache(cache_file: str, cache_items: List[Dict[str, Any]]) -> None:
+        """Atomically replace the rows of *cache_file*, used to drop reviews that will be retried.
 
         Appending the new review next to the old one would leave two rows for a sample, which run
         analysis rejects and the prediction view shows twice.
         """
-        kept = [item for item in cache_items if item.get('index') not in sample_ids]
         temporary = f'{cache_file}.retry-{uuid.uuid4().hex}'
-        dump_jsonl_data(kept, temporary)
+        dump_jsonl_data(cache_items, temporary)
         os.replace(temporary, cache_file)
 
     def get_review_cache_path(self, subset: str) -> str:

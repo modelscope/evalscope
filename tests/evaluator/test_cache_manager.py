@@ -141,17 +141,19 @@ def test_filter_review_cache_retries_reviews_whose_judge_failed(tmp_path: Path, 
         'judge_summary': {'status': 'excluded', 'failures': {failure.value: 1}},
     }
     orphan = _review_row(99, 0.5)
-    review_file = _write_review_cache(manager, 'default', [_review_row(0, 1.0), failed, _review_row(2, 0.0), orphan])
+    malformed = {**_review_row(1, 1.0), 'index': []}
+    rows = [_review_row(0, 1.0), failed, _review_row(2, 0.0), orphan, malformed]
+    review_file = _write_review_cache(manager, 'default', rows)
 
     cached_scores, remaining_states = manager.filter_review_cache('default', states)
 
     assert [score.sample_id for score in cached_scores] == [0, 2]
     assert [state.sample_id for state in remaining_states] == [1]
     # The retried review must be the only row of its sample; unrelated rows stay as they were.
-    assert jsonl_to_list(review_file) == [_review_row(0, 1.0), _review_row(2, 0.0), orphan]
+    assert jsonl_to_list(review_file) == [_review_row(0, 1.0), _review_row(2, 0.0), orphan, malformed]
     manager.save_review_cache('default', states[1], SampleScore(sample_id=1, score=Score(value={'acc': 1.0})))
     manager.close()
-    assert [row['index'] for row in jsonl_to_list(review_file)] == [0, 2, 99, 1]
+    assert [row['index'] for row in jsonl_to_list(review_file)] == [0, 2, 99, [], 1]
     cached_scores, remaining_states = manager.filter_review_cache('default', states)
     assert sorted(score.sample_id for score in cached_scores) == [0, 1, 2]
     assert remaining_states == []
