@@ -293,20 +293,22 @@ class MJHQ30KAdapter(Text2ImageAdapter):
                     )
                 archive_file = local_root / ARCHIVE_FILENAME
                 archive_path: Optional[Path] = archive_file if archive_file.is_file() else None
-                if any((local_root / category).is_dir() for category in CATEGORIES):
-                    images_root = local_root
-                    extract_root = (
-                        self._cache_root(f'local:{local_root.resolve()}') if archive_path is not None else None
+                extract_root = None
+                if archive_path is not None:
+                    # Read only the ZIP directory, even when an in-place replacement preserves size and mtime.
+                    digest = hashlib.sha256()
+                    try:
+                        with zipfile.ZipFile(archive_path) as archive:
+                            for entry in archive.infolist():
+                                digest.update(f'{entry.filename}\0{entry.file_size}:{entry.CRC}\0'.encode())
+                    except (OSError, zipfile.BadZipFile):
+                        # A fully extracted dataset can still be used without reading the archive.
+                        digest.update(b'unavailable')
+                    extract_root = self._cache_root(
+                        f'local:{local_root.resolve()}:{self._metadata_digest(metadata_path)}:{digest.hexdigest()}'
                     )
-                    direct_root = True
-                elif archive_path is not None:
-                    images_root = self._cache_root(f'local:{local_root.resolve()}')
-                    extract_root = images_root
-                    direct_root = False
-                else:
-                    images_root = local_root
-                    extract_root = None
-                    direct_root = True
+                direct_root = extract_root is None or any((local_root / category).is_dir() for category in CATEGORIES)
+                images_root = local_root if direct_root else extract_root
                 self._source_cache = {
                     'remote': False,
                     'metadata_path': metadata_path,

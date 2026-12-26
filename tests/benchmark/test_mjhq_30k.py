@@ -285,6 +285,24 @@ def test_remote_source_uses_huggingface_and_downloads_archive_lazily(
     assert Path(samples[0].metadata['reference_image_path']).is_file()
 
 
+@pytest.mark.parametrize('mixed', [False, True])
+def test_replaced_local_archive_refreshes_references(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mixed: bool):
+    root = tmp_path / 'local'
+    if mixed:
+        (root / 'animals').mkdir(parents=True)
+    monkeypatch.setattr(mjhq, '_load_cleanfid', lambda: FakeFID())
+    generated = _make_generated(tmp_path / 'generated', 2)
+    for shift in (0, 100):
+        _, archive = _stub_remote_dataset(root, color_shift=shift)
+        adapter = _make_adapter(tmp_path, root, subset_list=['animals'])
+        subsets, _ = adapter.load_from_disk()
+        samples = list(subsets['animals'])
+        adapter.aggregate_scores([_score_sample(adapter, s, generated[i], i) for i, s in enumerate(samples)])
+        reference = Path(samples[0].metadata[mjhq.REFERENCE_IMAGE_KEY])
+        with zipfile.ZipFile(archive) as source:
+            assert reference.read_bytes() == source.read('animals/animals_0.jpg')
+
+
 def _stub_remote_dataset(tmp_path: Path, color_shift: int = 0) -> Tuple[Path, Path]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     metadata_path = tmp_path / 'meta_data.json'
