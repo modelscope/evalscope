@@ -38,11 +38,37 @@ QUESTION_PROMPT = (
 
 VALID_LETTERS = ('A', 'B', 'C', 'D')
 
+# Two different choice letters offered as alternatives: "A (yes) or B (no)", "either A or C", "(B) and (C)",
+# "A. cafe or D. restaurant". Up to 12 words of option text may sit between them, with no "." "!" or "?" in them.
+ALTERNATIVE_LETTERS = re.compile(
+    r'\b([ABCD])\b(?:\s*[.):]?(?:\s+[^\s.!?]+){0,12}?)?\s*,?\s+(?:or|and|nor)\s+(?:either\s+)?(?:option\s+)?'
+    r'\(?(?!\1)([ABCD])\b'
+)
+# Cues that a clause negates an option or offers it as one of several alternatives.
+NEGATION_CUE = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot)\b|n't\b")
+ALTERNATIVE_CUE = re.compile(r'\b(?:or|either|nor)\b')
+CLAUSE_BREAK = re.compile(r'[.,;:!?\n]')
+SENTENCE_BREAK = re.compile(r'[.!?\n]')
+# An explicit selection: "Answer: B", "the answer is (D)", "the correct option would be C". A letter that is
+# offered with an alternative ("the answer is A or C") is not a selection.
+EXPLICIT_SELECTION = re.compile(
+    r'\b(?:(?i:answer)|(?i:option)(?=\s+(?i:is|would|should|will)\b))'
+    r'(?i:\s+(?:is|would\s+be|should\s+be|will\s+be))?\s*[:\-]?\s*'
+    r'[(\[]?(?:([ABCD])(?![A-Za-z])|([abcd])(?=\s*(?:[.,;:)\]]|$)))(?![)\].]?\s*,?\s+(?:or|and|nor)\s)'
+)
+# A capital "A" that starts a sentence and is followed by a lowercase word is the article ("A man speaks").
+ARTICLE_A = re.compile(r'(?:^|(?<=[.!?\n])\s*)A(?=\s+[a-z])')
+# A mention that sits in an enumeration or a blend names several things, not one choice.
+BLEND_CUE = re.compile(r'\b(?:blend|mix|mixture|combination|fusion|hybrid)\b')
+LIST_BEFORE = re.compile(r'(?:,|\band|\bor|&)\s*$')
+# A following item is at most three words ("electronic, trip-hop, and new wave", not "rock, since it includes ...").
+LIST_AFTER = re.compile(r'^\s*(?:,\s*(?:[^\s,.!?]+\s+){0,2}[^\s,.!?]+\s*(?:,|\s+(?:and|or)\b)|\s+(?:and|or|&)\s)')
+
 
 @register_benchmark(
     BenchmarkMeta(
         name='air_bench_foundation',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='AIR-Bench-Foundation',
         dataset_id=HF_REPO_ID,
         hf_dataset_id='qyang1021/AIR-Bench-Dataset',
@@ -278,20 +304,88 @@ class AIRBenchFoundationAdapter(AudioLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         if not prediction:
             return ''
-        # Look for the first standalone A/B/C/D, optionally prefixed by markers
-        # like ``ANSWER:`` or wrapped in parentheses/brackets.
-        match = re.search(r'(?i)answer\s*[:\-]?\s*([ABCD])', prediction)
+        # An explicit selection wins over incidental letters. If the reply makes explicit selections of
+        # different letters it has not settled on one, so it stays unparsed.
+        selected = {(m.group(1) or m.group(2)).upper() for m in EXPLICIT_SELECTION.finditer(prediction)}
+        if selected:
+            return selected.pop() if len(selected) == 1 else ''
+        # Otherwise take the first standalone A/B/C/D that is not the article "A" at the start of a sentence.
+        articles = {m.end() - 1 for m in ARTICLE_A.finditer(prediction)}
+        letters = [m for m in re.finditer(r'\b([ABCD])\b', prediction) if m.start() not in articles]
+        if letters:
+            # A reply that offers two letters as alternatives ("either A (yes) or B (no)") or lists three or
+            # more options without choosing one has not made a choice, so it stays unparsed.
+            if ALTERNATIVE_LETTERS.search(prediction) or len({m.group(1) for m in letters}) >= 3:
+                return ''
+            return letters[0].group(1)
+        # A lone lowercase letter such as "b", "(c)" or "d." is still a choice. The marker must not
+        # be followed by a letter, so an abbreviation such as "a.k.a." is not read as A.
+        match = re.match(r'\s*[(\[]?([a-d])(?:[.)\]:](?!\w)|\s*$)', prediction)
         if match:
             return match.group(1).upper()
-        match = re.search(r'\b([ABCD])\b', prediction)
-        if match:
-            return match.group(1).upper()
-        return prediction.strip()[:1].upper()
+        # No choice letter. Official AIR-Bench maps such replies to an option with an optional GPT
+        # alignment step (`align_in_foundation.py`). Accept a reply that names exactly one option's
+        # text, and leave any other reply unparsed instead of reading its first character.
+        return self._option_named_in_text(prediction, task_state.metadata.get('choices') or {})
+
+    @staticmethod
+    def _option_named_in_text(prediction: str, choices: Dict[str, Any]) -> str:
+        """Return the letter of the only option whose text appears in ``prediction``, else ``''``."""
+        reply = prediction.lower()
+        spans: Dict[str, List[Tuple[int, int]]] = {}
+        for letter, choice in choices.items():
+            text = str(choice).strip().rstrip('.').strip().lower() if choice is not None else ''
+            if text:
+                pattern = rf'(?<![a-z0-9]){re.escape(text)}(?![a-z0-9])'
+                found = [m.span() for m in re.finditer(pattern, reply)]
+                if found:
+                    spans[letter] = found
+
+        # A mention that lies inside another option's longer mention ("subway" in "subway station")
+        # does not name that option on its own.
+        def inside_other(letter: str, start: int, end: int) -> bool:
+            return any(
+                s <= start and end <= e and (s, e) != (start, end)
+                for other, other_spans in spans.items()
+                if other != letter
+                for s, e in other_spans
+            )
+
+        kept = {letter: [span for span in found if not inside_other(letter, *span)] for letter, found in spans.items()}
+        named = [(letter, found) for letter, found in kept.items() if found]
+        if len(named) != 1:
+            return ''
+
+        # A mention in a clause that negates it ("does not have the warmth associated with Real") or offers it
+        # as one of several alternatives ("either electronic or experimental") does not choose that option.
+        def hedged(start: int, end: int) -> bool:
+            breaks_before = [m.end() for m in CLAUSE_BREAK.finditer(reply, 0, start)]
+            clause_start = breaks_before[-1] if breaks_before else 0
+            next_break = CLAUSE_BREAK.search(reply, end)
+            clause_end = next_break.start() if next_break else len(reply)
+            before, after = reply[clause_start:start], reply[end:clause_end]
+            if NEGATION_CUE.search(before) or ALTERNATIVE_CUE.search(before + ' ' + after):
+                return True
+            # A mention in a list or a blend ("a blend of electronic, trip-hop, and new wave") is not a choice.
+            sentence_breaks = [m.end() for m in SENTENCE_BREAK.finditer(reply, 0, start)]
+            sentence_start = sentence_breaks[-1] if sentence_breaks else 0
+            next_sentence = SENTENCE_BREAK.search(reply, end)
+            sentence_end = next_sentence.start() if next_sentence else len(reply)
+            before_in_sentence, after_in_sentence = reply[sentence_start:start], reply[end:sentence_end]
+            return bool(
+                BLEND_CUE.search(before_in_sentence)
+                or LIST_BEFORE.search(before_in_sentence)
+                or LIST_AFTER.search(after_in_sentence)
+            )
+
+        letter, found = named[0]
+        return '' if any(hedged(*span) for span in found) else letter
 
     def match_score(self, original_prediction, filtered_prediction, reference, task_state) -> Score:
         score = Score(
             extracted_prediction=filtered_prediction,
             prediction=original_prediction,
+            metadata={'parsed': bool(filtered_prediction)},
         )
         is_correct = (
             isinstance(filtered_prediction, str)
