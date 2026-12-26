@@ -45,18 +45,18 @@ Competition-MATH 是一个包含 12,500 道高难度竞赛数学题目的综合�
 | 指标 | 值 |
 |--------|-------|
 | 总样本数 | 5,000 |
-| 提示词长度（平均） | 1019.03 字符 |
-| 提示词长度（最小/最大） | 675 / 3991 字符 |
+| 提示词长度（平均） | 2441.55 字符 |
+| 提示词长度（最小/最大） | 1523 / 6552 字符 |
 
 **各子集统计数据：**
 
 | 子集 | 样本数 | 提示平均长度 | 提示最小长度 | 提示最大长度 |
 |--------|---------|-------------|------------|------------|
-| `Level 1` | 437 | 947.84 | 842 | 2757 |
-| `Level 2` | 894 | 816.87 | 682 | 2328 |
-| `Level 3` | 1,131 | 822.14 | 675 | 2470 |
-| `Level 4` | 1,214 | 949.04 | 768 | 2871 |
-| `Level 5` | 1,324 | 1411.41 | 1187 | 3991 |
+| `Level 1` | 437 | 2144.84 | 2039 | 3954 |
+| `Level 2` | 894 | 1674.87 | 1540 | 3186 |
+| `Level 3` | 1,131 | 1670.14 | 1523 | 3318 |
+| `Level 4` | 1,214 | 2162.04 | 1981 | 4084 |
+| `Level 5` | 1,324 | 3972.41 | 3748 | 6552 |
 
 ## 样例示例
 
@@ -66,8 +66,8 @@ Competition-MATH 是一个包含 12,500 道高难度竞赛数学题目的综合�
 {
   "input": [
     {
-      "id": "3848cf6a",
-      "content": "Here are some examples of how to solve similar problems:\n\nProblem:\nWhen Joyce counts the pennies in her bank by fives, she has one left over. When she counts them by threes, there are two left over. What is the least possible number of pennie ... [TRUNCATED] ... of 12, how many eggs will be left over if all cartons are sold?\nSolution:\n4\nProblem:\nHow many of the six integers 1 through 6 are divisors of the four-digit number 1452?\n\nPlease reason step by step, and put your final answer within \\boxed{}.\n"
+      "id": "b4e17247",
+      "content": "Here are some examples of how to solve similar problems:\n\nProblem:\nWhen Joyce counts the pennies in her bank by fives, she has one left over. When she counts them by threes, there are two left over. What is the least possible number of pennie ... [TRUNCATED 1621 chars] ... nd{align*}then therefore, $37+49+14 \\equiv1+1+2 \\equiv \\boxed{4}\\pmod{12}$.\nProblem:\nHow many of the six integers 1 through 6 are divisors of the four-digit number 1452?\n\nPlease reason step by step, and put your final answer within \\boxed{}.\n"
     }
   ],
   "target": "5",
