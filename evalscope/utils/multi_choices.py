@@ -440,6 +440,11 @@ def set_choices_based_on_generated_response(state: TaskState, answers: set[str])
             state.choices.mark_choice(i, False)
 
 
+def uses_chinese_answer_marker(template: str) -> bool:
+    """Detect an explicit Chinese answer marker, keeping English precedence for mixed templates."""
+    return _ANSWER_MARKER_ZH_RE.search(template) is not None and _ANSWER_MARKER_RE.search(template) is None
+
+
 def valid_template(template: str) -> bool:
     """Check if a template has the required capture groups for a multiple choice question"""
     return bool(re.search(r'\{question\}', template) and re.search(r'\{choices\}', template))

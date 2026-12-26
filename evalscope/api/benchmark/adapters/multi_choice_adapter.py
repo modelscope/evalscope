@@ -56,6 +56,10 @@ class MultiChoiceAdapter(DefaultDataAdapter):
             self._benchmark_meta.primary_metric = MetricSelector(name='accuracy', aggregation='mean')
 
     @property
+    def _uses_chinese_answers(self) -> bool:
+        return self.prompt_template in CHINESE_ANSWER_TEMPLATES
+
+    @property
     def _uses_decision_api(self) -> bool:
         return self._task_config is not None and self.eval_type in DECISION_EVAL_TYPES
 
@@ -124,7 +128,7 @@ class MultiChoiceAdapter(DefaultDataAdapter):
             state=state,
             instructions=instructions,
             criteria=criteria if kind == 'choice' else None,
-            answer_prefix='答案：' if self.prompt_template in CHINESE_ANSWER_TEMPLATES else 'ANSWER: ',
+            answer_prefix='答案：' if self._uses_chinese_answers else 'ANSWER: ',
         )
         messages: List[ChatMessage] = []
         if self.system_prompt:
@@ -208,9 +212,7 @@ class MultiChoiceAdapter(DefaultDataAdapter):
             str: The complete formatted input with few-shot context
         """
 
-        few_shot_header = (
-            CHINESE_FEW_SHOT_TEMPLATE if self.prompt_template in CHINESE_ANSWER_TEMPLATES else FEW_SHOT_TEMPLATE
-        )
+        few_shot_header = CHINESE_FEW_SHOT_TEMPLATE if self._uses_chinese_answers else FEW_SHOT_TEMPLATE
         few_shot_prompt_template = self.few_shot_prompt_template or (few_shot_header + self.prompt_template)
 
         assert valid_template(few_shot_prompt_template), 'Few-shot prompt template is not valid'
@@ -229,14 +231,14 @@ class MultiChoiceAdapter(DefaultDataAdapter):
         Returns:
             str: The formatted few-shot example string
         """
-        if self.prompt_template in CHINESE_ANSWER_TEMPLATES:
+        if self._uses_chinese_answers:
             # Demonstrate the '答案：' line that the Chinese template asks for and parse_answers_zh reads.
             choices = answer_options(Choices(sample.choices))
             return f'问题：{sample.input}\n选项：\n{choices}\n答案：{Target(sample.target).compact()}'
         return format_example(question=sample.input, choices=Choices(sample.choices), answer=Target(sample.target))
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
-        if self.prompt_template in CHINESE_ANSWER_TEMPLATES:
+        if self._uses_chinese_answers:
             # For Chinese templates, use the Chinese-format extractor ('答案：...')
             answers = parse_answers_zh(task_state, multiple_correct=self.multiple_correct, completion=prediction)
         else:

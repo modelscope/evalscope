@@ -8,7 +8,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.logger import get_logger
-from evalscope.utils.multi_choices import MultipleChoiceTemplate
+from evalscope.utils.multi_choices import MultipleChoiceTemplate, uses_chinese_answer_marker
 
 # flake8: noqa
 
@@ -64,7 +64,7 @@ General-MCQ is a customizable multiple-choice question answering benchmark for e
 """,
         tags=[Tags.MULTIPLE_CHOICE, Tags.CUSTOM],
         dataset_id='general_mcq',
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         subset_list=['default'],
         metric_list=['acc'],
         few_shot_num=0,
@@ -104,6 +104,10 @@ class GeneralMCQAdapter(MultiChoiceAdapter):
                 self.prompt_template = MultipleChoiceTemplate.CHINESE_MULTIPLE_ANSWER_TEMPLATE
             elif self.use_cot:
                 self.prompt_template = MultipleChoiceTemplate.CHINESE_SINGLE_ANSWER_TEMPLATE_COT
+
+    @property
+    def _uses_chinese_answers(self) -> bool:
+        return uses_chinese_answer_marker(self.prompt_template or '')
 
     @property
     def metric_list(self) -> list[str | dict[str, Any]]:
