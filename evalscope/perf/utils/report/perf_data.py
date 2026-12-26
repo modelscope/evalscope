@@ -19,6 +19,7 @@ import pickle
 import pickletools
 import re
 import sqlite3
+from contextlib import closing
 from typing import Dict, List, Optional, Tuple
 
 from evalscope.perf.utils.perf_models import (
@@ -473,7 +474,7 @@ class RunLoader:
 
         records: List[RequestRecord] = []
         try:
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
                 cursor.execute(f'SELECT {RunLoader._RESULT_COLUMNS} FROM result')
@@ -503,7 +504,7 @@ class RunLoader:
         if not os.path.exists(db_path):
             return 0
         try:
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn:
                 cursor = conn.cursor()
                 cursor.execute('SELECT COUNT(*) FROM result')
                 row = cursor.fetchone()
@@ -519,7 +520,7 @@ class RunLoader:
         if not os.path.exists(db_path):
             return None
         try:
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     'SELECT COUNT(*), '
@@ -565,7 +566,7 @@ class RunLoader:
         records: List[RequestRecord] = []
         total = 0
         try:
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
                 cursor.execute(f'SELECT COUNT(*) FROM result{where}')

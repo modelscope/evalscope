@@ -9,6 +9,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator, is_stream_body
@@ -224,11 +225,12 @@ class TestPdMetrics(unittest.TestCase):
             {'usage': {'completion_tokens_details': {'reasoning_tokens': 495, 'text_tokens': 129}}},
         ]
         with tempfile.TemporaryDirectory() as directory:
-            with sqlite3.connect(os.path.join(directory, 'benchmark_data.db')) as db:
+            with closing(sqlite3.connect(os.path.join(directory, 'benchmark_data.db'))) as db:
                 create_result_table(db.cursor())
                 insert_benchmark_data(db.cursor(), sample)
                 insert_benchmark_data(db.cursor(), _make(success=False))
                 db.execute('UPDATE result SET response_messages = NULL')
+                db.commit()
             rows, total = RunLoader.query_requests(directory)
             self.assertEqual(total, 2)
             self.assertEqual((rows[0].finish_reason, rows[0].reasoning_tokens, rows[0].text_tokens), ('length', 495, 129))
