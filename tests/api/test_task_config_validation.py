@@ -119,6 +119,41 @@ def test_eval_batch_size_default_depends_on_eval_type(
     assert config.generation_config.batch_size == expected
 
 
+@pytest.mark.parametrize('size', [0, -1, '0', False, True, 1.5])
+def test_invalid_eval_batch_size_is_rejected_before_use(size: object) -> None:
+    with pytest.raises(ValueError, match='eval_batch_size'):
+        TaskConfig(model='x', eval_batch_size=size)
+    with pytest.raises(ValueError, match='eval_batch_size'):
+        TaskConfig.from_dict({'model': 'x', 'eval_batch_size': size})
+
+    config = TaskConfig(model='x', eval_batch_size=2)
+    with pytest.raises(ValueError, match='eval_batch_size'):
+        config.update({'eval_batch_size': size, 'limit': 3})
+    assert config.eval_batch_size == config.generation_config.batch_size == 2
+    assert config.limit is None
+
+
+@pytest.mark.parametrize('size', ['0', '-1'])
+def test_cli_rejects_nonpositive_eval_batch_size(size: str) -> None:
+    with pytest.raises(ValueError, match='eval_batch_size'):
+        _cli_config('--model', 'x', '--datasets', 'general_mcq', '--eval-batch-size', size)
+
+
+@pytest.mark.parametrize('suffix', ['json', 'yaml'])
+def test_config_file_rejects_zero_eval_batch_size(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / f'task.{suffix}'
+    path.write_text('{"model": "x", "eval_batch_size": 0}' if suffix == 'json' else 'model: x\neval_batch_size: 0\n')
+    with pytest.raises(ValueError, match='eval_batch_size'):
+        parse_task_config(str(path))
+
+
+def test_eval_batch_size_update_preserves_integer_coercion() -> None:
+    config = TaskConfig.from_dict({'model': 'x', 'eval_batch_size': '2'})
+    assert config.eval_batch_size == config.generation_config.batch_size == 2
+    config.update({'eval_batch_size': '3'})
+    assert config.eval_batch_size == config.generation_config.batch_size == 3
+
+
 @pytest.mark.parametrize('eval_type', sorted(REMOTE_API_EVAL_TYPES))
 def test_every_remote_api_eval_type_gets_the_concurrent_default(eval_type: str) -> None:
     config = TaskConfig.from_dict({'model': 'x', 'eval_type': eval_type})
