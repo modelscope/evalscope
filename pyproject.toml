@@ -61,6 +61,7 @@ omnidoc_bench    = {file = ["evalscope/benchmarks/omnidoc_bench/legacy/requireme
 olmocr_bench     = {file = ["evalscope/benchmarks/olmocr_bench/requirements.txt"]}
 maritime_ocr_bench = {file = ["evalscope/benchmarks/maritime_ocr_bench/requirements.txt"]}
 cvtg_2k          = {file = ["evalscope/benchmarks/text2image/requirements-cvtg-2k.txt"]}
+mjhq_30k         = {file = ["evalscope/benchmarks/text2image/requirements-mjhq-30k.txt"]}
 miniwob          = {file = ["evalscope/benchmarks/miniwob/requirements.txt"]}
 ifeval           = {file = ["evalscope/benchmarks/ifeval/requirements.txt"]}
 ifbench          = {file = ["evalscope/benchmarks/ifbench/requirements.txt"]}

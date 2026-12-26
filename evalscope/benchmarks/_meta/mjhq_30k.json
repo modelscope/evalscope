@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "pretty_name": "MJHQ-30K",
+    "dataset_id": "https://huggingface.co/datasets/playgroundai/MJHQ-30K",
+    "paper_url": "https://arxiv.org/abs/2402.17245",
+    "tags": [
+      "TextToImage"
+    ],
+    "metrics": [
+      "fid"
+    ],
+    "few_shot_num": 0,
+    "eval_split": "test",
+    "train_split": "",
+    "subset_list": [
+      "animals",
+      "art",
+      "fashion",
+      "food",
+      "indoor",
+      "landscape",
+      "logo",
+      "people",
+      "plants",
+      "vehicles"
+    ],
+    "description": "\n## Overview\n\nMJHQ-30K measures the aesthetic quality of a text-to-image model with a category-balanced\nset of Midjourney reference images and a corpus-level Fréchet Inception Distance (FID).\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: A Midjourney prompt from one of ten categories\n- **Output**: A generated image; FID compares the generated image distribution with the paired reference images\n- **Domain**: Distribution-level aesthetic image quality\n\n## Key Features\n\n- 30,000 reference images and prompts, 3,000 per category: animals, art, fashion, food,\n  indoor, landscape, logo, people, plants, and vehicles.\n- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K` at a pinned revision. The\n  built-in dataset is hosted only on Hugging Face, so it loads from Hugging Face even though\n  `dataset_hub` defaults to ModelScope; override the pinned revision through `dataset_revision`\n  (or `hf_dataset_revision` together with `dataset_hub='huggingface'`), or pass\n  `dataset_id`/`local_path` and the matching `dataset_hub` for a custom mirror. The dataset\n  contains `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.\n  A local mirror may provide `meta_data.json` plus extracted `<category>/<key>.jpg` files or\n  the zip archive.\n- Reports per-category FID and an overall FID across all selected categories.\n\n## Evaluation Notes\n\n- Install `clean-fid` with `evalscope[mjhq_30k]`. The dependency is optional and is loaded\n  lazily when inference starts, before the first generation request; CPU is selected\n  automatically when CUDA is unavailable.\n- FID is a corpus-level distance computed with `cleanfid.fid.compute_fid(reference_dir,\n  generated_dir)` in the official `clean` mode (lower is better).\n- Each selected prompt contributes its own reference image; `limit` and `subset_list` narrow\n  generated images and references together. Repeated generations add generated images while\n  each reference image is counted once.\n- Missing or unreadable generated images are excluded from the FID set and reported as\n  excluded, never scored as zero. FID requires at least two valid generated and reference\n  images; otherwise the subset is not scored.\n",
+    "prompt_template": "",
+    "system_prompt": "",
+    "few_shot_prompt_template": "",
+    "aggregation": "mean",
+    "extra_params": {},
+    "sandbox_config": {},
+    "category": "aigc",
+    "primary_metric": {
+      "name": "fid",
+      "aggregation": "corpus",
+      "dimensions": {
+        "scope": "overall"
+      }
+    },
+    "eval_type": "text2image",
+    "requires_local_dataset": false
+  },
+  "statistics": {
+    "total_samples": 30000,
+    "subset_stats": [
+      {
+        "name": "animals",
+        "sample_count": 3000,
+        "prompt_length_mean": 166.09,
+        "prompt_length_min": 4,
+        "prompt_length_max": 1778,
+        "prompt_length_std": 212.44,
+        "target_length_mean": 136
+      },
+      {
+        "name": "art",
+        "sample_count": 3000,
+        "prompt_length_mean": 171.33,
+        "prompt_length_min": 2,
+        "prompt_length_max": 1774,
+        "prompt_length_std": 210.34,
+        "target_length_mean": 132
+      },
+      {
+        "name": "fashion",
+        "sample_count": 3000,
+        "prompt_length_mean": 257.74,
+        "prompt_length_min": 2,
+        "prompt_length_max": 1796,
+        "prompt_length_std": 268.12,
+        "target_length_mean": 136
+      },
+      {
+        "name": "food",
+        "sample_count": 3000,
+        "prompt_length_mean": 175.09,
+        "prompt_length_min": 4,
+        "prompt_length_max": 1796,
+        "prompt_length_std": 205.97,
+        "target_length_mean": 133
+      },
+      {
+        "name": "indoor",
+        "sample_count": 3000,
+        "prompt_length_mean": 227.89,
+        "prompt_length_min": 8,
+        "prompt_length_max": 1791,
+        "prompt_length_std": 245.2,
+        "target_length_mean": 135
+      },
+      {
+        "name": "landscape",
+        "sample_count": 3000,
+        "prompt_length_mean": 180.77,
+        "prompt_length_min": 5,
+        "prompt_length_max": 1793,
+        "prompt_length_std": 215.11,
+        "target_length_mean": 138
+      },
+      {
+        "name": "logo",
+        "sample_count": 3000,
+        "prompt_length_mean": 128.16,
+        "prompt_length_min": 4,
+        "prompt_length_max": 1797,
+        "prompt_length_std": 169.77,
+        "target_length_mean": 133
+      },
+      {
+        "name": "people",
+        "sample_count": 3000,
+        "prompt_length_mean": 217.87,
+        "prompt_length_min": 5,
+        "prompt_length_max": 1792,
+        "prompt_length_std": 243.26,
+        "target_length_mean": 135
+      },
+      {
+        "name": "plants",
+        "sample_count": 3000,
+        "prompt_length_mean": 151.68,
+        "prompt_length_min": 6,
+        "prompt_length_max": 1787,
+        "prompt_length_std": 177.03,
+        "target_length_mean": 135
+      },
+      {
+        "name": "vehicles",
+        "sample_count": 3000,
+        "prompt_length_mean": 180.65,
+        "prompt_length_min": 4,
+        "prompt_length_max": 1779,
+        "prompt_length_std": 224.05,
+        "target_length_mean": 137
+      }
+    ],
+    "prompt_length": {
+      "mean": 185.73,
+      "min": 2,
+      "max": 1797,
+      "std": 221.97
+    },
+    "target_length_mean": 135,
+    "computed_at": "2026-12-25T00:10:09.289931"
+  },
+  "sample_example": {},
+  "readme": {
+    "en": "# MJHQ-30K\n\n\n## Overview\n\nMJHQ-30K measures the aesthetic quality of a text-to-image model with a category-balanced\nset of Midjourney reference images and a corpus-level Fréchet Inception Distance (FID).\n\n## Task Description\n\n- **Task Type**: Text-to-image generation\n- **Input**: A Midjourney prompt from one of ten categories\n- **Output**: A generated image; FID compares the generated image distribution with the paired reference images\n- **Domain**: Distribution-level aesthetic image quality\n\n## Key Features\n\n- 30,000 reference images and prompts, 3,000 per category: animals, art, fashion, food,\n  indoor, landscape, logo, people, plants, and vehicles.\n- Loads the official Hugging Face dataset `playgroundai/MJHQ-30K` at a pinned revision. The\n  built-in dataset is hosted only on Hugging Face, so it loads from Hugging Face even though\n  `dataset_hub` defaults to ModelScope; override the pinned revision through `dataset_revision`\n  (or `hf_dataset_revision` together with `dataset_hub='huggingface'`), or pass\n  `dataset_id`/`local_path` and the matching `dataset_hub` for a custom mirror. The dataset\n  contains `meta_data.json`, per-category reference images, and the `mjhq30k_imgs.zip` archive.\n  A local mirror may provide `meta_data.json` plus extracted `<category>/<key>.jpg` files or\n  the zip archive.\n- Reports per-category FID and an overall FID across all selected categories.\n\n## Evaluation Notes\n\n- Install `clean-fid` with `evalscope[mjhq_30k]`. The dependency is optional and is loaded\n  lazily when inference starts, before the first generation request; CPU is selected\n  automatically when CUDA is unavailable.\n- FID is a corpus-level distance computed with `cleanfid.fid.compute_fid(reference_dir,\n  generated_dir)` in the official `clean` mode (lower is better).\n- Each selected prompt contributes its own reference image; `limit` and `subset_list` narrow\n  generated images and references together. Repeated generations add generated images while\n  each reference image is counted once.\n- Missing or unreadable generated images are excluded from the FID set and reported as\n  excluded, never scored as zero. FID requires at least two valid generated and reference\n  images; otherwise the subset is not scored.\n\n\n## Properties\n\n| Property | Value |\n|----------|-------|\n| **Benchmark Name** | `mjhq_30k` |\n| **Dataset ID** | [MJHQ-30K](https://huggingface.co/datasets/playgroundai/MJHQ-30K) |\n| **Paper** | [Paper](https://arxiv.org/abs/2402.17245) |\n| **Tags** | `TextToImage` |\n| **Metrics** | `fid` |\n| **Default Shots** | 0-shot |\n| **Evaluation Split** | `test` |\n\n\n## Data Statistics\n\n| Metric | Value |\n|--------|-------|\n| Total Samples | 30,000 |\n| Prompt Length (Mean) | 185.73 chars |\n| Prompt Length (Min/Max) | 2 / 1797 chars |\n\n**Per-Subset Statistics:**\n\n| Subset | Samples | Prompt Mean | Prompt Min | Prompt Max |\n|--------|---------|-------------|------------|------------|\n| `animals` | 3,000 | 166.09 | 4 | 1778 |\n| `art` | 3,000 | 171.33 | 2 | 1774 |\n| `fashion` | 3,000 | 257.74 | 2 | 1796 |\n| `food` | 3,000 | 175.09 | 4 | 1796 |\n| `indoor` | 3,000 | 227.89 | 8 | 1791 |\n| `landscape` | 3,000 | 180.77 | 5 | 1793 |\n| `logo` | 3,000 | 128.16 | 4 | 1797 |\n| `people` | 3,000 | 217.87 | 5 | 1792 |\n| `plants` | 3,000 | 151.68 | 6 | 1787 |\n| `vehicles` | 3,000 | 180.65 | 4 | 1779 |\n\n## Sample Example\n\n*Sample example not available.*\n\n## Prompt Template\n\n*No prompt template defined.*\n\n## Usage\n\n### Using CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets mjhq_30k \\\n    --limit 10  # Remove this line for formal evaluation\n```\n\n### Using Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['mjhq_30k'],\n    dataset_args={\n        'mjhq_30k': {\n            # subset_list: ['animals', 'art', 'fashion']  # optional, evaluate specific subsets\n        }\n    },\n    limit=10,  # Remove this line for formal evaluation\n)\n\nrun_task(task_cfg=task_cfg)\n```\n\n\n",
+    "zh": "# MJHQ-30K\n\n\n## 概述\n\nMJHQ-30K 通过类别均衡的 Midjourney 参考图像集与语料级 Fréchet Inception Distance（FID）衡量文生图模型的美学质量。\n\n## 任务描述\n\n- **任务类型**：文本到图像生成\n- **输入**：来自十个类别之一的 Midjourney 提示词\n- **输出**：生成图像；FID 将生成图像分布与配对的参考图像分布进行比较\n- **领域**：分布级美学图像质量\n\n## 主要特点\n\n- 30,000 张参考图像及对应提示词，每个类别 3,000 条：animals、art、fashion、food、indoor、landscape、logo、people、plants 和 vehicles。\n- 固定到指定提交加载官方 Hugging Face 数据集 `playgroundai/MJHQ-30K`。内置数据集仅托管在 Hugging Face，因此即使 `dataset_hub` 默认为 ModelScope 也会从 Hugging Face 加载；可通过 `dataset_revision`（或配合 `dataset_hub='huggingface'` 使用 `hf_dataset_revision`）覆盖固定版本，或传入 `dataset_id`/`local_path` 及对应的 `dataset_hub` 使用自定义镜像。该数据集包含 `meta_data.json`、按类别组织的参考图像以及 `mjhq30k_imgs.zip` 压缩包。本地镜像可提供 `meta_data.json` 以及已解压的 `<category>/<key>.jpg` 文件，或提供压缩包。\n- 报告各类别 FID，并报告所有选中类别的总体 FID。\n\n## 评估说明\n\n- 使用 `evalscope[mjhq_30k]` 安装 `clean-fid`。该依赖是可选的，并在推理开始时、首次生成请求之前惰性加载；当 CUDA 不可用时自动选择 CPU。\n- FID 是使用 `cleanfid.fid.compute_fid(reference_dir, generated_dir)` 在官方 `clean` 模式下计算的语料级距离（越低越好）。\n- 每个选中的提示词对应其参考图像；`limit` 与 `subset_list` 会同时收窄生成图像与参考图像范围。重复生成会增加生成图像数量，而每张参考图像只计一次。\n- 缺失或无法读取的生成图像会从 FID 集合中排除并记为排除样本，绝不会按 0 分计。FID 至少需要两张有效的生成图像和两张参考图像；否则该子集不予评分。\n\n\n## 属性\n\n| 属性 | 值 |\n|----------|-------|\n| **基准测试名称** | `mjhq_30k` |\n| **数据集ID** | [MJHQ-30K](https://huggingface.co/datasets/playgroundai/MJHQ-30K) |\n| **论文** | [Paper](https://arxiv.org/abs/2402.17245) |\n| **标签** | `TextToImage` |\n| **指标** | `fid` |\n| **默认示例数** | 0-shot |\n| **评估划分** | `test` |\n\n\n## 数据统计\n\n| 指标 | 值 |\n|--------|-------|\n| 总样本数 | 30,000 |\n| 提示词长度（平均值） | 185.73 字符 |\n| 提示词长度（最小/最大值） | 2 / 1797 字符 |\n\n**各子集统计：**\n\n| 子集 | 样本数 | 提示词平均值 | 提示词最小值 | 提示词最大值 |\n|--------|---------|-------------|------------|------------|\n| `animals` | 3,000 | 166.09 | 4 | 1778 |\n| `art` | 3,000 | 171.33 | 2 | 1774 |\n| `fashion` | 3,000 | 257.74 | 2 | 1796 |\n| `food` | 3,000 | 175.09 | 4 | 1796 |\n| `indoor` | 3,000 | 227.89 | 8 | 1791 |\n| `landscape` | 3,000 | 180.77 | 5 | 1793 |\n| `logo` | 3,000 | 128.16 | 4 | 1797 |\n| `people` | 3,000 | 217.87 | 5 | 1792 |\n| `plants` | 3,000 | 151.68 | 6 | 1787 |\n| `vehicles` | 3,000 | 180.65 | 4 | 1779 |\n\n## 样例示例\n\n*无可用样例示例。*\n\n## 提示模板\n\n*未定义提示模板。*\n\n## 使用方法\n\n### 使用 CLI\n\n```bash\nevalscope eval \\\n    --model YOUR_MODEL \\\n    --model-task image_generation \\\n    --eval-type text2image \\\n    --api-url http://127.0.0.1:18131/v1 \\\n    --api-key EMPTY_TOKEN \\\n    --datasets mjhq_30k \\\n    --limit 10  # 正式评估时请删除此行\n```\n\n### 使用 Python\n\n```python\nfrom evalscope import run_task\nfrom evalscope.config import TaskConfig\n\ntask_cfg = TaskConfig(\n    model='YOUR_MODEL',\n    eval_type='text2image',\n    model_task='image_generation',\n    api_url='http://127.0.0.1:18131/v1',\n    api_key='EMPTY_TOKEN',\n    datasets=['mjhq_30k'],\n    dataset_args={\n        'mjhq_30k': {\n            # subset_list: ['animals', 'art', 'fashion']  # 可选，用于评估特定子集\n        }\n    },\n    limit=10,  # 正式评估时请删除此行\n)\n\nrun_task(task_cfg=task_cfg)\n```",
+    "content_hash": "67f6d3102e671bd346a155826173555c",
+    "needs_translation": false
+  },
+  "updated_at": "2026-12-25T18:41:54.570400",
+  "translation_updated_at": "2026-12-25T18:41:56.286398"
+}

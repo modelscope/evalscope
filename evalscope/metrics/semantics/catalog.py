@@ -434,6 +434,12 @@ METRIC_DEFINITIONS.update(
             metric_name='LPIPS',
             direction=MetricDirection.LOWER_IS_BETTER,
         ),
+        # MJHQ-30K uses the corpus-level Fréchet Inception Distance; lower means closer distributions.
+        'fid': MetricEntry(
+            baseline='quality.model_score.unbounded',
+            metric_name='FID',
+            direction=MetricDirection.LOWER_IS_BETTER,
+        ),
     }
 )
 

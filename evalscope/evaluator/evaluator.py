@@ -471,7 +471,8 @@ class DefaultEvaluator(Evaluator):
             results_by_subset: Per-subset pool results from :meth:`_run_pool`.
 
         Returns:
-            Mapping of subset name → aggregated scores.  Empty subsets omitted.
+            Mapping of subset name → aggregated scores.  Empty subsets are omitted unless the
+            adapter opts into ``include_empty_subset_aggregations`` for corpus-level reporting.
         """
         agg_score_dict: Dict[str, List[AggScore]] = {}
 
@@ -507,7 +508,7 @@ class DefaultEvaluator(Evaluator):
             logger.info(f'Aggregating scores for subset: {subset}')
             self._sample_scores_by_subset[subset] = all_scores
             aggregated = self.benchmark.aggregate_subset(subset, sample_scores=all_scores)
-            if aggregated:
+            if aggregated or getattr(self.benchmark, 'include_empty_subset_aggregations', False):
                 agg_score_dict[subset] = aggregated
 
         return agg_score_dict
