@@ -329,7 +329,8 @@ def build_gemini_generate_config(body: Dict[str, Any]) -> GenerateConfig:
     if 'temperature' in gen_cfg:
         kwargs['temperature'] = gen_cfg['temperature']
     if 'topP' in gen_cfg or 'top_p' in gen_cfg:
-        kwargs['top_p'] = gen_cfg.get('topP') or gen_cfg.get('top_p')
+        top_p = gen_cfg.get('topP')
+        kwargs['top_p'] = top_p if top_p is not None else gen_cfg.get('top_p')
     stop_seqs = gen_cfg.get('stopSequences') or gen_cfg.get('stop_sequences')
     if stop_seqs:
         kwargs['stop_seqs'] = list(stop_seqs)
