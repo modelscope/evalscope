@@ -14,7 +14,7 @@ import pytest
 
 from evalscope.agent.external.bridge import ModelProxyServer
 from evalscope.api.messages import ChatMessageAssistant, ContentReasoning, ContentText
-from evalscope.api.model import GenerateConfig, Model, ModelOutput
+from evalscope.api.model import GenerateConfig, Model, ModelOutput, ModelUsage
 from evalscope.api.model.model_output import ChatCompletionChoice
 from evalscope.api.tool import ToolCall, ToolFunction
 from evalscope.models.mockllm import MockLLM
@@ -277,17 +277,19 @@ def test_openai_chat_completion_dsh_request_shape():
     assert body['choices'][0]['message']['content'] == 'done'
 
 
-def test_openai_chat_completion_streaming_text_round_trip():
-    """SSE stream reassembles to original text via content deltas."""
+def test_openai_chat_completion_streaming_text_round_trip() -> None:
+    """Reassemble the text and read usage from a separate chunk before [DONE]."""
     expected = 'streamed answer: 42 ' * 4
 
-    async def _go():
+    async def _go() -> str:
         proxy = await ModelProxyServer.get_or_start()
-        model = _build_model(_text_output(expected))
+        output = _text_output(expected)
+        output.usage = ModelUsage(input_tokens=7, output_tokens=5, total_tokens=12)
+        model = _build_model(output)
         async with proxy.trial_session(model=model, framework='mock') as session:
             url = f'{proxy.base_url}/openai/v1/chat/completions'
 
-            def _request():
+            def _request() -> str:
                 return _post_stream(
                     url,
                     {
@@ -305,37 +307,36 @@ def test_openai_chat_completion_streaming_text_round_trip():
     events = _parse_sse_events(raw)
     assert events[-1] == '[DONE]'
 
+    usage_chunk = events[-2]
+    assert usage_chunk['choices'] == []
+    assert usage_chunk['id'] == events[0]['id']
+    assert usage_chunk['usage'] == {'prompt_tokens': 7, 'completion_tokens': 5, 'total_tokens': 12}
+    assert events[-3]['choices'][0]['finish_reason'] == 'stop'
+
     role_seen = False
     collected = ''
-    finish = None
-    usage = None
-    for ev in events[:-1]:
+    for ev in events[:-2]:
+        assert ev['usage'] is None
         choice = ev['choices'][0]
         delta = choice.get('delta', {})
         if delta.get('role') == 'assistant':
             role_seen = True
         if 'content' in delta and delta['content']:
             collected += delta['content']
-        if choice.get('finish_reason'):
-            finish = choice['finish_reason']
-            usage = ev.get('usage')
     assert role_seen, 'first SSE frame must announce role=assistant'
     assert collected == expected
-    assert finish == 'stop'
-    assert usage is not None
-    assert set(usage) == {'prompt_tokens', 'completion_tokens', 'total_tokens'}
 
 
-def test_openai_chat_completion_streaming_reasoning_delta():
+def test_openai_chat_completion_streaming_reasoning_delta() -> None:
     """reasoning_content surfaces as delta.reasoning_content frames."""
 
-    async def _go():
+    async def _go() -> str:
         proxy = await ModelProxyServer.get_or_start()
         model = _build_model(_reasoning_output('thinking out loud', 'final answer'))
         async with proxy.trial_session(model=model, framework='mock') as session:
             url = f'{proxy.base_url}/openai/v1/chat/completions'
 
-            def _request():
+            def _request() -> str:
                 return _post_stream(
                     url,
                     {
@@ -353,6 +354,7 @@ def test_openai_chat_completion_streaming_reasoning_delta():
     reasoning_collected = ''
     text_collected = ''
     for ev in events[:-1]:
+        assert 'usage' not in ev
         delta = ev['choices'][0].get('delta', {})
         if 'reasoning_content' in delta:
             reasoning_collected += delta['reasoning_content']
