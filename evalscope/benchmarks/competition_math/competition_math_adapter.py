@@ -33,7 +33,7 @@ Here are some examples of how to solve similar problems:
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='competition_math',
         pretty_name='Competition-MATH',
         tags=[Tags.MATH, Tags.REASONING],
@@ -95,7 +95,14 @@ class CompetitionMathAdapter(DefaultDataAdapter):
         )
 
     def sample_to_fewshot(self, sample: Sample) -> str:
-        return f'Problem:\n{sample.input}\nSolution:\n{sample.target}'
+        reasoning = str(sample.metadata.get('reasoning') or '').strip()
+        if not reasoning:
+            solution = f'\\boxed{{{sample.target}}}'
+        elif '\\boxed' in reasoning:
+            solution = reasoning
+        else:
+            solution = f'{reasoning}\n\nANSWER: \\boxed{{{sample.target}}}'
+        return f'Problem:\n{sample.input}\nSolution:\n{solution}'
 
     def extract_answer(self, prediction: str, task_state):
         from evalscope.metrics.math.parser import extract_answer
