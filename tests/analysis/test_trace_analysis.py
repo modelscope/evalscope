@@ -101,6 +101,8 @@ def test_trace_events_are_merged_and_trace_only_calls_added():
         (['m0', 'r1'], ()),
         (['m0', 'm1', 'r0', 'r1'], ()),
         (['m0', 'm1', 'r0', 'r1'], ('r0',)),
+        (['m0', 'm1', 'r1'], ('r1',)),
+        (['m0', 'm1', 'r0'], ('r0',)),
     ],
 )
 def test_reused_tool_id_keeps_each_attempt(saved: list[str], unlinked: tuple[str, ...]) -> None:
@@ -166,6 +168,54 @@ def test_reused_tool_id_after_parallel_results() -> None:
 
     view = build_view(_record([ChatMessageUser(content='Search.')], trace=trace), _ref())
     assert [(call.call_id, call.result_text) for call in view.tool_calls] == [('a', 'a'), ('b', 'b'), ('a', 'retry')]
+
+
+@pytest.mark.parametrize('with_trace', [True, False])
+def test_unlinked_retry_observation_stays_on_later_duplicate_call(with_trace: bool) -> None:
+    trace = None
+    if with_trace:
+        trace = AgentTrace(framework='external')
+        trace.add_event(step=0, type=EventType.TOOL_CALL, message_id='m0', payload={'id': 'dup', 'name': 'search'})
+        trace.add_event(step=1, type=EventType.TOOL_CALL, message_id='m1', payload={'id': 'dup', 'name': 'search'})
+        trace.add_event(step=1, type=EventType.TOOL_RESULT, payload={'id': 'dup', 'preview': 'short retry'})
+
+    record = _record(
+        [
+            ChatMessageAssistant(id='m0', content='', tool_calls=[_call('dup', 'search', q='first')]),
+            ChatMessageAssistant(id='m1', content='', tool_calls=[_call('dup', 'search', q='second')]),
+            ChatMessageTool(id='r1', tool_call_id='dup', content='retry output'),
+        ],
+        trace=trace,
+    )
+    first, second = build_view(record, _ref()).tool_calls
+    assert first.result_message_index is None
+    assert first.result_text is None
+    assert second.result_message_index == 2
+    assert second.result_text == 'retry output'
+
+
+def test_unlinked_duplicate_observations_preserve_suffix_order() -> None:
+    batched = _record(
+        [
+            ChatMessageAssistant(id='m0', content='', tool_calls=[_call('dup', 'search', q='0')]),
+            ChatMessageAssistant(id='m1', content='', tool_calls=[_call('dup', 'search', q='1')]),
+            ChatMessageAssistant(id='m2', content='', tool_calls=[_call('dup', 'search', q='2')]),
+            ChatMessageTool(id='r1', tool_call_id='dup', content='out 1'),
+            ChatMessageTool(id='r2', tool_call_id='dup', content='out 2'),
+        ]
+    )
+    assert [call.result_text for call in build_view(batched, _ref()).tool_calls] == [None, 'out 1', 'out 2']
+
+    segmented = _record(
+        [
+            ChatMessageAssistant(id='m0', content='', tool_calls=[_call('dup', 'search', q='0')]),
+            ChatMessageAssistant(id='m1', content='', tool_calls=[_call('dup', 'search', q='1')]),
+            ChatMessageTool(id='r1', tool_call_id='dup', content='out 1'),
+            ChatMessageAssistant(id='m2', content='', tool_calls=[_call('dup', 'search', q='2')]),
+            ChatMessageTool(id='r2', tool_call_id='dup', content='out 2'),
+        ]
+    )
+    assert [call.result_text for call in build_view(segmented, _ref()).tool_calls] == [None, 'out 1', 'out 2']
 
 
 def test_tool_message_without_id_matches_in_order():

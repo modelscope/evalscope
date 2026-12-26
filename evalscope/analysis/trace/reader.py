@@ -153,8 +153,15 @@ def _calls_from_messages(record: ReviewResult) -> List[TraceToolCall]:
 def _merge_remaining_results(record: ReviewResult, view: TraceView) -> None:
     """Match unlinked tool messages only after reserving the trace's exact observation links."""
     linked = {call.result_message_index for call in view.tool_calls if call.result_message_index is not None}
+    events = record.agent_trace.events if record.agent_trace is not None else ()
+    unlinked_events = {
+        call.position
+        for call in view.tool_calls
+        if call.result_event_index is not None and not events[call.result_event_index].message_id
+    }
+
     pending: deque[TraceToolCall] = deque()
-    by_id: Dict[str, deque[TraceToolCall]] = defaultdict(deque)
+    by_id: Dict[str, List[TraceToolCall]] = defaultdict(list)
     for call in view.tool_calls:
         if call.message_index >= 0 and call.result_message_index is None:
             pending.append(call)
@@ -164,12 +171,35 @@ def _merge_remaining_results(record: ReviewResult, view: TraceView) -> None:
     for index, message in enumerate(record.messages):
         if message.role != 'tool' or index in linked:
             continue
-        # Only legacy results without an ID use the global order.
-        candidates = by_id.get(message.tool_call_id) if message.tool_call_id else pending
-        while candidates and candidates[0].result_message_index is not None:
-            candidates.popleft()
-        if candidates and candidates[0].message_index < index:
-            _apply_tool_message(candidates.popleft(), index, message)
+        if not message.tool_call_id:
+            # Only legacy results without an ID use the global order.
+            while pending and pending[0].result_message_index is not None:
+                pending.popleft()
+            if pending and pending[0].message_index < index:
+                _apply_tool_message(pending.popleft(), index, message)
+            continue
+
+        id_calls = by_id.get(message.tool_call_id, ())
+        candidates = [call for call in id_calls if call.result_message_index is None and call.message_index < index]
+        if not candidates:
+            continue
+        next_call_index = next(
+            (call.message_index for call in id_calls if call.message_index > index),
+            len(record.messages),
+        )
+        local_remaining = sum(
+            1
+            for offset in range(index, next_call_index)
+            if offset not in linked
+            and record.messages[offset].role == 'tool'
+            and record.messages[offset].tool_call_id == message.tool_call_id
+        )
+        unlinked_candidates = [call for call in candidates if call.position in unlinked_events]
+        if unlinked_candidates:
+            candidates = unlinked_candidates
+        # Pair in occurrence order when every candidate has an observation; otherwise align with the nearest suffix.
+        target = candidates[max(0, len(candidates) - local_remaining)]
+        _apply_tool_message(target, index, message)
 
 
 def _merge_trace(record: ReviewResult, view: TraceView) -> None:
