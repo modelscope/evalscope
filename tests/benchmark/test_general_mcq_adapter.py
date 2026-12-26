@@ -77,6 +77,17 @@ def test_jsonl_distinguishes_boolean_options_from_numbers(tmp_path: Path) -> Non
         ('答案：B', 1),
         ('ANSWER: b', 1),
         ('答案：b', 1),
+        ('**Answer**: b', 1),
+        ('**Answer: b**', 1),
+        ('**Answer:** b', 1),
+        ('**答案：** b', 1),
+        ('ANSWER: A\n  **Answer:** b.', 1),
+        ('**Answer:** B, d', 0),
+        ('**答案：** B，d', 0),
+        ('**Answer:** b, a valid option', 0),
+        ('***Answer:** b', 0),
+        ('ANSWER: D\nRejected **answer:** b', 0),
+        ('答案：B\n错误的**答案：** d', 1),
         ('ANSWER: A\nANSWER: b', 1),
         ('b', 1),
         (r'ANSWER: $\boxed{b}$', 1),
@@ -114,6 +125,8 @@ def test_closed_labels_with_one_correct_option(reply, expected, multiple):
     ('reply', 'target', 'expected'),
     [
         ('ANSWER: b, d', ['B', 'D'], 1),
+        ('**Answer:** B, d', ['B', 'D'], 1),
+        ('**答案：** B，d', ['B', 'D'], 1),
         ('答案：b，D', ['B', 'D'], 1),
         ('答案：B，d', ['B', 'D'], 1),
         ('ANSWER: [B,d]', ['B', 'D'], 1),
@@ -128,7 +141,7 @@ def test_lowercase_lists_are_scored_as_a_whole(reply, target, expected):
 def _score(reply, target):
     multiple = isinstance(target, list)
     args: dict = {'extra_params': {'multiple_correct': multiple}}
-    if reply.startswith('ANSWER:'):
+    if 'ANSWER' in reply.upper():
         args['prompt_template'] = (
             MultipleChoiceTemplate.MULTIPLE_ANSWER if multiple else MultipleChoiceTemplate.SINGLE_ANSWER
         )

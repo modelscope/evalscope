@@ -282,10 +282,13 @@ def _closed_lowercase_labels(marker: re.Match, allowed_options: set[str]) -> str
     # The marker can consume opening emphasis ('ANSWER: **b**') or sit inside it ('**ANSWER: b**').
     prefix = marker[0].rstrip() if '*' in marker[0] else text[: marker.start()]
     stars = len(prefix) - len(prefix.rstrip('*'))
-    if stars:
-        if not line.endswith('*' * stars):
-            return ''
+    if stars and line.endswith('*' * stars):
         line = line[:-stars].rstrip()
+    elif stars:
+        # In '**Answer:** b', only the key is emphasized. Ignore keys quoted in explanatory prose.
+        before = text[: marker.start()].rsplit('\n', 1)[-1]
+        if before.lstrip(' \t') != '*' * stars or not re.fullmatch(r'[^*\r\n]+[:：]\*+[ \t]+', marker[0]):
+            return ''
 
     for left, right in (
         ('(', ')'),
