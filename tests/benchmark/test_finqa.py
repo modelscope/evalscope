@@ -48,6 +48,7 @@ def test_registered_meta() -> None:
 
     assert adapter.subset_list == ['default']
     assert adapter.metric_list == ['execution_accuracy', 'program_accuracy']
+    assert adapter.benchmark_meta.evaluation_version == 'v1.2'
 
 
 def test_answer_normalized_to_five_decimals() -> None:
@@ -181,3 +182,48 @@ def test_scoring_end_to_end_and_aggregation() -> None:
     aggregates = {agg.metric_name: agg for agg in adapter.aggregate_scores(scores)}
     assert aggregates['execution_accuracy'].score == pytest.approx(0.5)
     assert aggregates['program_accuracy'].score == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize(
+    'prefix',
+    [
+        'Program:\nProgram: ',
+        'Program:\nProgram:\nProgram: ',
+        'Program:\nProgram:\nProgram:\nPROGRAM: ',
+        'Program:\n\nProgram: ',
+        'Program:\r\n**Program:** ',
+        '**Program**:\n**Program**: ',
+        'Program:\n',
+        'Program:\n\n',
+    ],
+)
+def test_last_program_after_empty_marker(prefix: str) -> None:
+    program = 'subtract(5829, 5735)'
+    adapter = _adapter()
+    sample = adapter.record_to_sample(_record(program, 94.0))
+    completion = prefix + program
+
+    assert parse_program(completion) == program
+    assert _state_score(adapter, sample, completion).value == {
+        'execution_accuracy': 1.0,
+        'program_accuracy': 1.0,
+    }
+
+
+@pytest.mark.parametrize(
+    'completion',
+    [
+        'Program: subtract(5829, 5735)\nProgram:',
+        'Program: subtract(5829, 5735)\nProgram: ',
+        'Program: subtract(5829, 5735)\n**Program:**',
+    ],
+)
+def test_empty_final_marker_does_not_revive_draft(completion: str) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample(_record('subtract(5829, 5735)', 94.0))
+
+    assert parse_program(completion) is None
+    assert _state_score(adapter, sample, completion).value == {
+        'execution_accuracy': 0.0,
+        'program_accuracy': 0.0,
+    }

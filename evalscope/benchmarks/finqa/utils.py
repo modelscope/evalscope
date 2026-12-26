@@ -21,7 +21,8 @@ ALL_OPS = [
     'table_average',
 ]
 
-_PROGRAM_RE = re.compile(r'^\s*\**\s*program\s*\**\s*:\s*(.*)$', re.IGNORECASE | re.MULTILINE)
+# Use a lookahead for the payload so an empty `Program:` line cannot consume a later `Program:` marker.
+_PROGRAM_RE = re.compile(r'^\s*\**\s*program\s*\**\s*:(?=\s*(.*)$)', re.IGNORECASE | re.MULTILINE)
 
 Number = Union[float, str]
 
