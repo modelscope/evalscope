@@ -24,6 +24,7 @@ from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulato
 
 _ERROR = {'error': {'message': 'engine failed', 'type': 'InternalServerError', 'param': None, 'code': 500}}
 _FLAT_ERROR = {'object': 'error', 'message': 'engine failed', 'type': 'InternalServerError', 'code': 500}
+_RAW_BODIES = {'truncated': b'{"data": [', 'empty': b'', 'null': b'null', 'invalid_utf8': b'"\xff"', 'plain': b'ok'}
 
 _EMBEDDING_BODIES = {
     'error_payload': _ERROR,
@@ -51,9 +52,9 @@ def _make_provider(bodies: dict) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             model = self.path.rsplit('/', 1)[-1]
-            body = json.dumps(bodies[model]).encode()
+            body = _RAW_BODIES[model] if model in _RAW_BODIES else json.dumps(bodies[model]).encode()
             self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', 'text/plain' if model == 'plain' else 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -110,6 +111,32 @@ def test_embedding_in_band_error_is_failure(embedding_provider: str, model: str)
     accumulator.update(output, plugin)
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+@pytest.mark.parametrize('api', ['openai_embedding', 'openai_rerank'])
+def test_invalid_json_is_not_a_successful_text_response(embedding_provider: str, api: str) -> None:
+    args = Arguments(model='test', api=api)
+    if api == 'openai_embedding':
+        plugin = OpenaiEmbeddingPlugin(args)
+        body = {'input': 'hello'}
+    else:
+        plugin = OpenaiRerankPlugin(args)
+        body = {'query': 'q', 'documents': ['a']}
+
+    accumulator = MetricsAccumulator()
+    for model in ('truncated', 'empty', 'null', 'invalid_utf8'):
+        output = _request(plugin, embedding_provider, model, body)
+        assert output.success is False
+        assert 'JSON' in output.error
+        assert output.generated_text == ''
+        assert output.completed_time >= output.start_time
+        accumulator.update(output, plugin)
+
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 4)
+    plain = _request(plugin, embedding_provider, 'plain', body)
+    assert plain.success is True
+    assert plain.generated_text == 'ok'
 
 
 def test_embedding_ok_remains_success(embedding_provider: str) -> None:

@@ -308,19 +308,7 @@ class DefaultApiPlugin(ApiPluginBase):
 
                     # Handle non-stream JSON responses
                     elif 'application/json' in content_type or 'application/' in content_type:
-                        payload: Any
-                        try:
-                            payload = await response.json()
-                        except aiohttp.ContentTypeError:
-                            # Other application/* types may carry plain text.
-                            payload = await response.text()
-                        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                            output.error = f'Invalid JSON response: {exc}'
-                            payload = ''
-                        if payload is None:
-                            # aiohttp also returns None for an empty or whitespace-only body.
-                            output.error = 'Empty or null JSON response.'
-                            payload = ''
+                        payload = await self._read_json_or_text(response, output)
 
                         timestamp = time.perf_counter()
                         output.completed_time = timestamp
