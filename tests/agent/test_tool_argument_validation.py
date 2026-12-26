@@ -18,7 +18,7 @@ from evalscope.agent.tools.submit import SUBMIT_TOOL_INFO
 from evalscope.api.agent import AgentContext, AgentLoop, AgentLoopResult, AgentTrace, EventType, ToolExecutor
 from evalscope.api.agent.runner import run_agent_loop
 from evalscope.api.agent.types import NativeAgentConfig
-from evalscope.api.benchmark.adapters import AgentLoopAdapter
+from evalscope.api.benchmark.adapters import AgentLoopAdapter, agent_adapter
 from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageTool, ChatMessageUser
 from evalscope.api.model.model_output import ChatCompletionChoice, ModelOutput
@@ -422,7 +422,7 @@ class TestConfigPlumbing(unittest.TestCase):
             final_output=_output(content='answer'),
             trace=AgentTrace(strategy='function_calling', max_steps=30),
         )
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch.object(agent_adapter, 'run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(MagicMock(), Sample(input='hi'))
         self.assertTrue(run_loop.call_args.kwargs['validate_tool_arguments'])
 
@@ -435,6 +435,6 @@ class TestConfigPlumbing(unittest.TestCase):
             final_output=_output(content='answer'),
             trace=AgentTrace(strategy='function_calling', max_steps=30),
         )
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch.object(agent_adapter, 'run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(MagicMock(), Sample(input='hi'))
         self.assertFalse(run_loop.call_args.kwargs['validate_tool_arguments'])
