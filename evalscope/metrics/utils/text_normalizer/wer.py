@@ -33,7 +33,7 @@ def remove_sp(text, language):
     gt = re.sub(r'\s+', r' ', gt)  # Replace consecutive spaces in the text with a single space.
     gt = re.sub(f' ?([{PUNCS}])', r'\1', gt)
     gt = gt.lstrip(' ')
-    if language == 'cmn_hans':
+    if language in ['cmn_hans', 'yue_hant']:
         gt = re.sub(r'\s+', r'', gt)
     return gt
 
