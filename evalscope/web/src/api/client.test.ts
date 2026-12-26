@@ -10,6 +10,16 @@ function mockJsonResponse(body: unknown): void {
 }
 
 describe('apiValidated transport', () => {
+  it('passes successful response headers to the caller', async () => {
+    const body = { outputs_root: './outputs' }
+    const response = Response.json(body, { headers: { 'X-EvalScope-Allow-Result-Deletion': 'true' } })
+    vi.stubGlobal('fetch', vi.fn(async () => response))
+    const onHeaders = vi.fn()
+
+    await expect(apiValidated('/api/v1/config', { onHeaders })).resolves.toEqual(body)
+    expect(onHeaders).toHaveBeenCalledWith(response.headers)
+  })
+
   it('preserves explicit nulls from the validated backend response', async () => {
     mockJsonResponse({
       top: null,

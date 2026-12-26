@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLocale } from '@/contexts/LocaleContext'
 import { datasetLabel } from '@/domain/report/primaryMetrics'
 import { formatReportRef, parseReportRef, reportRefFromSummary } from '@/domain/report/reportRef'
-import { useCompareSelection, useScan } from '@/contexts/ReportsContext'
+import { useAppConfig, useCompareSelection, useScan } from '@/contexts/ReportsContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { useBatchDelete } from '@/hooks/useBatchDelete'
 import * as reportsApi from '@/api/reports'
@@ -61,6 +61,7 @@ export default function ReportsPage() {
   const [searchParams] = useSearchParams()
 
   const { rootPath, scanToken, setRootPath } = useScan()
+  const { allowResultDeletion } = useAppConfig()
   const { selectedForCompare, setCompareSelection, clearCompareSelection } = useCompareSelection()
 
   // ---- Local state ----
@@ -417,7 +418,7 @@ export default function ReportsPage() {
         onViewHtml={handleViewHtml}
         onCompare={handleCompare}
         onClear={clearCompareSelection}
-        onDelete={deletion.request}
+        onDelete={allowResultDeletion ? deletion.request : undefined}
         deleting={deletion.deleting}
       />
 

@@ -42,7 +42,7 @@ class TestReportDelete(unittest.TestCase):
         os.makedirs(os.path.join(run_dir, 'logs'), exist_ok=True)
         os.makedirs(os.path.join(run_dir, 'configs'), exist_ok=True)
 
-        self.client = create_app().test_client()
+        self.client = create_app(allow_result_deletion=True).test_client()
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

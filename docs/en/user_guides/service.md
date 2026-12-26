@@ -34,6 +34,9 @@ Bind to loopback for a local trial. The default `evalscope service` listens on `
 evalscope service --host 127.0.0.1 --port 9000
 ```
 
+Deletion of saved evaluation and performance results is disabled by default. On a trusted deployment, pass
+`--allow-result-deletion` to enable deletion for every client that can reach the service.
+
 ### Python Code Launch
 
 Alternatively, start the same service from Python. Use only one launch method.
@@ -43,6 +46,8 @@ from evalscope.service import run_service
 
 run_service(host='127.0.0.1', port=9000, debug=False)
 ```
+
+For a trusted deployment, `allow_result_deletion=True` enables the same deletion controls.
 
 ## API Endpoints
 
