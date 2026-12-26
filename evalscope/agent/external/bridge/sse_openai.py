@@ -12,8 +12,8 @@ Frame sequence:
     chunk(delta.content=...) * N        # text body
     chunk(delta.tool_calls=[{index, id, function:{name, arguments=''}}])
     chunk(delta.tool_calls=[{index, function:{arguments='...'}}]) * N
-    chunk(finish_reason='stop' | 'tool_calls' | ...)   # last frame; usage iff
-                                                       # stream_options.include_usage
+    chunk(finish_reason='stop' | 'tool_calls' | ...)
+    chunk(choices=[], usage={...})      # only with stream_options.include_usage
     data: [DONE]\\n\\n                                  # OpenAI sentinel
 """
 
@@ -35,12 +35,9 @@ def _sse(data: Dict[str, Any]) -> bytes:
     return f'data: {json.dumps(data, ensure_ascii=False)}\n\n'.encode('utf-8')
 
 
-def _base_chunk(chunk_id: str, model: str) -> Dict[str, Any]:
+def _choice_chunk(base: Dict[str, Any]) -> Dict[str, Any]:
     return {
-        'id': chunk_id,
-        'object': 'chat.completion.chunk',
-        'created': int(time.time()),
-        'model': model,
+        **base,
         'choices': [
             {
                 'index': 0,
@@ -58,12 +55,19 @@ async def stream_openai_response(
     include_usage: bool = False,
 ) -> AsyncIterator[bytes]:
     """Yield SSE bytes for the OpenAI chat-completion streaming format."""
-    chunk_id = f'chatcmpl-{uuid.uuid4().hex[:24]}'
-    model_name = request_model or ''
+    base: Dict[str, Any] = {
+        'id': f'chatcmpl-{uuid.uuid4().hex[:24]}',
+        'object': 'chat.completion.chunk',
+        'created': int(time.time()),
+        'model': request_model or '',
+    }
+    if include_usage:
+        # All chunks before the usage-only chunk must carry an explicit null.
+        base['usage'] = None
 
     # 1. role frame — emitted before awaiting so the SDK initializes its parser
     # and any intermediate proxy starts flushing immediately.
-    first = _base_chunk(chunk_id, model_name)
+    first = _choice_chunk(base)
     first['choices'][0]['delta'] = {'role': 'assistant', 'content': ''}
     yield _sse(first)
 
@@ -75,11 +79,11 @@ async def stream_openai_response(
     while not generate_task.done():
         done, _ = await asyncio.wait({generate_task}, timeout=PING_INTERVAL_S)
         if not done:
-            yield _sse(_base_chunk(chunk_id, model_name))
+            yield _sse(_choice_chunk(base))
     output = generate_task.result()
 
     if output.error:
-        err = _base_chunk(chunk_id, model_name)
+        err = _choice_chunk(base)
         err['choices'][0]['finish_reason'] = 'stop'
         err['error'] = {'type': 'api_error', 'message': output.error}
         yield _sse(err)
@@ -93,14 +97,14 @@ async def stream_openai_response(
         # ignore unknown delta keys, but qwen-thinking-aware clients pick it up).
         if reasoning:
             for chunk in iter_chunks(reasoning, TEXT_CHUNK):
-                frame = _base_chunk(chunk_id, model_name)
+                frame = _choice_chunk(base)
                 frame['choices'][0]['delta'] = {'reasoning_content': chunk}
                 yield _sse(frame)
                 await asyncio.sleep(0)
         # 3b. main text body
         if text:
             for chunk in iter_chunks(text, TEXT_CHUNK):
-                frame = _base_chunk(chunk_id, model_name)
+                frame = _choice_chunk(base)
                 frame['choices'][0]['delta'] = {'content': chunk}
                 yield _sse(frame)
                 await asyncio.sleep(0)
@@ -109,28 +113,29 @@ async def stream_openai_response(
         # frame's tool_calls entry MUST carry its ``index`` so the client
         # can correctly fan out parallel calls.
         for idx, tc in enumerate(message.tool_calls or []):
-            async for frame in _emit_tool_call(chunk_id, model_name, tc, idx):
+            async for frame in _emit_tool_call(base, tc, idx):
                 yield frame
 
-    # 4. final frame — finish_reason set, optional usage block.
-    final = _base_chunk(chunk_id, model_name)
+    # 4. Finish the choice before sending the optional usage-only chunk.
+    final = _choice_chunk(base)
     final['choices'][0]['finish_reason'] = openai_finish_reason(output)
+    yield _sse(final)
+
     if include_usage:
         usage = output.usage
-        final['usage'] = {
+        counts = {
             'prompt_tokens': usage.prompt_tokens if usage else 0,
             'completion_tokens': usage.output_tokens if usage else 0,
             'total_tokens': usage.total_tokens if usage else 0,
         }
-    yield _sse(final)
+        yield _sse({**base, 'choices': [], 'usage': counts})
 
     # 5. OpenAI sentinel.
     yield b'data: [DONE]\n\n'
 
 
 async def _emit_tool_call(
-    chunk_id: str,
-    model_name: str,
+    base: Dict[str, Any],
     tool_call: ToolCall,
     index: int,
 ) -> AsyncIterator[bytes]:
@@ -138,7 +143,7 @@ async def _emit_tool_call(
     encoded = json.dumps(args, ensure_ascii=False)
     # Announce frame: function name + id + empty arguments. Subsequent
     # arguments delta frames omit the ``id`` / ``function.name`` fields.
-    announce = _base_chunk(chunk_id, model_name)
+    announce = _choice_chunk(base)
     announce['choices'][0]['delta'] = {
         'tool_calls': [
             {
@@ -154,7 +159,7 @@ async def _emit_tool_call(
     }
     yield _sse(announce)
     for chunk in iter_chunks(encoded, TOOL_INPUT_CHUNK):
-        frame = _base_chunk(chunk_id, model_name)
+        frame = _choice_chunk(base)
         frame['choices'][0]['delta'] = {
             'tool_calls': [
                 {
