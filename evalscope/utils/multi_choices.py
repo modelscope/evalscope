@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
 
-MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.2'
+MULTI_CHOICE_ANSWER_PARSER_VERSION = 'v1.3'
 
 FEW_SHOT_TEMPLATE = r"""Here are some examples of how to answer similar questions:
 
@@ -212,6 +212,8 @@ def extract_answer_line(text: str) -> Optional[str]:
 
 def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Optional[set[str]]:
     stripped = completion.strip()
+    if len(stripped) == 1 and stripped.isascii():
+        stripped = stripped.upper()
     if stripped in allowed_options:
         return {stripped}
     return None
@@ -268,6 +270,54 @@ def _labels_after_marker(
     return ''
 
 
+def _closed_lowercase_labels(marker: re.Match, allowed_options: set[str]) -> str:
+    """Normalize complete answers only. Case-folding a prose prefix could count 'a' as an option."""
+    text = marker.string
+    line = text[marker.end() :].strip()
+    if line.endswith(('.', '。')):
+        line = line[:-1].rstrip()
+    if '\n' in line or '\r' in line:
+        return ''
+
+    # The marker can consume opening emphasis ('ANSWER: **b**') or sit inside it ('**ANSWER: b**').
+    prefix = marker[0].rstrip() if '*' in marker[0] else text[: marker.start()]
+    stars = len(prefix) - len(prefix.rstrip('*'))
+    if stars and line.endswith('*' * stars):
+        line = line[:-stars].rstrip()
+    elif stars:
+        # In '**Answer:** b', only the key is emphasized. Ignore keys quoted in explanatory prose.
+        before = text[: marker.start()].rsplit('\n', 1)[-1]
+        if before.lstrip(' \t') != '*' * stars or not re.fullmatch(r'[^*\r\n]+[:：]\*+[ \t]+', marker[0]):
+            return ''
+
+    for left, right in (
+        ('(', ')'),
+        ('[', ']'),
+        ('（', '）'),
+        ('【', '】'),
+        (r'$\boxed{', '}$'),
+        (r'\boxed{', '}'),
+        ('$', '$'),
+    ):
+        if line.startswith(left):
+            labels, closing, rest = line[len(left) :].partition(right)
+            if not closing:
+                return ''
+            # Allow a numeric option value, but never consume a second numeric option label or prose.
+            if rest and (
+                any(choice.isdigit() for choice in allowed_options)
+                or not re.fullmatch(r'\s*\d+(?:\.\d+)?(?:\s*[千毫厘分]?[克米升])?', rest)
+            ):
+                return ''
+            line = labels.strip()
+            break
+
+    if not re.fullmatch(r'[A-Za-z](?:\s*[,，/、]\s*[A-Za-z])*', line) or not re.search('[a-z]', line):
+        return ''
+    choices = re.split(r'\s*[,，/、]\s*', line.upper())
+    return ','.join(choices) if allowed_options.issuperset(choices) else ''
+
+
 def _last_labelled_answer(
     text: str,
     marker_re: re.Pattern,
@@ -281,7 +331,9 @@ def _last_labelled_answer(
     earlier marker may carry an echoed placeholder or a choice the model went on to reject.
     """
     for marker in reversed(list(marker_re.finditer(text))):
-        prefix = _labels_after_marker(text[marker.end() :], plain_label_re, allowed_options, bracketed_label_re)
+        prefix = _closed_lowercase_labels(marker, allowed_options) or _labels_after_marker(
+            text[marker.end() :], plain_label_re, allowed_options, bracketed_label_re
+        )
         if prefix:
             return prefix
     return None
