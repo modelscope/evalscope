@@ -2,11 +2,13 @@
 
 import json
 import os
+from collections import defaultdict, deque
 from typing import Any, Dict, Iterator, List, Tuple
 
-from evalscope.api.agent.trace import AgentTrace, EventType
+from evalscope.api.agent.trace import EventType
 from evalscope.api.analysis import LoopEvent, SampleRef, TraceToolCall, TraceView
 from evalscope.api.evaluator.cache import ReviewResult
+from evalscope.api.messages import ChatMessageTool
 from evalscope.report.diagnosis import ReviewFile
 from evalscope.utils.io_utils import OutputsStructure
 from evalscope.utils.logger import get_logger
@@ -120,9 +122,19 @@ def _message_text(message: Any) -> str:
         return ''
 
 
+def _apply_tool_message(call: TraceToolCall, index: int, message: ChatMessageTool) -> None:
+    call.result_message_index = index
+    call.result_text = _message_text(message)
+    if message.error is not None:
+        call.error_type, call.error_message, call.error_source = (
+            message.error.type,
+            message.error.message,
+            'structured',
+        )
+
+
 def _calls_from_messages(record: ReviewResult) -> List[TraceToolCall]:
     calls: List[TraceToolCall] = []
-    by_id: Dict[str, TraceToolCall] = {}
     for index, message in enumerate(record.messages):
         if message.role == 'assistant':
             for tool_call in message.tool_calls or []:
@@ -135,35 +147,58 @@ def _calls_from_messages(record: ReviewResult) -> List[TraceToolCall]:
                     parse_error=tool_call.parse_error,
                 )
                 calls.append(call)
-                if tool_call.id:
-                    by_id[tool_call.id] = call
-        elif message.role == 'tool':
-            call = by_id.get(message.tool_call_id) if message.tool_call_id else None
-            if not message.tool_call_id:
-                # Only legacy results without an ID use order-based matching.
-                call = next((item for item in calls if item.result_message_index is None), None)
-            if call is None or call.result_message_index is not None:
-                continue
-            call.result_message_index = index
-            call.result_text = _message_text(message)
-            if message.error is not None:
-                call.error_type, call.error_message, call.error_source = (
-                    message.error.type,
-                    message.error.message,
-                    'structured',
-                )
     return calls
 
 
-def _merge_trace(trace: AgentTrace, view: TraceView) -> None:
+def _merge_remaining_results(record: ReviewResult, view: TraceView) -> None:
+    """Match unlinked tool messages only after reserving the trace's exact observation links."""
+    linked = {call.result_message_index for call in view.tool_calls if call.result_message_index is not None}
+    pending: deque[TraceToolCall] = deque()
+    by_id: Dict[str, deque[TraceToolCall]] = defaultdict(deque)
+    for call in view.tool_calls:
+        if call.message_index >= 0 and call.result_message_index is None:
+            pending.append(call)
+            if call.call_id:
+                by_id[call.call_id].append(call)
+
+    for index, message in enumerate(record.messages):
+        if message.role != 'tool' or index in linked:
+            continue
+        # Only legacy results without an ID use the global order.
+        candidates = by_id.get(message.tool_call_id) if message.tool_call_id else pending
+        while candidates and candidates[0].result_message_index is not None:
+            candidates.popleft()
+        if candidates and candidates[0].message_index < index:
+            _apply_tool_message(candidates.popleft(), index, message)
+
+
+def _merge_trace(record: ReviewResult, view: TraceView) -> None:
     """Add steps, latencies, loop events and token usage; create calls that only exist in the trace."""
-    by_id = {call.call_id: call for call in view.tool_calls if call.call_id}
+    trace = record.agent_trace
+    if trace is None:
+        return
+    # Reserve exact message matches before consuming legacy calls in occurrence order.
+    traced_ids = {event.message_id for event in trace.events if event.type == EventType.TOOL_CALL}
+    observations = {
+        message.id: (index, message)
+        for index, message in enumerate(record.messages)
+        if message.role == 'tool' and message.id
+    }
+    saved: Dict[Tuple[str | None, str], deque[TraceToolCall]] = defaultdict(deque)
+    by_id: Dict[str, TraceToolCall] = {}
+    by_step: Dict[Tuple[int, str], TraceToolCall] = {}
+    for call in view.tool_calls:
+        if call.call_id:
+            message_id = record.messages[call.message_index].id
+            saved[message_id if message_id in traced_ids else None, call.call_id].append(call)
+            by_id[call.call_id] = call
     for event_index, event in enumerate(trace.events):
         event_type = event.type.value if isinstance(event.type, EventType) else str(event.type)
         payload = event.payload or {}
         call_id = payload.get('id')
         if event_type == EventType.TOOL_CALL.value:
-            call = by_id.get(call_id) if call_id else None
+            matches = saved.get((event.message_id, call_id)) or saved.get((None, call_id))
+            call = matches.popleft() if matches else None
             if call is None:
                 arguments = payload.get('arguments')
                 call = TraceToolCall(
@@ -174,15 +209,17 @@ def _merge_trace(trace: AgentTrace, view: TraceView) -> None:
                     arguments=arguments if isinstance(arguments, dict) else {'raw': arguments},
                 )
                 view.tool_calls.append(call)
-                if call_id:
-                    by_id[call_id] = call
+            if call_id:
+                by_id[call_id] = by_step[event.step, call_id] = call
             call.step = event.step
             call.call_event_index = event_index
         elif event_type == EventType.TOOL_RESULT.value:
-            call = by_id.get(call_id) if call_id else None
+            call = by_step.get((event.step, call_id), by_id.get(call_id))
             if call is None:
                 continue
             call.result_event_index = event_index
+            if event.message_id in observations:
+                _apply_tool_message(call, *observations[event.message_id])
             if call.result_text is None and isinstance(payload.get('preview'), str):
                 call.result_text = payload['preview']
             if call.error_type is None and payload.get('error'):
@@ -222,8 +259,8 @@ def build_view(record: ReviewResult, ref: SampleRef) -> TraceView:
     view.system_text = '\n'.join(system_parts)
     view.user_text = '\n'.join(user_parts)
     view.tool_calls = _calls_from_messages(record)
-    if record.agent_trace is not None:
-        _merge_trace(record.agent_trace, view)
+    _merge_trace(record, view)
+    _merge_remaining_results(record, view)
     if isinstance(score.prediction, str):
         view.final_answer = score.prediction
     else:

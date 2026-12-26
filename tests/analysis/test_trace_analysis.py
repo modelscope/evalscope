@@ -7,6 +7,7 @@ import pytest
 from evalscope.analysis.trace import TraceAnalysisConfig, analyze_records
 from evalscope.analysis.trace.detectors import extract_atoms, name_tokens
 from evalscope.analysis.trace.export import redact
+from evalscope.analysis.trace.reader import build_view
 from evalscope.api.agent.trace import AgentTrace, EventType
 from evalscope.api.analysis import Attribution, FindingCategory, SampleRef
 from evalscope.api.evaluator.cache import ReviewResult
@@ -88,6 +89,83 @@ def test_trace_events_are_merged_and_trace_only_calls_added():
     assert case.tool_call_count == 2
     assert 'termination:max_steps_exceeded' in _subtypes(case)
     assert case.outcome.task_success is False
+
+
+@pytest.mark.parametrize(
+    'saved, unlinked',
+    [
+        ([], ()),
+        (['m0', 'r0', 'm1', 'r1'], ('m0', 'm1', 'r0', 'r1')),
+        (['m0', 'r0'], ()),
+        (['m1', 'r1'], ()),
+        (['m0', 'r1'], ()),
+        (['m0', 'm1', 'r0', 'r1'], ()),
+        (['m0', 'm1', 'r0', 'r1'], ('r0',)),
+    ],
+)
+def test_reused_tool_id_keeps_each_attempt(saved: list[str], unlinked: tuple[str, ...]) -> None:
+    trace = AgentTrace(framework='external')
+    messages: Dict[str, Any] = {}
+    for step, query in enumerate(['first', 'second']):
+        call = _call('dup', 'search', q=query)
+        messages[f'm{step}'] = ChatMessageAssistant(id=f'm{step}', content='', tool_calls=[call])
+        error = ToolCallError(type='timeout', message='Too slow') if step == 0 else None
+        messages[f'r{step}'] = ChatMessageTool(id=f'r{step}', tool_call_id='dup', content=f'full {query}', error=error)
+        trace.add_event(
+            step=step,
+            type=EventType.TOOL_CALL,
+            message_id=None if f'm{step}' in unlinked else f'm{step}',
+            payload={'id': 'dup', 'name': 'search', 'arguments': {'q': query}},
+        )
+    for step in (1, 0):
+        trace.add_event(
+            step=step,
+            type=EventType.TOOL_RESULT,
+            message_id=None if f'r{step}' in unlinked else f'r{step}',
+            payload={'id': 'dup', 'preview': f'short {step}', 'error': 'timeout' if step == 0 else None},
+        )
+
+    view = build_view(_record([messages[key] for key in saved], trace=trace), _ref())
+    assert [call.position for call in view.tool_calls] == [0, 1]
+    first, second = sorted(view.tool_calls, key=lambda call: call.call_event_index or 0)
+    assert (first.step, first.call_event_index, first.result_event_index) == (0, 0, 3)
+    assert (second.step, second.call_event_index, second.result_event_index) == (1, 1, 2)
+    assert first.arguments == {'q': 'first'} and second.arguments == {'q': 'second'}
+    assert first.result_text == ('full first' if 'r0' in saved else 'short 0')
+    assert second.result_text == ('full second' if 'r1' in saved else 'short 1')
+    assert first.result_message_index == (saved.index('r0') if 'r0' in saved else None)
+    assert second.result_message_index == (saved.index('r1') if 'r1' in saved else None)
+    assert first.error_type == 'timeout' and second.error_type is None
+    assert first.error_message == ('Too slow' if 'r0' in saved else None)
+
+
+def test_legacy_observation_skips_the_call_with_a_linked_result() -> None:
+    trace = AgentTrace(framework='external')
+    for call_id in ('a', 'b'):
+        trace.add_event(step=0, type=EventType.TOOL_CALL, payload={'id': call_id, 'name': 'search'})
+    trace.add_event(step=0, type=EventType.TOOL_RESULT, message_id='result-a', payload={'id': 'a'})
+    record = _record(
+        [
+            ChatMessageAssistant(content='', tool_calls=[_call('a', 'search'), _call('b', 'search')]),
+            ChatMessageTool(id='result-a', tool_call_id='a', content='first'),
+            ChatMessageTool(content='second'),
+        ],
+        trace=trace,
+    )
+    assert [call.result_text for call in build_view(record, _ref()).tool_calls] == ['first', 'second']
+
+
+def test_reused_tool_id_after_parallel_results() -> None:
+    trace = AgentTrace(framework='external')
+    for call_id in ('a', 'b'):
+        trace.add_event(step=0, type=EventType.TOOL_CALL, payload={'id': call_id, 'name': 'search'})
+    for call_id in ('b', 'a'):
+        trace.add_event(step=0, type=EventType.TOOL_RESULT, payload={'id': call_id, 'preview': call_id})
+    trace.add_event(step=1, type=EventType.TOOL_CALL, payload={'id': 'a', 'name': 'search'})
+    trace.add_event(step=1, type=EventType.TOOL_RESULT, payload={'id': 'a', 'preview': 'retry'})
+
+    view = build_view(_record([ChatMessageUser(content='Search.')], trace=trace), _ref())
+    assert [(call.call_id, call.result_text) for call in view.tool_calls] == [('a', 'a'), ('b', 'b'), ('a', 'retry')]
 
 
 def test_tool_message_without_id_matches_in_order():
