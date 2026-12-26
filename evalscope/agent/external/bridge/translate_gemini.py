@@ -196,17 +196,22 @@ def gemini_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolInfo
     for google_tool in tools or []:
         if not isinstance(google_tool, dict):
             continue
-        if 'functionDeclarations' in google_tool:
-            for func_decl in google_tool['functionDeclarations']:
-                parameters = func_decl.get('parameters') or func_decl.get('parametersJsonSchema') or {}
-                params = _safe_tool_params(parameters) if isinstance(parameters, dict) else ToolParams()
-                out.append(
-                    ToolInfo(
-                        name=func_decl.get('name', ''),
-                        description=func_decl.get('description', ''),
-                        parameters=params,
-                    )
+        declarations = google_tool.get('functionDeclarations') or google_tool.get('function_declarations') or []
+        for func_decl in declarations:
+            parameters = (
+                func_decl.get('parameters')
+                or func_decl.get('parametersJsonSchema')
+                or func_decl.get('parameters_json_schema')
+                or {}
+            )
+            params = _safe_tool_params(parameters) if isinstance(parameters, dict) else ToolParams()
+            out.append(
+                ToolInfo(
+                    name=func_decl.get('name', ''),
+                    description=func_decl.get('description', ''),
+                    parameters=params,
                 )
+            )
     return out
 
 
@@ -216,18 +221,17 @@ def gemini_tool_choice(tool_config: Any) -> Optional[ToolChoice]:
         return None
     fcc = tool_config.get('functionCallingConfig') or tool_config.get('function_calling_config') or {}
     mode = fcc.get('mode', 'AUTO')
+    allowed = fcc.get('allowedFunctionNames') or fcc.get('allowed_function_names') or []
     if mode == 'AUTO':
         return 'auto'
     elif mode == 'ANY':
-        allowed = fcc.get('allowedFunctionNames') or []
         if len(allowed) == 1:
             return ToolFunction(name=allowed[0], arguments={})
         return 'any'
     elif mode == 'NONE':
         return 'none'
     else:
-        allowed = fcc.get('allowedFunctionNames') or []
-        if allowed and len(allowed) == 1:
+        if len(allowed) == 1:
             return ToolFunction(name=allowed[0], arguments={})
         return 'auto'
 
