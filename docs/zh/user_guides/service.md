@@ -33,7 +33,7 @@ pip install -U 'evalscope[service]'
 evalscope service --host 127.0.0.1 --port 9000
 ```
 
-默认禁止删除已保存的模型评测和性能压测结果。在可信环境中，可通过 `--allow-result-deletion` 允许所有能访问服务的客户端删除结果。
+服务禁止删除已保存的模型评测和性能压测结果。
 
 ### Python 代码启动
 
@@ -44,8 +44,6 @@ from evalscope.service import run_service
 
 run_service(host='127.0.0.1', port=9000, debug=False)
 ```
-
-在可信环境中，可传入 `allow_result_deletion=True` 启用同样的删除功能。
 
 ## API 端点
 

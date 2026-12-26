@@ -23,16 +23,15 @@ _WEB_DIST = os.path.join(os.path.dirname(__file__), '..', 'web', 'dist')
 _WEB_DIST = os.path.abspath(_WEB_DIST)
 
 
-def create_app(outputs: str | None = None, *, allow_result_deletion: bool = False) -> Flask:
+def create_app(outputs: str | None = None) -> Flask:
     """Create and configure the Flask application.
 
     Args:
         outputs: Root directory for evaluation outputs. If provided, it will be
                  used as the default scan path in the web dashboard.
-        allow_result_deletion: Enable result deletion for clients of this service.
     """
     app = Flask(__name__)
-    app.config['ALLOW_RESULT_DELETION'] = allow_result_deletion
+    app.config['ALLOW_RESULT_DELETION'] = False
 
     # Store the outputs path in app config so blueprints can access it
     if outputs:
@@ -151,8 +150,6 @@ def run_service(
     port: int = 9000,
     debug: bool = False,
     outputs: str | None = None,
-    *,
-    allow_result_deletion: bool = False,
 ) -> None:
     """Run the Flask service.
 
@@ -160,13 +157,12 @@ def run_service(
         outputs: Root directory for evaluation outputs. If provided, the web
                  dashboard will use this as the default scan path instead of
                  ``./outputs``.
-        allow_result_deletion: Enable result deletion for clients of this service.
     """
 
     # Force the multiprocessing start method to 'spawn' to avoid issues with
     # model loading in forked child processes on some platforms.
     multiprocessing.set_start_method('spawn', force=True)
-    app = create_app(outputs=outputs, allow_result_deletion=allow_result_deletion)
+    app = create_app(outputs=outputs)
 
     logger.info(f'Starting EvalScope service on {host}:{port}')
     logger.info('Available endpoints:')

@@ -142,7 +142,9 @@ class TestPerfArchive(unittest.TestCase):
         self.svc_rel = os.path.join('task_abc', 'perf')
         _make_run(os.path.join(self.tmp, self.svc_rel), with_html=False)
 
-        self.client = create_app().test_client()
+        app = create_app()
+        app.config['ALLOW_RESULT_DELETION'] = True
+        self.client = app.test_client()
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

@@ -21,10 +21,10 @@ def test_result_deletion(tmp_path: Path, endpoint: str, report_path: str, allow_
     report.parent.mkdir(parents=True)
     report.write_text('{}', encoding='utf-8')
 
+    app = create_app(outputs=str(tmp_path))
     if allow_result_deletion:
-        client = create_app(outputs=str(tmp_path), allow_result_deletion=True).test_client()
-    else:
-        client = create_app(outputs=str(tmp_path)).test_client()
+        app.config['ALLOW_RESULT_DELETION'] = True
+    client = app.test_client()
     response = client.delete(endpoint)
     config = client.get('/api/v1/config')
 
