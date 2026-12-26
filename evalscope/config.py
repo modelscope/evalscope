@@ -7,7 +7,7 @@ import tempfile
 from argparse import Namespace
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import ConfigDict, Field, PositiveInt, SecretStr, TypeAdapter, field_validator, model_validator
 
 from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.api.agent import NativeAgentConfig
@@ -81,6 +81,7 @@ DEFAULT_MODEL_ARGS_CHECKPOINT = {
 }
 
 DEFAULT_API_EVAL_BATCH_SIZE = 8
+_EVAL_BATCH_SIZE = TypeAdapter(PositiveInt)
 
 REMOTE_API_EVAL_TYPES = frozenset(
     {
@@ -279,7 +280,7 @@ class TaskConfig(BaseArgument):
     """Maximum samples to evaluate: int (count) or float (fraction). Zero selects none; None selects all."""
 
     eval_batch_size: int = 1
-    """Batch size / concurrency for evaluation, applied across all stages:
+    """Positive batch size / concurrency for evaluation, applied across all stages:
     - Inference: concurrent requests (openai_api mode) or batch size (llm_ckpt mode).
     - LLM-judge review (BatchReviewer Pass 1): number of concurrent threads.
     - batch_calculate_metrics (BatchReviewer Pass 2): number of samples per batch window.
@@ -391,6 +392,16 @@ class TaskConfig(BaseArgument):
     """EvalScope version used for the evaluation."""
 
     # --- Field validators (single-field logic) ---
+
+    @field_validator('eval_batch_size', mode='before')
+    @classmethod
+    def _validate_eval_batch_size(cls, value: Any) -> int:
+        if isinstance(value, bool):
+            raise ValueError('eval_batch_size must be a positive integer')
+        try:
+            return _EVAL_BATCH_SIZE.validate_python(value)
+        except ValueError as error:
+            raise ValueError('eval_batch_size must be a positive integer') from error
 
     @field_validator('repeats', mode='before')
     @classmethod
@@ -741,6 +752,10 @@ class TaskConfig(BaseArgument):
         merged = self._deep_merge(current, other)
         if isinstance(merged.get('generation_config'), dict):
             merged['generation_config'] = self._coerce_generation_config(merged['generation_config'])
+        # update() bypasses field validators and the initial batch-size sync.
+        if 'eval_batch_size' in other:
+            merged['eval_batch_size'] = self._validate_eval_batch_size(merged['eval_batch_size'])
+            merged['generation_config'].batch_size = merged['eval_batch_size']
         if isinstance(merged.get('sandbox'), dict):
             merged['sandbox'] = self._coerce_sandbox_config(merged['sandbox'])
         if isinstance(merged.get('agent_config'), dict):
