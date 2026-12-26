@@ -11,6 +11,7 @@ on:
       - 'evalscope/constants.py'
       - 'scripts/generate_web_api_contracts.py'
       - 'tests/service/test_api_contracts.py'
+      - 'tests/service/test_result_deletion.py'
       - 'tests/report/test_report_endpoints.py'
       - 'requirements/dev.txt'
       - 'requirements/service.txt'
@@ -29,6 +30,7 @@ on:
       - 'evalscope/constants.py'
       - 'scripts/generate_web_api_contracts.py'
       - 'tests/service/test_api_contracts.py'
+      - 'tests/service/test_result_deletion.py'
       - 'tests/report/test_report_endpoints.py'
       - 'requirements/dev.txt'
       - 'requirements/service.txt'
@@ -60,7 +62,9 @@ jobs:
         working-directory: evalscope/web
       - run: npm run contracts:check
         working-directory: evalscope/web
-      - run: python -m pytest tests/service/test_api_contracts.py tests/report/test_report_endpoints.py
+      - run: >-
+          python -m pytest tests/service/test_api_contracts.py
+          tests/service/test_result_deletion.py tests/report/test_report_endpoints.py
       - run: npm run lint
         working-directory: evalscope/web
       - run: npm test
