@@ -10,7 +10,13 @@ from evalscope.api.dataset import Dataset
 from evalscope.api.messages import ChatMessage, messages_pretty_str, messages_to_markdown
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
-from evalscope.utils.io_utils import JsonlWriter, OutputsStructure, convert_normal_types, jsonl_to_list
+from evalscope.utils.io_utils import (
+    JsonlWriter,
+    OutputsStructure,
+    convert_normal_types,
+    dump_jsonl_data,
+    jsonl_to_list,
+)
 from evalscope.utils.logger import get_logger
 
 from .state import TaskState
@@ -174,6 +180,9 @@ class CacheManager:
 
         This method loads previously computed review scores and removes
         the corresponding task states from further review processing.
+        A cached review that has no usable score because judge requests
+        failed is unfinished: its row is removed and its task state is
+        returned for another review.
 
         Args:
             subset: Name of the dataset subset
@@ -192,6 +201,8 @@ class CacheManager:
         orphan_rows = 0
         duplicate_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
+        # Sample of each row, or None for a row that is not a valid review
+        row_sample_ids: List[Any] = []
 
         # Process each cached review result
         for cache_item in cache_items:
@@ -200,8 +211,10 @@ class CacheManager:
                 cached_review_result = ReviewResult.from_cache_item(cache_item)
             except ValidationError as e:
                 logger.warning(f'Skipping invalid review cache row in {cache_file}: {e}')
+                row_sample_ids.append(None)
                 continue
             sample_score = cached_review_result.to_sample_score()
+            row_sample_ids.append(sample_score.sample_id)
             if sample_score.sample_id not in valid_sample_ids:
                 orphan_rows += 1
                 continue
@@ -209,7 +222,15 @@ class CacheManager:
                 duplicate_rows += 1
             cached_by_sample_id[sample_score.sample_id] = sample_score
 
-        cached_sample_scores: List[SampleScore] = list(cached_by_sample_id.values())
+        failed_ids = {sample_id for sample_id, score in cached_by_sample_id.items() if self._judge_failed(score)}
+        if failed_ids:
+            kept = [item for item, sample_id in zip(cache_items, row_sample_ids) if sample_id not in failed_ids]
+            self._replace_review_cache(cache_file, kept)
+            logger.info(f'Retrying {len(failed_ids)} cached reviews whose judge requests failed: {cache_file}')
+
+        cached_sample_scores: List[SampleScore] = [
+            score for sample_id, score in cached_by_sample_id.items() if sample_id not in failed_ids
+        ]
         if orphan_rows or duplicate_rows:
             logger.warning(
                 f'Dropped {orphan_rows} orphan and {duplicate_rows} duplicate rows from review cache: {cache_file}'
@@ -221,6 +242,27 @@ class CacheManager:
 
         logger.info(f'Reusing reviews from {cache_file}, got {len(cached_sample_scores)} reviews')
         return cached_sample_scores, filtered_task_states
+
+    @staticmethod
+    def _judge_failed(sample_score: SampleScore) -> bool:
+        """Whether failed judge requests left the sample without a usable score.
+
+        Other unusable scores, such as an unavailable metric or a sample the benchmark excludes, are
+        final results of their review and stay cached.
+        """
+        score = sample_score.score
+        return not score.status.is_usable and score.judge_summary is not None and bool(score.judge_summary.failures)
+
+    @staticmethod
+    def _replace_review_cache(cache_file: str, cache_items: List[Dict[str, Any]]) -> None:
+        """Atomically replace the rows of *cache_file*, used to drop reviews that will be retried.
+
+        Appending the new review next to the old one would leave two rows for a sample, which run
+        analysis rejects and the prediction view shows twice.
+        """
+        temporary = f'{cache_file}.retry-{uuid.uuid4().hex}'
+        dump_jsonl_data(cache_items, temporary)
+        os.replace(temporary, cache_file)
 
     def get_review_cache_path(self, subset: str) -> str:
         """

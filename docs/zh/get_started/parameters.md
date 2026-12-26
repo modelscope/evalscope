@@ -221,6 +221,9 @@ Judge 短路直接判定样本时，得分 metadata 会记录 `judge_skipped=tru
 如果重评失败或被中断，请保持 `use_cache` 指向原评测输出目录，并设置 `rerun_review=True` 继续重评。
 系统会复用已保存的模型回答并重新评分。尚未完成重评的基准不能直接复用旧评分结果。
 
+因裁判请求失败而没有得到评分的样本不算已完成。将 `use_cache` 指向原评测输出目录，即可只重评这些样本；
+已完成的评分和已保存的模型回答会继续复用。
+
 旧 `judge_strategy` 和单个 mapping `judge_model_args` 仅保留一轮输入迁移并会告警。已删除的
 `judge_worker_num` 和 `score_pattern` 会明确报错。
 

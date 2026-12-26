@@ -230,6 +230,9 @@ If a review rerun fails or is interrupted, keep `use_cache` pointed at the origi
 and set `rerun_review=True` to resume. Saved model responses are reused and scored again. Old review results
 cannot be reused directly for a benchmark until its review rerun completes.
 
+Samples left without a score by failed judge requests are not treated as finished. Set `use_cache` to the original
+output directory to review only those samples again; finished reviews and saved model responses are reused.
+
 `judge_strategy` and a single mapping `judge_model_args` remain accepted only as a deprecated input migration. The
 removed `judge_worker_num` and `score_pattern` are rejected.
 
