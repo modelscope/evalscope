@@ -154,7 +154,7 @@ class ZebraLogicBenchAdapter(DefaultDataAdapter):
         def extract_last_complete_json(s: str) -> str:
             stack: List[int] = []
             last_json_start: int | None = None
-            last_json_str: str | None = None
+            candidates: List[str] = []
             in_string = False
             escaped = False
 
@@ -178,18 +178,19 @@ class ZebraLogicBenchAdapter(DefaultDataAdapter):
                     if stack:
                         stack.pop()
                         if not stack and last_json_start is not None:
-                            # Found a complete JSON object
-                            candidate = s[last_json_start : i + 1]
-                            last_json_str = candidate
+                            # Found a balanced brace span; it may still not be valid JSON.
+                            candidates.append(s[last_json_start : i + 1])
                             last_json_start = None
 
-            if last_json_str:
+            # Prefer the last span that actually parses, so a trailing non-JSON
+            # brace block does not discard an earlier complete JSON object.
+            for candidate in reversed(candidates):
                 try:
                     # Normalize JSON to a compact string
                     # Like the official scorer, drop raw newlines so multi-line string values still load.
-                    return json.dumps(json.loads(last_json_str.replace('\n', '')))
+                    return json.dumps(json.loads(candidate.replace('\n', '')))
                 except json.JSONDecodeError:
-                    return ''
+                    continue
             return ''
 
         return extract_last_complete_json(prediction)
