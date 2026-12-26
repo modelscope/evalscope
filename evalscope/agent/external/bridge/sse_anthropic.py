@@ -75,7 +75,7 @@ async def stream_anthropic_response(
             yield _sse('ping', {'type': 'ping'})
     output = generate_task.result()
 
-    if output.error:
+    if output.error is not None:
         yield _sse(
             'error',
             {
