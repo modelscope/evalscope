@@ -15,6 +15,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='genai_bench',
+        evaluation_version='v1.1',
         pretty_name='GenAI-Bench',
         dataset_id='evalscope/T2V-Eval-Prompts',
         description="""

@@ -15,6 +15,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='hpdv2',
+        evaluation_version='v1.1',
         pretty_name='HPD-v2',
         dataset_id='evalscope/T2V-Eval-Prompts',
         description="""

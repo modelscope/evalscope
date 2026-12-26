@@ -14,6 +14,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='general_t2i',
+        evaluation_version='v1.1',
         pretty_name='General-T2I',
         dataset_id='general_t2i',
         description="""

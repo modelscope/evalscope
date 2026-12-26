@@ -223,11 +223,10 @@ class Text2ImageAdapter(DefaultDataAdapter):
                     metric_score = metric_func(image_path, prompt)
 
                 self._record_metric_result(score, metric_name, metric_score)
-            except Exception as e:
-                logger.error(f'Error calculating metric {metric}: {e}')
-                metric_name = self.canonical_metric_name(metric_name)
-                self._record_metric_result(score, metric_name, 0)
-                score.metadata[metric_name] = f'error: {str(e)}'
+            except Exception as error:
+                self._record_metric_result(
+                    score, metric_name, Score(status=ScoreStatus.EXCLUDED, explanation=str(error))
+                )
 
         if score.metadata.get('metric_errors'):
             score.status = ScoreStatus.DEGRADED if score.value else ScoreStatus.EXCLUDED
@@ -251,11 +250,13 @@ class Text2ImageAdapter(DefaultDataAdapter):
             identities[metric_name] = {'name': metric_name, 'dimensions': {}}
             return
 
-        for raw_component, value in metric_score.items():
+        # Convert every component before publishing any of them: one invalid value fails the metric.
+        components = {key: self._score_to_float(value) for key, value in metric_score.items()}
+        for raw_component, value in components.items():
             component = self._dimension_value(raw_component)
             dimensions = {} if component in {'overall', 'overall_score'} else {'component': component}
             storage_key = metric_name if not dimensions else f'{metric_name}:{component}'
-            score.value[storage_key] = self._score_to_float(value)
+            score.value[storage_key] = value
             identities[storage_key] = {'name': metric_name, 'dimensions': dimensions}
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
