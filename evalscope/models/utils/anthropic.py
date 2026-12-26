@@ -806,9 +806,9 @@ def collect_stream_response(
                     ttft = time.monotonic() - t_start
             elif hasattr(event.content_block, 'text'):
                 current_text = event.content_block.text or ''
-            elif hasattr(event.content_block, 'id'):
+            elif isinstance(event.content_block, ToolUseBlock):
                 current_tool_id = event.content_block.id
-                current_tool_name = getattr(event.content_block, 'name', '')
+                current_tool_name = event.content_block.name
 
         elif isinstance(event, ContentBlockDeltaEvent):
             delta_text = ''
@@ -1009,9 +1009,9 @@ async def async_collect_stream_response(
                     ttft = time.monotonic() - t_start
             elif hasattr(event.content_block, 'text'):
                 current_text = event.content_block.text or ''
-            elif hasattr(event.content_block, 'id'):
+            elif isinstance(event.content_block, ToolUseBlock):
                 current_tool_id = event.content_block.id
-                current_tool_name = getattr(event.content_block, 'name', '')
+                current_tool_name = event.content_block.name
 
         elif isinstance(event, ContentBlockDeltaEvent):
             delta_text = ''

@@ -1,4 +1,4 @@
-"""Incomplete tool JSON must remain distinguishable from a real no-argument call."""
+"""Only client tool calls with valid streamed arguments should be dispatched."""
 
 import asyncio
 from typing import AsyncIterator, List
@@ -8,7 +8,14 @@ import pytest
 
 pytest.importorskip('anthropic')
 
-from anthropic.types import ContentBlockDeltaEvent, ContentBlockStartEvent, MessageDeltaEvent, ToolUseBlock
+from anthropic.types import (
+    ContentBlockDeltaEvent,
+    ContentBlockStartEvent,
+    Message,
+    MessageDeltaEvent,
+    ServerToolUseBlock,
+    ToolUseBlock,
+)
 
 from evalscope.api.agent import ToolExecutor
 from evalscope.models.utils.anthropic import (
@@ -16,6 +23,18 @@ from evalscope.models.utils.anthropic import (
     chat_choices_from_anthropic,
     collect_stream_response,
 )
+
+
+def _collect(events: List[object], asynchronous: bool) -> Message:
+    async def stream() -> AsyncIterator[object]:
+        for event in events:
+            yield event
+
+    if asynchronous:
+        message, _ = asyncio.run(async_collect_stream_response(stream()))
+    else:
+        message, _ = collect_stream_response(iter(events))
+    return message
 
 
 @pytest.mark.parametrize('asynchronous', [False, True])
@@ -37,14 +56,7 @@ def test_truncated_tool_input_does_not_dispatch_an_empty_call(asynchronous: bool
         ),
     ]
 
-    async def stream() -> AsyncIterator[object]:
-        for event in events:
-            yield event
-
-    if asynchronous:
-        message, _ = asyncio.run(async_collect_stream_response(stream()))
-    else:
-        message, _ = collect_stream_response(iter(events))
+    message = _collect(events, asynchronous)
 
     assert 'parse_error' not in message.model_dump()['content'][1]
     (choice,) = chat_choices_from_anthropic(message, [])
@@ -62,3 +74,35 @@ def test_truncated_tool_input_does_not_dispatch_an_empty_call(asynchronous: bool
     _, error, _ = asyncio.run(executor.execute(empty))
     assert error is None
     handler.assert_awaited_once_with(empty, None)
+
+
+@pytest.mark.parametrize('asynchronous', [False, True])
+def test_stream_only_exposes_client_tools_for_execution(asynchronous: bool) -> None:
+    events: List[object] = [
+        ContentBlockStartEvent(
+            type='content_block_start', index=0,
+            content_block=ServerToolUseBlock(type='server_tool_use', id='srvtoolu_1', name='web_search', input={}),
+        ),
+        ContentBlockDeltaEvent(
+            type='content_block_delta', index=0, delta={'type': 'input_json_delta', 'partial_json': '{"query":"Paris"}'},
+        ),
+        ContentBlockStartEvent(
+            type='content_block_start', index=1,
+            content_block=ToolUseBlock(type='tool_use', id='toolu_2', name='lookup', input={}),
+        ),
+        ContentBlockDeltaEvent(
+            type='content_block_delta', index=1, delta={'type': 'input_json_delta', 'partial_json': '{"city":"Paris"}'},
+        ),
+        MessageDeltaEvent(
+            type='message_delta', delta={'stop_reason': 'tool_use', 'stop_sequence': None}, usage={'output_tokens': 9},
+        ),
+    ]
+
+    message = _collect(events, asynchronous)
+
+    (choice,) = chat_choices_from_anthropic(message, [])
+    assert choice.stop_reason == 'tool_calls'
+    (call,) = choice.message.tool_calls
+    assert call.id == 'toolu_2'
+    assert call.function.name == 'lookup'
+    assert call.function.arguments == {'city': 'Paris'}
