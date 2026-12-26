@@ -143,24 +143,20 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
                         break
             return 1.0 if matched == len(gt_numbers) else 0.0
         else:
-            # Single number comparison
+            # A single-number answer must give exactly one value after removing context years.
             gt_val, gt_ctx = gt_numbers[0]
-            gt_unit = detect_unit(gt_ctx)
-            should_filter_years = not is_year(gt_val)
+            if not is_year(gt_val):
+                pred_numbers = [item for item in pred_numbers if not is_year(item[0])]
+            if len(pred_numbers) != 1:
+                return 0.0
 
-            for pred_val, pred_ctx in pred_numbers:
-                if should_filter_years and is_year(pred_val):
-                    continue
-                pred_unit = detect_unit(pred_ctx)
-                if gt_unit and pred_unit and gt_unit != pred_unit:
-                    continue
-                if gt_val == 0:
-                    if pred_val == 0:
-                        return 1.0
-                    continue
-                if abs(gt_val - pred_val) / abs(gt_val) <= tolerance:
-                    return 1.0
-            return 0.0
+            pred_val, pred_ctx = pred_numbers[0]
+            gt_unit, pred_unit = detect_unit(gt_ctx), detect_unit(pred_ctx)
+            if gt_unit and pred_unit and gt_unit != pred_unit:
+                return 0.0
+            if gt_val == 0:
+                return float(pred_val == 0)
+            return float(abs(gt_val - pred_val) / abs(gt_val) <= tolerance)
 
     # Case 2: Text comparison (case-insensitive substring match)
     gt_clean = re.sub(r'\s+', ' ', re.sub(r'\([^)]*\)', '', ground_truth.strip().lower())).strip()
