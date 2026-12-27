@@ -8,9 +8,16 @@ stay on ``RunLoader`` (the same summaries ``list_run_summaries`` sums).
 import json
 import os
 import sqlite3
+from pathlib import Path
 
+import pytest
+
+from evalscope.perf.arguments import Arguments
+from evalscope.perf.sla.sla_run import run_sla_auto_tune
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
+from evalscope.perf.utils.perf_models import RunData
 from evalscope.perf.utils.report.perf_data import RunLoader
+from evalscope.perf.utils.report.summary import build_basic_info
 
 
 def _write_json(path: str, payload: object) -> None:
@@ -190,6 +197,54 @@ def test_failed_repeat_with_unmeasured_throughput_still_counts_as_zero(tmp_path)
     assert runs[0].summary.request_throughput == 50 / 3
 
 
+@pytest.mark.parametrize(
+    ('variable', 'last_output', 'expected_output', 'expected_total'),
+    [('parallel', 30, 28, '280'), ('rate', 0, 1, '10'), ('parallel', None, None, '—'), ('rate', -1, None, '—')],
+)
+def test_sla_tokens_per_successful_request(
+    tmp_path: Path, variable: str, last_output: int | None, expected_output: int | None, expected_total: str
+) -> None:
+    args = Arguments(
+        model='mock', outputs_dir=str(tmp_path), parallel=4, rate=4 if variable == 'rate' else -1,
+        sla_auto_tune=True, sla_variable=variable, sla_lower_bound=4, sla_upper_bound=4,
+        sla_number_multiplier=2.5, sla_num_runs=3, sla_params=[{'success_rate': '>=30%'}], sleep_interval=0,
+    )
+    attempts = iter([(0, -1, -1, -1), (1, 100, 10, 0.5), (9, 300, last_output, 1.5)])
+
+    def runner(run_args: Arguments, output_path: str) -> dict:
+        succeeded, inputs, outputs, latency = next(attempts)
+        summary = {
+            Metrics.TOTAL_REQUESTS: run_args.number,
+            Metrics.SUCCEED_REQUESTS: succeeded,
+            Metrics.FAILED_REQUESTS: run_args.number - succeeded,
+            Metrics.NUMBER_OF_CONCURRENCY: run_args.parallel,
+            Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: inputs,
+            Metrics.AVERAGE_LATENCY: latency,
+        }
+        if outputs is not None:
+            summary[Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST] = outputs
+        _write_json(os.path.join(output_path, 'benchmark_summary.json'), summary)
+        return {'run': {'metrics': summary, 'percentiles': {}}}
+
+    result = run_sla_auto_tune(args, runner)
+    assert result.selections[0].selected_value == 4
+    saved = json.loads((tmp_path / 'sla_summary.json').read_text(encoding='utf-8'))[f'{variable}_4']['metrics']
+    assert saved[Metrics.SUCCEED_REQUESTS] == 10
+    assert saved[Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST] == 280
+    assert saved.get(Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST) == expected_output
+    cli = (tmp_path / 'performance_summary.txt').read_text(encoding='utf-8')
+    total_line = next(line for line in cli.splitlines() if 'Total Generated' in line)
+    assert (f'{expected_total}.0 tokens' if expected_output is not None else 'N/A') in total_line
+
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+    assert point.success_rate == 33.3
+    assert point.summary.avg_latency == 1.0
+    assert point.summary.avg_input_tokens == 280
+    assert point.summary.measured_average('avg_output_tokens') == expected_output
+    assert build_basic_info({}, [point], False)['Total Output Tokens'] == expected_total
+    assert build_basic_info({}, [point], True)['Total Input Tokens'] == '2,800'
+
+
 def test_distinct_pressures_stay_separate_points(tmp_path) -> None:
     tuning = tmp_path / 'sla_tuning'
     _write_probe(
@@ -294,6 +349,14 @@ def _two_repeats(tmp_path) -> str:
             success_row=True,
         )
     return str(tuning)
+
+
+def test_unrecorded_sla_tokens_survive_serialization(tmp_path: Path) -> None:
+    _two_repeats(tmp_path)
+    [point] = RunLoader.load_all(str(tmp_path), with_requests=False)
+    restored = RunData.model_validate_json(point.model_dump_json())
+    assert build_basic_info({}, [restored], False)['Total Output Tokens'] == '—'
+    assert build_basic_info({}, [restored], True)['Total Input Tokens'] == '—'
 
 
 def test_repeats_match_percentiles_by_label(tmp_path) -> None:

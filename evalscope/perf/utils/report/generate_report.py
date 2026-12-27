@@ -33,7 +33,7 @@ from .summary import (
 )
 
 logger = get_logger()
-PERF_HTML_MARKER = '<!-- evalscope-perf-render:v6 -->'
+PERF_HTML_MARKER = '<!-- evalscope-perf-render:v7 -->'
 
 
 def is_current_perf_report(report_file: str) -> bool:
@@ -43,7 +43,12 @@ def is_current_perf_report(report_file: str) -> bool:
             render_marker = source.readline().strip()
     except OSError:
         return False
-    return doctype == '<!DOCTYPE html>' and render_marker == PERF_HTML_MARKER
+    if doctype != '<!DOCTYPE html>':
+        return False
+    # Only SLA archives need the token aggregation fix introduced in v7.
+    if render_marker == '<!-- evalscope-perf-render:v6 -->':
+        return not os.path.isdir(os.path.join(os.path.dirname(report_file), 'sla_tuning'))
+    return render_marker == PERF_HTML_MARKER
 
 
 _TEMPLATE_DIR = os.path.join(

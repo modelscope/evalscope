@@ -3,6 +3,7 @@ import json
 import math
 import os
 import time
+from statistics import fmean
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 
 from tabulate import tabulate
@@ -353,6 +354,7 @@ class SLAAutoTuner:
             return self.results_cache[val]
 
         run_results = []
+        responding_metrics = []
         total_requests = 0
         succeeded_requests = 0
         request_counts_available = True
@@ -393,6 +395,8 @@ class SLAAutoTuner:
                     if isinstance(value, int) and not isinstance(value, bool):
                         count_sums[field] += value
             total, succeeded = _request_counts(run_result)
+            if succeeded:
+                responding_metrics.append(run_metrics)
             total_requests += total
             succeeded_requests += succeeded
             if not total:
@@ -437,6 +441,15 @@ class SLAAutoTuner:
         averaged_metrics[Metrics.TOTAL_REQUESTS] = total_requests
         averaged_metrics[Metrics.SUCCEED_REQUESTS] = succeeded_requests
         averaged_metrics[Metrics.FAILED_REQUESTS] = total_requests - succeeded_requests
+        # Token means describe the pooled successful requests, unlike the per-run SLA metrics.
+        if len(run_results) > 1:
+            weights = [m[Metrics.SUCCEED_REQUESTS] for m in responding_metrics]
+            for field in (Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST, Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST):
+                values = [m.get(field) for m in responding_metrics]
+                if values and all(_is_finite_number(value) and value >= 0 for value in values):
+                    averaged_metrics[field] = fmean(values, weights=weights)
+                else:
+                    averaged_metrics.pop(field, None)
         success_rate = succeeded_requests / total_requests * 100 if total_requests else 0.0
         metric_values = {
             metric: summaries[metric].mean for metric in self.metric_names - {'success_rate'} if metric in summaries

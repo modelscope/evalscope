@@ -6,6 +6,7 @@ output directory. No model endpoint is contacted.
 """
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -135,6 +136,11 @@ def test_normal_perf_directory_is_unchanged(tmp_path) -> None:
     chart = render_chart(str(tmp_path), 'normal', 'req_success', run_name, 'dark')
     assert _success_trace(chart)['customdata'] == ['OK']
 
+    # The SLA token correction does not invalidate a regular sweep's report.
+    cached = normal / 'perf_report.html'
+    cached.write_text('<!DOCTYPE html>\n<!-- evalscope-perf-render:v6 -->\n', encoding='utf-8')
+    assert is_current_perf_report(str(cached))
+
 
 def test_incomplete_probe_cannot_win_best_latency(tmp_path: Path) -> None:
     tuning = tmp_path / 'task' / 'sla_tuning'
@@ -154,6 +160,52 @@ def test_sla_summary_without_probe_artifacts_is_not_listed(tmp_path) -> None:
 
     assert not is_run_dir(str(perf_dir))
     assert list_run_summaries(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize(
+    ('last_output', 'single_probe', 'average', 'total'),
+    [(30, None, 28, '280'), (None, (0, -1, -1), None, '—'), (30, (10, 100, None), 28, '—')],
+)
+def test_repeated_token_counts_in_archive_and_cached_report(
+    tmp_path: Path, last_output: int | None, single_probe: tuple | None, average: int | None, total: str
+) -> None:
+    task = tmp_path / 'task'
+    probes = [(4, 0, 1, 100, 10), (4, 1, 9, 300, last_output)]
+    if single_probe is not None:
+        # A second pressure can have just one failed or incompletely recorded probe.
+        probes.append((8, 0, *single_probe))
+    for parallel, index, succeeded, inputs, outputs in probes:
+        summary = {
+            Metrics.TOTAL_REQUESTS: 10,
+            Metrics.SUCCEED_REQUESTS: succeeded,
+            Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: inputs,
+        }
+        if outputs is not None:
+            summary[Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST] = outputs
+        probe = task / 'sla_tuning' / f'sla_parallel_{parallel}_run_{index}'
+        _write_json(str(probe / 'benchmark_summary.json'), summary)
+
+    [item] = list_run_summaries(str(tmp_path))
+    if single_probe is None:
+        assert item['success_rate'] == 50
+    assert item.get('avg_output_tokens') == average
+    assert item.get('avg_input_tokens') == (280 if average is not None else None)
+    detail = build_run_detail(str(tmp_path), 'task')
+    row = detail['summary_rows'][0]
+    assert row['values']['avg_input_tokens'] == 280
+    assert row['values'].get('avg_output_tokens') == average
+    assert row['sample_counts'].get('avg_output_tokens', 0) == (10 if average is not None else 0)
+    assert detail['basic_info']['Total Output Tokens'] == total
+
+    cached = task / 'perf_report.html'
+    cached.write_text(
+        '<!DOCTYPE html>\n<!-- evalscope-perf-render:v6 -->\n'
+        '<table><tr><td>Total Output Tokens</td><td>200</td></tr></table>',
+        encoding='utf-8',
+    )
+    report = ensure_history_report(str(tmp_path), 'task')
+    html = Path(report).read_text(encoding='utf-8')
+    assert re.search(rf'Total Output Tokens</td>\s*<td>{total}</td>', html)
 
 
 def test_sla_output_is_listed_and_report_opens(tmp_path) -> None:

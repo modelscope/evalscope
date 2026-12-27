@@ -134,12 +134,17 @@ def build_basic_info(
     info['Succeed Requests'] = f'{succeed:,}'
     info['Total Test Time'] = _cell(Metrics.TIME_TAKEN_FOR_TESTS, total_time, include_unit=True)
 
-    if is_embedding_flag:
-        total_input = sum(r.summary.avg_input_tokens * r.summary.succeed_requests for r in runs)
-        info['Total Input Tokens'] = f'{total_input:,.0f}'
+    token_field = 'avg_input_tokens' if is_embedding_flag else 'avg_output_tokens'
+    token_label = 'Total Input Tokens' if is_embedding_flag else 'Total Output Tokens'
+    if any(r.repeats > 1 for r in runs) and any(
+        r.summary.succeed_requests > 0 and r.summary.measured_average(token_field) is None for r in runs
+    ):
+        info[token_label] = '—'
     else:
-        total_output = sum(r.summary.avg_output_tokens * r.summary.succeed_requests for r in runs)
-        info['Total Output Tokens'] = f'{total_output:,.0f}'
+        total_tokens = sum(
+            getattr(r.summary, token_field) * r.summary.succeed_requests for r in runs if r.summary.succeed_requests
+        )
+        info[token_label] = f'{total_tokens:,.0f}'
 
     return info
 

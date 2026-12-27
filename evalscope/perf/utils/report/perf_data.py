@@ -19,6 +19,7 @@ import pickle
 import pickletools
 import re
 import sqlite3
+from statistics import fmean
 from typing import Dict, List, Optional, Tuple
 
 from evalscope.perf.utils.perf_models import (
@@ -207,8 +208,6 @@ _SUCCESS_MEAN_FIELDS = (
     'avg_steady_itl',
     'avg_pd_handoff_latency',
     'avg_pd_handoff_overhead',
-    'avg_input_tokens',
-    'avg_output_tokens',
     'avg_turns',
     'avg_cached_percent',
     'cache_request_coverage_percent',
@@ -254,6 +253,14 @@ def _aggregate_sla_repeats(repeats: List[RunData]) -> RunData:
             payload.pop(attr, None)
         elif measured:
             payload[attr] = sum(measured) / len(measured)
+
+    # The overview multiplies these means by the summed success count. Every
+    # responding repeat must contribute its own successful requests.
+    weights = [run.summary.succeed_requests for run in responding]
+    for attr in ('avg_input_tokens', 'avg_output_tokens'):
+        values = [run.summary.measured_average(attr) for run in responding]
+        # Without the unavailable sentinel, serialization would materialize the model's default zero.
+        payload[attr] = fmean(values, weights=weights) if values and None not in values else -1
 
     percentiles = PercentileResult.average([run.percentiles for run in responding])
     requests: List[RequestRecord] = []

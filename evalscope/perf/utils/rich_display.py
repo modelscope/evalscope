@@ -26,6 +26,11 @@ def _cell(field_key: str, value: Optional[float], include_unit: bool = False) ->
     return format_perf_value(value, field_key, include_unit=include_unit)
 
 
+def _reported_tokens(summary: BenchmarkSummary, field: str) -> Optional[float]:
+    """Keep explicit values, but never print a default zero for an omitted SLA mean."""
+    return getattr(summary, field) if field in summary.model_fields_set else None
+
+
 # ---------------------------------------------------------------------------
 # Layer 0: Output encapsulation
 # ---------------------------------------------------------------------------
@@ -227,7 +232,7 @@ class EmbeddingResultAnalyzer(BaseResultAnalyzer):
 
         avg_input_tps = summary.input_token_throughput
         p99_input_tps = self._get_p99(percentiles, 'input_throughput') or 0.0
-        avg_input_tokens = summary.avg_input_tokens
+        avg_input_tokens = _reported_tokens(summary, 'avg_input_tokens')
 
         if any(x is None for x in [concurrency, rps, avg_latency, p99_latency]):
             raise ValueError(f'Test results for concurrency {concurrency} contain invalid data, skipped')
@@ -286,7 +291,14 @@ class BaseSummaryRenderer(ABC):
         basic_info.add_row('Test Dataset', args.dataset)
         basic_info.add_row('API Type', args.api)
         basic_info.add_row('Endpoint', Text(sanitize_endpoint(args.url) or '—'))
-        for label, value in self._get_token_stat_rows(result, args):
+        token_rows = self._get_token_stat_rows(result, args)
+        if args.sla_auto_tune and args.sla_num_runs > 1:
+            # A missing probe mean makes both the total and its derived rate unknown.
+            field = 'avg_input_tokens' if Metrics.is_input_only(args.api) else 'avg_output_tokens'
+            probes = BaseResultAnalyzer.normalize(result.all_results)
+            if any(s.succeed_requests > 0 and s.measured_average(field) is None for s, _ in probes):
+                token_rows = [(label, 'N/A') for label, _ in token_rows]
+        for label, value in token_rows:
             basic_info.add_row(label, value)
         basic_info.add_row('Total Test Time', _cell(Metrics.TIME_TAKEN_FOR_TESTS, result.total_time, include_unit=True))
         basic_info.add_row('Output Path', args.outputs_dir)
@@ -526,9 +538,11 @@ class LLMSummaryRenderer(BaseSummaryRenderer):
                     summary.avg_pd_handoff_overhead,
                     'pd_handoff_overhead',
                 )
-            _add('Input Tokens', summary.avg_input_tokens, 'input_tokens', PercentileMetrics.INPUT_TOKENS)
+            avg_input = _reported_tokens(summary, 'avg_input_tokens')
+            _add('Input Tokens', avg_input, 'input_tokens', PercentileMetrics.INPUT_TOKENS)
             if has_output:
-                _add('Output Tokens', summary.avg_output_tokens, 'output_tokens', PercentileMetrics.OUTPUT_TOKENS)
+                avg_output = _reported_tokens(summary, 'avg_output_tokens')
+                _add('Output Tokens', avg_output, 'output_tokens', PercentileMetrics.OUTPUT_TOKENS)
 
             if has_turns:
                 _add_scalar('Turns/Req', summary.avg_turns, Metrics.AVERAGE_INPUT_TURNS_PER_REQUEST)

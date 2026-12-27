@@ -257,7 +257,15 @@ def _weighted_avg_tokens(run_dir: str, runs) -> tuple[Optional[float], Optional[
     callers can distinguish missing data from a legitimate zero-token value.
     """
     token_runs = []
+    has_repeats = any(run.repeats > 1 for run in runs)
     for run in runs:
+        # A raw probe can have both keys even when the pressure has no complete token pair.
+        if has_repeats and (
+            run.summary.succeed_requests <= 0
+            or run.summary.measured_average('avg_input_tokens') is None
+            or run.summary.measured_average('avg_output_tokens') is None
+        ):
+            continue
         raw = None
         for artifact_dir in _artifact_dirs(run_dir, run):
             try:
