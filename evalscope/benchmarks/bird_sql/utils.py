@@ -48,7 +48,7 @@ def extract_sql(text: str) -> str:
         return ''
     blocks = list(_FENCE_RE.finditer(text))
     # A truncated revision must not turn the previous draft into the submitted query.
-    if blocks and re.search(r'^[ \t]*```[ \t]*(?:sqlite|sql)?[ \t]*\r?$', text[blocks[-1].end() :], re.I | re.M):
+    if blocks and re.search(r'^[ \t]*```[ \t]*(?:sqlite|sql)?[ \t]*\r?\n\s*\S', text[blocks[-1].end() :], re.I | re.M):
         return ''
     sql = blocks[-1].group(1) if blocks else text
     return sql.strip().rstrip(';').strip()

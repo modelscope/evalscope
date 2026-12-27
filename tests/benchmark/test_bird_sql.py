@@ -217,3 +217,8 @@ def test_unclosed_final_query_never_scores_an_earlier_draft(db_root: Path, langu
 
 def test_unfenced_sql_can_contain_backticks() -> None:
     assert extract_sql("SELECT '```'") == "SELECT '```'"
+
+
+@pytest.mark.parametrize('suffix', ['\n```', '\r\n```  \r\n', '\n```\n   '])
+def test_redundant_closing_fence_keeps_completed_query(suffix: str) -> None:
+    assert extract_sql(f'```sql\n{GOLD}\n```{suffix}') == GOLD
