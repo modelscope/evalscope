@@ -68,7 +68,8 @@ async def stream_responses_payload(payload: Dict[str, Any]) -> AsyncIterator[byt
         body = {**data, 'sequence_number': seq[0], 'type': event}
         return f'event: {event}\ndata: {json.dumps(body, ensure_ascii=False)}\n\n'.encode('utf-8')
 
-    in_progress_resp = {**payload, 'status': 'in_progress'}
+    # Clients build their output list from output_item.added, starting at index zero.
+    in_progress_resp = {**payload, 'status': 'in_progress', 'output': []}
     in_progress_resp.pop('incomplete_details', None)
     yield _frame('response.created', {'response': in_progress_resp})
     yield _frame('response.in_progress', {'response': in_progress_resp})
@@ -89,7 +90,14 @@ async def _emit_output_item(
     item_id = item.get('id') or f'item_{output_index}'
     itype = item.get('type')
 
+    # Clients append parts and deltas to these initial values. Keep the final item intact for done.
     added_item = dict(item)
+    if itype == 'message':
+        added_item['content'] = []
+    elif itype == 'function_call':
+        added_item['arguments'] = ''
+    elif itype == 'reasoning':
+        added_item['summary'] = []
     if 'status' in added_item:
         added_item['status'] = 'in_progress'
     yield frame_fn(
@@ -242,7 +250,7 @@ async def _emit_reasoning(
                 'item_id': item_id,
                 'output_index': output_index,
                 'summary_index': summary_index,
-                'part': summary,
+                'part': {**summary, 'text': ''} if summary.get('type') == 'summary_text' else summary,
             },
         )
         if summary.get('type') == 'summary_text':

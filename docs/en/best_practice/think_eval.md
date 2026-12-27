@@ -133,12 +133,12 @@ run_task(model_config, output_dir='outputs', max_tokens=max_tokens, count=count)
 
 The output will look like this, showing the model's token efficiency, thinking length, and number of sub-thought chains for each difficulty level:
 
-![DeepSeek-R1-Distill-Qwen-7B Thinking Efficiency](./images/DeepSeek-R1-Distill-Qwen-7B_math_500_metrics.png)
+![Reasoning efficiency of DeepSeek-R1-Distill-Qwen-7B on MATH-500](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/deepseek-r1-distill-qwen-7b-math-500.webp)
 *Figure 1: DeepSeek-R1-Distill-Qwen-7B Thinking Efficiency*
 
 Using the same method, we also evaluated four other reasoning models—QwQ-32B, QwQ-32B-Preview, DeepSeek-R1, DeepSeek-R1-Distill-Qwen-32B—and one non-reasoning model, Qwen2.5-Math-7B-Instruct (treating all tokens in the model output as part of the thought process), to observe the performance of different types of models. The specific results are summarized as follows:
 
-![Comparison of Thinking Efficiency of 6 Models](./images/model_comparison_metrics_6models.png)
+![Reasoning efficiency of six models on MATH-500](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/reasoning/math-500-six-model-comparison.webp)
 *Figure 2: Comparison of Thinking Efficiency of 6 Models*
 
 Analyzing these line charts, we can draw some interesting conclusions:

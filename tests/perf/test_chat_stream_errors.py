@@ -108,6 +108,7 @@ def test_completed_stream_remains_success(provider: str) -> None:
 # branch used to set `output.success = True` unconditionally, so a 200 + error body
 # inflated the success rate.
 _NON_STREAM_BODIES = {
+    'null': None,
     'error_payload': {'error': {'message': 'engine failed', 'type': 'InternalServerError', 'param': None, 'code': 500}},
     'flat_error': {'object': 'error', 'message': 'engine failed', 'type': 'InternalServerError', 'code': 500},
     'ok': {
@@ -116,6 +117,7 @@ _NON_STREAM_BODIES = {
         'usage': {'prompt_tokens': 7, 'completion_tokens': 2},
     },
 }
+_RAW_BODIES = {'truncated': b'{"choices": [', 'empty': b'', 'invalid_utf8': b'"\xff"', 'plain': b'{"choices": ['}
 
 
 @pytest.fixture
@@ -124,9 +126,12 @@ def json_provider() -> Iterator[str]:
         def do_POST(self) -> None:
             json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             model = self.path.rsplit('/', 1)[-1]
-            body = json.dumps(_NON_STREAM_BODIES[model]).encode()
+            if model in _RAW_BODIES:
+                body = _RAW_BODIES[model]
+            else:
+                body = json.dumps(_NON_STREAM_BODIES[model]).encode()
             self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', 'application/octet-stream' if model == 'plain' else 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -169,6 +174,29 @@ def test_in_band_non_stream_error_is_counted_as_failure(json_provider: str, mode
     accumulator.update(output, plugin)
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+@pytest.mark.parametrize('model', ['truncated', 'empty', 'null', 'invalid_utf8'])
+def test_invalid_json_does_not_count_as_generated_text(json_provider: str, model: str) -> None:
+    plugin = OpenaiPlugin(Arguments(model=model, api='openai'))
+    output = _non_stream_request(plugin, json_provider, model)
+
+    assert output.success is False
+    assert 'JSON' in output.error
+    assert output.generated_text == ''
+    assert output.completed_time >= output.start_time
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    result = accumulator.to_result()
+    assert (result.succeed_requests, result.failed_requests) == (0, 1)
+
+
+def test_non_json_application_body_keeps_text_fallback(json_provider: str) -> None:
+    plugin = OpenaiPlugin(Arguments(model='plain', api='openai'))
+    output = _non_stream_request(plugin, json_provider, 'plain')
+
+    assert output.success is True
+    assert output.generated_text == '{"choices": ['
 
 
 def test_non_stream_ok_response_remains_success(json_provider: str) -> None:

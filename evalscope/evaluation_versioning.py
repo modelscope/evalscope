@@ -4,12 +4,14 @@ import hashlib
 import json
 import re
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Dict, Optional, Set, Union
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, Optional, Self, Set, Union
 
 from pydantic import BaseModel, Field
 
 from evalscope.api.model.generate_config import GenerateConfig
-from evalscope.plugins import plugin_identities_used_by
+from evalscope.plugins import PluginInfo, plugin_identities_used_by
+from evalscope.utils.io_utils import yaml_to_dict
 
 if TYPE_CHECKING:
     from evalscope.api.benchmark import BenchmarkMeta, DataAdapter
@@ -130,6 +132,7 @@ class BenchmarkEvaluationIdentity(BaseModel):
 
     evaluation_version: str
     fingerprint: str
+    shared_scoring_version: Optional[str] = None
     cache_source: Optional[CacheSource] = None
     review_pending: bool = False
     """A review rerun was started but has not completed successfully."""
@@ -205,22 +208,32 @@ def build_benchmark_identity(
 ) -> BenchmarkEvaluationIdentity:
     """Build a stable cache identity from effective evaluation semantics."""
     validate_evaluation_version(evaluation_version)
+    task = _fingerprint_task_mapping(task_config.to_dict())
+    plugins = plugin_identities_used_by(_registry_references(spec, task_config))
+    return BenchmarkEvaluationIdentity(
+        evaluation_version=evaluation_version,
+        shared_scoring_version=SHARED_SCORING_VERSION,
+        fingerprint=_benchmark_fingerprint(spec, evaluation_version, task, plugins),
+    )
+
+
+def _benchmark_fingerprint(
+    spec: ResolvedBenchmarkSpec,
+    evaluation_version: str,
+    task: Dict[str, Any],
+    plugins: list[dict[str, Optional[str]]],
+) -> str:
+    """Use the same cache key for new runs and verification of older snapshots."""
     payload = {
         'shared_scoring_version': SHARED_SCORING_VERSION,
         'evaluation_version': evaluation_version,
         'benchmark': _fingerprint_benchmark_spec(spec),
-        'task': _fingerprint_task_config(task_config),
+        'task': task,
     }
-    # Cached predictions must not be reused across versions of a plugin the run uses. The key is
-    # added only when there is one, so other runs keep the fingerprint they have without plugins.
-    plugins = plugin_identities_used_by(_registry_references(spec, task_config))
     if plugins:
         payload['plugins'] = plugins
     encoded = _canonical_json(_scrub_secrets(payload)).encode('utf-8')
-    return BenchmarkEvaluationIdentity(
-        evaluation_version=evaluation_version,
-        fingerprint=f'sha256:{hashlib.sha256(encoded).hexdigest()}',
-    )
+    return f'sha256:{hashlib.sha256(encoded).hexdigest()}'
 
 
 def build_evaluation_identity(
@@ -290,19 +303,8 @@ def legacy_identity_from_config(
     task_config: Dict[str, Any], benchmark_name: str
 ) -> Optional[BenchmarkEvaluationIdentity]:
     """Infer a v1.0 identity from an older full-meta task config snapshot."""
-    raw_spec = task_config.get('dataset_args', {}).get(benchmark_name)
-    if not isinstance(raw_spec, dict) or 'dataset_id' not in raw_spec:
-        return None
-    try:
-        spec = ResolvedBenchmarkSpec.model_validate(
-            {
-                **raw_spec,
-                'name': raw_spec.get('name', benchmark_name),
-                'dataset_hub': task_config.get('dataset_hub'),
-                'dataset_revision': raw_spec.get('dataset_revision'),
-            }
-        )
-    except Exception:
+    spec = _legacy_benchmark_spec(task_config, benchmark_name)
+    if spec is None:
         return None
     payload = {
         'evaluation_version': 'v1.0',
@@ -314,6 +316,23 @@ def legacy_identity_from_config(
         evaluation_version='v1.0',
         fingerprint=f'sha256:{hashlib.sha256(encoded).hexdigest()}',
     )
+
+
+def _legacy_benchmark_spec(task_config: Dict[str, Any], benchmark_name: str) -> Optional[ResolvedBenchmarkSpec]:
+    raw_spec = task_config.get('dataset_args', {}).get(benchmark_name)
+    if not isinstance(raw_spec, dict) or 'dataset_id' not in raw_spec:
+        return None
+    try:
+        return ResolvedBenchmarkSpec.model_validate(
+            {
+                **raw_spec,
+                'name': raw_spec.get('name', benchmark_name),
+                'dataset_hub': task_config.get('dataset_hub'),
+                'dataset_revision': raw_spec.get('dataset_revision'),
+            }
+        )
+    except Exception:
+        return None
 
 
 def _identity_from_config(config: Optional[Dict[str, Any]]) -> Optional[EvaluationIdentity]:
@@ -382,7 +401,9 @@ def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     return payload
 
 
-def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig') -> Dict[str, Set[str]]:
+def _registry_references(
+    spec: ResolvedBenchmarkSpec, task_config: Union['TaskConfig', Dict[str, Any]]
+) -> Dict[str, Set[str]]:
     """Return the registry names a benchmark run looks up, keyed by registry kind.
 
     Only components that affect predictions or reviews are listed. Names come from the resolved
@@ -394,15 +415,21 @@ def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig')
     def add(kind: str, *names: Optional[str]) -> None:
         references[kind].update(name for name in names if name)
 
-    add('model_api', task_config.eval_type, *(judge.eval_type for judge in task_config.judge.models))
+    config = (
+        task_config
+        if isinstance(task_config, dict)
+        else task_config.model_dump(include={'eval_type', 'judge', 'agent_config'})
+    )
+    judges = (config.get('judge') or {}).get('models', ())
+    add('model_api', config.get('eval_type'), *(judge.get('eval_type') for judge in judges))
 
-    agent = task_config.agent_config
+    agent = config.get('agent_config')
     if agent is not None:
         # ``strategy`` and ``tools`` exist on native agents, ``framework`` on external ones.
-        add('agent_strategy', getattr(agent, 'strategy', None))
-        add('agent_tool', *getattr(agent, 'tools', ()))
-        add('agent_runner', getattr(agent, 'framework', None))
-        add('agent_environment', agent.environment)
+        add('agent_strategy', agent.get('strategy'))
+        add('agent_tool', *agent.get('tools', ()))
+        add('agent_runner', agent.get('framework'))
+        add('agent_environment', agent.get('environment'))
 
     pending = [spec]
     while pending:
@@ -419,10 +446,6 @@ def _registry_references(spec: ResolvedBenchmarkSpec, task_config: 'TaskConfig')
         add('aggregation_function', benchmark.aggregation)
 
     return dict(references)
-
-
-def _fingerprint_task_config(task_config: 'TaskConfig') -> Dict[str, Any]:
-    return _fingerprint_task_mapping(task_config.to_dict())
 
 
 def _fingerprint_task_mapping(task_config: Dict[str, Any]) -> Dict[str, Any]:
@@ -445,6 +468,84 @@ def _fingerprint_task_mapping(task_config: Dict[str, Any]) -> Dict[str, Any]:
     result = {key: task_config.get(key) for key in keys}
     result['generation_config'] = _canonicalize_generation_config(result.get('generation_config'))
     return result
+
+
+class ComparisonIdentity(BaseModel):
+    """Evaluation conditions that must agree across models and data splits."""
+
+    benchmark: str
+    checkpoint: str
+    settings: dict[str, str]
+
+    @classmethod
+    def from_snapshot(cls, path: Path, benchmark: str) -> Self:
+        """Read a native snapshot without instantiating a model or applying current adapter defaults."""
+        config = yaml_to_dict(str(path)) if path.is_file() else None
+        if not isinstance(config, dict):
+            raise ValueError(f'Missing or invalid evaluation configuration: {path}')
+        entry = None
+        if 'evaluation_identity' not in config and 'resolved_benchmarks' not in config:
+            resolved = _legacy_benchmark_spec(config, benchmark)
+            # Never match a legacy snapshot against a versioned benchmark.
+            release = config.get('evalscope_version')
+            version = f'legacy:{release}' if release else None
+        else:
+            identity = _identity_from_config(config)
+            entry = identity.benchmarks.get(benchmark) if identity else None
+            if entry and entry.review_pending:
+                raise ValueError(f'Finish rescoring {benchmark} before comparing runs')
+            raw = (config.get('resolved_benchmarks') or {}).get(benchmark)
+            resolved = ResolvedBenchmarkSpec.model_validate(raw) if raw else None
+            version = entry.evaluation_version if entry else None
+        if not resolved or resolved.name != benchmark or not version:
+            raise ValueError(f'Cannot verify evaluation settings for {benchmark} in {path}')
+        task = _fingerprint_task_mapping(config)
+        plugins = []
+        if records := config.get('plugin_packages'):
+            plugins = plugin_identities_used_by(
+                _registry_references(resolved, config), plugins=(PluginInfo.model_validate(r) for r in records)
+            )
+        if entry:
+            # Older runs recorded the shared scorer only inside the full cache fingerprint.
+            # Verify each run independently before removing model and split differences.
+            if not entry.shared_scoring_version and entry.fingerprint != _benchmark_fingerprint(
+                resolved, version, task, plugins
+            ):
+                raise ValueError(
+                    f'Cannot verify shared_scoring_version for {benchmark} in {path}. Rescore before comparing.'
+                )
+            task['shared_scoring_version'] = entry.shared_scoring_version or SHARED_SCORING_VERSION
+        if plugins:
+            task['plugin_packages'] = plugins
+        # Model loading may differ between candidates. Keep request options such as enable_thinking.
+        model_args = dict(task['model_args'] or {})
+        checkpoint = {key: task.pop(key) for key in ('model', 'model_id')}
+        for key in ('revision', 'model_path', 'precision', 'torch_dtype', 'device_map'):
+            checkpoint[key] = model_args.pop(key, None)
+        task['model_args'] = model_args
+        for key in ('api_url', 'limit', 'seed'):
+            task.pop(key)
+        spec = _fingerprint_benchmark_spec(resolved)
+        for key in ('dataset_id', 'eval_split', 'subset_list'):
+            spec.pop(key)
+        spec['evaluation_version'] = version
+        return cls(
+            benchmark=benchmark,
+            checkpoint=hashlib.sha256(_canonical_json(_scrub_secrets(checkpoint)).encode()).hexdigest(),
+            settings={
+                key: hashlib.sha256(_canonical_json(value).encode()).hexdigest()
+                for key, value in _scrub_secrets({**task, **spec}).items()
+            },
+        )
+
+    def check_compatible(self, other: Self) -> None:
+        """Report only changed field names, never model requests, credentials or prompts."""
+        if self.benchmark != other.benchmark:
+            raise ValueError(f'Cannot compare different benchmarks: {self.benchmark}, {other.benchmark}')
+        a, b = self.settings, other.settings
+        changed = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+        if changed:
+            raise ValueError(f'Evaluation settings differ: {", ".join(changed)}')
 
 
 def _canonical_json(value: Any) -> str:

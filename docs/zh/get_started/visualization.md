@@ -20,6 +20,8 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 10 道题里，两个模型只有第 8 题的评分不同。题目要求整封信都用小写。`qwen3-max` 在署名 `[Your Name]` 中用了两个大写字母，得分为 0。`qwen-plus` 得了满分。
 
+也可以[用命令行对比这两份报告](../user_guides/compare.md)，直接列出由对变错的题。
+
 如果列表为空，请确认当前目录下有 `examples/viz/qwen-plus/reports`。下文截图来自其他任务。
 
 ## 安装与启动

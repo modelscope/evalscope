@@ -73,9 +73,9 @@ evalscope perf \
 
 输出示例如下：
 
-![image.png](images/3af82a52-21c0-4ba1-914f-4dd75a34c0f7.png)
+![Qwen3 在线 API 性能评测汇总](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/api-performance-summary.webp)
 
-![image.png](images/28300221-861b-4338-bd8f-3bcd687c3ddc.png)
+![Qwen3 在线 API 的延迟和吞吐量分位数](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/api-performance-percentiles.webp)
 
 ### 本地模型服务性能评测
 
@@ -102,9 +102,9 @@ evalscope perf \
 
 输出示例如下：
 
-![image.png](./images/56d9113f-9ce6-4990-bb05-4f19e0a3d1a5.png)
+![本地 Qwen3 服务的性能评测汇总](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/local-performance-summary.webp)
 
-![image.png](./images/d03843ea-4641-4119-b362-c6f7fdd8f700.png)
+![本地 Qwen3 服务的延迟和吞吐量分位数](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/local-performance-percentiles.webp)
 
 ## 模型能力评测
 
@@ -275,7 +275,7 @@ evalscope service
 
 选择评测报告，点击加载，即可看到模型在每个问题上的输出结果，以及整体答题正确率：
 
-![image.png](./images/ba7d5810-387d-4207-bff1-92a102a698df.png)
+![Qwen3 各项基准的评测报告](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/evaluation-report.webp)
 
 ## 模型思考效率评测
 
@@ -296,7 +296,7 @@ evalscope service
 
 测试结果如下：
 
-![image.png](./images/d6ee0255-aaaf-42f9-b7b3-660a163920cd.png)
+![Qwen3 与其他模型在 MATH-500 上的思考效率对比](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/qwen3/math-500-model-comparison.webp)
 
 从图中我们可以得出以下结论：
 

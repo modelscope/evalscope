@@ -24,7 +24,7 @@ _ALLOWED_ACTIONS = {
     sqlite3.SQLITE_RECURSIVE,
 }
 _DENIED_FUNCTIONS = {'load_extension', 'readfile', 'writefile', 'edit', 'fts3_tokenizer'}
-_FENCE_RE = re.compile(r'```[ \t]*(?:sql|sqlite)?[ \t]*\n?(.*?)```', re.IGNORECASE | re.DOTALL)
+_FENCE_RE = re.compile(r'```[ \t]*(?:sqlite|sql)?[ \t]*\n?(.*?)```', re.IGNORECASE | re.DOTALL)
 
 
 @dataclass
@@ -77,7 +77,11 @@ def execute_sql(path: Path, sql: str, timeout: float = 30.0, max_rows: int = 100
         conn = _connect_read_only(Path(path))
         conn.set_authorizer(_authorizer)
         conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
-        rows = conn.execute(sql).fetchmany(max_rows + 1)
+        cursor = conn.execute(sql)
+        # Comment-only input has no result columns, unlike a SELECT that matches zero rows.
+        if cursor.description is None:
+            return ExecResult(error='empty query')
+        rows = cursor.fetchmany(max_rows + 1)
         if len(rows) > max_rows:
             return ExecResult(error=f'result exceeds {max_rows} rows')
         return ExecResult(rows=[tuple(r) for r in rows])

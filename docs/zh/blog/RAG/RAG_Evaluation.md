@@ -3,7 +3,7 @@
 # RAG 评测调研：框架、指标和方法
 
 ## RAG（检索增强生成）流程
-![RAG Pipeline](images/RAG_Pipeline_1.png)
+![RAG 检索文档并生成回答的流程](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/retrieval-and-generation.webp)
 
 
 ## 框架
@@ -21,7 +21,7 @@
 * [半结构化(图文表)多模态RAG教程](https://github.com/langchain-ai/langchain/blob/v0.3/cookbook/Semi_structured_and_multi_modal_RAG.ipynb)
 
 * Multi-modal RAG
-![Multi-modal RAG](images/MM_RAG_LangChain_1.png)
+![多模态 RAG 检索文本和图片的三种方式](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/multimodal-langchain.webp)
 
 ### 3. **Ragas**
 * [GitHub](https://github.com/explodinggradients/ragas)

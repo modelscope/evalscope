@@ -311,9 +311,16 @@ class DefaultApiPlugin(ApiPluginBase):
                         payload: Any
                         try:
                             payload = await response.json()
-                        except Exception:
-                            # Fallback to text if JSON parsing fails
+                        except aiohttp.ContentTypeError:
+                            # Other application/* types may carry plain text.
                             payload = await response.text()
+                        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                            output.error = f'Invalid JSON response: {exc}'
+                            payload = ''
+                        if payload is None:
+                            # aiohttp also returns None for an empty or whitespace-only body.
+                            output.error = 'Empty or null JSON response.'
+                            payload = ''
 
                         timestamp = time.perf_counter()
                         output.completed_time = timestamp
