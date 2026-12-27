@@ -486,3 +486,109 @@ def test_position_results_require_two_placements_for_consistency(
 
     assert disagreement['position_consistency'] == expected_consistency
     assert disagreement['swap_flip_count'] == expected_flips
+
+
+class StrengthAdapter(PairwiseAdapter):
+    def _cases(self) -> List[JudgeCase]:
+        class Decision(BaseModel):
+            verdict: Literal['win', 'strong_win', 'loss']
+
+        return [JudgeCase(case_id='only', output_contract=OutputContract(schema_model=Decision))]
+
+    def _reduce(self, case_verdicts: List[CaseVerdict], context: Any) -> ReducedVerdict:
+        verdict = case_verdicts[0].value.verdict
+        outcome = PairwiseOutcome(
+            metric_name='win_rate',
+            result='loss' if verdict == 'loss' else 'win',
+            strength='strong' if verdict == 'strong_win' else 'weak',
+        )
+        return ReducedVerdict(value={'win_rate': outcome.score}, outcome=outcome)
+
+
+@pytest.mark.parametrize('method', ['majority_vote', 'mean', 'median'])
+def test_pairwise_consensus_survives_different_win_strengths(method: str) -> None:
+    executor = JudgeExecutor(
+        [
+            ScriptedJudge(['invalid'], 'primary'),
+            ScriptedJudge(['{"verdict": "win"}'], 'a'),
+            ScriptedJudge(['{"verdict": "strong_win"}'], 'b'),
+        ],
+        JudgeExecutorConfig(aggregation=method, min_valid_judges=2),
+    )
+    review = executor.execute(StrengthAdapter(), {})
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.outcome.result == 'win'
+    assert review.value == {'win_rate': 0.75}
+    assert 'metrics_without_primary_tiebreak' not in review.metadata
+
+
+def test_pairwise_strength_disagreement_is_not_a_primary_tiebreak() -> None:
+    executor = JudgeExecutor(
+        [ScriptedJudge(['{"verdict": "strong_win"}'], 'a'), ScriptedJudge(['{"verdict": "win"}'], 'b')],
+        JudgeExecutorConfig(aggregation='majority_vote'),
+    )
+    review = executor.execute(StrengthAdapter(), {})
+    assert review.status is ScoreStatus.SUCCESS
+    assert review.value == {'win_rate': 0.75}
+    assert 'tie_broken_by_primary' not in review.metadata
+
+
+@pytest.mark.parametrize('method', ['mean', 'median', 'majority_vote'])
+def test_unresolved_pairwise_vote_has_no_scalar_fallback(method: str) -> None:
+    executor = JudgeExecutor(
+        [
+            ScriptedJudge(['invalid'], 'primary'),
+            ScriptedJudge(['{"verdict": "strong_win"}'], 'a'),
+            ScriptedJudge(['{"verdict": "loss"}'], 'b'),
+        ],
+        JudgeExecutorConfig(aggregation=method),
+    )
+    definition = StrengthAdapter()
+    review = executor.execute(definition, {})
+    score = executor.build_score(definition, review, TEST_CONTEXT)
+    assert review.outcome is None
+    assert score.status is ScoreStatus.EXCLUDED
+    assert score.value == {}
+    assert score.judge_summary.scored == 0
+
+
+def test_unresolved_pairwise_vote_preserves_other_metrics() -> None:
+    class WithAuxiliary(StrengthAdapter):
+        def _reduce(self, case_verdicts: List[CaseVerdict], context: Any) -> ReducedVerdict:
+            reduced = super()._reduce(case_verdicts, context)
+            reduced.value['auxiliary'] = 1.0
+            return reduced
+
+    executor = JudgeExecutor([
+        ScriptedJudge(['invalid'], 'primary'),
+        ScriptedJudge(['{"verdict": "win"}'], 'a'),
+        ScriptedJudge(['{"verdict": "loss"}'], 'b'),
+    ])
+    review = executor.execute(WithAuxiliary(), {})
+    assert review.status is ScoreStatus.DEGRADED
+    assert review.value == {'auxiliary': 1.0}
+    assert review.metadata['metrics_without_primary_tiebreak'] == ['win_rate']
+
+
+@pytest.mark.parametrize('include_second_vote', [True, False])
+def test_typed_metric_keeps_its_position_and_requires_typed_quorum(include_second_vote: bool) -> None:
+    class MixedAdapter(StrengthAdapter):
+        def _reduce(self, case_verdicts: List[CaseVerdict], context: Any) -> ReducedVerdict:
+            reduced = super()._reduce(case_verdicts, context)
+            reduced.value['auxiliary'] = 1.0
+            if not include_second_vote and case_verdicts[0].value.verdict == 'strong_win':
+                reduced.outcome = None
+            return reduced
+
+    executor = JudgeExecutor(
+        [ScriptedJudge(['{"verdict": "win"}'], 'a'), ScriptedJudge(['{"verdict": "strong_win"}'], 'b')],
+        JudgeExecutorConfig(min_valid_judges=2),
+    )
+    review = executor.execute(MixedAdapter(), {})
+    if include_second_vote:
+        assert list(review.value) == ['win_rate', 'auxiliary']
+        assert Score(value=review.value).main_value == 0.75
+    else:
+        assert review.value == {'auxiliary': 1.0}
+        assert review.metadata['metrics_without_quorum'] == ['win_rate']
+        assert 'metrics_without_primary_tiebreak' not in review.metadata

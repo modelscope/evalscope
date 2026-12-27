@@ -189,11 +189,11 @@ class JudgeExecutor:
     def _aggregate(self, review: JudgeReview) -> None:
         """Reduce repeats inside a judge, then combine equally weighted judge outcomes."""
         per_judge: Dict[str, List[Dict[str, float]]] = defaultdict(list)
-        pairwise_metrics: Dict[str, set[str]] = defaultdict(set)
+        pairwise_voters: Dict[str, set[str]] = defaultdict(set)
         for observation in review.valid_observations:
             per_judge[observation.judge_id].append(observation.reduced.value)
             if observation.reduced.outcome is not None:
-                pairwise_metrics[observation.judge_id].add(observation.reduced.outcome.metric_name)
+                pairwise_voters[observation.reduced.outcome.metric_name].add(observation.judge_id)
         if not per_judge:
             if review.fallback_observations:
                 self._aggregate_rule_fallback(review)
@@ -214,41 +214,45 @@ class JudgeExecutor:
         repeat_ties: Dict[str, List[str]] = {}
         for judge_id, values in per_judge.items():
             judge_values[judge_id], ties = aggregate_repeat_values(values, self.config.aggregation)
-            ties = [metric_name for metric_name in ties if metric_name not in pairwise_metrics[judge_id]]
+            ties = [metric_name for metric_name in ties if metric_name not in pairwise_voters]
             if ties:
                 repeat_ties[judge_id] = ties
-        eligible_metrics = {
-            metric_name
-            for values in judge_values.values()
-            for metric_name in values
-            if sum(metric_name in judge_value for judge_value in judge_values.values()) >= self.config.min_valid_judges
-        }
+        # Count distinct judges, preserving first-seen order for Score.main_value.
+        counts = Counter(name for values in judge_values.values() for name in values)
+        for name, voters in pairwise_voters.items():
+            if name in counts:
+                counts[name] = len(voters)
+        eligible_metrics = {name for name, count in counts.items() if count >= self.config.min_valid_judges}
         if not eligible_metrics:
             review.status = ScoreStatus.EXCLUDED
             review.error = 'no metric received enough valid judge verdicts'
             return
-        excluded_metrics = sorted(
-            {metric_name for values in judge_values.values() for metric_name in values} - eligible_metrics
-        )
+        excluded_metrics = sorted(counts.keys() - eligible_metrics)
+        # Pairwise scores encode both the result and its strength. A weak and a
+        # strong win agree on the result, even though their numeric scores differ.
+        ordinary_metrics = eligible_metrics - pairwise_voters.keys()
         judge_values = {
-            judge_id: {metric_name: value for metric_name, value in values.items() if metric_name in eligible_metrics}
+            judge_id: {metric_name: value for metric_name, value in values.items() if metric_name in ordinary_metrics}
             for judge_id, values in judge_values.items()
         }
         combined, tie_broken, unresolved_ties = aggregate_judge_values(
             judge_values, self.config.aggregation, _judge_id(self.judges[0])
         )
-        if combined is None:
-            review.status = ScoreStatus.EXCLUDED
-            review.error = 'no metric could be aggregated after applying the majority_vote tie-break rule'
-            return
-        review.value = combined
         pairwise, pairwise_tie_broken = aggregate_pairwise_outcomes(
             review.valid_observations, _judge_id(self.judges[0]), self.config.min_valid_judges
         )
-        if pairwise is not None:
+        resolved = combined or {}
+        if pairwise is not None and pairwise.metric_name in eligible_metrics:
             review.outcome = pairwise
-            review.value[pairwise.metric_name] = pairwise.score
-        tie_broken = tie_broken or pairwise_tie_broken
+            resolved[pairwise.metric_name] = pairwise.score
+            tie_broken = tie_broken or pairwise_tie_broken
+        else:
+            unresolved_ties.extend(sorted(pairwise_voters.keys() & eligible_metrics))
+        review.value = {name: resolved[name] for name in counts if name in resolved}
+        if not review.value:
+            review.status = ScoreStatus.EXCLUDED
+            review.error = 'no metric could be aggregated after applying the majority_vote tie-break rule'
+            return
         primary_observation = next(
             (
                 observation
