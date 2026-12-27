@@ -36,23 +36,22 @@ def migrate_legacy_metric_payload(data: Any, benchmark_name: Optional[str] = Non
         return data
     migrated = dict(data)
     migrated.pop('semantic_id', None)
-    if 'identity' in migrated:
-        semantics = migrated.get('semantics')
-        if isinstance(semantics, dict):
-            normalized_semantics = dict(semantics)
-            role = normalized_semantics.pop('role', None)
-            normalized_semantics.pop('contract_version', None)
-            if 'kind' not in normalized_semantics and role is not None:
-                normalized_semantics['kind'] = 'diagnostic' if role == 'diagnostic' else 'quality'
-            migrated['semantics'] = normalized_semantics
-        return migrated
+    if 'identity' not in migrated:
+        old_name = migrated.pop('name', 'legacy_metric')
+        identity = migrate_legacy_report_identity(old_name, benchmark_name)
+        migrated['identity'] = identity.model_dump()
+        migrated['legacy_name'] = old_name
+        semantics = get_semantics_resolver().resolve(benchmark_name or '', identity, old_name).semantics
+        migrated.setdefault('semantics', semantics.model_dump())
 
-    old_name = migrated.pop('name', 'legacy_metric')
-    identity = migrate_legacy_report_identity(old_name, benchmark_name)
-    migrated['identity'] = identity.model_dump()
-    migrated['legacy_name'] = old_name
-    semantics = get_semantics_resolver().resolve(benchmark_name or '', identity, old_name).semantics
-    migrated.setdefault('semantics', semantics.model_dump())
+    semantics = migrated.get('semantics')
+    if isinstance(semantics, dict):
+        normalized_semantics = dict(semantics)
+        role = normalized_semantics.pop('role', None)
+        normalized_semantics.pop('contract_version', None)
+        if 'kind' not in normalized_semantics and role is not None:
+            normalized_semantics['kind'] = 'diagnostic' if role == 'diagnostic' else 'quality'
+        migrated['semantics'] = normalized_semantics
     return migrated
 
 
