@@ -360,7 +360,8 @@ def openai_completion_params(
             ),
         )
     if config.extra_body:
-        params['extra_body'] = config.extra_body
+        # Request validation moves SDK-unsupported options into this mapping in place.
+        params['extra_body'] = dict(config.extra_body)
     if config.extra_query:
         params['extra_query'] = config.extra_query
     if config.extra_headers:

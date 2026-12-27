@@ -29,6 +29,22 @@ def test_text_model_allows_provider_extra_body() -> None:
     assert model.generate('hello').message.content == 'ok'
 
 
+def test_openai_request_does_not_leak_sampling_options_into_reused_config() -> None:
+    from evalscope.models.openai_compatible import OpenAICompatibleAPI
+
+    api = OpenAICompatibleAPI(model_name='test', base_url='https://example.test/v1', api_key='test')
+    override = GenerateConfig(extra_body={'enable_thinking': False})
+    with api.client:
+        first = api.completion_params(GenerateConfig(top_k=25).merge(override), tools=False)
+        api.validate_request_params(first)
+        second = api.completion_params(GenerateConfig().merge(override), tools=False)
+        api.validate_request_params(second)
+
+    assert first['extra_body'] == {'enable_thinking': False, 'top_k': 25}
+    assert second['extra_body'] == {'enable_thinking': False}
+    assert override.extra_body == {'enable_thinking': False}
+
+
 def test_text_model_keeps_extra_generation_config_fields() -> None:
     model = Model(_TextAPI('test'), GenerateConfig(custom_provider_option='fast'))
 
