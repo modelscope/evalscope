@@ -12,7 +12,6 @@ endpoints never pull entire historical request tables into memory.
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -23,6 +22,7 @@ from typing import Dict, List, Optional
 
 from evalscope.constants import PLOTLY_CDN_URL
 from evalscope.perf.utils.perf_constants import Metrics
+from evalscope.perf.utils.perf_models import RunData
 from evalscope.perf.utils.report.perf_data import _SLA_DIR_RE, _is_perf_run_name
 from evalscope.perf.utils.report.summary import (
     build_basic_info,
@@ -249,53 +249,23 @@ def _build_identity_metadata(args_dict: dict) -> dict:
     return metadata
 
 
-def _weighted_avg_tokens(run_dir: str, runs) -> tuple[Optional[float], Optional[float]]:
-    """Average input/output tokens per request across runs, weighted by successes.
+def _weighted_avg_tokens(runs: list[RunData]) -> tuple[Optional[float], Optional[float]]:
+    """Weight each token mean by the successes at points that measured that field."""
+    # Preserve the simple mean for historical sweeps without success counts.
+    unweighted = all(run.repeats == 1 and run.summary.succeed_requests == 0 for run in runs)
 
-    Falls back to a simple mean when no run has succeeded requests. Returns
-    ``(None, None)`` when historical summaries do not contain token fields, so
-    callers can distinguish missing data from a legitimate zero-token value.
-    """
-    token_runs = []
-    has_repeats = any(run.repeats > 1 for run in runs)
-    for run in runs:
-        # A raw probe can have both keys even when the pressure has no complete token pair.
-        if has_repeats and (
-            run.summary.succeed_requests <= 0
-            or run.summary.measured_average('avg_input_tokens') is None
-            or run.summary.measured_average('avg_output_tokens') is None
-        ):
-            continue
-        raw = None
-        for artifact_dir in _artifact_dirs(run_dir, run):
-            try:
-                with open(os.path.join(artifact_dir, 'benchmark_summary.json'), 'r', encoding='utf-8') as f:
-                    candidate = json.load(f)
-            except Exception:
-                continue
-            if not isinstance(candidate, dict):
-                continue
-            if (
-                Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST in candidate
-                and Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST in candidate
-            ):
-                raw = candidate
-                break
-        if raw is None:
-            continue
-        token_runs.append(run)
+    def average(field: str) -> Optional[float]:
+        total = 0.0
+        total_weight = 0
+        for run in runs:
+            value = run.summary.measured_average(field)
+            weight = 1 if unweighted else run.summary.succeed_requests
+            if value is not None and weight > 0:
+                total += value * weight
+                total_weight += weight
+        return round(total / total_weight, 1) if total_weight else None
 
-    if not token_runs:
-        return None, None
-
-    total_weight = sum(r.summary.succeed_requests for r in token_runs)
-    if total_weight > 0:
-        avg_in = sum(r.summary.avg_input_tokens * r.summary.succeed_requests for r in token_runs) / total_weight
-        avg_out = sum(r.summary.avg_output_tokens * r.summary.succeed_requests for r in token_runs) / total_weight
-    else:
-        avg_in = sum(r.summary.avg_input_tokens for r in token_runs) / len(token_runs)
-        avg_out = sum(r.summary.avg_output_tokens for r in token_runs) / len(token_runs)
-    return round(avg_in, 1), round(avg_out, 1)
+    return average('avg_input_tokens'), average('avg_output_tokens')
 
 
 def build_run_summary(rel_path: str, abs_path: str) -> Optional[dict]:
@@ -329,7 +299,7 @@ def build_run_summary(rel_path: str, abs_path: str) -> Optional[dict]:
     best_rps = max(r.summary.request_throughput for r in runs)
     valid_lat = [value for r in runs if (value := r.summary.measured_average('avg_latency')) is not None]
     best_latency = min(valid_lat) if valid_lat else 0.0
-    avg_input_tokens, avg_output_tokens = _weighted_avg_tokens(abs_path, runs)
+    avg_input_tokens, avg_output_tokens = _weighted_avg_tokens(runs)
 
     summary = {
         'path': rel_path,
@@ -347,8 +317,9 @@ def build_run_summary(rel_path: str, abs_path: str) -> Optional[dict]:
         'concurrency': sorted({r.parallel for r in runs if r.parallel > 0}),
         **identity,
     }
-    if avg_input_tokens is not None and avg_output_tokens is not None:
+    if avg_input_tokens is not None:
         summary['avg_input_tokens'] = avg_input_tokens
+    if avg_output_tokens is not None:
         summary['avg_output_tokens'] = avg_output_tokens
     return summary
 

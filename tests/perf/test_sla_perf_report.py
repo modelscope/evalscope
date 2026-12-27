@@ -19,6 +19,7 @@ from evalscope.perf.main import run_perf_benchmark
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 from evalscope.perf.utils.report.generate_report import is_current_perf_report
 from evalscope.perf.utils.report.perf_data import RunLoader
+from evalscope.service.app import create_app
 from evalscope.service.perf_archive import (
     build_run_detail,
     ensure_history_report,
@@ -162,39 +163,84 @@ def test_sla_summary_without_probe_artifacts_is_not_listed(tmp_path) -> None:
     assert list_run_summaries(str(tmp_path)) == []
 
 
+def _write_token_probe(
+    task: Path, parallel: int, index: int, succeeded: int, inputs: int | None, outputs: int | None
+) -> None:
+    summary = {Metrics.TOTAL_REQUESTS: 10, Metrics.SUCCEED_REQUESTS: succeeded}
+    if inputs is not None:
+        summary[Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST] = inputs
+    if outputs is not None:
+        summary[Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST] = outputs
+    probe = task / 'sla_tuning' / f'sla_parallel_{parallel}_run_{index}'
+    _write_json(str(probe / 'benchmark_summary.json'), summary)
+
+
 @pytest.mark.parametrize(
-    ('last_output', 'single_probe', 'average', 'total'),
-    [(30, None, 28, '280'), (None, (0, -1, -1), None, '—'), (30, (10, 100, None), 28, '—')],
+    ('repeats', 'expected', 'total'),
+    [
+        ([(1, 100, 10), (9, 300, None)], (280, None), '—'),
+        ([(1, 100, 10), (9, None, 30)], (None, 28), '280'),
+        ([(1, 0, None), (9, 0, None)], (0, None), '—'),
+        ([(1, None, 0), (9, None, 0)], (None, 0), '0'),
+        ([(0, -1, -1), (0, -1, -1)], (None, None), '0'),
+    ],
+    ids=['missing-output', 'missing-input', 'zero-input', 'zero-output', 'all-failed'],
+)
+def test_sla_list_reports_token_means_independently(
+    tmp_path: Path,
+    repeats: list[tuple[int, int | None, int | None]],
+    expected: tuple[int | None, int | None],
+    total: str,
+) -> None:
+    for index, repeat in enumerate(repeats):
+        _write_token_probe(tmp_path / 'task', 4, index, *repeat)
+
+    client = create_app().test_client()
+    params = {'root_path': str(tmp_path)}
+    listing = client.get('/api/v1/perf/list', query_string=params)
+    detail = client.get('/api/v1/perf/detail', query_string={**params, 'path': 'task'})
+    assert listing.status_code == detail.status_code == 200
+    [item] = listing.get_json()['runs']
+    data = detail.get_json()
+    [row] = data['summary_rows']
+    for field, value in zip(('avg_input_tokens', 'avg_output_tokens'), expected):
+        assert row['values'].get(field) == value
+        if value is None:
+            assert field not in item
+        else:
+            assert item[field] == value
+    assert data['basic_info']['Total Output Tokens'] == total
+
+
+@pytest.mark.parametrize(
+    ('last_output', 'single_probe', 'listed_input', 'output_mean', 'total'),
+    [(30, None, 280, 28, '280'), (None, (0, -1, -1), 280, None, '—'), (30, (2, 40, None), 240, 28, '—')],
 )
 def test_repeated_token_counts_in_archive_and_cached_report(
-    tmp_path: Path, last_output: int | None, single_probe: tuple | None, average: int | None, total: str
+    tmp_path: Path,
+    last_output: int | None,
+    single_probe: tuple[int, int, int | None] | None,
+    listed_input: int,
+    output_mean: int | None,
+    total: str,
 ) -> None:
     task = tmp_path / 'task'
-    probes = [(4, 0, 1, 100, 10), (4, 1, 9, 300, last_output)]
+    _write_token_probe(task, 4, 0, 1, 100, 10)
+    _write_token_probe(task, 4, 1, 9, 300, last_output)
     if single_probe is not None:
         # A second pressure can have just one failed or incompletely recorded probe.
-        probes.append((8, 0, *single_probe))
-    for parallel, index, succeeded, inputs, outputs in probes:
-        summary = {
-            Metrics.TOTAL_REQUESTS: 10,
-            Metrics.SUCCEED_REQUESTS: succeeded,
-            Metrics.AVERAGE_INPUT_TOKENS_PER_REQUEST: inputs,
-        }
-        if outputs is not None:
-            summary[Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST] = outputs
-        probe = task / 'sla_tuning' / f'sla_parallel_{parallel}_run_{index}'
-        _write_json(str(probe / 'benchmark_summary.json'), summary)
+        _write_token_probe(task, 8, 0, *single_probe)
 
     [item] = list_run_summaries(str(tmp_path))
     if single_probe is None:
         assert item['success_rate'] == 50
-    assert item.get('avg_output_tokens') == average
-    assert item.get('avg_input_tokens') == (280 if average is not None else None)
+    assert item.get('avg_output_tokens') == output_mean
+    assert item['avg_input_tokens'] == listed_input
     detail = build_run_detail(str(tmp_path), 'task')
     row = detail['summary_rows'][0]
     assert row['values']['avg_input_tokens'] == 280
-    assert row['values'].get('avg_output_tokens') == average
-    assert row['sample_counts'].get('avg_output_tokens', 0) == (10 if average is not None else 0)
+    assert row['values'].get('avg_output_tokens') == output_mean
+    assert row['sample_counts'].get('avg_output_tokens', 0) == (10 if output_mean is not None else 0)
     assert detail['basic_info']['Total Output Tokens'] == total
 
     cached = task / 'perf_report.html'
