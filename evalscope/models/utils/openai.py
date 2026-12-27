@@ -982,6 +982,7 @@ def _collect_stream_response(
 ) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
+    collected_refusals = defaultdict(list)
     collected_reasoning = defaultdict(list)
     collected_tool_calls = defaultdict(dict)
     collected_logprobs = defaultdict(dict)
@@ -1008,9 +1009,12 @@ def _collect_stream_response(
             if reasoning_content is None or reasoning_content == '':
                 reasoning_content = getattr(choice.delta, 'reasoning', None)
 
+            refusal = getattr(choice.delta, 'refusal', None)
+
             # Detect first meaningful content chunk for TTFT
             has_content = (
                 (choice.delta.content is not None and choice.delta.content != '')
+                or bool(refusal)
                 or (reasoning_content is not None and reasoning_content != '')
                 or (hasattr(choice.delta, 'tool_calls') and choice.delta.tool_calls)
             )
@@ -1024,6 +1028,8 @@ def _collect_stream_response(
             # Handle regular content
             if choice.delta.content is not None:
                 collected_messages[choice.index].append(choice.delta.content)
+            if refusal:
+                collected_refusals[choice.index].append(refusal)
 
             if choice.logprobs is not None:
                 logprobs = collected_logprobs[choice.index]
@@ -1073,6 +1079,8 @@ def _collect_stream_response(
             tool_calls_list = [tc for tc in tool_calls_list if tc['id'] is not None]
 
         message_kwargs = {'role': 'assistant', 'content': full_reply_content}
+        if index in collected_refusals:
+            message_kwargs['refusal'] = ''.join(collected_refusals[index])
 
         if reasoning:
             message_kwargs['reasoning_content'] = reasoning
@@ -1134,6 +1142,7 @@ async def _async_collect_stream_response(
 ) -> Tuple[ChatCompletion, Optional[float]]:
     collected_chunks: List[ChatCompletionChunk] = []
     collected_messages = defaultdict(list)
+    collected_refusals = defaultdict(list)
     collected_reasoning = defaultdict(list)
     collected_tool_calls = defaultdict(dict)
     collected_logprobs = defaultdict(dict)
@@ -1160,9 +1169,12 @@ async def _async_collect_stream_response(
             if reasoning_content is None or reasoning_content == '':
                 reasoning_content = getattr(choice.delta, 'reasoning', None)
 
+            refusal = getattr(choice.delta, 'refusal', None)
+
             # Detect first meaningful content chunk for TTFT
             has_content = (
                 (choice.delta.content is not None and choice.delta.content != '')
+                or bool(refusal)
                 or (reasoning_content is not None and reasoning_content != '')
                 or (hasattr(choice.delta, 'tool_calls') and choice.delta.tool_calls)
             )
@@ -1176,6 +1188,8 @@ async def _async_collect_stream_response(
             # Handle regular content
             if choice.delta.content is not None:
                 collected_messages[choice.index].append(choice.delta.content)
+            if refusal:
+                collected_refusals[choice.index].append(refusal)
 
             if choice.logprobs is not None:
                 logprobs = collected_logprobs[choice.index]
@@ -1225,6 +1239,8 @@ async def _async_collect_stream_response(
             tool_calls_list = [tc for tc in tool_calls_list if tc['id'] is not None]
 
         message_kwargs = {'role': 'assistant', 'content': full_reply_content}
+        if index in collected_refusals:
+            message_kwargs['refusal'] = ''.join(collected_refusals[index])
 
         if reasoning:
             message_kwargs['reasoning_content'] = reasoning
