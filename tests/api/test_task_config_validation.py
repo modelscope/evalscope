@@ -10,6 +10,7 @@ from typing import Optional
 import pytest
 from pydantic import ValidationError
 
+from evalscope.api.analysis import AnalysisReportConfig
 from evalscope.api.dataset.dataset import _LIMIT_ERROR, resolve_dataset_limit
 from evalscope.arguments import add_argument
 from evalscope.config import (
@@ -280,6 +281,29 @@ def test_update_merges_generation_config_and_recoerces() -> None:
     assert merged['top_p'] == 0.9
     assert isinstance(config.sandbox, SandboxTaskConfig)
     assert config.sandbox.engine == 'volcengine'
+
+
+def test_update_preserves_typed_analysis_settings() -> None:
+    config = TaskConfig(model='x', analysis_report={'language': 'en'})
+
+    config.update({'limit': 3})
+    assert config.resolved_analysis_config() == AnalysisReportConfig(language='en')
+
+    config.update({'analysis_report': {'scope': 'all'}})
+    assert config.resolved_analysis_config() == AnalysisReportConfig(language='en', scope='all')
+
+    config.update({'analysis_report': False})
+    assert config.resolved_analysis_config() is None
+
+
+def test_update_validates_analysis_settings_before_applying_changes() -> None:
+    config = TaskConfig(model='x', analysis_report=True, limit=3)
+
+    with pytest.raises(ValidationError, match='concurrency'):
+        config.update({'analysis_report': {'concurrency': 0}, 'limit': 5})
+
+    assert config.analysis_report is True
+    assert config.limit == 3
 
 
 @pytest.mark.parametrize('limit', [2.5, -1, -0.1, math.nan, math.inf, True, False])
