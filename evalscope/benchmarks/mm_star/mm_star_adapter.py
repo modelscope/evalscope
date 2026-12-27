@@ -70,6 +70,7 @@ MMStar is an elite vision-indispensable multimodal benchmark designed to ensure 
         default_subset='val',
         eval_split='val',
         prompt_template=MULT_CHOICE_PROMPT,
+        evaluation_version='v1.1',
     )
 )
 class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -79,7 +80,8 @@ class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
-        input_text = MULT_CHOICE_PROMPT.format(question=record['question'])
+        template = self.prompt_template if self.prompt_template is not None else MULT_CHOICE_PROMPT
+        input_text = template.format(question=record['question'])
         content_list: List[Content] = [ContentText(text=input_text)]
         image = record.get('image')
         if image:

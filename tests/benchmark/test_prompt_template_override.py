@@ -3,6 +3,8 @@
 C-Eval and MaritimeBench declared their default template in BenchmarkMeta, but formatted prompts from the module
 constant. TruthfulQA replaced the template in __init__, and MMMLU replaced it with the subset's language prompt, so a
 prompt_template set through dataset_args was accepted and then ignored.
+
+RealWorldQA, MMStar and BLINK build the request in record_to_sample and formatted it from the module constant as well.
 """
 import pytest
 
@@ -97,3 +99,25 @@ def test_mmmlu_default_prompt_uses_subset_language(language, dataset_args):
     sample = Sample(input='1+1=?', choices=['1', '2', '3', '4'], target='B', metadata={'language': language})
     prompt = adapter.format_prompt_template(sample)
     assert prompt.startswith(LANGUAGE_PROMPT_MAP[language].split('{')[0])
+
+
+VLM_RECORDS = {
+    'real_world_qa': {'question': 'How many cars?', 'answer': '3', 'image_path': 'a.webp'},
+    'mm_star': {'question': 'How many cars?', 'answer': 'A'},
+    'blink': {'prompt': 'How many cars?', 'choices': ['3', '4'], 'answer': '(A)'},
+}
+
+
+@pytest.mark.parametrize('name', VLM_RECORDS)
+def test_vlm_dataset_args_prompt_template_is_used(name):
+    adapter = _adapter(name, prompt_template='Q: {question}\nReply with the answer only.')
+    sample = adapter.record_to_sample(VLM_RECORDS[name])
+    assert sample.input[0].text == 'Q: How many cars?\nReply with the answer only.'
+
+
+@pytest.mark.parametrize('name', VLM_RECORDS)
+@pytest.mark.parametrize('dataset_args', [{}, {'prompt_template': None}])
+def test_vlm_default_prompt_is_unchanged(name, dataset_args):
+    default = _adapter(name).prompt_template
+    sample = _adapter(name, **dataset_args).record_to_sample(VLM_RECORDS[name])
+    assert sample.input[0].text == default.format(question='How many cars?', letters='A,B')

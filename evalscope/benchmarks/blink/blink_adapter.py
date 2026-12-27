@@ -70,7 +70,7 @@ BLINK is a benchmark designed to evaluate the core visual perception abilities o
         metric_list=['acc'],
         eval_split='val',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class BLINKAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -81,7 +81,8 @@ class BLINKAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         choices = record.get('choices')
-        input_text = MULT_CHOICE_PROMPT.format(question=record['prompt'], letters=format_letter_choices(choices))
+        template = self.prompt_template if self.prompt_template is not None else MULT_CHOICE_PROMPT
+        input_text = template.format(question=record['prompt'], letters=format_letter_choices(choices))
         content_list: List[Content] = [ContentText(text=input_text)]
 
         for image in self._extract_media(record, 'image').values():
