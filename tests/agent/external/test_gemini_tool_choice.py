@@ -2,7 +2,7 @@
 
 import pytest
 
-from evalscope.agent.external.bridge.translate_gemini import gemini_tool_choice
+from evalscope.agent.external.bridge.translate_gemini import gemini_tool_choice, gemini_tools_to_tool_infos
 from evalscope.api.model import GenerateConfig, Model
 from evalscope.api.tool import ToolFunction, ToolInfo
 from evalscope.models.mockllm import MockLLM
@@ -17,8 +17,25 @@ def test_any_single_allowed_function(config_key: str) -> None:
     assert openai_chat_tool_choice(choice) == {'type': 'function', 'function': {'name': 'get_weather'}}
 
 
-def test_single_allowed_function_filters_model_tools() -> None:
-    choice = gemini_tool_choice({'functionCallingConfig': {'mode': 'ANY', 'allowedFunctionNames': ['get_weather']}})
+def test_snake_case_tool_declarations_keep_the_parameter_schema() -> None:
+    schema = {'type': 'object', 'properties': {'city': {'type': 'string'}}, 'required': ['city']}
+    tools = gemini_tools_to_tool_infos([
+        {'function_declarations': [{'name': 'get_weather', 'parameters_json_schema': schema}]}
+    ])
+    expected = gemini_tools_to_tool_infos([
+        {'functionDeclarations': [{'name': 'get_weather', 'parametersJsonSchema': schema}]}
+    ])
+    assert tools == expected
+    assert tools[0].parameters.required == ['city']
+    assert 'city' in tools[0].parameters.properties
+
+
+@pytest.mark.parametrize(
+    'config_key, allowed_key',
+    [('functionCallingConfig', 'allowedFunctionNames'), ('function_calling_config', 'allowed_function_names')],
+)
+def test_single_allowed_function_filters_model_tools(config_key: str, allowed_key: str) -> None:
+    choice = gemini_tool_choice({config_key: {'mode': 'ANY', allowed_key: ['get_weather']}})
     tools = [ToolInfo(name=name, description=name) for name in ['get_weather', 'get_time']]
     model = Model(api=MockLLM(model_name='mock-gemini'), config=GenerateConfig())
 
