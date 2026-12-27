@@ -22,7 +22,8 @@ class RegexFilter(Filter):
     ) -> None:
         """
         pass a string `regex` to run `re.compile(r"regex")` on.
-        `fallback` defines the output returned if no matches for the regex are located.
+        `group_select` indexes occurrences in each response, including negative indices.
+        `fallback` is returned if that occurrence is missing.
         """
         self.regex_pattern = regex_pattern
         self.regex = re.compile(regex_pattern)
@@ -34,7 +35,7 @@ class RegexFilter(Filter):
         filtered = []
         for resp in instance:
             match = self.regex.findall(resp)
-            if match:
+            if -len(match) <= self.group_select < len(match):
                 match = match[self.group_select]
                 if isinstance(match, tuple):
                     match = [m for m in match if m]
