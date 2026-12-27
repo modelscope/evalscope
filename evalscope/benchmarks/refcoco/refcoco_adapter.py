@@ -1,4 +1,5 @@
 import io
+import math
 import re
 from typing import Any, Dict, List, Union
 
@@ -14,6 +15,9 @@ from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
+
+_COORDINATE = r'([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)'
+_BBOX_PATTERN = re.compile(r'\[\s*' + r'\s*,\s*'.join([_COORDINATE] * 4) + r'\s*\]')
 
 
 class EvalMode:
@@ -86,7 +90,7 @@ RefCOCO is a dataset for training and evaluating models on Referring Expression 
             'CIDEr',
         ],
         primary_metric='iou',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         subset_list=['test', 'val', 'testA', 'testB'],
         extra_params={
             'eval_mode': {
@@ -195,12 +199,10 @@ class RefCOCOAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> Union[str, List[float]]:
         """Extract answer from model prediction."""
         if task_state.metadata['eval_mode'] == EvalMode.BBOX_REC:
-            # Match [a, b, c, d] pattern for bounding box coordinates
-            pattern = r'\[\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*\]'
-            match = re.search(pattern, prediction)
-
-            if match:
-                coords = [float(match.group(i)) for i in range(1, 5)]
+            for match in _BBOX_PATTERN.finditer(prediction):
+                coords = [float(value) for value in match.groups()]
+                if not all(math.isfinite(value) for value in coords):
+                    continue
                 # If any coordinate > 1, treat as pixel coordinates and normalize
                 image_size = task_state.metadata.get('image_size')
                 if image_size and any(c > 1.0 for c in coords):

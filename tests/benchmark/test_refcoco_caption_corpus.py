@@ -66,4 +66,4 @@ def test_caption_metrics_are_scored_as_one_corpus(monkeypatch: pytest.MonkeyPatc
     }
     assert aggregates[('cider', None)] == pytest.approx(corpus_cider)
     assert aggregates[('bleu', 4)] == pytest.approx(corpus_bleu[3])
-    assert adapter._benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.2'

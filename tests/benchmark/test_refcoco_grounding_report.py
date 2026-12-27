@@ -12,6 +12,32 @@ from evalscope.report import Report
 from evalscope.report.data_frames import get_acc_report_df
 
 
+@pytest.mark.parametrize(
+    ('prediction', 'expected'),
+    [
+        ('[0.1 , 0.2 , 0.6 , 0.8]', 1.0),
+        ('[1e-1, 2E-1, 0.6, 0.8]', 1.0),
+        ('[.1, .2, .6, .8]', 1.0),
+        ('Box: [20, 20, 120, 80]', 1.0),
+        ('[0.1, 0.2, 0.6]', 0.0),
+        ('[0.1, 0.2, 0.6, 0.8, 1]', 0.0),
+        ('[0.1, 0.2, 1e999, 0.8]', 0.0),
+    ],
+)
+def test_grounding_scores_four_finite_coordinates(prediction: str, expected: float) -> None:
+    config = TaskConfig(datasets=['refcoco'], dataset_args={'refcoco': {'extra_params': {'eval_mode': 'bbox_rec'}}})
+    adapter = get_benchmark('refcoco', config)
+    box = [0.1, 0.2, 0.6, 0.8]
+    metadata = {'bbox': box, 'eval_mode': 'bbox_rec', 'image_size': (200, 100)}
+    sample = Sample(input='locate the object', target=str(box), metadata=metadata)
+    state = TaskState(model='mock', sample=sample, output=ModelOutput.from_content('mock', prediction), completed=True)
+
+    score = adapter.calculate_metrics(state).score
+
+    assert score.value['IoU'] == expected
+    assert score.value['Center_ACC'] == expected
+
+
 def test_grounding_comparison_reports_mean_iou_after_reload(tmp_path: Path) -> None:
     config = TaskConfig(datasets=['refcoco'], dataset_args={'refcoco': {'extra_params': {'eval_mode': 'bbox_rec'}}})
     adapter = get_benchmark('refcoco', config)
