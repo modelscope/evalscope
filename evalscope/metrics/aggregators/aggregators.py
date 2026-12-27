@@ -62,6 +62,10 @@ def collect_planned_attempts(
     return grouped
 
 
+def _binary_correct_count(values: List[float]) -> Optional[int]:
+    return int(sum(values)) if all(value in (0, 1) for value in values) else None
+
+
 @register_aggregation(name='mean')
 class Mean(Aggregator):
     name = 'mean'
@@ -100,7 +104,7 @@ class Mean(Aggregator):
                         metric_name=metric_name,
                         aggregation=self.name,
                         num=len(values),
-                        num_correct=int(sum(values)) if all(v in (0, 1) for v in values) else None,
+                        num_correct=_binary_correct_count(values),
                         ids=metric_sample_ids[metric_name],
                     )
                 )
@@ -180,6 +184,7 @@ class WeightedMean(Aggregator):
                     metric_name=metric_name,
                     aggregation=aggregation,
                     num=num,
+                    num_correct=None if weighted else _binary_correct_count(values),
                     ids=metric_sample_ids[metric_name],
                     metadata={'weighted': weighted, 'samples': len(values), 'total_weight': total_weight},
                 )

@@ -103,6 +103,21 @@ def test_scores_without_declared_weights_fall_back_to_plain_mean():
     assert agg.num == 2
 
 
+def test_only_unweighted_binary_means_count_correct_samples() -> None:
+    scores = [
+        make_sample_score({'accuracy': 1.0, 'graded': 0.5, 'units': 1.0}, {'units': 3}, sample_id='s0'),
+        make_sample_score({}, sample_id='s1'),
+        make_sample_score({'accuracy': 0.0, 'graded': 1.0, 'units': 0.0}, {'units': 1}, sample_id='s2'),
+    ]
+
+    aggregates = WeightedMean()(scores)
+
+    accuracy = find(aggregates, 'accuracy')
+    assert (accuracy.num_correct, accuracy.num) == (1, 2)
+    assert find(aggregates, 'graded').num_correct is None
+    assert find(aggregates, 'units').num_correct is None
+
+
 def test_only_counts_present_values():
     """A checker failure empties ``Score.value``; that sample must drop out, not score 0."""
     scores = [
@@ -220,6 +235,8 @@ def test_report_preserves_mean_and_weighted_identities():
     assert report.primary_metric_identity == MetricIdentity(name='prompt_level_strict', aggregation='mean')
     assert metrics['prompt_level_strict'].score == pytest.approx(0.5)
     assert metrics['prompt_level_strict'].num == 2
+    assert metrics['prompt_level_strict'].num_correct == 1
+    assert [s.num_correct for s in metrics['prompt_level_strict'].categories[0].subsets] == [1, 0]
     assert metrics['inst_level_strict'].identity.aggregation == 'weighted_mean'
     assert metrics['inst_level_strict'].score == pytest.approx(0.5)
     assert metrics['inst_level_strict'].num == 4
