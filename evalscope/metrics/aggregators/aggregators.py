@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from evalscope.api.metric import Aggregator, AggScore, SampleScore
 from evalscope.api.registry import register_aggregation
-from evalscope.metrics.utils.functions import calculate_pass_hat_k, mean
+from evalscope.metrics.utils.functions import mean
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -361,7 +361,7 @@ class MeanPassHatK(Aggregator):
         - Group scores by group_id
         - Collect binary correctness values
         - Limit k to the number of attempts available in every group
-        - Compute per-group pass^n for all n from 1 to k via calculate_pass_hat_k
+        - Compute per-group pass^n for all n from 1 to k using successive binomial coefficients
         - Emit ``aggregation=pass_hat_k`` and ``dimensions.k=n`` directly
         """
         if not scores:
@@ -385,10 +385,21 @@ class MeanPassHatK(Aggregator):
                     float(attempt.score.value[metric_name]) for attempt in attempts.values() if attempt is not None
                 ]
                 num_trials, success_count = len(attempt_values), int(sum(attempt_values))
+                numerator = denominator = 1
                 for n in range(1, max_k + 1):
                     if attempts.get(n - 1) is None:
                         break
-                    estimates_by_k[n][group_id] = float(calculate_pass_hat_k(num_trials, success_count, n))
+                    # C(m, n) = C(m, n-1) * (m-n+1) / n. Keep both counts exact until
+                    # the final division so even long prefixes match the scalar estimator.
+                    if n > success_count:
+                        probability = 0.0
+                    elif success_count == num_trials:
+                        probability = 1.0
+                    else:
+                        numerator = numerator * (success_count - n + 1) // n
+                        denominator = denominator * (num_trials - n + 1) // n
+                        probability = numerator / denominator
+                    estimates_by_k[n][group_id] = probability
 
             for n, estimates in estimates_by_k.items():
                 values = list(estimates.values())

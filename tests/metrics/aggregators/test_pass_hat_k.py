@@ -220,3 +220,20 @@ def test_native_repeat_pipeline_report_and_cached_review(tmp_path: Path, monkeyp
     run_task(config)
     assert json.loads(report_path.read_text())['metrics'] == report['metrics']
     assert all(path.read_bytes() == content for path, content in predictions.items())
+
+
+def test_long_prefixes_reuse_binomial_coefficients(monkeypatch: pytest.MonkeyPatch) -> None:
+    trials, successes = 512, 423
+    samples = [_sample(float(i < successes), i) for i in range(trials)]
+    comb = math.comb
+    calls = 0
+
+    def counted(n: int, k: int) -> int:
+        nonlocal calls
+        calls += 1
+        return comb(n, k)
+
+    monkeypatch.setattr(math, 'comb', counted)
+    estimates = [s.score for s in MeanPassHatK()(samples) if s.aggregation == 'pass_hat_k']
+    assert estimates == [comb(successes, k) / comb(trials, k) for k in range(1, trials + 1)]
+    assert calls <= 2
