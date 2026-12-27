@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -35,6 +36,12 @@ from .utils import (
 logger = get_logger()
 
 
+@dataclasses.dataclass
+class _ToolState:
+    calls: int = 0
+    failures: Dict[str, str] = dataclasses.field(default_factory=dict)
+
+
 class ClaimVerdict(BaseModel):
     model_config = ConfigDict(extra='ignore')
 
@@ -50,6 +57,7 @@ _OUTCOME_SCORE = {'fulfilled': 1.0, 'partially_fulfilled': 0.5, 'not_fulfilled':
 @register_benchmark(
     BenchmarkMeta(
         name='mcp_atlas',
+        evaluation_version='v1.1',
         pretty_name='MCP-Atlas',
         tags=[Tags.AGENT, Tags.MULTI_TURN],
         description=DESCRIPTION,
@@ -85,8 +93,6 @@ class MCPAtlasAdapter(AgentLoopAdapter):
         self._client: Optional[MCPAtlasClient] = None
         self._enabled_servers: Optional[List[str]] = None
         self._tool_infos_by_name: Optional[Dict[str, ToolInfo]] = None
-        self._tool_calls_by_sample: Dict[int, int] = {}
-        self._server_failures_by_sample: Dict[int, Dict[str, str]] = {}
         self._excluded_tasks: List[Dict[str, Any]] = []
 
     @property
@@ -128,13 +134,9 @@ class MCPAtlasAdapter(AgentLoopAdapter):
         )
 
     def build_tools(self, sample: Sample) -> Dict[str, Any]:
-        sample_key = int(sample.id or 0)
-        self._tool_calls_by_sample[sample_key] = 0
-        self._server_failures_by_sample[sample_key] = {}
-        handlers = {}
-        for tool_name in sample.metadata.get('enabled_tools', []):
-            handlers[tool_name] = self._make_tool_handler(tool_name, sample_key)
-        return handlers
+        # Sample IDs can be absent or reused. Only handlers for this agent loop share state.
+        state = _ToolState()
+        return {name: self._make_tool_handler(name, state) for name in sample.metadata.get('enabled_tools', [])}
 
     def judge_definition(self, context: JudgeContext) -> JudgeDefinition:
         cases = [
@@ -236,18 +238,19 @@ class MCPAtlasAdapter(AgentLoopAdapter):
         )
         return False
 
-    def _make_tool_handler(self, tool_name: str, sample_key: int):
+    def _make_tool_handler(
+        self, tool_name: str, state: _ToolState
+    ) -> Callable[[ToolCall, Optional[AgentEnvironment]], Awaitable[str]]:
 
         async def _handler(call: ToolCall, env: Optional[AgentEnvironment]) -> str:
             del env
             server_name = tool_name_to_server(tool_name)
-            failures = self._server_failures_by_sample.setdefault(sample_key, {})
+            failures = state.failures
             if server_name in failures:
                 return server_unavailable_message(server_name, failures[server_name])
-            count = self._tool_calls_by_sample.get(sample_key, 0)
-            if count >= self.max_tool_calls:
+            if state.calls >= self.max_tool_calls:
                 return f'MCP-Atlas tool call limit exceeded ({self.max_tool_calls}).'
-            self._tool_calls_by_sample[sample_key] = count + 1
+            state.calls += 1
             try:
                 return await asyncio.to_thread(self.client.call_tool, tool_name, call.function.arguments)
             except MCPAtlasServerUnavailable as exc:

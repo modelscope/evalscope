@@ -555,3 +555,43 @@ def test_claim_coverage_excludes_a_sample_whose_claim_cannot_be_parsed() -> None
 
     assert score.value == {}
     assert score.status is ScoreStatus.EXCLUDED
+
+
+@pytest.mark.parametrize('sample_id', [None, 7])
+def test_overlapping_mcp_runs_have_independent_call_budgets(sample_id: int | None) -> None:
+    adapter = make_adapter(max_tool_calls=1)
+    client = FakeClient()
+    adapter._client = client
+    names = ['MongoDB_find', 'MongoDB_count']
+    first = adapter.build_tools(Sample(id=sample_id, input='first', metadata={'enabled_tools': names}))
+    second = adapter.build_tools(Sample(id=sample_id, input='second', metadata={'enabled_tools': names}))
+    find = ToolCall(id='1', function=ToolFunction(name=names[0], arguments={}))
+    count = ToolCall(id='2', function=ToolFunction(name=names[1], arguments={}))
+
+    assert asyncio.run(first[names[0]](find, None)) == 'tool result'
+    assert asyncio.run(second[names[1]](count, None)) == 'tool result'
+    assert 'limit exceeded' in asyncio.run(first[names[1]](count, None))
+    assert 'limit exceeded' in asyncio.run(second[names[0]](find, None))
+    assert len(client.calls) == 2
+
+
+def test_mcp_server_failure_stays_in_its_own_run() -> None:
+    class RecoveringClient(FakeClient):
+        def call_tool(self, tool_name: str, tool_args: Dict[str, Any]) -> str:
+            result = super().call_tool(tool_name, tool_args)
+            if len(self.calls) == 1:
+                raise MCPAtlasServerUnavailable(tool_name, 'connection refused')
+            return result
+
+    adapter = make_adapter()
+    client = RecoveringClient()
+    adapter._client = client
+    sample = Sample(id=1, input='prompt', metadata={'enabled_tools': ['MongoDB_find']})
+    original = adapter.build_tools(sample)['MongoDB_find']
+    retry = adapter.build_tools(sample)['MongoDB_find']
+    call = ToolCall(id='1', function=ToolFunction(name='MongoDB_find', arguments={}))
+
+    assert 'unavailable' in asyncio.run(original(call, None))
+    assert asyncio.run(retry(call, None)) == 'tool result'
+    assert 'unavailable' in asyncio.run(original(call, None))
+    assert len(client.calls) == 2
