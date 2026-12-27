@@ -5,6 +5,8 @@ loop made Rouge-L reflect just the final turn.  The mean over pairs restores the
 ToolBench convention (`rouge.get_scores(..., avg=True)` in the vendored evaluator that these
 helpers replaced).
 """
+import pytest
+
 from evalscope.metrics.utils.rouge import compute_rouge_score_one_sample, compute_rouge_score_one_sample_zh
 
 ENGLISH_KEYS = (
@@ -74,3 +76,31 @@ def test_chinese_reports_all_keys_when_no_pair_scored() -> None:
     score = compute_rouge_score_one_sample_zh([], [])
 
     assert score == {key: 0.0 for key in CHINESE_KEYS}
+
+
+def test_compute_rouge_score_one_sample_empty_inputs() -> None:
+    predict = ['cat', '']
+    reference = ['cat', 'dog']
+
+    zh_scores = compute_rouge_score_one_sample_zh(predict, reference)
+    assert zh_scores['Rouge-1-R'] == pytest.approx(0.5, abs=1e-6)
+    assert zh_scores['Rouge-1-P'] == pytest.approx(0.5, abs=1e-6)
+    assert zh_scores['Rouge-1-F'] == pytest.approx(0.5, abs=1e-6)
+    assert zh_scores['Rouge-2-R'] == pytest.approx(0.0, abs=1e-6)
+    assert zh_scores['Rouge-2-P'] == pytest.approx(0.0, abs=1e-6)
+    assert zh_scores['Rouge-2-F'] == pytest.approx(0.0, abs=1e-6)
+    assert zh_scores['Rouge-L-R'] == pytest.approx(0.5, abs=1e-6)
+    assert zh_scores['Rouge-L-P'] == pytest.approx(0.5, abs=1e-6)
+    assert zh_scores['Rouge-L-F'] == pytest.approx(0.5, abs=1e-6)
+
+    en_scores = compute_rouge_score_one_sample(predict, reference)
+    assert en_scores['rouge-1-f'] == pytest.approx(0.5, abs=1e-6)
+
+    predict = ['cat', 'cat']
+    reference = ['', 'cat']
+    zh_scores = compute_rouge_score_one_sample_zh(predict, reference)
+    assert zh_scores['Rouge-1-F'] == pytest.approx(0.5, abs=1e-6)
+
+    predict = ['', 'cat']
+    reference = ['', 'cat']
+    assert compute_rouge_score_one_sample_zh(predict, reference)['Rouge-1-F'] == pytest.approx(0.5, abs=1e-6)

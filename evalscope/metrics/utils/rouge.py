@@ -36,6 +36,16 @@ def compute_rouge_score_one_sample_zh(
         p = ' '.join(jieba.cut(p)) if is_contains_chinese(p) else p
         r = ' '.join(jieba.cut(r)) if is_contains_chinese(r) else r
 
+        if not p or not r:
+            pair_scores.append(
+                {
+                    'rouge-1': {'r': 0.0, 'p': 0.0, 'f': 0.0},
+                    'rouge-2': {'r': 0.0, 'p': 0.0, 'f': 0.0},
+                    'rouge-l': {'r': 0.0, 'p': 0.0, 'f': 0.0},
+                }
+            )
+            continue
+
         try:
             score = zh_scorer.get_scores(p, r, ignore_empty=True)[0]
         except Exception as e:
