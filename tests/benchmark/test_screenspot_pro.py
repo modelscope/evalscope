@@ -42,6 +42,7 @@ def test_parse_point_prefers_answer_marker() -> None:
     assert parse_point('answer: (0.11, 0.22)') == (0.11, 0.22)
     # Marker and answer separated by a newline
     assert parse_point('Reasoning ...\nAnswer:\n[0.25, 0.15]') == (0.25, 0.15)
+    assert parse_point('**Final Answer:**\nx=0.25, y=0.15') == (0.25, 0.15)
 
 
 def test_parse_point_ignores_reasoning_around_the_answer() -> None:
@@ -153,6 +154,8 @@ def test_point_in_bbox_is_strict() -> None:
         ('normalized', 'Answer: [0.4999999, 0.6]', [0.5, 0.5, 0.7, 0.7], 0.0),
         ('normalized', 'Answer: [0.0000001, 0.6]', [0.0000001, 0.5, 0.7, 0.7], 1.0),
         ('normalized', 'Cannot locate the element.', [0, 0, 1, 1], 0.0),
+        ('normalized', '**Answer**: [0.3, 0.3]\nRange: (0, 0) to (1, 1)', [0.2, 0.2, 0.4, 0.4], 1.0),
+        ('normalized', 'Toolbar: (0.3, 0.3)\n**Final Answer**: 0.8 0.9', [0.2, 0.2, 0.4, 0.4], 0.0),
     ],
 )
 def test_scores_clicks_at_full_precision(

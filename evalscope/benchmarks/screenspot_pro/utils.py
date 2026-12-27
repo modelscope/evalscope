@@ -13,7 +13,8 @@ _THOUSANDTHS_SCALE = 1000.0
 
 # The prompt asks for the final answer after an ``Answer:`` marker, so the point can be
 # located exactly instead of being guessed from the surrounding reasoning.
-_ANSWER_MARKER_RE = re.compile(r'(?:final\s+)?answer\s*[:：]', re.IGNORECASE)
+# Markdown emphasis can end before or after the colon: **Answer**: or **Answer:**.
+_ANSWER_MARKER_RE = re.compile(r'(?:final\s+)?answer(?:\*\*)?\s*[:：](?:\*\*)?', re.IGNORECASE)
 
 
 def _token_to_float(token: str) -> float:

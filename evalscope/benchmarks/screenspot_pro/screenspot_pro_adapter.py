@@ -68,7 +68,7 @@ PROMPT_TEMPLATE = (
         subset_list=['CAD', 'Creative', 'Dev', 'OS', 'Office', 'Scientific'],
         metric_list=['acc', 'text_acc', 'icon_acc'],
         primary_metric='accuracy',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         eval_split='train',
         extra_params={
             'coordinate_format': {
