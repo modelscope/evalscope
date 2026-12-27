@@ -76,6 +76,36 @@ def _malformed_choices_error(choices: Any) -> str:
     return f'Malformed choices in response: {detail[:200]}'
 
 
+def _is_token_count(value: Any) -> bool:
+    # The metrics consumer writes token counts to SQLite INTEGER columns.
+    return type(value) is int and 0 <= value < 2**63
+
+
+def _record_usage(output: BenchmarkData, usage: Any) -> None:
+    """Keep invalid counts out of the shared metrics consumer while allowing partial usage."""
+    if not isinstance(usage, dict):
+        output.error = output.error or 'Expected a JSON object for usage.'
+        return
+
+    prompt = usage.get('prompt_tokens')
+    completion = usage.get('completion_tokens')
+    details = usage.get('prompt_tokens_details')
+    cached = details.get('cached_tokens') if isinstance(details, dict) else None
+    for field, count in (
+        ('prompt_tokens', prompt),
+        ('completion_tokens', completion),
+        ('prompt_tokens_details.cached_tokens', cached),
+    ):
+        if count is not None and not _is_token_count(count):
+            output.error = output.error or f'Invalid usage.{field}: expected a non-negative signed 64-bit integer.'
+            return
+
+    output.prompt_tokens = prompt
+    output.completion_tokens = completion
+    if cached is not None:
+        output.real_cached_tokens = cached
+
+
 def _select_primary_choice(choices: list[Dict[str, Any]]) -> Dict[str, Any] | None:
     """Return the candidate that owns the conversation history (candidate 0).
 
@@ -281,16 +311,10 @@ class DefaultApiPlugin(ApiPluginBase):
                                         generated_text += primary_content
                                         output.response_messages.append(data)
                                         appended = True
-                                if usage := data.get('usage'):
+                                usage = data.get('usage')
+                                if usage is not None and usage != {}:
                                     has_response_event = True
-                                    output.prompt_tokens = usage.get('prompt_tokens')
-                                    output.completion_tokens = usage.get('completion_tokens')
-                                    # Extract real cached tokens from prompt_tokens_details
-                                    _details = usage.get('prompt_tokens_details')
-                                    if _details and isinstance(_details, dict):
-                                        _cached = _details.get('cached_tokens')
-                                        if _cached is not None:
-                                            output.real_cached_tokens = _cached
+                                    _record_usage(output, usage)
                                     if not appended:
                                         output.response_messages.append(data)
 
@@ -347,15 +371,9 @@ class DefaultApiPlugin(ApiPluginBase):
                             generated_text = text
 
                             # Extract usage if provided
-                            if usage := payload.get('usage'):
-                                output.prompt_tokens = usage.get('prompt_tokens')
-                                output.completion_tokens = usage.get('completion_tokens')
-                                # Extract real cached tokens from prompt_tokens_details
-                                _details = usage.get('prompt_tokens_details')
-                                if _details and isinstance(_details, dict):
-                                    _cached = _details.get('cached_tokens')
-                                    if _cached is not None:
-                                        output.real_cached_tokens = _cached
+                            usage = payload.get('usage')
+                            if usage is not None and usage != {}:
+                                _record_usage(output, usage)
 
                             output.response_messages.append(payload)
                         else:

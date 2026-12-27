@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Union
 
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
-from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, _parse_chat_delta
+from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, _is_token_count, _parse_chat_delta
 from evalscope.perf.plugin.datasets.utils import load_tokenizer, tokenize_chat_messages
 from evalscope.perf.plugin.registry import register_api
 from evalscope.utils.io_utils import base64_to_PIL
@@ -258,27 +258,20 @@ class OpenaiPlugin(DefaultApiPlugin):
                 output_tokens = usage.get('completion_tokens')
                 total_tokens = usage.get('total_tokens')
 
-                def _is_non_negative_int(value: Any) -> bool:
-                    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
                 if output_tokens is None:
-                    if (
-                        _is_non_negative_int(total_tokens)
-                        and _is_non_negative_int(input_tokens)
-                        and (total_tokens >= input_tokens)
-                    ):
+                    if _is_token_count(total_tokens) and _is_token_count(input_tokens) and total_tokens >= input_tokens:
                         output_tokens = total_tokens - input_tokens
                     elif not self._has_visible_text(responses):
                         details = usage.get('completion_tokens_details')
                         reasoning_tokens = details.get('reasoning_tokens') if isinstance(details, dict) else None
-                        if _is_non_negative_int(reasoning_tokens):
+                        if _is_token_count(reasoning_tokens):
                             output_tokens = reasoning_tokens
 
                 if input_tokens is None:
                     if (
-                        _is_non_negative_int(total_tokens)
-                        and _is_non_negative_int(output_tokens)
-                        and (total_tokens >= output_tokens)
+                        _is_token_count(total_tokens)
+                        and _is_token_count(output_tokens)
+                        and total_tokens >= output_tokens
                     ):
                         input_tokens = total_tokens - output_tokens
 
