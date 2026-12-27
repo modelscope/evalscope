@@ -182,3 +182,10 @@ def test_scale_is_preserved_until_the_answer_changes() -> None:
     assert parse_response(draft) == (['1.2'], 'million')
     assert parse_response(draft + '\nScale: none') == (['1.2'], '')
     assert parse_response(draft + '\nAnswer: 2\nAnswer: 1.2') == (['1.2'], '')
+
+
+def test_reformatted_number_keeps_scale_but_different_value_does_not() -> None:
+    draft = 'Answer: 1,200\nScale: thousand\nFinal Answer: '
+    assert parse_response(draft + '1200.00') == (['1200.00'], 'thousand')
+    assert parse_response(draft + '1,200,000') == (['1,200,000'], '')
+    assert parse_response(draft + '1200%') == (['1200%'], '')

@@ -6,6 +6,7 @@
 
 import re
 import string
+from decimal import Decimal
 from typing import List, Set, Tuple, Union
 
 import numpy as np
@@ -262,6 +263,18 @@ def score_question(ground_truth: dict, prediction: Union[str, List[str]], pred_s
 # --- model output parsing ---------------------------------------------------------------------------------
 
 
+def _same_answer(previous: List[str], current: List[str]) -> bool:
+    """Ignore grouping separators and trailing zeros only for plain numbers."""
+    if previous == current:
+        return True
+    if len(previous) != 1 or len(current) != 1:
+        return False
+    numbers = (previous[0], current[0])
+    if not all(re.fullmatch(r'[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?', value) for value in numbers):
+        return False
+    return Decimal(previous[0].replace(',', '')) == Decimal(current[0].replace(',', ''))
+
+
 def parse_response(text: str) -> Tuple[List[str], str]:
     """Read the last ``Answer:`` and the scale associated with that value.
 
@@ -274,7 +287,7 @@ def parse_response(text: str) -> Tuple[List[str], str]:
         current = [part for part in parts if part]
         # Keep a leading scale or one attached to an identical restatement.
         # A changed value may already be in base units.
-        if spans is not None and current != spans:
+        if spans is not None and not _same_answer(spans, current):
             scale_start = answer.end()
         spans = current
     if spans is None:
