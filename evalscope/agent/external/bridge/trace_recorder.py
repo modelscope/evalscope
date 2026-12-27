@@ -369,30 +369,43 @@ class BridgeTraceRecorder:
             elif role == 'user':
                 self._messages.append(ChatMessageUser(content=text))
 
-    @staticmethod
-    def _extract_openai_tool_results(messages: List[Any]) -> List[tuple]:
-        """Surface tail ``role:'tool'`` entries — they're the tool_result
-        payloads the agent observed after the previous assistant turn.
+    def _pending_tool_ids(self) -> set[str]:
+        pending: set[str] = set()
+        for message in self._messages:
+            if isinstance(message, ChatMessageAssistant):
+                pending.update(call.id for call in message.tool_calls or [])
+            elif isinstance(message, ChatMessageTool) and message.tool_call_id:
+                pending.discard(message.tool_call_id)
+        return pending
 
-        Walks backwards from the end of ``messages[]`` collecting consecutive
-        tool entries; stops at the first non-tool message. Preserves order.
+    def _extract_openai_tool_results(self, messages: List[Any]) -> List[tuple]:
+        """Collect tool results after the last assistant message in wire order.
 
-        Assumes the agent appends tool results immediately before the next
-        request (true for codex / claude-code style loops). Tool results that
-        are followed by a user message in the same request are silently
-        dropped from this turn's TOOL_RESULT events — they were already
-        recorded on the prior turn that surfaced them.
+        A client may append instructions after executing tools but before
+        sending the next request. Only look past those instructions for calls
+        still awaiting a result in this trial, since history may be replayed.
 
         Returns ``(tool_call_id, text, is_error)``; ``is_error`` is always
         ``False`` because the OpenAI Chat Completions spec has no structured
         error flag on tool messages (slot kept for protocol parity).
         """
-        if not messages:
-            return []
         tail: List[Dict[str, Any]] = []
+        saw_instruction = False
+        pending = None
         for entry in reversed(messages):
-            if not isinstance(entry, dict) or entry.get('role') != 'tool':
+            if not isinstance(entry, dict):
                 break
+            role = entry.get('role')
+            if role in ('user', 'developer', 'system'):
+                saw_instruction = True
+                continue
+            if role != 'tool':
+                break
+            if saw_instruction:
+                if pending is None:
+                    pending = self._pending_tool_ids()
+                if entry.get('tool_call_id') not in pending:
+                    continue
             tail.append(entry)
         tail.reverse()
         out: List[tuple] = []

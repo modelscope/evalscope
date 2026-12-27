@@ -61,6 +61,33 @@ def test_first_turn_emits_user_prompt_then_model_generate():
     assert msgs[1].text == 'world'
 
 
+@pytest.mark.parametrize('role', ['user', 'developer', 'system'])
+def test_chat_results_before_a_followup_are_recorded_once(role: str) -> None:
+    rec = BridgeTraceRecorder(trial_id='chat', framework='mock')
+    calls = [
+        ToolCall(id=key, function=ToolFunction(name='lookup', arguments={'q': key}), type='function')
+        for key in ('a', 'b')
+    ]
+    history = [{'role': 'user', 'content': 'compare two records'}]
+    rec.record_openai_turn({'messages': history}, _output('', tool_calls=calls))
+
+    # Both tools finished before the agent sent its next model request.
+    history.extend([
+        {'role': 'assistant', 'tool_calls': [call.model_dump() for call in calls]},
+        {'role': 'tool', 'tool_call_id': 'b', 'content': 'second'},
+        {'role': 'tool', 'tool_call_id': 'a', 'content': 'first'},
+        {'role': role, 'content': 'compare only the dates'},
+    ])
+    rec.record_openai_turn({'messages': history}, _output('comparison'))
+    rec.record_openai_turn({'messages': history}, _output('retry'))
+
+    events = [e for e in rec.snapshot().events if e.type == EventType.TOOL_RESULT]
+    assert [(e.payload['id'], e.step) for e in events] == [('b', 1), ('a', 1)]
+    results = [m for m in rec.messages() if isinstance(m, ChatMessageTool)]
+    assert [(m.tool_call_id, m.text) for m in results] == [('b', 'second'), ('a', 'first')]
+    assert [e.message_id for e in events] == [m.id for m in results]
+
+
 def test_tool_use_then_tool_result_lands_on_next_step():
     rec = BridgeTraceRecorder(trial_id='t2', framework='mock', model_name='mock')
     # Turn 0: assistant asks for a tool call.
