@@ -121,3 +121,13 @@ def test_vlm_default_prompt_is_unchanged(name, dataset_args):
     default = _adapter(name).prompt_template
     sample = _adapter(name, **dataset_args).record_to_sample(VLM_RECORDS[name])
     assert sample.input[0].text == default.format(question='How many cars?', letters='A,B')
+
+
+@pytest.mark.parametrize('name', ['mm_star', 'blink'])
+def test_vlm_multiple_choice_template_placeholders(name):
+    adapter = _adapter(name, prompt_template='{question}\n{choices}\nReply with one of {letters}.')
+    text = adapter.record_to_sample(VLM_RECORDS[name]).input[0].text
+    assert text == {
+        'mm_star': 'How many cars?\nA) A\nB) B\nC) C\nD) D\nReply with one of A,B,C,D.',
+        'blink': 'How many cars?\nA) 3\nB) 4\nReply with one of A,B.',
+    }[name]
