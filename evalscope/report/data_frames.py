@@ -39,12 +39,12 @@ def scan_report_refs(root_path: str) -> List[ReportRef]:
         return []
 
     refs: List[ReportRef] = []
-    for run_dir in glob.glob(os.path.join(root_path, '*')):
+    for run_dir in glob.glob(os.path.join(glob.escape(os.fspath(root_path)), '*')):
         reports_path = os.path.join(run_dir, OutputsStructure.REPORTS_DIR)
         if not os.path.exists(reports_path):
             continue
 
-        for model_dir in glob.glob(os.path.join(reports_path, '*')):
+        for model_dir in glob.glob(os.path.join(glob.escape(reports_path), '*')):
             if not os.path.isdir(model_dir):
                 continue
             try:
@@ -75,7 +75,7 @@ def load_report_bundle(root_path: str, ref: ReportRef) -> tuple[List[Report], Li
     datasets = list(dict.fromkeys(report.dataset_name for report in report_list))
 
     configs_dir = os.path.join(root_path, ref.run_id, OutputsStructure.CONFIGS_DIR)
-    config_files = glob.glob(os.path.join(configs_dir, '*.yaml'))
+    config_files = glob.glob(os.path.join(glob.escape(configs_dir), '*.yaml'))
     if not config_files:
         raise FileNotFoundError(f'No configuration files found in {configs_dir}')
     task_cfg = yaml_to_dict(config_files[0])

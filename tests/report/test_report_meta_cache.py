@@ -15,6 +15,18 @@ def setup_function() -> None:
     clear_report_meta_cache()
 
 
+def test_fingerprint_tracks_reports_in_bracketed_model_directory(tmp_path: Path) -> None:
+    ref = ReportRef(run_id='run', model_id='model[1]')
+    path = tmp_path / ref.run_id / 'reports' / ref.model_id / 'report.json'
+    path.parent.mkdir(parents=True)
+    path.write_text('{}', encoding='utf-8')
+    before = report_ref_fingerprint(str(tmp_path), ref)
+
+    path.write_text('{"updated": true}', encoding='utf-8')
+
+    assert report_ref_fingerprint(str(tmp_path), ref) != before
+
+
 def test_fingerprint_tracks_run_directory_mtime(tmp_path: Path) -> None:
     ref = ReportRef(run_id='custom-run', model_id='model')
     model_dir = tmp_path / ref.run_id / 'reports' / ref.model_id

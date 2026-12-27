@@ -65,7 +65,7 @@ def report_ref_fingerprint(root: str, ref: ReportRef) -> Fingerprint:
     except OSError:
         entries.append(('@task_info', 0, 0, 0))
 
-    for file_path in glob.glob(os.path.join(model_dir, '**', '*.json'), recursive=True):
+    for file_path in glob.glob(os.path.join(glob.escape(model_dir), '**', '*.json'), recursive=True):
         if os.path.basename(file_path) == DataCollection.REPORT_NAME:
             continue
         try:

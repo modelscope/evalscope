@@ -67,7 +67,7 @@ def get_report_list(reports_path_list: List[str]) -> List[Report]:
     # Iterate over each report path
     for report_path in reports_path_list:
         model_report_dir = os.path.normpath(report_path)
-        report_files = glob.glob(os.path.join(model_report_dir, '**', '*.json'), recursive=True)
+        report_files = glob.glob(os.path.join(glob.escape(model_report_dir), '**', '*.json'), recursive=True)
         # Iterate over each report file
         for file_path in report_files:
             # Skip the collection report file
