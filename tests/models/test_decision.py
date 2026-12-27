@@ -641,3 +641,37 @@ def test_open_decisions_rejects_rounding_outside_official_tolerance() -> None:
     output.metadata = {'decision': a.model_dump()}
     with pytest.raises(MetricUnavailableError, match='sum tolerance'):
         adapter.match_score('1.51', '1.51', '1', TaskState(model='test', sample=sample, output=output))
+
+
+@pytest.mark.parametrize('labels', [['A', 'B'], ['A', 'B', 'B'], ['A', 'B', 'A']])
+def test_decision_scoring_cannot_drop_winning_class(labels):
+    response = DecisionAnswer(type='choice', choice='C', probabilities={'A': 0.2, 'B': 0.1, 'C': 0.7})
+    with pytest.raises(ValueError, match='labels'):
+        decision_score(response, 'A', labels)
+    assert decision_score(response, 'C', ['B', 'C', 'A']).value['acc'] == 1
+
+
+def test_ordinal_scoring_requires_ordered_labels():
+    response = DecisionAnswer.model_validate(answer(question('score'), 3))
+    with pytest.raises(ValueError, match='labels'):
+        decision_score(response, 3, ['3', '2', '1', '0'], continuous=True)
+
+
+@pytest.mark.parametrize('metric', ['decision_nll', 'decision_rps', 'decision_binary_brier', 'decision_brier'])
+@pytest.mark.parametrize('gold', ['-1', '2', '0.9'])
+def test_discrete_decision_metrics_reject_invalid_indices(metric, gold):
+    from evalscope.api.registry import get_metric
+
+    with pytest.raises(ValueError, match='index'):
+        get_metric(metric)().apply(['[0.25, 0.75]'], [gold])
+
+
+def test_decision_metric_alignment():
+    from evalscope.api.registry import get_metric
+
+    metric = get_metric('decision_mae')()
+    assert metric.apply(['[0.25, 0.75]'], ['0.5']) == pytest.approx([0.25])
+    with pytest.raises(ValueError):
+        metric.apply(['[0.25, 0.75]'], [])
+    with pytest.raises(ValueError):
+        get_metric('decision_binary_brier')().apply(['[0.25, 0.25, 0.5]'], ['1'])

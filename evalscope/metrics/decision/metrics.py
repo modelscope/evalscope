@@ -13,9 +13,14 @@ class _ProbabilityMetric(Metric):
 
     def apply(self, predictions: list[str], references: list[str]) -> list[float]:
         results = []
-        for prediction, reference in zip(predictions, references):
+        for prediction, reference in zip(predictions, references, strict=True):
             p = json.loads(prediction)
             y = json.loads(reference)
+            if not isinstance(p, list) or len(p) < 2 or (self.operation == 'binary_brier' and len(p) != 2):
+                raise ValueError('Unexpected number of decision probabilities.')
+            if self.operation != 'mae':
+                if isinstance(y, bool) or not isinstance(y, (float, int)) or not (0 <= y < len(p) and y == int(y)):
+                    raise ValueError('Expected an integer class index within the probability vector.')
             if self.operation == 'nll':
                 value = -math.log(max(p[int(y)], NLL_EPSILON))
             elif self.operation == 'brier':

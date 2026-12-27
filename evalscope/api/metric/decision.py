@@ -65,6 +65,10 @@ def decision_score(
     """Score a decision while retaining raw probabilities separately from scoring probabilities."""
     if not 0 <= threshold <= 1:
         raise ValueError('Decision threshold must be between zero and one.')
+    if len(labels) != len(answer.probabilities) or set(labels) != set(answer.probabilities):
+        raise ValueError('Decision labels must match the probability keys exactly once.')
+    if answer.type == 'score' and labels != [str(i) for i in range(len(labels))]:
+        raise ValueError('Score labels must follow the level order.')
     total = sum(answer.probabilities.values())
     probs = [answer.probabilities[label] / (total if normalize else 1) for label in labels]
     best = max(sorted(labels), key=lambda label: probs[labels.index(label)])
