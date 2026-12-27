@@ -166,6 +166,7 @@ def json_schema(t: Type[Any]) -> JSONSchema:
 def cls_json_schema(cls: Type[Any]) -> JSONSchema:
     properties: Dict[str, JSONSchema] = {}
     required: List[str] = []
+    additional_properties: Union[JSONSchema, bool] = False
 
     if is_dataclass(cls):
         annotations = resolve_type_hints(cls)
@@ -176,6 +177,11 @@ def cls_json_schema(cls: Type[Any]) -> JSONSchema:
     elif isinstance(cls, type) and issubclass(cls, BaseModel):
         schema = cls.model_json_schema()
         schema = resolve_schema_references(schema)
+        # Preserve explicit additionalProperties from the model schema.
+        raw_additional = schema.get('additionalProperties', False)
+        additional_properties = (
+            JSONSchema(**raw_additional) if isinstance(raw_additional, dict) else bool(raw_additional)
+        )
         for name, prop in schema.get('properties', {}).items():
             properties[name] = JSONSchema(**prop)
         required = schema.get('required', [])
@@ -192,7 +198,7 @@ def cls_json_schema(cls: Type[Any]) -> JSONSchema:
         type='object',
         properties=properties,
         required=required if required else None,
-        additionalProperties=False,
+        additionalProperties=additional_properties,
     )
 
 
@@ -242,7 +248,7 @@ def resolve_schema_references(schema: Dict[str, Any]) -> Dict[str, Any]:
                     # {"description": "The SubType Class", "parameters": {"param1": {"type": "string"}}},
                     # the final result will be:
                     # {"description": "subtype of type SubType", "parameters": {"param1": {"type": "string"}}}
-                    return resolved | {k: o for k, o in obj.items() if k != '$ref'}
+                    return resolved | {k: _resolve_refs(o) for k, o in obj.items() if k != '$ref'}
 
             # Process all entries in the dictionary
             return {k: _resolve_refs(v) for k, v in obj.items()}

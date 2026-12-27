@@ -4,12 +4,12 @@ from typing import ClassVar, Dict, Literal, TypedDict
 from unittest import mock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from evalscope.api.tool import ToolCall, ToolFunction, validate_tool_arguments
 from evalscope.api.tool.tool_info import parse_tool_info
 from evalscope.models.utils.openai import openai_chat_tool_param
-from evalscope.utils.json_schema import JSONSchema, json_schema
+from evalscope.utils.json_schema import JSONSchema, json_schema, resolve_schema_references
 
 
 @dataclass
@@ -217,3 +217,55 @@ def test_tool_schema_preserves_pydantic_literal_constraints(field: str, invalid:
     for name in ['mode', 'count', 'enabled', 'empty']:
         assert properties[name]['enum'] == [valid[name]]
     assert properties['modes']['items']['enum'] == ['read']
+
+
+def test_pydantic_extra_allow_preserves_additional_properties() -> None:
+    class OpenModel(BaseModel):
+        model_config = ConfigDict(extra='allow')
+        x: int
+
+    schema = json_schema(OpenModel)
+
+    assert schema.additionalProperties is True
+    assert schema.properties['x'].type == 'integer'
+
+
+def test_pydantic_extra_ignore_and_forbid_keep_additional_properties_false() -> None:
+    class IgnoreModel(BaseModel):
+        x: int
+
+    class ForbidModel(BaseModel):
+        model_config = ConfigDict(extra='forbid')
+        x: int
+
+    assert json_schema(IgnoreModel).additionalProperties is False
+    assert json_schema(ForbidModel).additionalProperties is False
+
+
+def test_resolve_schema_references_resolves_refs_in_siblings() -> None:
+    schema = {
+        '$defs': {'A': {'type': 'string'}, 'B': {'type': 'object'}},
+        '$ref': '#/$defs/B',
+        'properties': {'x': {'$ref': '#/$defs/A'}},
+    }
+
+    resolved = resolve_schema_references(schema)
+
+    assert resolved == {'type': 'object', 'properties': {'x': {'type': 'string'}}}
+
+
+def test_json_schema_schema_valued_additional_properties() -> None:
+    class LocalSchemaModel(BaseModel):
+        x: int
+
+    with mock.patch.object(
+        LocalSchemaModel,
+        'model_json_schema',
+        return_value={
+            'additionalProperties': {'type': 'string'},
+            'properties': {'x': {'type': 'integer'}},
+        },
+    ):
+        schema = json_schema(LocalSchemaModel)
+
+    assert schema.additionalProperties == JSONSchema(type='string')
