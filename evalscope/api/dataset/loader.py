@@ -395,30 +395,29 @@ class LocalDataLoader(DataLoader):
             ('.parquet', parquet_to_list),
         ]
 
-        dataset_found = False
+        # Prefer an explicit split in any format before considering split-less files.
+        candidates = []
+        fallbacks = []
+        if os.path.isfile(path):
+            if not self.split_file_only:
+                candidates = [(path, loader) for ext, loader in supported_format if path.endswith(ext)]
+        else:
+            for ext, loader in supported_format:
+                split_path = os.path.join(path, f'{self.subset}_{self.split}{ext}')
+                if os.path.exists(split_path):
+                    candidates.append((split_path, loader))
+                elif not self.split_file_only:
+                    fallback_path = os.path.join(path, f'{self.subset}{ext}')
+                    if os.path.exists(fallback_path):
+                        fallbacks.append((fallback_path, loader))
 
-        # Check for JSONL or CSV files in the specified path
-        for ext, loader in supported_format:
-            if dataset_found:
+        for file_path, loader in candidates + fallbacks:
+            dataset = loader(file_path)
+            if dataset:
                 break
 
-            # Check if the file exists with the given extension
-            if os.path.isfile(path) and path.endswith(ext):
-                file_paths = [] if self.split_file_only else [path]
-            else:
-                file_paths = [os.path.join(path, f'{self.subset}_{self.split}{ext}')]
-                if not self.split_file_only:
-                    file_paths.append(os.path.join(path, f'{self.subset}{ext}'))
-            # If the file exists, load it
-            for file_path in file_paths:
-                if os.path.exists(file_path):
-                    dataset = loader(file_path)
-                    if dataset:
-                        dataset_found = True
-                    break
-
         # If no specific file found, raise an error with helpful information
-        if not dataset_found:
+        if not dataset:
             supported_exts = [ext for ext, _ in supported_format]
             if os.path.isdir(path):
                 # Directory path: list expected candidates and available files for diagnosis

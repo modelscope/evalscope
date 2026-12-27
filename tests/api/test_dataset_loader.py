@@ -216,6 +216,21 @@ def test_direct_loaders_preserve_valid_limit_semantics(
     assert loader.limit == limit
 
 
+@pytest.mark.parametrize(('extension', 'delimiter'), [('csv', ','), ('tsv', '\t')])
+def test_local_loader_prefers_requested_split_over_other_formats(tmp_path: Path, extension: str, delimiter: str) -> None:
+    (tmp_path / 'quiz.jsonl').write_text('{"input": "fallback", "target": "B"}\n', encoding='utf-8')
+    (tmp_path / f'quiz_val.{extension}').write_text(
+        f'input{delimiter}target\nvalidation{delimiter}A\n', encoding='utf-8'
+    )
+    loader = LocalDataLoader(data_id_or_path=str(tmp_path), subset='quiz', split='val')
+
+    assert [(sample.input, sample.target) for sample in loader.load()] == [('validation', 'A')]
+
+    # When both formats name the requested split, JSONL still takes precedence.
+    (tmp_path / 'quiz_val.jsonl').write_text('{"input": "first", "target": "C"}\n', encoding='utf-8')
+    assert [sample.input for sample in loader.load()] == ['first']
+
+
 @pytest.mark.parametrize('metadata_fields', [None, []])
 def test_dict_loader_defaults_to_independent_empty_metadata(metadata_fields: Optional[List[str]]) -> None:
     records = [{'input': 'First question', 'target': 'A'}, {'input': 'Second question', 'target': 'B'}]
