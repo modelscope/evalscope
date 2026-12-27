@@ -230,10 +230,18 @@ def resolve_schema_references(schema: Dict[str, Any]) -> Dict[str, Any]:
     """Resolves all $ref references in a JSON schema by inlining the definitions."""
     schema = deepcopy(schema)
     definitions = schema.pop('$defs', {})
+    # These keywords hold literal data, not nested schemas; a '$ref' key inside
+    # them is user data and must not be replaced by an inlined definition.
+    literal_keys = frozenset({'default', 'enum', 'const', 'examples', 'dependentRequired'})
+    # These keywords map arbitrary user-defined names to schemas, so key names
+    # must not be confused with schema keywords such as 'default'.
+    schema_map_keys = frozenset(
+        {'$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas', 'dependencies'}
+    )
 
     def _resolve_refs(obj: Any) -> Any:
         if isinstance(obj, dict):
-            if '$ref' in obj and obj['$ref'].startswith('#/$defs/'):
+            if isinstance(obj.get('$ref'), str) and obj['$ref'].startswith('#/$defs/'):
                 ref_key = obj['$ref'].split('/')[-1]
                 if ref_key in definitions:
                     # Replace with a deep copy of the definition
@@ -248,13 +256,24 @@ def resolve_schema_references(schema: Dict[str, Any]) -> Dict[str, Any]:
                     # {"description": "The SubType Class", "parameters": {"param1": {"type": "string"}}},
                     # the final result will be:
                     # {"description": "subtype of type SubType", "parameters": {"param1": {"type": "string"}}}
-                    return resolved | {k: _resolve_refs(o) for k, o in obj.items() if k != '$ref'}
+                    return resolved | _resolve_entries({k: o for k, o in obj.items() if k != '$ref'})
 
             # Process all entries in the dictionary
-            return {k: _resolve_refs(v) for k, v in obj.items()}
+            return _resolve_entries(obj)
         elif isinstance(obj, list):
             return [_resolve_refs(item) for item in obj]
         else:
             return obj
+
+    def _resolve_entries(obj: Dict[str, Any]) -> Dict[str, Any]:
+        result: Dict[str, Any] = {}
+        for key, value in obj.items():
+            if key in literal_keys:
+                result[key] = value
+            elif key in schema_map_keys and isinstance(value, dict):
+                result[key] = {name: _resolve_refs(schema) for name, schema in value.items()}
+            else:
+                result[key] = _resolve_refs(value)
+        return result
 
     return cast(Dict[str, Any], _resolve_refs(schema))

@@ -254,6 +254,64 @@ def test_resolve_schema_references_resolves_refs_in_siblings() -> None:
     assert resolved == {'type': 'object', 'properties': {'x': {'type': 'string'}}}
 
 
+def test_resolve_schema_references_preserves_literal_siblings() -> None:
+    schema = {
+        '$defs': {'A': {'type': 'string'}, 'B': {'type': 'object'}},
+        '$ref': '#/$defs/B',
+        'default': {'$ref': '#/$defs/A'},
+        'examples': [{'$ref': '#/$defs/A'}],
+        'enum': [{'$ref': '#/$defs/A'}],
+        'const': {'$ref': '#/$defs/A'},
+        'properties': {'x': {'$ref': '#/$defs/A'}},
+    }
+
+    resolved = resolve_schema_references(schema)
+
+    assert resolved == {
+        'type': 'object',
+        'default': {'$ref': '#/$defs/A'},
+        'examples': [{'$ref': '#/$defs/A'}],
+        'enum': [{'$ref': '#/$defs/A'}],
+        'const': {'$ref': '#/$defs/A'},
+        'properties': {'x': {'type': 'string'}},
+    }
+
+
+def test_resolve_schema_references_context_aware_keywords() -> None:
+    schema = {
+        '$defs': {'A': {'type': 'string'}},
+        'type': 'object',
+        'default': {'$ref': '#/$defs/A'},
+        'properties': {
+            'default': {'$ref': '#/$defs/A'},
+            'enum': {'$ref': '#/$defs/A'},
+        },
+        'patternProperties': {'^const$': {'$ref': '#/$defs/A'}},
+        'dependencies': {
+            'default': {'$ref': '#/$defs/A'},
+            'examples': ['default'],
+        },
+        'dependentRequired': {'$ref': ['x']},
+    }
+
+    resolved = resolve_schema_references(schema)
+
+    assert resolved == {
+        'type': 'object',
+        'default': {'$ref': '#/$defs/A'},
+        'properties': {
+            'default': {'type': 'string'},
+            'enum': {'type': 'string'},
+        },
+        'patternProperties': {'^const$': {'type': 'string'}},
+        'dependencies': {
+            'default': {'type': 'string'},
+            'examples': ['default'],
+        },
+        'dependentRequired': {'$ref': ['x']},
+    }
+
+
 def test_json_schema_schema_valued_additional_properties() -> None:
     class LocalSchemaModel(BaseModel):
         x: int
