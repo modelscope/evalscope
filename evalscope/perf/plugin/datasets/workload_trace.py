@@ -323,7 +323,8 @@ class WorkloadTraceDatasetPlugin(DatasetPluginBase):
             self._rewrite_model(body)
 
             if match_output and record.completion_tokens is not None:
-                body['max_tokens'] = record.completion_tokens
+                limit_key = 'max_completion_tokens' if 'max_completion_tokens' in body else 'max_tokens'
+                body[limit_key] = record.completion_tokens
                 if self._has_constrained_decoding(body):
                     # Skip ignore_eos to avoid crashing constrained-decoding
                     # requests; max_tokens still serves as an upper bound.

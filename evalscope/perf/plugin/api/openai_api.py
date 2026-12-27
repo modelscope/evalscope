@@ -177,6 +177,11 @@ class OpenaiPlugin(DefaultApiPlugin):
         logger.warning(f'_messages_to_token_ids: unexpected messages type {type(messages)}, returning []')
         return []
 
+    def set_request_max_tokens(self, request: Dict, max_tokens: int) -> None:
+        """Update the output cap using the field already selected by the request."""
+        key = 'max_completion_tokens' if 'max_completion_tokens' in request else 'max_tokens'
+        request[key] = max_tokens
+
     def __compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False):
         def _set(key: str, value: Any) -> None:
             if preserve_existing:
@@ -186,8 +191,16 @@ class OpenaiPlugin(DefaultApiPlugin):
 
         if param.model is not None:
             _set('model', param.model)
-        if param.max_tokens is not None:
-            _set('max_tokens', _sample_int_or_range(param.max_tokens))
+        # The two names represent one cap. A replayed body wins over both CLI defaults and extra_args.
+        limit_keys = ('max_tokens', 'max_completion_tokens')
+        body_has_limit = preserve_existing and any(key in payload for key in limit_keys)
+        extra_args = param.extra_args or {}
+        if not preserve_existing and any(key in extra_args for key in limit_keys):
+            # A template is a starting point. An explicit override replaces either spelling.
+            for key in limit_keys:
+                payload.pop(key, None)
+        elif param.max_tokens is not None and not body_has_limit and 'max_completion_tokens' not in extra_args:
+            self.set_request_max_tokens(payload, _sample_int_or_range(param.max_tokens))
         if param.min_tokens is not None:
             _set('min_tokens', param.min_tokens)
         if param.frequency_penalty is not None:
@@ -212,12 +225,10 @@ class OpenaiPlugin(DefaultApiPlugin):
             _set('top_p', param.top_p)
         if param.top_k is not None:
             _set('top_k', param.top_k)
-        if param.extra_args is not None:
-            if preserve_existing:
-                for k, v in param.extra_args.items():
-                    payload.setdefault(k, v)
-            else:
-                payload.update(param.extra_args)
+        for key, value in extra_args.items():
+            if body_has_limit and key in limit_keys:
+                continue
+            _set(key, value)
 
         # extra_args can supply both stream and stream_options.
         if payload.get('stream') is True:

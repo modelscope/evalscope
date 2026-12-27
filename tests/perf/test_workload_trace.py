@@ -533,6 +533,16 @@ class TestMatchOutputLength:
         msg = list(plugin.build_messages())[0]
         assert msg['max_tokens'] == 50
 
+    def test_matches_existing_max_completion_tokens(self, tmp_path: Path) -> None:
+        body = {'model': 'qwen', 'messages': [{'role': 'user', 'content': 'hi'}], 'max_completion_tokens': 999}
+        path = _make_trace_file([_record(body=body, completion_tokens=50)], tmp_path)
+        args = _make_args(path, dataset_args={'match_output_length': True})
+        message = next(WorkloadTraceDatasetPlugin(args).build_messages())
+        request = OpenaiPlugin(args).build_request(message)
+        assert request['max_completion_tokens'] == 50
+        assert 'max_tokens' not in request
+        assert request['ignore_eos'] is True
+
     @pytest.mark.parametrize('bad_value', [0, -1])
     def test_rejects_non_positive_completion_tokens(self, tmp_path, bad_value):
         path = _make_trace_file([_record(completion_tokens=bad_value, timestamp=0.0)], tmp_path)

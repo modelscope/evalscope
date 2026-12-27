@@ -59,6 +59,26 @@ class TestCompleteBodyFillSemantics:
         assert result['temperature'] == 0.6
         assert result['max_tokens'] == 128
 
+    def test_preserves_max_completion_tokens_without_adding_max_tokens(self) -> None:
+        plugin = _make_plugin()
+        body = {'messages': _messages(), 'max_completion_tokens': 128}
+        result = plugin.build_request(body)
+        assert result['max_completion_tokens'] == 128
+        assert 'max_tokens' not in result
+
+    def test_body_limit_takes_precedence_over_extra_args_under_either_name(self) -> None:
+        for key, other in [('max_completion_tokens', 'max_tokens'), ('max_tokens', 'max_completion_tokens')]:
+            plugin = _make_plugin(extra_args={other: 64})
+            result = plugin.build_request({'messages': _messages(), key: 128})
+            assert result[key] == 128
+            assert other not in result
+
+    def test_extra_max_completion_tokens_replaces_default_for_messages(self) -> None:
+        plugin = _make_plugin(extra_args={'max_completion_tokens': 64})
+        result = plugin.build_request(_messages())
+        assert result['max_completion_tokens'] == 64
+        assert 'max_tokens' not in result
+
     def test_fills_missing_params_from_cli(self):
         plugin = _make_plugin()
         body = {'messages': _messages()}

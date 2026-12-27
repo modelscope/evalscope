@@ -22,6 +22,10 @@ def test_set_request_max_tokens_uses_protocol_native_field() -> None:
     OpenaiPlugin(Arguments(model='m', api='openai')).set_request_max_tokens(openai_req, 42)
     assert openai_req == {'max_tokens': 42}
 
+    chat_req = {'max_completion_tokens': 128}
+    OpenaiPlugin(Arguments(model='m', api='openai')).set_request_max_tokens(chat_req, 42)
+    assert chat_req == {'max_completion_tokens': 42}
+
     responses_req: Dict[str, Any] = {}
     OpenAIResponsesPlugin(Arguments(model='m', api='openai_responses')).set_request_max_tokens(responses_req, 42)
     assert responses_req == {'max_output_tokens': 42}

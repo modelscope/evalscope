@@ -55,6 +55,24 @@ SYSTEM = {'role': 'system', 'content': 'Answer concisely.'}
 WRAPPED = {'role': 'user', 'content': 'Question: %p'}
 
 
+@pytest.mark.parametrize(
+    ('template_key', 'extra_key'),
+    [('max_tokens', 'max_completion_tokens'), ('max_completion_tokens', 'max_tokens')],
+)
+def test_extra_args_replace_the_template_output_limit(template_key: str, extra_key: str) -> None:
+    args = Arguments(
+        api='openai',
+        model='test-model',
+        query_template=json.dumps({'messages': [WRAPPED], template_key: 128}),
+        extra_args={extra_key: 64},
+    )
+
+    request = OpenaiPlugin(args).build_request([{'role': 'user', 'content': 'Q1'}])
+
+    assert request[extra_key] == 64
+    assert template_key not in request
+
+
 def test_openai_query_template_applies_to_every_turn() -> None:
     history = [{'role': 'user', 'content': 'Q1'}]
     first = _build({'messages': [SYSTEM, WRAPPED]}, history)
