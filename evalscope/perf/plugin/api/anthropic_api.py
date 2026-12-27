@@ -187,6 +187,9 @@ class AnthropicMessagesPlugin(ApiPluginBase):
     def _parse_usage(responses: List[Dict]) -> Tuple[int, int, Optional[int]]:
         usage = {}
         for event in responses:
+            # Each message_delta reports cumulative output usage. An earlier count cannot fill a missing total.
+            if event.get('type') == 'message_delta':
+                usage.pop('output_tokens', None)
             source = event.get('message') if event.get('type') == 'message_start' else event
             raw = source.get('usage') if isinstance(source, dict) else None
             if isinstance(raw, dict):

@@ -241,6 +241,20 @@ def test_stream_usage_is_combined_across_events() -> None:
     assert plugin.parse_responses(responses) == (12, 3)
 
 
+def test_stream_uses_the_last_cumulative_output_count() -> None:
+    plugin = AnthropicMessagesPlugin(Arguments(model='test-model', api='anthropic'))
+    events = [
+        {'type': 'message_start', 'message': {'usage': {'input_tokens': 7, 'output_tokens': 1}}},
+        {'type': 'message_delta', 'usage': {'output_tokens': 3}},
+        {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}, 'usage': {'output_tokens': 5}},
+    ]
+    assert plugin.parse_responses(events) == (7, 5)
+
+    events[-1]['usage'] = {'input_tokens': 7}
+    with pytest.raises(ValueError, match='Missing or invalid Anthropic token usage'):
+        plugin.parse_responses(events)
+
+
 def test_fully_cached_prompt_still_counts_input_tokens() -> None:
     plugin = AnthropicMessagesPlugin(Arguments(model='test-model', api='anthropic'))
     responses = [{
@@ -334,6 +348,11 @@ def provider() -> Iterator[tuple[str, dict]]:
                         'delta': {'stop_reason': 'end_turn'},
                         'usage': {'output_tokens': 3},
                     })
+                    if mode == 'missing_delta_usage':
+                        del events[-1]['usage']
+                    elif mode == 'null_output_tokens':
+                        events[0]['message']['usage']['output_tokens'] = 1
+                        events[-1]['usage']['output_tokens'] = None
                     if mode != 'missing_stop':
                         events.append({'type': 'message_stop'})
                 body = ''.join(
@@ -425,6 +444,8 @@ def test_non_stream_latency_includes_the_response_body(monkeypatch: pytest.Monke
         ('missing_usage', False, 'Missing or invalid Anthropic token usage'),
         ('invalid_usage', False, 'Missing or invalid Anthropic token usage'),
         ('missing_stream_usage', True, 'Missing or invalid Anthropic token usage'),
+        ('missing_delta_usage', True, 'Missing or invalid Anthropic token usage'),
+        ('null_output_tokens', True, 'Missing or invalid Anthropic token usage'),
     ],
 )
 def test_invalid_responses_count_as_request_failures(
