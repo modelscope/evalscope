@@ -14,7 +14,7 @@ from evalscope.api.messages import (
     ChatMessageTool,
     ChatMessageUser,
 )
-from evalscope.api.model import ModelOutput
+from evalscope.api.model import ModelOutput, ModelUsage
 from evalscope.api.tool import ToolCall, ToolFunction
 
 _INPUT = 'gen_ai.input.messages'
@@ -260,6 +260,15 @@ class _Transcript:
     def finish(self, answer: str, end: int, model: str) -> InferenceResult:
         if missing := self.calls.keys() - self.observations.keys():
             raise ValueError(f'Missing tool results for {sorted(missing)}')
+        # A partial sum would understate the recorded cost. Keep per-chat
+        # evidence even when a complete aggregate is unavailable.
+        counts = [e.token_usage or {} for e in self.trace.events if e.type == EventType.MODEL_GENERATE]
+        if counts and all('total' in usage for usage in counts):
+            self.trace.total_usage = ModelUsage(
+                input_tokens=sum(usage['input'] for usage in counts),
+                output_tokens=sum(usage['output'] for usage in counts),
+                total_tokens=sum(usage['total'] for usage in counts),
+            )
         output = ModelOutput.from_content(model=model, content=answer)
         last = self.messages[-1]
         if not isinstance(last, ChatMessageAssistant) or last.tool_calls or last.text != answer:

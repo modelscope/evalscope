@@ -68,6 +68,48 @@ def _set_output(span: dict, text: str) -> None:
     next(field for field in part if field['key'] == 'content')['value']['stringValue'] = text
 
 
+def test_trace_totals_require_a_recorded_chat(tmp_path: Path) -> None:
+    run = _runs()[0]
+    _spans(run)[:] = [_root(run)]
+    trace = read_recordings(_file(tmp_path, [run]), 'm')[('default', '0')].trace
+    assert trace.total_usage is None
+
+
+def test_trace_totals_use_all_recorded_chats(tmp_path: Path) -> None:
+    results = read_recordings(_file(tmp_path, _runs()), 'm')
+    for index, expected in [('0', (49, 21, 70)), ('1', (47, 19, 66))]:
+        usage = results[('default', index)].trace.total_usage
+        assert usage is not None
+        assert (usage.input_tokens, usage.output_tokens, usage.total_tokens) == expected
+
+
+def test_zero_token_counts_are_reported(tmp_path: Path) -> None:
+    run = _runs()[0]
+    for span in _spans(run):
+        if span['name'] == 'chat':
+            for key in ('gen_ai.usage.input_tokens', 'gen_ai.usage.output_tokens'):
+                _attr(span, key)['intValue'] = '0'
+    trace = read_recordings(_file(tmp_path, [run]), 'm')[('default', '0')].trace
+    assert trace.total_usage is not None
+    assert trace.total_usage.total_tokens == 0
+
+
+@pytest.mark.parametrize('position', [0, 1])
+@pytest.mark.parametrize('remove_both', [False, True])
+def test_incomplete_token_usage_keeps_event_evidence(tmp_path: Path, position: int, remove_both: bool) -> None:
+    run = _runs()[0]
+    chat = [s for s in _spans(run) if s['name'] == 'chat'][position]
+    _remove(chat, 'gen_ai.usage.output_tokens')
+    if remove_both:
+        _remove(chat, 'gen_ai.usage.input_tokens')
+
+    trace = read_recordings(_file(tmp_path, [run]), 'm')[('default', '0')].trace
+    assert trace.total_usage is None
+    events = [e for e in trace.events if e.type == EventType.MODEL_GENERATE]
+    expected = None if remove_both else {'input': [18, 31][position]}
+    assert events[position].token_usage == expected
+
+
 @pytest.mark.parametrize('result_source', ['both', 'chat', 'span', 'no_tool_span', 'no_model_call'])
 def test_score_and_native_trace_view(tmp_path: Path, result_source: str) -> None:
     runs = _runs()
