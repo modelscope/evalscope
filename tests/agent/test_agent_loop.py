@@ -527,6 +527,9 @@ class TestAgentLoopNudgeContent(unittest.TestCase):
                 self.assertEqual(nudge, self._nudge_messages(result)[0])
                 handler.assert_not_awaited()
                 self.assertFalse(any(e.type in (EventType.TOOL_CALL, EventType.TOOL_RESULT) for e in result.trace.events))
+                if strategy.name == 'swe_bench_toolcall':
+                    # No sentinel was emitted. Leave the adapter's diff fallback available.
+                    self.assertEqual(strategy.extract_final_answer(result), '')
 
     def test_no_submit_tool_reminder_omits_submit(self):
         # BrowserGym-style config: no submit tool. The reminder must not tell
