@@ -177,16 +177,14 @@ def _select_chunks(
 
 
 def _build_corpus_maps(entry: Dict[str, Any]) -> Tuple[Dict[str, str], Dict[str, Any]]:
+    # A session ID can itself end in "_1". Resolve turns only after looking up
+    # their parent session, so synthetic turn IDs cannot shadow real sessions.
     corpusid2date, corpusid2entry = {}, {}
     for session_date, session_id, session_entry in zip(
         entry['haystack_dates'], entry['haystack_session_ids'], entry['haystack_sessions']
     ):
         corpusid2date[session_id] = session_date
         corpusid2entry[session_id] = session_entry
-        for i_turn, turn_entry in enumerate(session_entry):
-            turn_id = f'{session_id}_{i_turn + 1}'
-            corpusid2date[turn_id] = session_date
-            corpusid2entry[turn_id] = turn_entry
     return corpusid2date, corpusid2entry
 
 

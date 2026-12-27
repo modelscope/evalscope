@@ -41,6 +41,7 @@ ANSCHECK_CONTRACT = OutputContract(schema_model=AnswerCheck)
 @register_benchmark(
     BenchmarkMeta(
         name='longmemeval',
+        evaluation_version='v1.1',
         pretty_name='LongMemEval',
         tags=[Tags.QA, Tags.LONG_CONTEXT, Tags.MULTI_TURN, Tags.RETRIEVAL],
         description="""
