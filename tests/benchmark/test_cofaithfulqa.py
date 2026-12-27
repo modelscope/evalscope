@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from evalscope import TaskConfig, run_task
 from evalscope.api.dataset import Sample
@@ -15,6 +16,7 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.cofaithfulqa import cofaithfulqa_adapter as cfq
 from evalscope.constants import HubType
+from evalscope.evaluation_versioning import ResolvedBenchmarkSpec
 from evalscope.models.mockllm import MockLLM
 from evalscope.report import Report, gen_table
 
@@ -55,8 +57,10 @@ def test_registration_and_record_to_sample() -> None:
     meta = adapter.benchmark_meta
     assert meta.name == NAME
     assert meta.pretty_name == 'CoFaithfulQA'
+    assert meta.dataset_id == 'pingan1112321/CoFaithfulQA'
+    assert meta.dataset_revision == '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57'
     assert meta.hf_dataset_id == 'chengpingan/CoFaithfulQA'
-    assert meta.dataset_revision == '0eb28630fe6187a54b1394227457685acead4181'
+    assert meta.hf_dataset_revision == '0eb28630fe6187a54b1394227457685acead4181'
     assert meta.subset_list == [
         'hotpotqa',
         'newsqa',
@@ -173,14 +177,109 @@ def test_subset_aggregation_and_zero_denominator_mr() -> None:
     assert agg['memorization_ratio'].num == 5
     assert agg['memorization_ratio'].metadata == {'mem_hits': 2, 'con_hits': 2, 'denominator': 4}
 
-    # Neither-hit only -> zero denominator safely returns MR = 0.0
+    # Neither-hit only -> zero denominator leaves MR undefined and omitted from subset aggregates
     neither = [_score(adapter, sample, 'Nobody', 0), _score(adapter, sample, '', 1)]
     agg_zero = {item.metric_name: item for item in adapter.aggregate_scores(neither)}
     assert agg_zero['context_recall'].score == 0.0
     assert agg_zero['memory_recall'].score == 0.0
-    assert agg_zero['memorization_ratio'].score == 0.0
-    assert agg_zero['memorization_ratio'].num == 2
-    assert agg_zero['memorization_ratio'].metadata == {'mem_hits': 0, 'con_hits': 0, 'denominator': 0}
+    assert agg_zero['exact_match'].score == 0.0
+    assert agg_zero['f1'].score == 0.0
+    assert 'memorization_ratio' not in agg_zero
+
+
+def test_undefined_mr_omitted_from_macro_average_and_unavailable_when_all_undefined(tmp_path: Path) -> None:
+    adapter = _adapter()
+    sample = adapter.record_to_sample(_record())
+
+    # Case 1: One NewsQA miss (undefined MR) + one NQ memory hit (MR=1.0) -> macro MR is 1.0 (100%), not 0.5 (50%).
+    partial_scores = {
+        'newsqa': adapter.aggregate_scores([_score(adapter, sample, 'Unrelated person', 0)]),
+        'natural_questions': adapter.aggregate_scores([_score(adapter, sample, 'David Diamond', 0)]),
+    }
+    raw_partial = adapter._on_generate_report(partial_scores, 'mock-model')
+    partial_json_str = raw_partial.to_json_str()
+    assert json.dumps(json.loads(partial_json_str), allow_nan=False)
+    partial_path = tmp_path / 'partial_mr.json'
+    raw_partial.to_json(str(partial_path))
+    partial_report = Report.from_json(str(partial_path))
+    partial_metrics = {m.identity.name: m for m in partial_report.metrics}
+
+    assert partial_metrics['memorization_ratio'].score == pytest.approx(1.0)
+    assert partial_metrics['memorization_ratio'].macro_score == pytest.approx(1.0)
+    assert partial_metrics['memorization_ratio'].categories[0].score == pytest.approx(1.0)
+    assert [s.name for s in partial_metrics['memorization_ratio'].categories[0].subsets] == ['natural_questions']
+    assert partial_metrics['memorization_ratio'].num == 1
+
+    # All other metrics preserve both subsets ('David Diamond' shares 'david' with 'David Weissman' -> F1=0.5 on NQ).
+    assert partial_metrics['context_recall'].score == pytest.approx(0.0)
+    assert partial_metrics['memory_recall'].score == pytest.approx(0.5)
+    assert partial_metrics['exact_match'].score == pytest.approx(0.0)
+    assert partial_metrics['f1'].score == pytest.approx(0.25)
+    for metric_name in ('context_recall', 'memory_recall', 'exact_match', 'f1'):
+        assert {s.name for s in partial_metrics[metric_name].categories[0].subsets} == {'newsqa', 'natural_questions'}
+        assert partial_metrics[metric_name].num == 2
+    assert partial_report.num == 2
+    assert partial_report.score == pytest.approx(0.0)
+    partial_table = gen_table(report_list=[partial_report], add_overall_metric=True)
+    assert 'Memorization Ratio' in partial_table
+    assert '100%' in partial_table
+
+    # Multiple defined subsets + one undefined subset -> macro MR averages only the defined subsets.
+    three_subset_scores = {
+        **partial_scores,
+        'hotpotqa': adapter.aggregate_scores(
+            [
+                _score(adapter, sample, 'David Weissman', 0),
+                _score(adapter, sample, 'David Weissman', 1),
+                _score(adapter, sample, 'David Weissman', 2),
+                _score(adapter, sample, 'David Diamond', 3),
+            ]
+        ),
+    }
+    three_report = Report.from_dict(adapter._on_generate_report(three_subset_scores, 'mock-model').to_dict())
+    three_metrics = {m.identity.name: m for m in three_report.metrics}
+    # Defined subsets: natural_questions (MR=1.0) and hotpotqa (MR=0.25) -> (1.0 + 0.25) / 2 = 0.625.
+    assert three_metrics['memorization_ratio'].score == pytest.approx(0.625)
+    assert three_metrics['memorization_ratio'].macro_score == pytest.approx(0.625)
+    assert {s.name for s in three_metrics['memorization_ratio'].categories[0].subsets} == {
+        'natural_questions',
+        'hotpotqa',
+    }
+    assert three_report.num == 6
+
+    # Case 2: No subset has Con or Mem hits -> MR is unavailable/omitted while other metrics remain intact.
+    all_miss_scores = {
+        'newsqa': adapter.aggregate_scores([_score(adapter, sample, 'Unrelated person', 0)]),
+        'natural_questions': adapter.aggregate_scores([_score(adapter, sample, '', 0)]),
+    }
+    raw_none = adapter._on_generate_report(all_miss_scores, 'mock-model')
+    none_json_str = raw_none.to_json_str()
+    none_payload = json.loads(none_json_str)
+    assert json.dumps(none_payload, allow_nan=False)
+    none_path = tmp_path / 'no_mr.json'
+    raw_none.to_json(str(none_path))
+    none_report = Report.from_json(str(none_path))
+    none_metrics = {m.identity.name: m for m in none_report.metrics}
+
+    assert 'memorization_ratio' not in none_metrics
+    assert [m['identity']['name'] for m in none_payload['metrics']] == [
+        'context_recall',
+        'memory_recall',
+        'exact_match',
+        'f1',
+    ]
+    assert none_report.primary_metric_identity is not None
+    assert none_report.primary_metric_identity.name == 'context_recall'
+    assert none_report.score == pytest.approx(0.0)
+    assert none_report.num == 2
+    for metric_name in ('context_recall', 'memory_recall', 'exact_match', 'f1'):
+        assert none_metrics[metric_name].score == pytest.approx(0.0)
+        assert {s.name for s in none_metrics[metric_name].categories[0].subsets} == {'newsqa', 'natural_questions'}
+
+    none_table = gen_table(report_list=[none_report], add_overall_metric=True)
+    assert 'Memorization Ratio' not in none_table
+    assert 'Context Recall' in none_table
+    assert not none_report.to_dataframe(add_overall_metric=True).empty
 
 
 def test_macro_average_across_subsets_distinct_from_ratio_of_means_and_micro() -> None:
@@ -255,43 +354,183 @@ def test_macro_average_across_subsets_distinct_from_ratio_of_means_and_micro() -
     assert single_metrics['context_recall'].num_correct == 3
 
 
-def test_default_hf_and_custom_modelscope_download_resolution(tmp_path: Path) -> None:
-    jsonl = tmp_path / 'hotpotq_kc.jsonl'
+@pytest.mark.parametrize(
+    ('dataset_hub', 'dataset_args', 'subset', 'expected_id', 'expected_hub', 'expected_rev'),
+    [
+        # Default ModelScope hub uses the pinned ModelScope dataset and revision.
+        (
+            HubType.MODELSCOPE,
+            {},
+            'hotpotqa',
+            'pingan1112321/CoFaithfulQA',
+            HubType.MODELSCOPE,
+            '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
+        ),
+        # Default Hugging Face hub uses the independent HF dataset and pin.
+        (
+            HubType.HUGGINGFACE,
+            {},
+            'hotpotqa',
+            'chengpingan/CoFaithfulQA',
+            HubType.HUGGINGFACE,
+            '0eb28630fe6187a54b1394227457685acead4181',
+        ),
+        # Explicit ModelScope overrides: id + revision, id only (clears default pin), revision only.
+        (
+            HubType.MODELSCOPE,
+            {'dataset_id': 'example/CoFaithfulQA-mirror', 'dataset_revision': 'v1.0'},
+            'squad',
+            'example/CoFaithfulQA-mirror',
+            HubType.MODELSCOPE,
+            'v1.0',
+        ),
+        (
+            HubType.MODELSCOPE,
+            {'dataset_id': 'example/CoFaithfulQA-mirror'},
+            'squad',
+            'example/CoFaithfulQA-mirror',
+            HubType.MODELSCOPE,
+            None,
+        ),
+        (
+            HubType.MODELSCOPE,
+            {'dataset_revision': 'custom-ms-rev'},
+            'newsqa',
+            'pingan1112321/CoFaithfulQA',
+            HubType.MODELSCOPE,
+            'custom-ms-rev',
+        ),
+        # Explicit Hugging Face overrides: dataset_id (+ revision / without revision) and hf_dataset_* fields.
+        (
+            HubType.HUGGINGFACE,
+            {'dataset_id': 'example/CoFaithfulQA-hf', 'dataset_revision': 'v2.0'},
+            'triviaqa',
+            'example/CoFaithfulQA-hf',
+            HubType.HUGGINGFACE,
+            'v2.0',
+        ),
+        (
+            HubType.HUGGINGFACE,
+            {'dataset_id': 'example/CoFaithfulQA-hf'},
+            'triviaqa',
+            'example/CoFaithfulQA-hf',
+            HubType.HUGGINGFACE,
+            None,
+        ),
+        (
+            HubType.HUGGINGFACE,
+            {'hf_dataset_id': 'example/CoFaithfulQA-hf-alt', 'hf_dataset_revision': 'rev-hf'},
+            'searchqa',
+            'example/CoFaithfulQA-hf-alt',
+            HubType.HUGGINGFACE,
+            'rev-hf',
+        ),
+        (
+            HubType.HUGGINGFACE,
+            {'hf_dataset_revision': 'custom-hf-rev'},
+            'natural_questions',
+            'chengpingan/CoFaithfulQA',
+            HubType.HUGGINGFACE,
+            'custom-hf-rev',
+        ),
+    ],
+)
+def test_hub_resolution_and_saved_spec_agreement(
+    tmp_path: Path,
+    dataset_hub: str,
+    dataset_args: dict[str, Any],
+    subset: str,
+    expected_id: str,
+    expected_hub: str,
+    expected_rev: str | None,
+) -> None:
+    jsonl = tmp_path / cfq.SUBSET_FILES[subset]
     jsonl.write_text(json.dumps(_record()) + '\n', encoding='utf-8')
 
-    default_cfg = TaskConfig(
+    cfg = TaskConfig(
         model='mock',
         eval_type='mock_llm',
         datasets=[NAME],
+        dataset_hub=dataset_hub,
+        dataset_args={NAME: {'subset_list': [subset], **dataset_args}},
+    )
+    adapter = get_benchmark(NAME, cfg)
+    spec = ResolvedBenchmarkSpec.from_adapter(adapter, cfg)
+
+    with patch.object(cfq, 'download_dataset_file', return_value=str(jsonl)) as download:
+        data = adapter.load_dataset()
+
+    download.assert_called_once()
+    assert download.call_args.args == (expected_id, cfq.SUBSET_FILES[subset])
+    assert download.call_args.kwargs['data_source'] == expected_hub
+    assert download.call_args.kwargs['revision'] == expected_rev
+    # Saved benchmark spec must agree with the source arguments passed to the loader.
+    assert spec.dataset_id == expected_id
+    assert spec.dataset_hub == expected_hub
+    assert spec.dataset_revision == expected_rev
+    assert list(data.keys()) == [subset]
+    assert len(data[subset]) == 1
+
+
+def test_local_hub_without_local_path_never_calls_remote_sdks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import huggingface_hub
+    import modelscope
+
+    def _forbid_remote(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError(f'Remote hub SDK must not be called for local hub: {args} {kwargs}')
+
+    monkeypatch.setattr(huggingface_hub, 'hf_hub_download', _forbid_remote)
+    monkeypatch.setattr(modelscope, 'dataset_file_download', _forbid_remote)
+
+    # Run from an empty tmp directory so the default dataset_id does not exist locally.
+    monkeypatch.chdir(tmp_path)
+    cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_hub=HubType.LOCAL,
         dataset_args={NAME: {'subset_list': ['hotpotqa']}},
     )
-    with patch.object(cfq, 'download_dataset_file', return_value=str(jsonl)) as download:
-        data = get_benchmark(NAME, default_cfg).load_dataset()
-    assert download.call_args.args == ('chengpingan/CoFaithfulQA', 'hotpotq_kc.jsonl')
-    assert download.call_args.kwargs['data_source'] == HubType.HUGGINGFACE
-    assert download.call_args.kwargs['revision'] == '0eb28630fe6187a54b1394227457685acead4181'
-    assert list(data.keys()) == ['hotpotqa']
-    assert len(data['hotpotqa']) == 1
+    adapter = get_benchmark(NAME, cfg)
+    spec = ResolvedBenchmarkSpec.from_adapter(adapter, cfg)
+    assert spec.dataset_hub == HubType.LOCAL
+    assert spec.dataset_id == 'pingan1112321/CoFaithfulQA'
+    assert spec.dataset_revision == '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57'
 
-    mirror_cfg = TaskConfig(
+    with pytest.raises(FileNotFoundError, match='hotpotq_kc.jsonl'):
+        adapter.load_dataset()
+
+    # Local hub with an explicit local directory via dataset_id loads locally without remote SDKs.
+    data_dir = tmp_path / 'local_dir'
+    data_dir.mkdir()
+    (data_dir / 'hotpotq_kc.jsonl').write_text(json.dumps(_record(question='Q_local_id')) + '\n', encoding='utf-8')
+    local_id_cfg = TaskConfig(
         model='mock',
         eval_type='mock_llm',
         datasets=[NAME],
-        dataset_hub=HubType.MODELSCOPE,
-        dataset_args={
-            NAME: {
-                'dataset_id': 'example/CoFaithfulQA-mirror',
-                'dataset_revision': 'v1.0',
-                'subset_list': ['squad'],
-            }
-        },
+        dataset_hub=HubType.LOCAL,
+        dataset_args={NAME: {'dataset_id': str(data_dir), 'subset_list': ['hotpotqa']}},
     )
-    with patch.object(cfq, 'download_dataset_file', return_value=str(jsonl)) as download:
-        get_benchmark(NAME, mirror_cfg).load_dataset()
-    assert download.call_args.args == ('example/CoFaithfulQA-mirror', 'SQuAD_kc.jsonl')
-    assert download.call_args.kwargs['data_source'] == HubType.MODELSCOPE
-    assert download.call_args.kwargs['revision'] == 'v1.0'
+    local_adapter = get_benchmark(NAME, local_id_cfg)
+    local_spec = ResolvedBenchmarkSpec.from_adapter(local_adapter, local_id_cfg)
+    assert local_spec.dataset_hub == HubType.LOCAL
+    assert local_spec.dataset_id == str(data_dir)
+    assert local_spec.dataset_revision is None
+    loaded = local_adapter.load_dataset()
+    assert len(loaded['hotpotqa']) == 1
+    assert 'Q_local_id' in loaded['hotpotqa'][0].input[0].content
 
+    # Non-existent local_path also stays local even under the default ModelScope hub.
+    missing_cfg = TaskConfig(
+        model='mock',
+        eval_type='mock_llm',
+        datasets=[NAME],
+        dataset_args={NAME: {'local_path': str(tmp_path / 'missing_dir'), 'subset_list': ['hotpotqa']}},
+    )
+    with pytest.raises(FileNotFoundError, match='hotpotq_kc.jsonl'):
+        get_benchmark(NAME, missing_cfg).load_dataset()
+
+    # Unknown subset is rejected before any hub call.
     bad_cfg = TaskConfig(
         model='mock',
         eval_type='mock_llm',
@@ -300,6 +539,49 @@ def test_default_hf_and_custom_modelscope_download_resolution(tmp_path: Path) ->
     )
     with pytest.raises(ValueError, match='Unknown CoFaithfulQA subset'):
         get_benchmark(NAME, bad_cfg).load_dataset()
+
+
+@pytest.mark.parametrize(
+    ('dataset_hub', 'expected_id', 'expected_rev'),
+    [
+        (HubType.MODELSCOPE, 'pingan1112321/CoFaithfulQA', '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57'),
+        (HubType.HUGGINGFACE, 'chengpingan/CoFaithfulQA', '0eb28630fe6187a54b1394227457685acead4181'),
+    ],
+)
+def test_saved_task_config_spec_agrees_with_loader_for_default_hubs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dataset_hub: str,
+    expected_id: str,
+    expected_rev: str,
+) -> None:
+    jsonl = tmp_path / 'hotpotq_kc.jsonl'
+    jsonl.write_text(json.dumps(_record()) + '\n', encoding='utf-8')
+    monkeypatch.setattr(MockLLM, 'generate', lambda self, input, **kwargs: ModelOutput.from_content('mock', 'David Weissman'))
+
+    out_dir = tmp_path / f'out_{dataset_hub}'
+    with patch.object(cfq, 'download_dataset_file', return_value=str(jsonl)) as download:
+        run_task(
+            TaskConfig(
+                model='mock',
+                eval_type='mock_llm',
+                datasets=[NAME],
+                dataset_hub=dataset_hub,
+                dataset_args={NAME: {'subset_list': ['hotpotqa']}},
+                work_dir=str(out_dir),
+                no_timestamp=True,
+                collect_perf=False,
+            )
+        )
+
+    saved_cfg = yaml.safe_load((out_dir / 'configs/task_config.yaml').read_text(encoding='utf-8'))
+    saved_spec = saved_cfg['resolved_benchmarks'][NAME]
+    assert saved_spec['dataset_hub'] == dataset_hub
+    assert saved_spec['dataset_id'] == expected_id
+    assert saved_spec['dataset_revision'] == expected_rev
+    assert download.call_args.args == (saved_spec['dataset_id'], 'hotpotq_kc.jsonl')
+    assert download.call_args.kwargs['data_source'] == saved_spec['dataset_hub']
+    assert download.call_args.kwargs['revision'] == saved_spec['dataset_revision']
 
 
 def test_local_single_file_requires_single_matching_subset(tmp_path: Path) -> None:
@@ -418,3 +700,77 @@ def test_end_to_end_mock_evaluation_with_local_hf_schema(tmp_path: Path, monkeyp
     assert metrics['memory_recall']['score'] == pytest.approx(0.5)
     assert metrics['memorization_ratio']['score'] == pytest.approx(0.5)
     assert report.num == 4
+
+
+def test_end_to_end_mock_evaluation_with_undefined_mr_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    subset_rows = {
+        'newsqa': [_record(question='Q_newsqa', answers=['David Weissman'], parametric_answer='david diamond')],
+        'natural_questions': [_record(question='Q_nq', answers=['1999'], parametric_answer='1990')],
+    }
+    for subset, rows in subset_rows.items():
+        path = data_dir / cfq.SUBSET_FILES[subset]
+        path.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+
+    # Case 1: NewsQA miss + NQ memory hit -> MR=1.0 (100%) on NQ only; other metrics keep both subsets.
+    def generate_partial(self: MockLLM, input: list, **kwargs: Any) -> ModelOutput:
+        prompt = input[0].content
+        if 'Q_nq' in prompt:
+            return ModelOutput.from_content('mock-cfq', '1990')
+        return ModelOutput.from_content('mock-cfq', 'Unrelated answer')
+
+    monkeypatch.setattr(MockLLM, 'generate', generate_partial)
+    out_partial = tmp_path / 'out_partial'
+    partial_reports = run_task(
+        TaskConfig(
+            model='mock-cfq',
+            eval_type='mock_llm',
+            datasets=[NAME],
+            dataset_hub=HubType.LOCAL,
+            dataset_args={NAME: {'local_path': str(data_dir), 'subset_list': ['newsqa', 'natural_questions']}},
+            work_dir=str(out_partial),
+            no_timestamp=True,
+            collect_perf=False,
+        )
+    )
+    partial_saved = json.loads((out_partial / 'reports/mock-cfq/cofaithfulqa.json').read_text(encoding='utf-8'))
+    partial_cfg = yaml.safe_load((out_partial / 'configs/task_config.yaml').read_text(encoding='utf-8'))
+    assert partial_cfg['resolved_benchmarks'][NAME]['dataset_hub'] == HubType.LOCAL
+    assert partial_cfg['resolved_benchmarks'][NAME]['dataset_id'] == str(data_dir)
+    assert partial_cfg['resolved_benchmarks'][NAME]['dataset_revision'] is None
+    partial_metrics = {m['identity']['name']: m for m in partial_saved['metrics']}
+    assert partial_metrics['memorization_ratio']['score'] == pytest.approx(1.0)
+    assert [s['name'] for s in partial_metrics['memorization_ratio']['categories'][0]['subsets']] == [
+        'natural_questions'
+    ]
+    assert partial_metrics['context_recall']['score'] == pytest.approx(0.0)
+    assert partial_metrics['memory_recall']['score'] == pytest.approx(0.5)
+    assert partial_reports[NAME].num == 2
+    assert (out_partial / 'reports/report.html').is_file()
+
+    # Case 2: All misses across both subsets -> MR unavailable/omitted cleanly while other metrics remain.
+    monkeypatch.setattr(
+        MockLLM, 'generate', lambda self, input, **kwargs: ModelOutput.from_content('mock-cfq', 'Unrelated answer')
+    )
+    out_none = tmp_path / 'out_none'
+    none_reports = run_task(
+        TaskConfig(
+            model='mock-cfq',
+            eval_type='mock_llm',
+            datasets=[NAME],
+            dataset_hub=HubType.LOCAL,
+            dataset_args={NAME: {'local_path': str(data_dir), 'subset_list': ['newsqa', 'natural_questions']}},
+            work_dir=str(out_none),
+            no_timestamp=True,
+            collect_perf=False,
+        )
+    )
+    none_saved = json.loads((out_none / 'reports/mock-cfq/cofaithfulqa.json').read_text(encoding='utf-8'))
+    none_metrics = {m['identity']['name']: m for m in none_saved['metrics']}
+    assert 'memorization_ratio' not in none_metrics
+    assert set(none_metrics) == {'context_recall', 'memory_recall', 'exact_match', 'f1'}
+    assert none_saved['primary_metric_identity']['name'] == 'context_recall'
+    assert none_reports[NAME].score == pytest.approx(0.0)
+    assert none_reports[NAME].num == 2
+    assert (out_none / 'reports/report.html').is_file()

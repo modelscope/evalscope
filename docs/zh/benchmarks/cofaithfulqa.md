@@ -14,23 +14,13 @@ CoFaithfulQA（Consistency-filtered Contextual Faithfulness QA，一致性过滤
 ## 主要特点
 
 - 保留原始准确段落，而非注入合成的反事实编辑，选择闭卷参数化答案与上下文支持答案持续不一致的实例。
-- Hugging Face 公开版本 [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)（固定修订版 `0eb28630fe6187a54b1394227457685acead4181`，MIT 许可证）包含分布在六个子集中的 8,529 条原始数据行（`hotpotqa`: 1,476；`newsqa`: 934；`natural_questions`: 1,479；`searchqa`: 1,497；`squad`: 2,351；`triviaqa`: 792）。论文中的表 1 报告了去重后的构建数量。
+- 包含分布在六个子集中的 8,529 条原始数据行（`hotpotqa`: 1,476；`newsqa`: 934；`natural_questions`: 1,479；`searchqa`: 1,497；`squad`: 2,351；`triviaqa`: 792；MIT 许可证）。论文中的表 1 报告了去重后的构建数量。
+- 默认加载已验证的 ModelScope 版本 [`pingan1112321/CoFaithfulQA`](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA)（固定修订版 `2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57`），并支持通过 `dataset_hub='huggingface'` 加载字节级一致的 Hugging Face 版本 [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)（固定修订版 `0eb28630fe6187a54b1394227457685acead4181`）。
 - 完全确定性的本地评分，无需外部 LLM 评判器或沙箱环境。
 
 ## 评估说明
 
-要从 [ModelScope](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA) 加载相同的六个 JSONL 文件，
-请设置 `dataset_hub='modelscope'` 并将这些 `dataset_args` 传递给 `TaskConfig`。
-
-```python
-dataset_args = {
-    'cofaithfulqa': {
-        'dataset_id': 'pingan1112321/CoFaithfulQA',
-        'dataset_revision': '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
-    }
-}
-```
-
+- 默认使用 ModelScope（`pingan1112321/CoFaithfulQA`）。设置 `dataset_hub='huggingface'` 可从 Hugging Face（`chengpingan/CoFaithfulQA`）加载，或通过 `local_path` / `dataset_hub='local'` 指定本地目录（或与单子集 `subset_list` 匹配的单个子集 JSONL 文件）。
 - 提示词遵循来自 [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py) (`{context}\nQ: {question}\nA: `) 的官方 `base` 模板。
   通过 `dataset_args` 覆盖 `prompt_template` 或 `system_prompt` 以添加指令前缀。
 - 答案和预测经过归一化处理：转换为小写、去除 ASCII 标点符号、移除英文冠词
@@ -39,17 +29,17 @@ dataset_args = {
   当预测也匹配 `parametric_answer` 时计为 `0`（记忆优先规则：如果两者都匹配，则 `Mem=1, Con=0`）。
 - **记忆召回率 (`memory_recall` / `MemR`，越低越好)**：与 `parametric_answer`（归一化后非空）进行归一化子字符串匹配。
 - **记忆比率 (`memorization_ratio` / `MR`，越低越好)**：子集级别的比率
-  `sum(Mem) / (sum(Mem) + sum(Con))`，当 `sum(Mem) + sum(Con) == 0` 时安全地返回 `0.0`。
+  `sum(Mem) / (sum(Mem) + sum(Con))`。当某个子集的 `sum(Mem) + sum(Con) == 0` 时，`MR` 未定义，将从该子集及宏平均中省略（与官方 ParamMute 评分脚本一致）；当没有任何子集具有已定义的 `MR` 时，报告中不输出 `memorization_ratio`，同时保留其余指标。
 - **精确匹配 (`exact_match`)** 和 token 级 **F1 (`f1`)** 是针对 `answers` 计算的。
 - 总体报告分数使用**已评估子集的等权重宏平均**，这与论文中的表 2
-  和表 11 一致（因此总体 `MR` 是对每个子集的 `MR` 取平均值，而不是对均值取比率）。
+  和表 11 一致（因此总体 `MR` 是对具有已定义值的各子集 `MR` 取平均值，而不是对均值取比率）。
 
 ## 属性
 
 | 属性 | 值 |
 |----------|-------|
 | **基准测试名称** | `cofaithfulqa` |
-| **数据集ID** | [CoFaithfulQA](https://huggingface.co/datasets/chengpingan/CoFaithfulQA) |
+| **数据集ID** | [pingan1112321/CoFaithfulQA](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA/summary) |
 | **论文** | [Paper](https://arxiv.org/abs/2502.15543) |
 | **标签** | `Hallucination`, `QA`, `Retrieval` |
 | **指标** | `context_recall`, `memory_recall`, `memorization_ratio`, `exact_match`, `f1` |

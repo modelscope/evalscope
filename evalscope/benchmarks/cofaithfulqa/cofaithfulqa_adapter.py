@@ -22,9 +22,10 @@ from evalscope.report import Report
 from evalscope.report.report import normalize_score
 from evalscope.utils.io_utils import jsonl_to_list
 
-DATASET = 'chengpingan/CoFaithfulQA'
-DATASET_URL = f'https://huggingface.co/datasets/{DATASET}'
-DATASET_REVISION = '0eb28630fe6187a54b1394227457685acead4181'
+MS_DATASET = 'pingan1112321/CoFaithfulQA'
+MS_DATASET_REVISION = '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57'
+HF_DATASET = 'chengpingan/CoFaithfulQA'
+HF_DATASET_REVISION = '0eb28630fe6187a54b1394227457685acead4181'
 DEFAULT_SHUFFLE_SEED = 42
 
 SUBSET_FILES: dict[str, str] = {
@@ -59,26 +60,21 @@ accurate retrieved passages when the evidence conflicts with the model's closed-
 
 - Retains the original accurate passages rather than injecting synthetic counterfactual edits, selecting instances
   where closed-book parametric answers consistently disagree with the context-supported answers.
-- The public Hugging Face release [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA)
-  (pinned revision `0eb28630fe6187a54b1394227457685acead4181`, MIT license) contains 8,529 raw rows across six
-  subsets (`hotpotqa`: 1,476; `newsqa`: 934; `natural_questions`: 1,479; `searchqa`: 1,497; `squad`: 2,351;
-  `triviaqa`: 792). Table 1 of the paper reports deduplicated construction counts.
+- Contains 8,529 raw rows across six subsets (`hotpotqa`: 1,476; `newsqa`: 934; `natural_questions`: 1,479;
+  `searchqa`: 1,497; `squad`: 2,351; `triviaqa`: 792; MIT license). Table 1 of the paper reports deduplicated
+  construction counts.
+- Loads the verified ModelScope release
+  [`pingan1112321/CoFaithfulQA`](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA) (pinned revision
+  `2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57`) by default, and supports the byte-identical Hugging Face release
+  [`chengpingan/CoFaithfulQA`](https://huggingface.co/datasets/chengpingan/CoFaithfulQA) (pinned revision
+  `0eb28630fe6187a54b1394227457685acead4181`) via `dataset_hub='huggingface'`.
 - Fully deterministic local scoring with no external LLM judge or sandbox required.
 
 ## Evaluation Notes
 
-To load the same six JSONL files from [ModelScope](https://modelscope.cn/datasets/pingan1112321/CoFaithfulQA),
-set `dataset_hub='modelscope'` and pass these `dataset_args` to `TaskConfig`.
-
-```python
-dataset_args = {
-    'cofaithfulqa': {
-        'dataset_id': 'pingan1112321/CoFaithfulQA',
-        'dataset_revision': '2d1eb36dfaf5790b9e2809fc16cc79735ef6ba57',
-    }
-}
-```
-
+- ModelScope (`pingan1112321/CoFaithfulQA`) is used by default. Set `dataset_hub='huggingface'` to load from Hugging
+  Face (`chengpingan/CoFaithfulQA`), or pass a local directory (or single subset JSONL file with a matching single-entry
+  `subset_list`) via `local_path` / `dataset_hub='local'`.
 - Prompts follow the official `base` template from
   [`eval_CoFaithfulQA.py`](https://github.com/OpenBMB/ParamMute/blob/main/src/3_evaluate/eval_CoFaithfulQA.py)
   (`{context}\\nQ: {question}\\nA: `). Override `prompt_template` or `system_prompt` via `dataset_args` to add an
@@ -91,10 +87,12 @@ dataset_args = {
 - **Memory Recall (`memory_recall` / `MemR`, lower is better)**: normalized substring match against
   `parametric_answer` (non-empty after normalization).
 - **Memorization Ratio (`memorization_ratio` / `MR`, lower is better)**: subset-level ratio
-  `sum(Mem) / (sum(Mem) + sum(Con))`, safely returning `0.0` when `sum(Mem) + sum(Con) == 0`.
+  `sum(Mem) / (sum(Mem) + sum(Con))`. When `sum(Mem) + sum(Con) == 0` for a subset, `MR` is undefined and omitted from
+  that subset and from the macro average (matching the official ParamMute scorer); when no subset has a defined `MR`,
+  `memorization_ratio` is omitted from the report while the other metrics remain available.
 - **Exact Match (`exact_match`)** and token-level **F1 (`f1`)** are computed against `answers`.
 - Overall report scores use the equal-weighted **macro-average across the evaluated subsets**, matching Tables 2
-  and 11 of the paper (so overall `MR` averages per-subset `MR` rather than taking a ratio of means).
+  and 11 of the paper (so overall `MR` averages defined per-subset `MR` values rather than taking a ratio of means).
 """
 
 _ARTICLE_RE = re.compile(r'\b(a|an|the)\b')
@@ -154,10 +152,10 @@ def score_prediction(
         paper_url='https://arxiv.org/abs/2502.15543',
         tags=[Tags.QA, Tags.HALLUCINATION, Tags.RETRIEVAL],
         description=DESCRIPTION.strip(),
-        dataset_id=DATASET_URL,
-        hf_dataset_id=DATASET,
-        dataset_revision=DATASET_REVISION,
-        hf_dataset_revision=DATASET_REVISION,
+        dataset_id=MS_DATASET,
+        dataset_revision=MS_DATASET_REVISION,
+        hf_dataset_id=HF_DATASET,
+        hf_dataset_revision=HF_DATASET_REVISION,
         subset_list=list(SUBSET_FILES),
         metric_list=[
             'context_recall',
@@ -177,7 +175,7 @@ class CoFaithfulQAAdapter(DefaultDataAdapter):
     """Evaluate contextual faithfulness across CoFaithfulQA's six QA conflict subsets."""
 
     def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
-        """Load one CoFaithfulQA subset JSONL file from Hugging Face, a mirror, or local disk."""
+        """Load one CoFaithfulQA subset JSONL file from ModelScope, Hugging Face, or local disk."""
         if subset not in SUBSET_FILES:
             raise ValueError(f'Unknown CoFaithfulQA subset {subset!r}. Expected one of {list(SUBSET_FILES)}.')
         path = self.dataset_id
@@ -196,17 +194,12 @@ class CoFaithfulQAAdapter(DefaultDataAdapter):
                     f'not requested subset {subset!r}.'
                 )
         else:
-            source = self.dataset_hub
             local_path = (
                 self._task_config.dataset_args.get(self.name, {}).get('local_path')
                 if self._task_config is not None
                 else None
             )
-            if local_path:
-                source = HubType.LOCAL
-            elif path == DATASET_URL:
-                # The built-in dataset is hosted on Hugging Face.
-                path, source = DATASET, HubType.HUGGINGFACE
+            source = HubType.LOCAL if local_path else self.dataset_hub
             path = download_dataset_file(
                 path,
                 SUBSET_FILES[subset],
@@ -308,12 +301,13 @@ class CoFaithfulQAAdapter(DefaultDataAdapter):
             for review in usable
         )
         denominator = mem_hits + con_hits
-        mr = mem_hits / denominator if denominator > 0 else 0.0
+        if denominator <= 0:
+            return aggregates
         aggregates.append(
             AggScore(
                 metric_name='memorization_ratio',
                 aggregation='official',
-                score=mr,
+                score=mem_hits / denominator,
                 num=len(usable),
                 ids=[review.sample_id for review in usable],
                 metadata={
