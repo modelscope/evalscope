@@ -417,8 +417,13 @@ def model_output_to_responses_payload(
     The SSE synthesizer sets the early frames to ``in_progress``.
     """
     output_items: List[Dict[str, Any]] = []
-    reached_output_limit = bool(output.choices and output.stop_reason == 'max_tokens')
-    status = 'incomplete' if reached_output_limit else 'completed'
+    incomplete_reason = None
+    if output.choices:
+        if output.stop_reason == 'max_tokens':
+            incomplete_reason = 'max_output_tokens'
+        elif output.stop_reason == 'content_filter':
+            incomplete_reason = 'content_filter'
+    status = 'incomplete' if incomplete_reason else 'completed'
 
     if output.choices:
         msg = output.message
@@ -469,8 +474,8 @@ def model_output_to_responses_payload(
             'total_tokens': usage.total_tokens if usage else 0,
         },
     }
-    if reached_output_limit:
-        payload['incomplete_details'] = {'reason': 'max_output_tokens'}
+    if incomplete_reason:
+        payload['incomplete_details'] = {'reason': incomplete_reason}
     return payload
 
 
