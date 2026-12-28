@@ -228,14 +228,32 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
     if (event.type === 'tool_call' && callId(event)) stepByToolCallId.set(callId(event), event.step)
   }
   const stepEvents = new Map<number, AgentTraceEvent[]>()
-  for (const ev of trace.events) {
+  const referencedIds = new Set<string>()
+  let previous: AgentTraceEvent[] | undefined
+  for (const event of trace.events) {
+    let ev = event
+    if (event.type === 'run_start' || event.type === 'run_end') {
+      const { error, timed_out, returncode } = event.payload
+      if (error || timed_out || returncode) {
+        const message = timed_out ? 'timed_out' : error || `exit ${returncode}`
+        ev = { ...event, type: 'error', payload: { ...event.payload, message } }
+      } else if (event.type === 'run_start' || !event.message_id || referencedIds.has(event.message_id) ||
+        !messageById.has(event.message_id)) {
+        // Some imports only link the final answer from run_end.
+        continue
+      }
+    }
+    if (ev.message_id) referencedIds.add(ev.message_id)
+    // Keep CLI usage summaries with the preceding turn.
+    if (ev.type === 'env_exec' && ev.payload.source === 'turn_usage' && previous) {
+      previous.push(ev)
+      continue
+    }
     const step = ev.type === 'tool_result' ? stepByToolCallId.get(callId(ev)) ?? ev.step : ev.step
     if (!stepEvents.has(step)) stepEvents.set(step, [])
-    stepEvents.get(step)!.push(ev)
+    previous = stepEvents.get(step)!
+    previous.push(ev)
   }
-
-  const referencedIds = new Set<string>()
-  for (const ev of trace.events) if (ev.message_id) referencedIds.add(ev.message_id)
 
   const preAgent: ChatMessage[] = []
   for (const m of messages) {

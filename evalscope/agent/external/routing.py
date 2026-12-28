@@ -70,17 +70,12 @@ def resolve_route(task: 'TaskConfig', *, engine: str | None = None, harbor: bool
     protocol = getattr(runner, 'direct_protocol', None)
     explicit_key = task.api_key and task.api_key.get_secret_value() not in ('', 'EMPTY', '**********')
     compatible = bool(
-        protocol
-        and task.eval_type == protocol
-        and isinstance(task.model, str)
-        and task.api_url
-        and explicit_key
-        and agent.allow_sandbox_credentials
+        protocol and task.eval_type == protocol and isinstance(task.model, str) and task.api_url and explicit_key
     )
     if (agent.route == 'direct' or native) and not compatible:
         raise ValueError(
             f'{agent.framework}: direct access requires {protocol or "a direct-capable runner"}, '
-            'api_url, a task API key and permission to pass it to the agent.'
+            'api_url and a task API key.'
         )
     direct = (native or agent.route != 'bridge') and compatible
     if direct:

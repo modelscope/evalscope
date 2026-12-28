@@ -70,17 +70,7 @@ def test_explicit_key_and_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match='reachable Bridge'):
         TaskConfig(**args, eval_type='openai_api')
     with pytest.raises(ValueError, match='reachable Bridge'):
-        TaskConfig(
-            **{
-                **args,
-                'agent_config': {
-                    'mode': 'external',
-                    'framework': 'codex',
-                    'route': 'auto',
-                    'allow_sandbox_credentials': False,
-                },
-            }
-        )
+        TaskConfig(**{**args, 'agent_config': {'framework': 'codex', 'route': 'bridge'}})
     with pytest.raises(ValueError, match='loopback'):
         TaskConfig(**{**args, 'api_url': 'http://localhost:8000'})
     native = TaskConfig(**{**args, 'agent_config': 'harbor:codex'})
@@ -696,11 +686,11 @@ def test_cli_messages_keep_text_and_pair_calls_by_id() -> None:
 
 
 @pytest.mark.parametrize('preview', [True, False])
-def test_execution_respects_current_credentials(preview: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_execution_respects_current_route(preview: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     task = TaskConfig(**BASE, datasets=['gsm8k'], agent_config='codex', sandbox='docker')
     if preview:
         assert task.execution_route('gsm8k').route == 'direct'
-    task.agent_config.allow_sandbox_credentials = False
+    task.update({'agent_config': {'route': 'bridge'}})
     runner = get_runner('codex')
     run = AsyncMock(return_value=AgentRunResult(output='done', final_answer='done'))
     monkeypatch.setattr(runner, 'setup', AsyncMock())
@@ -740,7 +730,7 @@ def test_forwarded_port_parallelism(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize('agent', ['dsh', {'framework': 'dsh'}])
-def test_partial_switch_preserves_credential_policy(agent: str | dict) -> None:
+def test_partial_switch_preserves_bridge_route(agent: str | dict) -> None:
     task = TaskConfig(
         **BASE,
         datasets=['gsm8k'],
@@ -748,13 +738,12 @@ def test_partial_switch_preserves_credential_policy(agent: str | dict) -> None:
         agent_config={
             'framework': 'codex',
             'timeout': 601,
-            'allow_sandbox_credentials': False,
+            'route': 'bridge',
             'kwargs': {'extra_args': ['--old-flag']},
         },
     )
     task.update({'agent_config': agent})
     assert task.execution_route('gsm8k').route == 'bridge'
-    assert not task.agent_config.allow_sandbox_credentials
     assert task.agent_config.timeout == 601 and not task.agent_config.kwargs
 
 
@@ -830,18 +819,14 @@ def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None
     assert not collect_image_attachments(output)
 
 
-@pytest.mark.parametrize('framework', ['dsh', 'deepseek-harness', 'codex'])
-def test_external_update_preserves_explicit_restrictions(framework: str) -> None:
+@pytest.mark.parametrize('framework', ['dsh', 'deepseek-harness'])
+def test_reselecting_dsh_preserves_runner_settings(framework: str) -> None:
     task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox='docker', agent_config={
-        'framework': 'dsh', 'allow_sandbox_credentials': False, 'timeout': 601, 'kwargs': {'auto_install': False}
+        'framework': 'dsh', 'timeout': 601, 'kwargs': {'auto_install': False}
     })
     task.update({'agent_config': {'mode': 'external', 'framework': framework, 'route': 'auto'}})
-    assert task.execution_route('gsm8k').route == 'bridge'
-    if framework != 'codex':
-        assert task.agent_config.timeout == 601
-        assert task.agent_config.kwargs == {'auto_install': False}
-    task.update({'agent_config': {'allow_sandbox_credentials': True}})
-    assert task.execution_route('gsm8k').route == 'direct'
+    assert task.agent_config.timeout == 601
+    assert task.agent_config.kwargs == {'auto_install': False}
 
 
 def test_rescore_preserves_prediction_agent() -> None:

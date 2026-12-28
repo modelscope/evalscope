@@ -18,9 +18,9 @@ For example, choose Codex and E2B for Terminal-Bench. Harbor prepares the task e
 
 ## Trace visualization
 
-[Start the WebUI](../../get_started/visualization.md#installation-and-startup). In **Evaluations**, open a report, choose a dataset and select **Samples**. Open **Agent Trace** for a sample with a recorded trace.
+[Start the WebUI](../../get_started/visualization.md#installation-and-startup). In **Evaluations**, open a report, choose a dataset and select **Samples**. If a sample has a recorded trace, it appears below the question.
 
-The timeline groups model responses, tool calls and results by step. It also shows reasoning, latency, token usage, sandbox commands, reminders and errors when recorded.
+Each tool call appears with its result. If a command fails, look for its exit code or error message. Use the sidebar to navigate longer traces. Expand **Full Trace (JSON)** to inspect the original events and IDs.
 
 For example, the user asks whether order `A4217` will arrive before 6 pm. The agent passes the tracking ID `PKG-7391` from `get_order` to `track_package`. The returned delivery window of 4:30–5:30 pm matches the answer.
 

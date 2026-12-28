@@ -21,7 +21,7 @@ function StoredTimeline({ detail, visible }: { detail: TraceDetailResponse; visi
     anchorPrefix="stored" highlightStep={step} onStepClick={setStep} />
 }
 
-export default function TracePanel({ traceKey }: { traceKey?: string }) {
+export default function TracePanel() {
   const { locale } = useLocale()
   const label = (zh: string, en: string) => locale === 'zh' ? zh : en
   const [token, setToken] = useState('')
@@ -58,10 +58,6 @@ export default function TracePanel({ traceKey }: { traceKey?: string }) {
   }
   async function reload(file?: File) {
     reset()
-    if (traceKey) {
-      setSelection({ key: traceKey, detail: await request<TraceDetailResponse>('/api/v1/traces/' + traceKey) })
-      return
-    }
     if (file) await request('/v1/traces', await file.text())
     setRecords((await request<TraceListResponse>('/api/v1/traces')).records)
   }
@@ -83,23 +79,23 @@ export default function TracePanel({ traceKey }: { traceKey?: string }) {
     <div className="space-y-4 p-4 min-w-0">
 
       <p className="text-sm text-[var(--text-muted)]">
-        {traceKey ? label('仅对已保存的轨迹评分，不会覆盖原始评测结果。', 'Score this saved trace independently of the benchmark result.') : label('导入 OTLP 后可按任务或子 Agent 评分。令牌只保留在当前页面。', 'Import OTLP and score a task or an agent subtree. The token stays on this page.')}
+        {label('导入 OTLP 后可按任务或子 Agent 评分。令牌只保留在当前页面。', 'Import OTLP and score a task or an agent subtree. The token stays on this page.')}
       </p>
       <fieldset disabled={busy} className="flex flex-wrap gap-2 items-center">
         <input type="password" autoComplete="off" className={input} placeholder="EVALSCOPE_TRACE_TOKEN" value={token}
           onChange={e => { setToken(e.target.value); setRecords(undefined); reset() }} />
         <button className={button} disabled={!token} onClick={() => run(() => reload())}>{label('加载轨迹', 'Load traces')}</button>
-        {!traceKey && <label className={input}>{label('导入 OTLP JSON', 'Import OTLP JSON')}
+        <label className={input}>{label('导入 OTLP JSON', 'Import OTLP JSON')}
           <input type="file" accept=".json" className="ml-2 max-w-52" disabled={!token} onChange={e => {
             const file = e.target.files?.[0]
             e.target.value = ''
             if (file) void run(() => reload(file))
           }} />
-        </label>}
+        </label>
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       {records && !records.length && <p>{label('暂无轨迹', 'No traces yet')}</p>}
-      {(selection || !!records?.length) && <fieldset disabled={busy} className={traceKey ? 'min-w-0' : 'grid min-w-0 items-start gap-5 lg:grid-cols-[18rem_1fr]'}>
+      {(selection || !!records?.length) && <fieldset disabled={busy} className="grid min-w-0 items-start gap-5 lg:grid-cols-[18rem_1fr]">
         {records && <div className="max-h-[60vh] overflow-auto rounded-lg border border-[var(--border)]">
           {records.map(r => <button key={r.key} aria-pressed={selection?.key === r.key}
             className="block w-full border-b border-[var(--border)] text-left p-3 text-sm aria-pressed:bg-[var(--accent-dim)]"
@@ -131,9 +127,8 @@ export default function TracePanel({ traceKey }: { traceKey?: string }) {
           {score && <div role="status" className="rounded-lg bg-[var(--accent-dim)] p-4 text-sm">
             {metrics.map(m => <strong key={m.identity.name} className="mr-5">{m.identity.name} · {formatProportion(m.score).primary}</strong>)}
             {!metrics.length && label('没有可评分的证据', 'No scorable evidence')}
-            <p className="mt-1 break-all font-mono text-xs">{score.snapshot}</p>
           </div>}
-          {!traceKey && <StoredTimeline key={selection.key + root} detail={selection.detail} visible={visible} />}
+          <StoredTimeline key={selection.key + root} detail={selection.detail} visible={visible} />
           <details data-raw-trace>
             <summary className="cursor-pointer text-sm">{label('原始节点', 'Raw nodes')} ({selectedNodes.length})</summary>
             {selectedNodes.map(n => <details data-trace-node key={n.id} className="text-sm border-b border-[var(--border)] pb-2">
@@ -151,23 +146,17 @@ export default function TracePanel({ traceKey }: { traceKey?: string }) {
 }
 
 
-export function TraceDisclosure({ metadata, context }: { metadata?: unknown; context?: string }) {
+export function TraceDisclosure() {
   const { locale } = useLocale()
   const [open, setOpen] = useState(false)
-  const key = (metadata as { trace_ref?: {key?: unknown} } | null)?.trace_ref?.key
-  if (metadata !== undefined && (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key))) return null
-  const traceKey = typeof key === 'string' ? key : undefined
-  const label = traceKey
-    ? (locale === 'zh' ? '查看轨迹并独立评分' : 'Inspect and score trace')
-    : (locale === 'zh' ? '导入或评测执行轨迹' : 'Import or evaluate traces')
+  const label = locale === 'zh' ? '导入或评测执行轨迹' : 'Import or evaluate traces'
   return (
     <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]"
       onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-[var(--accent)]">
         <span>{label}</span>
-        {context && <span className="ml-3 font-mono text-xs text-[var(--text-muted)]">{context}</span>}
       </summary>
-      {open && <TracePanel key={traceKey} traceKey={traceKey} />}
+      {open && <TracePanel />}
     </details>
   )
 }

@@ -79,9 +79,6 @@ class ExternalAgentConfig(BaseAgentConfig):
     route: Literal['auto', 'direct', 'bridge'] = 'bridge'
     """Legacy object configs use the bridge unless explicitly opted in."""
 
-    allow_sandbox_credentials: bool = True
-    """Compatibility switch. Prefer route='bridge' to keep the model key on the controller."""
-
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     """Bridge-level options."""
 

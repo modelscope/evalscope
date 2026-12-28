@@ -4,10 +4,8 @@ import {
   AlertTriangle,
   Cpu,
   Sparkles,
-  Wrench,
   Check,
   Play,
-  Square,
 } from 'lucide-react'
 import type { ChatMessage, AgentTrace, AgentTraceEvent, Finding } from '@/api/types'
 import { useLocale } from '@/contexts/LocaleContext'
@@ -50,7 +48,7 @@ export function EnvExecRow({ event }: { event: AgentTraceEvent }) {
 
 export function LoopErrorRow({ event }: { event: AgentTraceEvent }) {
   const { t } = useLocale()
-  const msg = event.payload.message != null ? String(event.payload.message) : ''
+  const msg = String(event.payload.message ?? event.payload.error ?? '')
   if (!msg) return null
   // Look up a human-readable label for known loop messages
   // (e.g. ``model_context_overflow``); fall back to the raw identifier
@@ -204,11 +202,8 @@ export function TraceEventPill({ event }: { event: AgentTraceEvent }) {
     switch (event.type) {
       case 'model_generate':
         return { Icon: Sparkles, color: bubbleAccent('bot'), labelKey: 'trace.modelGenerate' }
-      case 'tool_call':
-        return { Icon: Wrench, color: bubbleAccent('user'), labelKey: 'trace.toolCall' }
-      case 'tool_result':
-        return { Icon: Wrench, color: bubbleAccent('tool'), labelKey: 'trace.toolResult' }
       case 'env_exec':
+        if (event.payload.source === 'turn_usage') return null
         return { Icon: Cpu, color: 'var(--text-muted)', labelKey: 'trace.envExec' }
       case 'env_reset':
         return { Icon: Play, color: 'var(--text-muted)', labelKey: 'trace.envReset' }
@@ -218,14 +213,11 @@ export function TraceEventPill({ event }: { event: AgentTraceEvent }) {
         return { Icon: AlertTriangle, color: 'var(--warning-color)', labelKey: 'trace.nudge' }
       case 'submit':
         return { Icon: Check, color: 'var(--success)', labelKey: 'trace.submit' }
-      case 'run_start':
-        return { Icon: Play, color: 'var(--text-muted)', labelKey: 'trace.runStart' }
-      case 'run_end':
-        return { Icon: Square, color: 'var(--text-muted)', labelKey: 'trace.runEnd' }
       default:
-        return { Icon: Wrench, color: 'var(--text-muted)', labelKey: event.type }
+        return null
     }
   })()
+  if (!cfg) return null
   const Icon = cfg.Icon
   const label = t(cfg.labelKey)
   // A submit event's ``source`` says how the episode ended (sentinel, post-tool,
@@ -284,11 +276,11 @@ export function StepBlock({
             <SystemPromptRow
               key={idx}
               content={msg.content}
-              msgId={msg.id}
               highlightId={highlightId}
             />
           ) : (
             <MessageRow
+              hideId
               key={idx}
               role={msg.role as Role}
               content={msg.content}
@@ -376,9 +368,7 @@ export function StepBlock({
       >
         <span className="text-xs font-semibold">{t('trace.step')} {group.displayStep ?? group.step}</span>
         {group.totalLatencyMs != null && <span className="font-mono text-xs text-[var(--text-muted)]">{fmtMs(group.totalLatencyMs)}</span>}
-        {group.traceEvents.filter(e => group.terminalBatch
-          ? e.type !== 'tool_call' || e === toolCallEvents[0]
-          : e.type !== 'tool_result' || e.message_id || !toolCallEvents.length).map((event, i) => <TraceEventPill key={i} event={event} />)}
+        {group.traceEvents.map((event, i) => <TraceEventPill key={i} event={event} />)}
         {findings.map((finding, i) => (
           <span key={i} className="text-xs text-[var(--danger)]">{t(`diagnosis.finding.${finding.category}`)}</span>
         ))}
@@ -388,6 +378,7 @@ export function StepBlock({
         {/* Initial environment observation precedes the first model turn. */}
         {resetMessages.map((m, i) => (
           <MessageRow
+            hideId
             key={`reset-${m.id ?? i}`}
             role="environment"
             content={m.content}
@@ -407,6 +398,7 @@ export function StepBlock({
         {/* Assistant row */}
         {assistant && (
           <MessageRow
+            hideId
             role="assistant"
             content={assistant.content}
             msgId={assistant.id}
@@ -453,6 +445,7 @@ export function StepBlock({
             : m.role === 'tool' ? 'tool' : 'user'
           return (
             <MessageRow
+              hideId
               key={`residual-${m.id ?? i}`}
               role={role}
               content={m.content}

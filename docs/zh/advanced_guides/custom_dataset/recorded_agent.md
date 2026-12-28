@@ -30,7 +30,7 @@ evalscope trace rescore "$SNAPSHOT_PATH"
 
 安装 `evalscope[service]`。设置上述目录后再运行评测，EvalScope 也会将新轨迹保存到这里。对话和工具输出可能含敏感信息。请在发送前脱敏，并限制目录和令牌的访问权限。
 
-配置 `EVALSCOPE_TRACE_TOKEN` 后启动 `evalscope service`，在评测报告页展开“导入或评测执行轨迹”并输入令牌。也可以在已有报告的样本详情中选择“查看轨迹并独立评分”。外部 Agent 可向 `POST /v1/traces` 上报 OTLP/HTTP JSON 或 protobuf，支持 gzip，压缩前后各限 8 MiB。所有轨迹接口使用 `Authorization: Bearer <token>`。HTTP 接收仅保存数据，重复 span 幂等，冲突批次整体拒绝。
+配置 `EVALSCOPE_TRACE_TOKEN` 后启动 `evalscope service`，在评测报告页展开“导入或评测执行轨迹”并输入令牌。加载轨迹后，选择整个任务或某个子 Agent 进行评分。外部 Agent 可向 `POST /v1/traces` 上报 OTLP/HTTP JSON 或 protobuf，支持 gzip，压缩前后各限 8 MiB。所有轨迹接口使用 `Authorization: Bearer <token>`。HTTP 接收仅保存数据，重复 span 幂等，冲突批次整体拒绝。
 
 | 操作 | 接口 |
 |---|---|

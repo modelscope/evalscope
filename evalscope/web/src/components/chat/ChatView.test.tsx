@@ -141,7 +141,43 @@ describe('ChatView rendering modes', () => {
     const cards = document.querySelectorAll('[data-tool-call]')
     expect(cards[0].querySelector('pre')?.textContent).toBe('git status')
     expect(cards[1]).toHaveTextContent('/app')
-    expect(screen.getByRole('navigation', { name: 'Sample contents' })).toHaveTextContent('git status')
+    expect(screen.getByRole('navigation', { name: 'Sample contents' })).toHaveAttribute('data-reader-toolbar')
+    expect(screen.queryByRole('combobox', { name: 'Locate step' })).not.toBeInTheDocument()
+  })
+
+  it('shows one tool card and keeps an answer linked only by run_end', () => {
+    const prediction = structuredClone(tracedPrediction)
+    prediction.Messages = [
+      { id: 'question-hidden', role: 'user', content: 'Calculate' },
+      { id: 'answer-hidden', role: 'assistant', content: 'The answer is 42.' },
+    ]
+    prediction.AgentTrace = { max_steps: 10, strategy: 'direct', framework: 'codex', events: [
+      { step: 0, timestamp: 0, type: 'run_start', payload: {} },
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'item_234', name: 'shell', command: 'echo 42' } },
+      { step: 2, timestamp: 2, type: 'tool_result', payload: { id: 'item_234', output: '42', exit_code: 0, error: false } },
+      { step: 3, timestamp: 3, type: 'env_exec', payload: { source: 'turn_usage' } },
+      { step: 4, timestamp: 4, type: 'run_end', message_id: 'answer-hidden', payload: { returncode: 0 } },
+    ] }
+    const { container } = renderChatView(prediction)
+    expect(container.querySelectorAll('[data-tool-call]')).toHaveLength(1)
+    expect(screen.getAllByText('Tool Result')).toHaveLength(1)
+    expect(screen.getByText('The answer is 42.')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: /^Step / })).toHaveLength(2)
+    expect(container).not.toHaveTextContent(/Run Start|Run End|Tool Call|item_234|exit 0|question-hidden|answer-hidden/)
+    expect(screen.queryByPlaceholderText('EVALSCOPE_TRACE_TOKEN')).not.toBeInTheDocument()
+  })
+
+  it('keeps failed tool exits and timeouts visible', () => {
+    const prediction = structuredClone(tracedPrediction)
+    prediction.Messages = [{ role: 'user', content: 'Inspect files' }]
+    prediction.AgentTrace = { max_steps: 10, events: [
+      { step: 1, timestamp: 1, type: 'tool_call', payload: { id: 'a', name: 'shell', command: 'ls' } },
+      { step: 1, timestamp: 2, type: 'tool_result', payload: { id: 'a', exit_code: 2 } },
+      { step: 2, timestamp: 3, type: 'run_end', payload: { timed_out: true } },
+    ] }
+    renderChatView(prediction)
+    expect(screen.getByText('exit 2')).toBeVisible()
+    expect(screen.getByText('Execution timed out')).toBeVisible()
   })
 
   it('renders one shared observation for a Terminus command batch', () => {
@@ -190,14 +226,13 @@ describe('ChatView rendering modes', () => {
     expect(screen.queryByText('Record details')).not.toBeInTheDocument()
   })
 
-  it('labels a terminal error without an assistant turn in both step controls', () => {
+  it('labels a terminal error without an assistant turn on a short trace', () => {
     const prediction = structuredClone(miniwobPrediction)
     prediction.AgentTrace!.events.push({
       type: 'error', step: 1, timestamp: 1_700_000_003, payload: { message: 'max_steps_exceeded' },
     })
     renderChatView(prediction)
-    const outline = screen.getByRole('navigation', { name: 'Sample contents' })
-    expect(within(outline).getByText('Step 1').closest('button')).toHaveTextContent('Error')
+    expect(screen.getByRole('navigation', { name: 'Sample contents' })).not.toHaveTextContent('Step 1')
     expect(screen.getByRole('button', { name: 'Step 1 Error', pressed: false })).toBeVisible()
     expect(screen.getByText('Maximum steps exceeded')).toBeVisible()
   })
@@ -207,7 +242,7 @@ describe('ChatView rendering modes', () => {
 
     const step = screen.getByRole('button', { name: 'Step 0 browser_action' })
     expect(step).toHaveTextContent('Environment Reset')
-    expect(step).toHaveTextContent('Tool Result')
+    expect(step).not.toHaveTextContent('Tool Result')
     expect(screen.getByText(/Reward: 1.0/)).toBeVisible()
     fireEvent.click(step)
     expect(step).toHaveAttribute('aria-pressed', 'true')
@@ -304,14 +339,14 @@ it.each(['fallback', 'degraded'])('preserves usable %s scoring in the shared rea
 })
 
 it('uses a top step selector in the embedded reader while keeping the standalone outline', () => {
-  const { container, rerender } = render(<LocaleProvider><ChatView prediction={tracedPrediction} navigation="toolbar" focusStep={0} /></LocaleProvider>)
+  const { container, rerender } = render(<LocaleProvider><ChatView prediction={tracedPrediction} navigation="toolbar" focusStep={1} /></LocaleProvider>)
   const picker = screen.getByRole('combobox', { name: 'Locate step' })
-  expect(picker).toHaveValue('0')
+  expect(picker).toHaveValue('1')
   const options = [...picker.querySelectorAll('option')].filter(option => option.value !== '')
   expect(options.length).toBeGreaterThan(0)
   fireEvent.change(picker, { target: { value: options.at(-1)!.value } })
   expect(picker).toHaveValue(options.at(-1)!.value)
-  expect(within(screen.getByRole('navigation', { name: 'Sample contents' })).queryByRole('button', { name: /^Step 0/ })).not.toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: 'Sample contents' })).queryByRole('button', { name: /^Step 1/ })).not.toBeInTheDocument()
   expect(container.querySelector('[data-reader-toolbar]')).toBeInTheDocument()
   rerender(<LocaleProvider><ChatView prediction={tracedPrediction} /></LocaleProvider>)
   expect(screen.queryByRole('combobox', { name: 'Locate step' })).not.toBeInTheDocument()

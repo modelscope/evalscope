@@ -30,7 +30,7 @@ evalscope trace rescore "$SNAPSHOT_PATH"
 
 Install `evalscope[service]`. Runs started with the same directory configured also save their traces there. Remove secrets from messages and tool output before sending them. Restrict access to the directory and token.
 
-Set `EVALSCOPE_TRACE_TOKEN`, run `evalscope service` and expand **Import or evaluate traces** on Reports. For a single sample open **Samples → Inspect and score trace**. Send `Authorization: Bearer <token>` on all trace requests. OTLP/HTTP accepts JSON or protobuf with optional gzip at `POST /v1/traces`. Both compressed and decoded payloads are limited to 8 MiB. Intake stores evidence without scoring. Duplicate spans are idempotent. A conflict rejects the batch.
+Set `EVALSCOPE_TRACE_TOKEN`, run `evalscope service` and expand **Import or evaluate traces** on Reports. Select a trace to score the whole task or one agent. Send `Authorization: Bearer <token>` on all trace requests. OTLP/HTTP accepts JSON or protobuf with optional gzip at `POST /v1/traces`. Both compressed and decoded payloads are limited to 8 MiB. Intake stores evidence without scoring. Duplicate spans are idempotent. A conflict rejects the batch.
 
 | Action | Endpoint |
 |---|---|

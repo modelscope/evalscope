@@ -64,7 +64,5 @@ export function stepLabel(group: StepGroup, t: (key: string) => string): string 
   if (group.traceEvents.some(event => event.type === 'submit')) return t('trace.submit')
   if (group.traceEvents.some(event => event.type === 'tool_result')) return t('trace.toolResult')
   if (group.traceEvents.some(event => event.type === 'model_generate')) return t('trace.modelGenerate')
-  if (group.traceEvents.some(event => event.type === 'run_start')) return t('trace.runStart')
-  if (group.traceEvents.some(event => event.type === 'run_end')) return t('trace.runEnd')
   return t('trace.envExec')
 }

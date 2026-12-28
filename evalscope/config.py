@@ -847,15 +847,8 @@ class TaskConfig(BaseArgument):
             if mode and mode != current_agent_config.get('mode'):
                 current['agent_config'] = {}
             elif framework and framework != current_agent_config.get('framework'):
-                if current_agent_config.get('mode') != 'external':
+                if mode or current_agent_config.get('mode') != 'external':
                     current['agent_config'] = {}
-                elif mode:
-                    # A complete legacy config replaces the workspace, but never relaxes an explicit restriction.
-                    current['agent_config'] = (
-                        {'allow_sandbox_credentials': False}
-                        if current_agent_config.get('allow_sandbox_credentials') is False
-                        else {}
-                    )
                 else:
                     current_agent_config.pop('kwargs', None)
         merged = self._deep_merge(current, other)
