@@ -347,9 +347,8 @@ function RescanHarness() {
 
 describe('PerfReportsPage', () => {
   it.each([false, true])('shows Delete according to the service setting (%s)', async (allowDeletion) => {
-    const headers = allowDeletion ? { 'X-EvalScope-Allow-Result-Deletion': 'true' } : undefined
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      Response.json({ outputs_root: './outputs', version: '1.16' }, { headers }),
+      Response.json({ outputs_root: './outputs', version: '1.16', allow_result_deletion: allowDeletion }),
     )
     try {
       await renderReports()

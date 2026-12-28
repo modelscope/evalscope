@@ -851,6 +851,10 @@
     "ConfigResponse": {
       "additionalProperties": false,
       "properties": {
+        "allow_result_deletion": {
+          "default": false,
+          "type": "boolean"
+        },
         "outputs_root": {
           "type": "string"
         },

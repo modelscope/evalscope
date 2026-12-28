@@ -323,6 +323,7 @@ export interface ScoreChange {
   [k: string]: any;
 }
 export interface ConfigResponse {
+  allow_result_deletion?: boolean;
   outputs_root: string;
   version: string;
 }

@@ -42,6 +42,13 @@ class ServiceCMD(CLICommand):
             'The web dashboard will use this as the default scan path.',
         )
         parser.add_argument('--debug', action='store_true', default=False, help='Enable Flask debug mode')
+        parser.add_argument(
+            '--allow-result-deletion',
+            action='store_true',
+            default=False,
+            help='Allow deleting saved evaluation and performance results from the web dashboard '
+            'and API (disabled by default). Intended for a local service.',
+        )
         parser.set_defaults(func=subparser_func)
 
     def execute(self) -> None:
@@ -53,4 +60,5 @@ class ServiceCMD(CLICommand):
             port=self.args.port,
             debug=self.args.debug,
             outputs=self.args.outputs,
+            allow_result_deletion=self.args.allow_result_deletion,
         )

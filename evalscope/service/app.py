@@ -5,7 +5,7 @@ import multiprocessing
 import os
 from datetime import datetime
 
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, jsonify, send_from_directory
 
 from evalscope.utils.logger import get_logger
 from evalscope.version import __version__
@@ -23,15 +23,17 @@ _WEB_DIST = os.path.join(os.path.dirname(__file__), '..', 'web', 'dist')
 _WEB_DIST = os.path.abspath(_WEB_DIST)
 
 
-def create_app(outputs: str | None = None) -> Flask:
+def create_app(outputs: str | None = None, allow_result_deletion: bool = False) -> Flask:
     """Create and configure the Flask application.
 
     Args:
         outputs: Root directory for evaluation outputs. If provided, it will be
                  used as the default scan path in the web dashboard.
+        allow_result_deletion: Allow deleting saved evaluation and performance
+                 results through the web dashboard and API. Disabled by default.
     """
     app = Flask(__name__)
-    app.config['ALLOW_RESULT_DELETION'] = False
+    app.config['ALLOW_RESULT_DELETION'] = allow_result_deletion
 
     # Store the outputs path in app config so blueprints can access it
     if outputs:
@@ -66,19 +68,17 @@ def create_app(outputs: str | None = None) -> Flask:
         return jsonify({'status': 'ok', 'service': 'evalscope', 'timestamp': datetime.now().isoformat()})
 
     @app.route('/api/v1/config', methods=['GET'])
-    def get_config() -> Response:
+    def get_config():
         """Return runtime configuration for the frontend."""
         outputs_root = app.config.get('OUTPUTS_ROOT')
-        response = json_response(
+        return json_response(
             ConfigResponse,
             {
                 'outputs_root': outputs_root or _DEFAULT_ROOT,
                 'version': __version__,
+                'allow_result_deletion': bool(app.config['ALLOW_RESULT_DELETION']),
             },
         )
-        if app.config['ALLOW_RESULT_DELETION']:
-            response.headers['X-EvalScope-Allow-Result-Deletion'] = 'true'
-        return response
 
     # --- SPA static-file serving ------------------------------------------
     if os.path.isdir(_WEB_DIST):
@@ -153,6 +153,7 @@ def run_service(
     port: int = 9000,
     debug: bool = False,
     outputs: str | None = None,
+    allow_result_deletion: bool = False,
 ) -> None:
     """Run the Flask service.
 
@@ -160,12 +161,14 @@ def run_service(
         outputs: Root directory for evaluation outputs. If provided, the web
                  dashboard will use this as the default scan path instead of
                  ``./outputs``.
+        allow_result_deletion: Allow deleting saved evaluation and performance
+                 results through the web dashboard and API. Disabled by default.
     """
 
     # Force the multiprocessing start method to 'spawn' to avoid issues with
     # model loading in forked child processes on some platforms.
     multiprocessing.set_start_method('spawn', force=True)
-    app = create_app(outputs=outputs)
+    app = create_app(outputs=outputs, allow_result_deletion=allow_result_deletion)
 
     logger.info(f'Starting EvalScope service on {host}:{port}')
     logger.info('Available endpoints:')

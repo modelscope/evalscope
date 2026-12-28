@@ -93,13 +93,9 @@ async function parseJson<T>(res: Response): Promise<T> {
   }
 }
 
-export async function apiValidated<T>(
-  path: string,
-  options?: RequestOptions & { onHeaders?: (headers: Headers) => void },
-): Promise<T> {
+export async function apiValidated<T>(path: string, options?: RequestOptions): Promise<T> {
   const res = await doFetch(buildUrl(path, options?.params), { signal: options?.signal })
   await ensureOk(res)
-  options?.onHeaders?.(res.headers)
   return parseJson<T>(res)
 }
 

@@ -27,30 +27,23 @@ const REPORT_CACHE_LIMIT = 32 // bound the in-memory cache so long sessions don'
 
 interface AppConfigCtx {
   config: ConfigResponse | null
-  allowResultDeletion: boolean
 }
-
-const DEFAULT_APP_CONFIG: AppConfigCtx = { config: null, allowResultDeletion: false }
-const AppConfigContext = createContext(DEFAULT_APP_CONFIG)
+const AppConfigContext = createContext<AppConfigCtx>({ config: null })
 
 function AppConfigProvider({ children }: { children: ReactNode }) {
-  const [value, setValue] = useState(DEFAULT_APP_CONFIG)
+  const [config, setConfig] = useState<ConfigResponse | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    let allowResultDeletion = false
-    apiValidated<ConfigResponse>('/api/v1/config', {
-      onHeaders: (headers) => {
-        allowResultDeletion = headers.get('X-EvalScope-Allow-Result-Deletion') === 'true'
-      },
-    })
+    apiValidated<ConfigResponse>('/api/v1/config')
       .then((response) => {
-        if (!cancelled) setValue({ config: response, allowResultDeletion })
+        if (!cancelled) setConfig(response)
       })
       .catch(() => {/* retain the empty config when the service is unavailable */})
     return () => { cancelled = true }
   }, [])
 
+  const value = useMemo(() => ({ config }), [config])
   return <AppConfigContext.Provider value={value}>{children}</AppConfigContext.Provider>
 }
 

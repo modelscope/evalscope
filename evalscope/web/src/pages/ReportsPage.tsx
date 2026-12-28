@@ -62,7 +62,8 @@ export default function ReportsPage() {
   const [searchParams] = useSearchParams()
 
   const { rootPath, scanToken, setRootPath } = useScan()
-  const { allowResultDeletion } = useAppConfig()
+  const { config } = useAppConfig()
+  const allowResultDeletion = config?.allow_result_deletion === true
   const { selectedForCompare, setCompareSelection, clearCompareSelection } = useCompareSelection()
 
   // ---- Local state ----

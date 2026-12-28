@@ -12,6 +12,7 @@ class ApiResponseModel(BaseModel):
 class ConfigResponse(ApiResponseModel):
     outputs_root: str
     version: str
+    allow_result_deletion: bool = False
 
 
 class DataFrameResponse(ApiResponseModel):

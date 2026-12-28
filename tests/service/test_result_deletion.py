@@ -21,13 +21,33 @@ def test_result_deletion(tmp_path: Path, endpoint: str, report_path: str, allow_
     report.parent.mkdir(parents=True)
     report.write_text('{}', encoding='utf-8')
 
-    app = create_app(outputs=str(tmp_path))
-    if allow_result_deletion:
-        app.config['ALLOW_RESULT_DELETION'] = True
+    app = create_app(outputs=str(tmp_path), allow_result_deletion=allow_result_deletion)
     client = app.test_client()
     response = client.delete(endpoint)
     config = client.get('/api/v1/config')
 
     assert response.status_code == (200 if allow_result_deletion else 403)
     assert report.exists() is not allow_result_deletion
-    assert config.headers.get('X-EvalScope-Allow-Result-Deletion') == ('true' if allow_result_deletion else None)
+    assert config.get_json()['allow_result_deletion'] is allow_result_deletion
+
+
+def test_default_app_reports_deletion_disabled(tmp_path: Path) -> None:
+    client = create_app(outputs=str(tmp_path)).test_client()
+    assert client.get('/api/v1/config').get_json()['allow_result_deletion'] is False
+
+
+@pytest.mark.parametrize('flag', [[], ['--allow-result-deletion']], ids=['default', 'opt-in'])
+def test_service_startup_option(monkeypatch: pytest.MonkeyPatch, flag: list[str]) -> None:
+    import argparse
+
+    import evalscope.service
+    from evalscope.cli.start_service import ServiceCMD
+
+    started = {}
+    monkeypatch.setattr(evalscope.service, 'run_service', lambda **kwargs: started.update(kwargs))
+    parser = argparse.ArgumentParser()
+    ServiceCMD.define_args(parser.add_subparsers())
+    args = parser.parse_args(['service', *flag])
+    args.func(args).execute()
+
+    assert started['allow_result_deletion'] is bool(flag)

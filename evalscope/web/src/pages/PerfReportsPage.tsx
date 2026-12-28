@@ -121,7 +121,8 @@ export default function PerfReportsPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { rootPath, scanToken, setRootPath } = useScan()
-  const { allowResultDeletion } = useAppConfig()
+  const { config } = useAppConfig()
+  const allowResultDeletion = config?.allow_result_deletion === true
 
   // Sync root_path from URL on mount (e.g. when navigating back from a detail
   // or compare page, which carry the active root in their breadcrumbs).
