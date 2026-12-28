@@ -109,7 +109,7 @@ def test_incompatible_agent_config_fails_before_requests(ac: dict) -> None:
 @pytest.mark.parametrize(
     'judge',
     [
-        {'models': []},
+        {'models': [{'model_id': 'a'}, {'model_id': 'b'}]},
         {'models': [{'model_id': 'j'}], 'repeats': 2},
         {'models': [{'model_id': 'j'}], 'position_swap': 'on'},
     ],

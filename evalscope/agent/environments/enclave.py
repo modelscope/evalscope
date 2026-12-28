@@ -226,6 +226,8 @@ class EnclaveAgentEnvironment(AgentEnvironment):
             }
             return merge_sandbox_config_dicts(defaults, sandbox_config)
         if self._engine is SandboxEngine.E2B:
+            if not sandbox_config.get('image') and not sandbox_config.get('template'):
+                sandbox_config['template'] = 'base'
             return merge_sandbox_config_dicts({'tools_config': list(_DEFAULT_TOOLS)}, sandbox_config)
         return sandbox_config
 

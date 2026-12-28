@@ -396,11 +396,11 @@ def test_dsh_session_command_preview(tmp_path: Path) -> None:
 def test_shortcuts_update_and_legacy_route(monkeypatch: pytest.MonkeyPatch) -> None:
     from evalscope.arguments import parse_args
 
-    monkeypatch.setattr('sys.argv', ['eval', '--sandbox', 'docker', '--agent-config', 'codex', '--judge', 'same'])
+    monkeypatch.setattr('sys.argv', ['eval', '--sandbox', 'docker', '--agent-config', 'codex'])
     cli = parse_args()
-    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox=cli.sandbox, agent_config=cli.agent_config, judge=cli.judge)
+    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox=cli.sandbox, agent_config=cli.agent_config)
     assert task.execution_route('gsm8k').protocol == 'openai_responses_api'
-    assert task.judge.models[0].model_id == BASE['model']
+    assert not task.judge.models
     assert BASE['api_key'] not in str(task.to_dict())
     task.update({'agent_config': {'framework': 'claude-code', 'kwargs': {'extra_args': ['--verbose']}}})
     assert task.execution_route('gsm8k').protocol == 'anthropic_api'
@@ -411,7 +411,7 @@ def test_shortcuts_update_and_legacy_route(monkeypatch: pytest.MonkeyPatch) -> N
     route = task.execution_route('gsm8k')
     assert (route.route, route.engine) == ('bridge', 'local')
     task.update({'model': 'new-model', 'agent_config': {'framework': 'dsh'}})
-    assert task.model_id == task.judge.models[0].model_id == 'new-model'
+    assert task.model_id == task.resolve_judge().models[0].model_id == 'new-model'
     assert task.execution_route('gsm8k').route == 'bridge'
     assert task.agent_config.environment == 'local'
 
@@ -578,9 +578,9 @@ def test_tool_return_evidence() -> None:
 
 def test_legacy_sandbox_draft_and_shortcuts() -> None:
     draft = {'engine': 'docker'}
-    assert not TaskConfig(**BASE, sandbox=draft).sandbox.enabled
+    assert TaskConfig(**BASE, sandbox=draft).sandbox.enabled
     legacy = {'mode': 'external', 'framework': 'codex', 'environment': 'local'}
-    assert not TaskConfig(**BASE, sandbox=draft, agent_config=legacy).sandbox.enabled
+    assert TaskConfig(**BASE, sandbox=draft, agent_config=legacy).sandbox.enabled
     for config in ('codex', {'framework': 'codex', 'timeout': 600}):
         task = TaskConfig(**BASE, datasets=['gsm8k'], agent_config=config, sandbox=draft)
         assert task.sandbox.enabled and task.execution_route('gsm8k').route == 'direct'
@@ -595,13 +595,9 @@ def test_self_judge_does_not_change_scoring_policy() -> None:
     for name in ('gsm8k', 'terminal_bench_v2', 'deepsearchqa'):
         task = TaskConfig(**BASE, datasets=[name])
         assert not task.judge.models
-        if name == 'deepsearchqa':
-            with pytest.raises(ValueError, match='judge.models must be provided'):
-                get_benchmark(name, task).validate_judge_strategy()
-        task.update({'judge': 'same'})
         adapter = get_benchmark(name, task)
         adapter.validate_judge_strategy()
-        assert task.judge.strategy == 'auto' and len(task.judge.models) == 1
+        assert task.judge.strategy == 'auto' and not task.judge.models
         assert adapter.use_llm_judge == (name == 'deepsearchqa')
 
 
@@ -759,7 +755,7 @@ def test_job_bench_actual_workspace(engine: str, tmp_path: Path, monkeypatch: py
         if engine == 'docker'
         else dict(agent_config={'mode': 'external', 'framework': 'codex', 'environment': 'local'})
     )
-    task = TaskConfig(**BASE, datasets=['job_bench'], judge='same', **args)
+    task = TaskConfig(**BASE, datasets=['job_bench'], **args)
     bench = get_benchmark('job_bench', task)
     runner = get_runner('codex')
     run = AsyncMock(return_value=AgentRunResult(output='done', final_answer='done'))
@@ -821,9 +817,12 @@ def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None
 
 @pytest.mark.parametrize('framework', ['dsh', 'deepseek-harness'])
 def test_reselecting_dsh_preserves_runner_settings(framework: str) -> None:
-    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox='docker', agent_config={
-        'framework': 'dsh', 'timeout': 601, 'kwargs': {'auto_install': False}
-    })
+    task = TaskConfig(
+        **BASE,
+        datasets=['gsm8k'],
+        sandbox='docker',
+        agent_config={'framework': 'dsh', 'timeout': 601, 'kwargs': {'auto_install': False}},
+    )
     task.update({'agent_config': {'mode': 'external', 'framework': framework, 'route': 'auto'}})
     assert task.agent_config.timeout == 601
     assert task.agent_config.kwargs == {'auto_install': False}
@@ -841,7 +840,7 @@ def test_rescore_preserves_prediction_agent() -> None:
         other = TaskConfig(**{**args, **change})
         with pytest.raises(ValueError, match='without use_cache'):
             validate_prediction_agent(snapshot, spec, other)
-    validate_prediction_agent(snapshot, spec, TaskConfig(**args, judge='same'))
+    validate_prediction_agent(snapshot, spec, TaskConfig(**args, judge={'models': [{'model_id': 'reviewer'}]}))
 
 
 def test_rescore_legacy_trial_agent() -> None:
@@ -857,3 +856,63 @@ def test_rescore_legacy_trial_agent() -> None:
     changed = spec.model_copy(update={'extra_params': {**spec.extra_params, 'agent_name': 'oracle'}})
     with pytest.raises(ValueError, match='Agent framework changed'):
         validate_prediction_agent(snapshot, changed, task)
+
+
+@pytest.mark.parametrize('name', ['gsm8k', 'terminal_bench_v2'])
+def test_partial_sandbox_update_keeps_target_and_drops_cross_engine_settings(name: str) -> None:
+    task = TaskConfig(
+        **BASE,
+        datasets=[name],
+        agent_config='codex',
+        sandbox={
+            **E2B,
+            'manager_config': {**E2B['manager_config'], 'domain': 'example.org'},
+            'default_config': {'template': 'mine'},
+        },
+    )
+    task.update({'sandbox': {'pool_size': 2}})
+    assert task.execution_route(name).engine == 'e2b'
+    assert task.sandbox.pool_size == 2 and task.sandbox.default_config['template'] == 'mine'
+    assert task.sandbox.manager_config['domain'] == 'example.org'
+    assert task.sandbox.manager_config['api_key'].get_secret_value() == 'fake-management-key'
+    task.update({'sandbox': {'engine': 'docker'}})
+    assert task.execution_route(name).engine == 'docker'
+    assert not task.sandbox.manager_config and not task.sandbox.default_config
+
+
+def test_export_uses_only_current_config_names() -> None:
+    task = TaskConfig(**BASE, use_sandbox=True, sandbox_type='docker', timeout=60, stream=True)
+    saved = task.to_dict()
+    assert not saved.keys() & {'timeout', 'stream', 'use_sandbox', 'sandbox_type', 'sandbox_manager_config'}
+    assert saved['sandbox']['enabled'] and saved['sandbox']['engine'] == 'docker'
+    assert saved['generation_config']['timeout'] == 60 and saved['generation_config']['stream']
+    task.update({'generation_config': {'timeout': 7, 'stream': False}})
+    task.update({'datasets': ['gsm8k']})
+    assert task.generation_config.timeout == 7 and not task.generation_config.stream
+
+
+@pytest.mark.parametrize(
+    'settings',
+    [
+        {'timeout': -1},
+        {'timeout': float('inf')},
+        {'bridge': {'proxy_prt': 89}},
+        {'bridge': {'proxy_port': 99999}},
+        {'kwargs': {'auto_instal': True}},
+    ],
+)
+def test_reject_unsupported_runner_options(settings: dict) -> None:
+    with pytest.raises(ValueError):
+        TaskConfig(**BASE, datasets=['gsm8k'], agent_config={'framework': 'codex', **settings}, sandbox='docker')
+
+
+def test_claude_default_judge_uses_the_same_provider_endpoint() -> None:
+    task = TaskConfig(
+        model='demo',
+        api_url='https://dashscope.aliyuncs.com/compatible-mode/v1',
+        agent_config='claude-code',
+        sandbox='docker',
+    )
+    judge = task.resolve_judge().models[0]
+    assert judge.eval_type == 'anthropic_api'
+    assert judge.api_url == 'https://dashscope.aliyuncs.com/apps/anthropic'

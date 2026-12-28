@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from evalscope.agent.external.config import ExternalAgentConfig
-from evalscope.agent.external.routing import ExecutionRoute
+from evalscope.agent.external.routing import ExecutionRoute, model_api_url
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.analysis import AnalysisReportConfig
 from evalscope.api.dataset.dataset import _LIMIT_ERROR, validate_dataset_limit, validate_dataset_repeats
@@ -453,10 +453,7 @@ class TaskConfig(BaseArgument):
         if isinstance(sandbox, str) and sandbox in ('docker', 'e2b', 'volcengine'):
             values['sandbox'] = {'enabled': True, 'engine': sandbox}
         elif isinstance(sandbox, dict) and 'engine' in sandbox and 'enabled' not in sandbox:
-            # Native and pre-route configurations may contain an inactive sandbox draft.
-            fields = agent.model_fields_set if isinstance(agent, ExternalAgentConfig) else agent
-            if isinstance(fields, (dict, set)) and 'route' in fields:
-                values['sandbox'] = {**sandbox, 'enabled': True}
+            values['sandbox'] = {**sandbox, 'enabled': True}
         return values
 
     @field_validator('agent_config', mode='before')
@@ -494,13 +491,6 @@ class TaskConfig(BaseArgument):
         derived = {key: None for key in ('eval_type', 'model_id') if not values.get(key)}
         if 'eval_batch_size' not in values:
             derived['eval_batch_size'] = None
-        if values.get('judge') == 'same':
-            derived['judge'] = 'same'
-            if not isinstance(values.get('model'), str) or not values.get('api_url'):
-                raise ValueError("judge='same' requires a model ID and API URL.")
-            values['judge'] = {
-                'models': [dict(model_id=values['model'], api_key=values.get('api_key'), api_url=values['api_url'])]
-            }
         cls._migrate_judge_keys(values)
         cls._migrate_eval_type_alias(values)
         config = handler(values)
@@ -736,6 +726,25 @@ class TaskConfig(BaseArgument):
         if self.model_task == ModelTask.TEXT_GENERATION and self.eval_type == EvalType.CHECKPOINT:
             self.model_args = DEFAULT_MODEL_ARGS_CHECKPOINT.copy()
 
+    def resolve_judge(self) -> JudgeConfig:
+        """Resolve a required judge without changing the configuration of other benchmarks."""
+        if self.judge.models or self.judge.strategy == JudgeStrategy.RULE:
+            return self.judge
+        if isinstance(self.model, str) and self.eval_type not in REMOTE_API_EVAL_TYPES | {EvalType.CHECKPOINT}:
+            raise ValueError('judge.models must be provided when the evaluated model has no reusable connection.')
+        if self.judge.min_valid_judges > 1:
+            raise ValueError('Set judge.models to use more than one judge.')
+        model_id = self.model if isinstance(self.model, str) else self.model_id
+        model = JudgeModelConfig(
+            model_id=model_id,
+            judge_id=model_id,
+            api_url=model_api_url(self) if isinstance(self.agent_config, ExternalAgentConfig) else self.api_url,
+            api_key=self.api_key,
+            eval_type=self.eval_type,
+            model_args=self.model_args,
+        )
+        return self.judge.model_copy(update={'models': [model]})
+
     def execution_route(self, benchmark: str) -> ExecutionRoute:
         """Resolve one external execution for preview, inference and reporting."""
         from evalscope.api.benchmark.execution import HarnessSupport
@@ -834,6 +843,9 @@ class TaskConfig(BaseArgument):
             other = other._to_update_dict()
         other = _secretize_api_keys(other)
         current = self._to_update_dict()
+        # Migrated request settings must not override later generation_config updates.
+        current.pop('timeout', None)
+        current.pop('stream', None)
         incoming_agent_config = other.get('agent_config')
         if isinstance(incoming_agent_config, str):
             incoming_agent_config = {'framework': incoming_agent_config}
@@ -851,10 +863,30 @@ class TaskConfig(BaseArgument):
                     current['agent_config'] = {}
                 else:
                     current_agent_config.pop('kwargs', None)
+                    if framework.startswith('harbor:'):
+                        for key in ('route', 'timeout', 'bridge', 'skills_dir', 'skill_prompt_nudge'):
+                            current_agent_config.pop(key, None)
+                        current_agent_config['route'] = 'auto'
+        sandbox = other.get('sandbox')
+        if isinstance(sandbox, dict) and self.sandbox is not None:
+            # Do not transfer credentials or templates to a different engine or service.
+            saved = self.sandbox
+            if sandbox.get('engine', saved.engine) == saved.engine:
+                current['sandbox'] = saved.model_dump()
+                if 'engine' in sandbox:
+                    current['sandbox']['enabled'] = True
+                manager = sandbox.get('manager_config') or {}
+                if any(
+                    k in manager and manager[k] != saved.manager_config.get(k)
+                    for k in ('domain', 'api_url', 'base_url')
+                ):
+                    current['sandbox']['manager_config'] = {}
         merged = self._deep_merge(current, other)
         if other.keys() & {
             'agent_config',
             'eval_batch_size',
+            'timeout',
+            'stream',
             'eval_type',
             'api_url',
             'api_key',
@@ -908,6 +940,9 @@ class TaskConfig(BaseArgument):
         dump_mode = 'json' if json_mode else None
         special = {'model', 'generation_config', 'sandbox', 'agent_config'}
         result = self.model_dump(mode='json', exclude=special) if json_mode else self.model_dump(exclude=special)
+        if json_mode:
+            for key in ('timeout', 'stream', 'use_sandbox', 'sandbox_type', 'sandbox_manager_config'):
+                result.pop(key, None)
         result['model'] = self._dump_model(json_mode)
         result['generation_config'] = self._dump_generation_config(mode=dump_mode)
         result['sandbox'] = self._dump_sandbox(purpose)
@@ -931,7 +966,10 @@ class TaskConfig(BaseArgument):
         kwargs = {'exclude_unset': True}
         if mode is not None:
             kwargs['mode'] = mode
-        return self.generation_config.model_dump(**kwargs)
+        generation = self.generation_config.model_dump(**kwargs)
+        if mode == 'json':
+            generation.pop('n', None)
+        return generation
 
     def _dump_agent_config(
         self, mode: Optional[str] = None
@@ -980,6 +1018,9 @@ class TaskConfig(BaseArgument):
 def _strip_generated_evaluation_metadata(task_cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Remove output-only evaluation metadata before treating a snapshot as input."""
     result = copy.deepcopy(task_cfg)
+    if 'evalscope_version' in result and isinstance(result.get('sandbox'), dict):
+        # Older persisted drafts could contain an engine without enabling it.
+        result['sandbox'].setdefault('enabled', False)
     result.pop('resolved_benchmarks', None)
     result.pop('evaluation_identity', None)
     result.pop('plugin_packages', None)

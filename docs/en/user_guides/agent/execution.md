@@ -33,7 +33,7 @@ Open [Samples in the report](index.md#trace-visualization) to inspect tool calls
 ## Switch environments or agents
 
 - **Local Docker**. Start Docker and change `sandbox` to `'docker'`. You can omit the E2B key.
-- **Another agent**. Change only `agent_config`. To set a timeout, expand `'dsh'` to `{'framework': 'dsh', 'timeout': 600}`. The timeout in seconds covers CLI execution only. Installation and verification have separate limits.
+- **Set a time limit**. For example, `agent_config={'framework': 'dsh', 'timeout': 900}` limits CLI execution to 900 seconds, excluding setup and verification. For Terminus-2, set `agent_timeout_sec` in the benchmark’s `extra_params`.
 - **Command line**. The equivalent flags are `--agent-config codex --sandbox e2b`.
 
 | `agent_config` | Model API for direct access | Where it works |
@@ -52,12 +52,14 @@ Replace `datasets` and remove `dataset_args` from the example. Omit `agent_confi
 | Goal | What to change |
 |---|---|
 | Solve text questions with a CLI | `datasets=['gsm8k']`. No judge required |
-| Evaluate a search agent | `datasets=['deepsearchqa']` requires a judge. If the endpoint supports Chat Completions, `judge='same'` reuses the model connection. Judge calls incur separate charges |
+| Evaluate a search agent | `datasets=['deepsearchqa']`. Scoring uses the evaluated model by default and incurs separate charges. Set `judge.models` to choose another judge. |
 | Let a CLI read GAIA attachments | Use `datasets=['gaia']` with Docker. The CLI uses its own tools and does not inherit benchmark tools |
-| Evaluate deliverables with JobBench | Set `datasets=['job_bench']`, use `sandbox='docker'` and configure a judge. Reference files are read-only. The agent writes deliverables to `jobbench_output/`. JobBench requires directory mounts and does not yet support E2B. |
+| Evaluate deliverables with JobBench | Set `datasets=['job_bench']` and `sandbox='docker'`. The agent reads reference files and writes deliverables to `jobbench_output/`. Directory mounts are required, so E2B is unavailable. |
 | Run specialized interactions such as Multi-IF or MCP Atlas | Omit the external CLI and keep the benchmark workflow |
 
 ## Choose Direct or Bridge
+
+In Direct mode the CLI controls model requests and does not receive EvalScope’s `generation_config`. Choose Bridge to control generation settings through EvalScope.
 
 EvalScope prefers a direct connection. Direct reads visible replies and tool results from CLI logs, which may omit individual model requests. Use [Bridge](bridge.md) to inspect requests or connect to a Chat Completions-only backend. Both appear in Agent Trace under Samples. A failed request never triggers an automatic retry through the other route.
 

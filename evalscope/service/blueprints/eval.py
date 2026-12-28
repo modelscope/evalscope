@@ -316,8 +316,11 @@ def _validate_benchmark_settings(config: TaskConfig, selection: BenchmarkSelecti
         requirement = rules.judge_requirements[judge.strategy]
         if requirement == 'conflict':
             raise RequestValidationError(f'{name}: rule scoring is unavailable', field='judge')
-        if requirement == 'required' and not judge.models:
-            raise RequestValidationError(f'{name}: judge model required', field='judge')
+        if requirement == 'required':
+            try:
+                judge = config.resolve_judge()
+            except ValueError as exc:
+                raise RequestValidationError(f'{name}: {exc}', field='judge') from None
         if rules.single_judge and (
             len(judge.models) != 1 or judge.repeats != 1 or judge.min_valid_judges != 1 or judge.position_swap == 'on'
         ):
@@ -329,9 +332,13 @@ def evaluation_options() -> Response:
     """Return lightweight suggestions and constraints for the current selection."""
     selection = _resolve_benchmarks(request.args.get('datasets', '').split(','))
     rules = selection.benchmarks
-    runners = list(list_runners()) if all('external' in item.modes for item in rules.values()) else []
+    runners = (
+        [name for name in list_runners() if name != 'mock']
+        if all('external' in item.modes for item in rules.values())
+        else []
+    )
     if rules and all(getattr(BENCHMARK_REGISTRY[name].data_adapter, 'manages_trial', False) for name in rules):
-        runners.extend(['terminus-2', 'harbor:codex', 'harbor:claude-code', 'harbor:oracle'])
+        runners.append('terminus-2')
     return json_response(
         EvalOptionsResponse,
         {
@@ -602,7 +609,7 @@ def preview_evaluation() -> Response:
     config = _build_task_config(data, selection)
     sandbox = config.sandbox
     environment = sandbox.engine if sandbox.enabled else None
-    if not sandbox.enabled and data.get('sandbox', {}) and data['sandbox'].get('enabled') is False:
+    if not sandbox.enabled and any('host' in choices for choices in selection.environments.values()):
         environment = 'host'
     generation = config.generation_config.model_dump(
         include={
@@ -635,7 +642,10 @@ def preview_evaluation() -> Response:
         'debug': config.debug,
         'judge.strategy': config.judge.strategy,
         'judge.aggregation': config.judge.aggregation,
-        'judge.models': len(config.judge.models),
+        'judge.models': len(config.judge.models)
+        or int(
+            any(rule.judge_requirements[config.judge.strategy] == 'required' for rule in selection.benchmarks.values())
+        ),
     }
     if config.eval_type in (EvalType.OPENAI_API, EvalType.OPENAI_RESPONSES_API):
         from evalscope.models.utils.openai import is_openai_official_endpoint, is_openai_reasoning_model
@@ -649,12 +659,18 @@ def preview_evaluation() -> Response:
         generation['extra_body.enable_thinking'] = thinking
     if config.agent_config:
         if isinstance(config.agent_config, ExternalAgentConfig):
-            settings['agent_config.timeout'] = config.agent_config.timeout
             settings['agent_config.framework'] = config.agent_config.framework
             for name in config.datasets:
                 route = config.execution_route(name)
                 settings[f'{name}.agent_environment'] = route.engine
                 settings['agent_config.route'] = route.route
+                if route.route != 'harbor':
+                    settings['agent_config.timeout'] = config.agent_config.timeout
+                if route.cli_controls_generation:
+                    generation.clear()
+                    settings.pop('request.max_tokens', None)
+                    settings.pop('request.omit_sampling', None)
+                    settings['agent_config.cli_generation'] = True
             settings['agent_config.protocol'] = config.eval_type
         if isinstance(config.agent_config, NativeAgentConfig) and 'max_steps' in config.agent_config.model_fields_set:
             settings['agent.max_steps'] = config.agent_config.max_steps

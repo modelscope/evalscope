@@ -634,9 +634,7 @@ describe('Task workspace', () => {
     })
     await selectDataset('deepsearchqa')
     fireEvent.click(screen.getByText('More Parameters'))
-    expect(screen.getByText(/Configure a judge model/)).toBeInTheDocument()
-    fireEvent.click(screen.getByLabelText(/Use the evaluated model as judge/))
-    expect(screen.queryByText(/Configure a judge model/)).toBeNull()
+    expect(screen.getAllByText(/Scoring uses the evaluated model by default/).length).toBeGreaterThan(0)
     change('eval-agentMode', 'external')
     change('eval-framework', 'codex')
     fireEvent.click(screen.getByText('Start Evaluation'))
@@ -645,9 +643,10 @@ describe('Task workspace', () => {
     change('eval-environment', 'docker')
     fireEvent.click(screen.getByText('Start Evaluation'))
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].eval_type).toBe('openai_api')
-    expect(vi.mocked(submitEvalTask).mock.calls[0][0].judge).toBe('same')
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].judge).toBeUndefined()
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].sandbox).toEqual({ enabled: true, engine: 'docker' })
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].agent_config).toEqual({
-      mode: 'external', framework: 'codex', route: 'auto', environment: 'docker',
+      mode: 'external', framework: 'codex', route: 'auto',
     })
   })
 

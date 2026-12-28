@@ -28,6 +28,11 @@ class ExecutionRoute(BaseModel):
     public_bridge: str | None = None
     port: int | None = None
 
+    @property
+    def cli_controls_generation(self) -> bool:
+        """Whether generation happens outside the EvalScope model client."""
+        return self.route == 'direct' or self.framework in ('harbor:codex', 'harbor:claude-code', 'harbor:oracle')
+
 
 def resolve_route(task: 'TaskConfig', *, engine: str | None = None, harbor: bool = False) -> ExecutionRoute:
     """Choose one route before setup. Never retry using another credential or model."""
@@ -133,8 +138,10 @@ def resolve_route(task: 'TaskConfig', *, engine: str | None = None, harbor: bool
     )
 
 
-def direct_endpoint(task: 'TaskConfig') -> BridgeEndpoint:
-    """Materialize the selected connection for the CLI, never for serialization."""
+def model_api_url(task: 'TaskConfig') -> str | None:
+    """Use the same provider root for the CLI and its default judge."""
+    if not task.api_url:
+        return None
     url = task.api_url.rstrip('/')
     parsed = urlsplit(url)
     # DashScope serves two protocol roots on the same host. Never infer a different authority.
@@ -149,6 +156,14 @@ def direct_endpoint(task: 'TaskConfig') -> BridgeEndpoint:
     ):
         path = '/apps/anthropic' if task.eval_type == EvalType.ANTHROPIC_API else '/compatible-mode/v1'
         url = parsed._replace(path=path).geturl()
+    return url
+
+
+def direct_endpoint(task: 'TaskConfig') -> BridgeEndpoint:
+    """Materialize the selected connection for the CLI, never for serialization."""
+    url = model_api_url(task)
+    if not url:
+        raise ValueError('Direct execution requires api_url.')
     suffix = {
         EvalType.OPENAI_RESPONSES_API: '/responses',
         EvalType.OPENAI_API: '/chat/completions',

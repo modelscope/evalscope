@@ -180,10 +180,6 @@ async def run_external_agent_async(
             raise ValueError('External agents require sandbox.enabled or an explicit agent environment.')
         if name in ('docker', 'e2b', 'volcengine'):
             options.setdefault('engine', name)
-        if name == 'e2b':
-            sandbox_options = options.get('sandbox_config', {})
-            if not (sandbox_options.get('image') or sandbox_options.get('template')):
-                options['sandbox_config'] = {**sandbox_options, 'template': 'base'}
         env = get_environment(name)(**options)
 
     actual = getattr(env, 'engine', None) or getattr(env, 'name', None)

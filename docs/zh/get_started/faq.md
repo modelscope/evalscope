@@ -155,7 +155,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: 评测 `alpaca_eval` 时报错 `Connection error`？**
 
-**A:** `alpaca_eval` 需要裁判模型。若报错提示缺少 `judge.models`，请按[裁判参数](parameters.md#judge参数)配置 `--judge`，填入裁判的模型名、服务地址和密钥。若已经开始请求，先从日志确认失败的是被测模型还是裁判，再检查对应服务的地址、网络连接和鉴权。两个模型可以使用不同的服务。
+**A:** `alpaca_eval` 默认复用被测模型评分。要指定其他裁判，请按[裁判参数](parameters.md#judge参数)配置 `judge.models`。如果请求失败，请先从日志确认是被测模型还是裁判调用失败，再检查对应的接口地址和密钥。
 
 **Q: 评测中断后，如何从断点处继续？**
 

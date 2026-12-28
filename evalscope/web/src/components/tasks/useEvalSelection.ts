@@ -21,6 +21,8 @@ export function useEvalSelection(draft: EvalDraft, enabled: boolean) {
   const execution = requirements(datasets, draft.dataset_args, options)
   if (draft.agent_config.mode === 'native' && datasets.some(name => options?.benchmarks?.[name]?.inference === 'single'))
     execution.useSandbox = true
+  if (draft.agent_config.framework && !draft.agent_config.environment && draft.sandbox.engine && !execution.environments.length)
+    execution.useSandbox = true
   const sharedE2B = draft.agent_config.mode === 'external' && !execution.required.length && (
     draft.agent_config.environment === 'e2b' ||
     execution.environments.some(([name]) => datasetEnvironment(draft.dataset_args, name) === 'e2b')

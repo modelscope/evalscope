@@ -33,7 +33,7 @@ run_task(config)
 ## 换环境或 Agent
 
 - **本地 Docker**。启动 Docker，将 `sandbox` 改为 `'docker'`。无需 E2B 密钥。
-- **换 Agent**。只改 `agent_config`。需要调超时时，将 `'dsh'` 展开为 `{'framework': 'dsh', 'timeout': 600}`。这里的秒数只限制 CLI 执行，不含安装和验收。
+- **调整超时**。例如，`agent_config={'framework': 'dsh', 'timeout': 900}` 限制 CLI 的运行时间，不含安装和验收。使用 Terminus-2 时，在该基准的 `extra_params` 中设置 `agent_timeout_sec`。
 - **用命令行**。对应的两个参数是 `--agent-config codex --sandbox e2b`。
 
 | `agent_config` | 直连所需的模型接口 | 支持范围 |
@@ -52,12 +52,14 @@ run_task(config)
 | 目标 | 怎么改 |
 |---|---|
 | 用 CLI 解普通文本题 | `datasets=['gsm8k']`，无需配置裁判 |
-| 评测搜索任务 | `datasets=['deepsearchqa']`，需要模型裁判。被测连接支持 Chat Completions 时，可加 `judge='same'` 复用连接，裁判调用单独计费 |
+| 评测搜索任务 | `datasets=['deepsearchqa']`。默认由被测模型评分，评分请求单独计费。要指定其他裁判，设置 `judge.models` |
 | 让 CLI 读取 GAIA 附件 | `datasets=['gaia']`，使用 Docker。CLI 使用自己的工具，不会自动继承基准专用工具 |
-| 用 JobBench 评测文件交付 | 设置 `datasets=['job_bench']`、`sandbox='docker'`，并配置模型裁判。参考文件只读，交付文件写入 `jobbench_output/`。该基准依赖目录挂载，暂不支持 E2B |
+| 用 JobBench 评测文件交付 | 设置 `datasets=['job_bench']`、`sandbox='docker'`。参考文件只读，交付文件写入 `jobbench_output/`。该基准依赖目录挂载，暂不支持 E2B |
 | 使用 Multi-IF、MCP Atlas 等专用交互流程 | 省略外部 CLI，沿用基准原有流程 |
 
 ## 怎么选 Direct 和 Bridge
+
+直连时，CLI 自己管理模型请求。EvalScope 的 `generation_config` 不会传给 CLI。需要由 EvalScope 控制生成参数时，选择 Bridge。
 
 默认优先直连。Direct 从 CLI 记录读取可见回复和工具结果，可能看不到每次模型请求。需要逐次检查请求，或后端只支持 Chat Completions 时，使用 [Bridge](bridge.md)。两种方式都在样本的 Agent Trace 中查看。请求失败后不会自动换路线重跑。
 

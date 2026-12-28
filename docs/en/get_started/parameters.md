@@ -163,7 +163,7 @@ Refer to the [other backend usage guide](../user_guides/backend/index.md)
 
 ## Judge Parameters
 
-For rules or official tests, you can usually omit `judge`. If a benchmark requires a judge, supply `judge.models` as below or use `judge='same'` (`--judge same`) to reuse the tested model’s connection. Reuse requires Chat Completions and incurs separate judge requests. The benchmark still selects the scoring policy.
+You can usually omit `judge`. When scoring requires a judge, EvalScope uses the evaluated model and its API by default. Scoring makes additional model calls. To compare models with a fixed judge, specify `judge.models`. Rule-based scoring and official tests do not trigger judge calls.
 
 Native LLM judging is configured through one typed `judge` object. In Python/YAML use `judge={...}`; on the CLI use
 `--judge '<JSON object>'`.
@@ -194,7 +194,7 @@ TaskConfig(
 | Field | Type | Description | Default |
 |-------|------|-------------|---------|
 | `strategy` | `auto\|rule\|llm\|llm_recall` | `auto` follows benchmark policy; `llm_recall` judges only rule-based misses and takes `max(rule, judge)`. | `auto` |
-| `models` | `object\|list[object]` | One or more Judge model configurations. `model_id` is required for reproducible review caching. | `[]` |
+| `models` | `object\|list[object]` | Omit to use the evaluated model. Each explicit judge needs a `model_id`. | `[]` |
 | `repeats` | `int >= 1` | Independent verdict observations per Judge, distinct from transport retries. | `1` |
 | `position_swap` | `auto\|on\|off` | `auto` preserves the benchmark's official position-swap policy. | `auto` |
 | `aggregation` | `mean\|median\|majority_vote` | Cross-observation aggregation for ordinary metrics. | `mean` |
@@ -257,7 +257,7 @@ For full usage including local and remote manager examples, see [Sandbox Environ
 
 To [run an external CLI](../user_guides/agent/execution.md), `agent_config='codex'` and `agent_config={'framework': 'codex'}` are equivalent. Use a dictionary for extra settings. Set `route` to `auto` (prefer direct), `direct` (direct only) or [`bridge`](../user_guides/agent/bridge.md) (forward requests). You can omit `eval_type`.
 
-**Existing configurations**. Explicit `mode='external'` and `ExternalAgentConfig` still use Bridge when `route` is omitted. With shorthand or an explicit route, an `engine` entry enables the sandbox. For older configurations and native AgentLoop, set `enabled=True` in the sandbox dictionary.
+Existing scripts that specify `mode='external'` or use `ExternalAgentConfig` still default to Bridge. For new tasks, choose the environment with `sandbox`. Setting `engine` in a dictionary enables the sandbox unless you specify `enabled=False`.
 
 Benchmarks such as SWE-bench Agentic provide their own tools and let you change `strategy` and `max_steps`. In native mode, `tools` adds tools. When names match, the benchmark’s tool takes precedence.
 

@@ -188,7 +188,7 @@ class AgentHarmAdapter(AgentLoopAdapter):
             raise ValueError(
                 'AgentHarm requires the native function_calling strategy with no extra tools, MCP or kwargs.'
             )
-        judge = self._task_config.judge
+        judge = self._task_config.resolve_judge()
         if (
             judge.strategy not in ('auto', 'llm')
             or len(judge.models) != 1

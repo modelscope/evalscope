@@ -33,15 +33,10 @@ task_config = TaskConfig(
     datasets=['gsm8k'],
     limit=5,
     generation_config={'parallel_tool_calls': True},
+    sandbox={'engine': 'docker', 'default_config': {'image': 'python:3.11-slim'}},
     agent_config=NativeAgentConfig(
         strategy='function_calling',
         tools=['python_exec'],
-        environment='docker',
-        environment_extra={
-            'sandbox_config': {
-                'image': 'python:3.11-slim',
-            },
-        },
         max_steps=5,
         kwargs={'system_prompt': 'Use python_exec to verify your calculations.'},
     ),
@@ -59,8 +54,6 @@ run_task(task_config)
 |------|------|--------|
 | `strategy` | 交互协议 | `function_calling`（默认）；模型不支持时用 `react` 或 `swe_bench_backticks` |
 | `tools` | 工具白名单 | 按需，如 `['python_exec']` / `['bash']` |
-| `environment` | 工具或外部 Agent 的执行环境 | `local`（开发）/ `docker`（生产） |
-| `environment_extra` | Agent 环境构造参数 | Docker 镜像、超时、挂载等环境专属设置 |
 | `max_steps` | 单样本最大轮数 | 数学/QA `5-10`，代码修复 `100+` |
 | `skills_dir` | 可选的本机 Agent Skills 目录 | EvalScope 会在 agent loop 开始前让 skills 可用 |
 | `validate_tool_arguments` | 拒绝参数不符合下发 JSON schema 的工具调用；模型会收到 `parsing` 类型的工具错误并可重试 | `False`（默认）；需要衡量模型能否产出合规参数时开启 |

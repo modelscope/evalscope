@@ -46,6 +46,8 @@ export default function EvalGroup({ draft, onChange, options, group, issue, chil
     } catch {
       return setError('eval.invalidJson')
     }
+    if (typeof parsed === 'string' && group === 'agent_config') parsed = { framework: parsed }
+    if (typeof parsed === 'string' && group === 'sandbox') parsed = { engine: parsed }
     if (!isObject(parsed)) return setError('eval.invalidGroup')
     const invalid = groupError(group, parsed, options)
     if (invalid) return setError(invalid)

@@ -99,7 +99,7 @@ export default function EvalConfigForm({
   const { settings, generation_config: generation, agent_config: agent, judge } = draft
   const {
     names, benchmarks, modes, activeMode, incompatible, fixed, fixedConflict, agentEnvironment,
-    models, strategy, canReuseJudge, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
+    models, strategy, needsJudge, judgeConflict, swap, single, invalidJudge, supports, active, errors,
   } = resolveEvalForm(effective, options, connection.api)
   const order = [...ORDER, ...environments.map(([name]) => 'eval-environment-' + name), ...graders.map(({ name }) => 'eval-grader-' + name)]
   const { errorFor, showMore, setShowMore, toggleMore, submitHandler } = useTaskForm({
@@ -116,6 +116,7 @@ export default function EvalConfigForm({
   const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
   const { preview, check } = usePreview(valid && !selection.pending ? payload : null, fetchPreview, Boolean(options?.benchmarks))
   const result = preview?.value
+  const cliGeneration = result?.settings['agent_config.cli_generation'] === true
   const harborAgent = agent.framework === 'terminus-2' || String(agent.framework).startsWith('harbor:')
   const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
     : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
@@ -140,7 +141,7 @@ export default function EvalConfigForm({
       return
     }
     if (action === 'preview') void check()
-    else return onSubmit(payload)
+    else return onSubmit(cliGeneration ? { ...payload, generation_config: undefined } : payload)
   }
 
   const group = (key: Group, children?: ReactNode) => (
@@ -193,7 +194,7 @@ export default function EvalConfigForm({
       : id === 'agentMode' ? t(`eval.mode_${(activeMode || 'default')}`)
         : undefined
     return (
-      <Field description={description} required={id === 'framework' || (id === 'environment' && activeMode === 'external') || (id === 'judgeModel' && needsJudge)} id={fieldId} name={key} labelKey={`eval.${id}`} hintKey={hint} error={issue}>
+      <Field description={description} required={id === 'framework' || (id === 'environment' && activeMode === 'external')} id={fieldId} name={key} labelKey={`eval.${id}`} hintKey={hint} error={issue}>
         {(aria) =>
           Array.isArray(choices) ? (
             <select
@@ -259,7 +260,7 @@ export default function EvalConfigForm({
           </details>
         </>,
       )}
-      {group(
+      {!cliGeneration && group(
         'generation_config',
         <>
           {supports('temperature') ? control('generation_config', 'temperature') : <p className="text-xs">{t('eval.thinkingActive')}</p>}
@@ -297,12 +298,6 @@ export default function EvalConfigForm({
                 {benchmarks.map(item => item.name + ' · ' + t(`eval.${item.scoring}`)).join(' / ')}
               </p>}
               {(needsJudge || !benchmarks.length) && <>
-              {canReuseJudge && <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={Boolean(active.reuseJudge)}
-                  onChange={e => onChange({ ...draft, reuseJudge: e.target.checked })} />
-                {t('eval.reuseJudge')}
-              </label>}
-              {!active.reuseJudge && <>
               {(!single.length || invalidJudge) && <>
               {control('judge', 'aggregation', 'aggregation', ['mean', 'median', 'majority_vote'])}
               {control('judge', 'repeats', 'judgeRepeats')}
@@ -344,7 +339,6 @@ export default function EvalConfigForm({
                 <p className="text-sm">{t('eval.multipleJudges', { count: models.length })}</p>
               )}
               </>}
-              </>}
             </>,
           )}
           {(modes.length > 0 || activeMode || draft.editor?.group === 'agent_config') && group(
@@ -365,20 +359,24 @@ export default function EvalConfigForm({
                   {control('agent_config', 'framework', 'framework', options?.runners ?? 'text',
                     agent.framework === 'harbor:terminus-2' ? 'terminus-2' : agent.framework, (value) => {
                       const changed = patchField(agent, 'framework', value)
-                      if (value === 'terminus-2' || String(value).startsWith('harbor:')) changed.route = 'auto'
+                      if (value !== agent.framework) delete changed.kwargs
+                      if (value === 'terminus-2' || String(value).startsWith('harbor:')) {
+                        changed.route = 'auto'
+                        for (const key of ['timeout', 'bridge', 'skills_dir', 'skill_prompt_nudge']) delete changed[key]
+                      }
                       update('agent_config', changed)
                     })}
                   {!harborAgent && control('agent_config', 'route', 'agentRoute', ['auto', 'direct', 'bridge'], agent.route ?? 'bridge')}
                   {!harborAgent && !agent.route && <p className="text-xs">{t('eval.legacyBridge')}</p>}
                   {agentEnvironment && control('agent_config', 'environment', 'environment', options?.agent_environments ?? 'text')}
-                  {control('agent_config', 'timeout', 'agentTimeout')}
+                  {!harborAgent && control('agent_config', 'timeout', 'agentTimeout')}
                   <p className="text-xs text-[var(--text-muted)]">{t(agentEnvironment ? 'eval.externalHint' : 'eval.managedEnvironment')}</p>
                 </>
               ) : activeMode && (
                 <>
                   {!fixed && control('agent_config', 'strategy', 'agentStrategy', options?.strategies ?? 'text')}
                   {control('agent_config', 'max_steps', 'maxSteps')}
-                  {!fixed && benchmarks.some(item => item.inference === 'single') &&
+                  {!fixed && agentEnvironment && benchmarks.some(item => item.inference === 'single') &&
                     control('agent_config', 'environment', 'environment', options?.agent_environments ?? 'text')}
                   {!fixed && options?.tools && <fieldset className="space-y-1 text-sm md:col-span-2">
                     <legend>{t('eval.tools')}</legend>
@@ -399,12 +397,12 @@ export default function EvalConfigForm({
       </details>
     </>
   )
-  const changes = GROUPS.filter((key) => key !== 'sandbox' && Object.keys(active[key]).length)
+  const changes = GROUPS.filter(key => key !== 'sandbox' && !(cliGeneration && key === 'generation_config') && Object.keys(active[key]).length)
   const summary = [
     settings.eval_batch_size != null && t('eval.batchSize') + ' ' + settings.eval_batch_size,
     settings.repeats != null && t('eval.repeats') + ' ' + settings.repeats,
-    active.generation_config.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
-    generation.max_tokens != null && 'Max Tokens ' + generation.max_tokens,
+    !cliGeneration && active.generation_config.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
+    !cliGeneration && generation.max_tokens != null && 'Max Tokens ' + generation.max_tokens,
   ].filter(Boolean)
   const changedLabels = [
     ...summary,
@@ -466,13 +464,12 @@ export default function EvalConfigForm({
             {judgeConflict.map(i => i.name).join(', ')} · {t('eval.judgeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('judge', patchField(judge, 'strategy', undefined))}>{t('eval.choice_auto')}</button>
           </p>}
-          {needsJudge && !active.reuseJudge && !models.length && <button type="button" className="text-[var(--accent)]"
-            onClick={() => { setShowMore(true); requestAnimationFrame(() => focusField('eval-judgeModel')) }}>{t('eval.needJudge')} →</button>}
+          {needsJudge && !models.length && <p className="text-xs">{t('eval.defaultJudge')}</p>}
           {issue && <p role="alert" className="break-words text-[var(--danger)]">{issue}</p>}
           {preview && !issue && !result && t('eval.checking')}
           {result && <>
             <h3 className="font-semibold">{t('eval.effective')}</h3>
-            <p className="text-xs text-[var(--text-muted)]">{t(result.settings['request.omit_sampling'] ? 'eval.omitSampling' :
+            <p className="text-xs text-[var(--text-muted)]">{t(cliGeneration ? 'eval.cliGeneration' : result.settings['request.omit_sampling'] ? 'eval.omitSampling' :
               connection.api === 'anthropic' ? 'eval.anthropicHelp' : 'eval.defaultHelp')}</p>
             <p className="break-all">{result.model} · {t('eval.model_id')} reports/{result.model_id}/ · {t('eval.limit')}{' '}
               {result.limit === null ? t('eval.all') : draft.limitMode === 'percent' ? draft.limit + '%' : result.limit}
@@ -486,9 +483,9 @@ export default function EvalConfigForm({
                 <p className="text-xs">{t('eval.directNotice')}</p>}
             </>}
             {Array.isArray(agent.tools) && agent.tools.length > 0 && <p>{t('eval.tools')} · {agent.tools.join(', ')}</p>}
-            {active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
-            {needsJudge && <p>{t('eval.judgeModel')} · {active.reuseJudge ? result.model : models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {!cliGeneration && active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
+            {needsJudge && <p>{t('eval.judgeModel')} · {!models.length ? result.model : models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
+            {!cliGeneration && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ temperature: 'temperature', max_tokens: 'maxTokens', top_p: 'topP', top_k: 'topK', stream: 'stream',
                 timeout: 'timeout', retries: 'retries', reasoning_tokens: 'reasoningTokens', 'extra_body.enable_thinking': 'enableThinking' })
                 .map(([key,label]) => {
@@ -496,7 +493,7 @@ export default function EvalConfigForm({
                   if (['temperature','top_k','reasoning_tokens'].includes(key) && !supports(key)) return null
                   return summaryField('generation_config.' + key, label, generationValue(key))
                 })}
-            </div>
+            </div>}
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ dataset_hub: 'datasetHub', seed: 'seed', collect_perf: 'collectPerf', ignore_errors: 'ignoreErrors',
                 analysis_report: 'analysisReport', debug: 'debug', ...(needsJudge ? {'judge.repeats':'judgeRepeats', 'judge.position_swap':'positionSwap', 'judge.aggregation':'aggregation'} : {}) })

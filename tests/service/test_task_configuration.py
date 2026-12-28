@@ -64,7 +64,7 @@ NL2_ARGS = {'dataset_args': {'nl2repobench': {'extra_params': {'grader_template'
 
 
 @pytest.mark.parametrize(('name', 'overrides'), [
-    ('agentharm', {'judge': {}}),
+    ('agentharm', {'judge': {'min_valid_judges': 2}}),
     ('agentharm', {'judge': {'models': [{'model_id': 'a'}, {'model_id': 'b'}]}}),
     ('agentharm', {'judge': {**JUDGE, 'strategy': 'rule'}}),
     ('agentharm', {'judge': JUDGE, 'agent_config': {**EXTERNAL, 'environment': 'docker'}}),
@@ -326,7 +326,6 @@ def test_harness_shortcuts_preview_matches_execution(client: FlaskClient, monkey
         'datasets': ['deepsearchqa'],
         'agent_config': 'codex',
         'sandbox': 'e2b',
-        'judge': 'same',
     }
     response = client.post('/api/v1/eval/preview', json=data)
     assert response.status_code == 200, response.text
@@ -362,8 +361,31 @@ def test_harness_options_respect_benchmark_selection(client: FlaskClient) -> Non
 
 @pytest.mark.parametrize('sandbox,engine', [({'enabled': False}, 'local'), ('docker', 'docker')])
 def test_job_bench_environment_selection(client: FlaskClient, sandbox: dict | str, engine: str) -> None:
-    config = {**BASE, 'datasets': ['job_bench'], 'sandbox': sandbox, 'agent_config': 'dsh', 'judge': 'same'}
+    config = {**BASE, 'datasets': ['job_bench'], 'sandbox': sandbox, 'agent_config': 'dsh'}
     res = client.post('/api/v1/eval/preview', json=config)
     assert res.status_code == 200
     assert res.json['environment'] == ('host' if engine == 'local' else engine)
     assert res.json['settings']['job_bench.agent_environment'] == engine
+
+
+def test_preview_only_offers_effective_options(client: FlaskClient) -> None:
+    url = '/api/v1/eval/preview'
+    options = client.get('/api/v1/eval/options?datasets=terminal_bench_v2').json
+    assert 'terminus-2' in options['runners'] and 'mock' not in options['runners']
+    assert not any(name.startswith('harbor:') for name in options['runners'])
+    payload = {
+        **BASE,
+        'api_key': 'test',
+        'sandbox': 'docker',
+        'agent_config': 'codex',
+        'generation_config': {'max_tokens': 12},
+    }
+    direct = client.post(url, json=payload).json
+    assert direct['settings']['agent_config.cli_generation'] and not direct['generation_config']
+    assert direct['settings']['judge.models'] == 0
+    bridge = client.post(url, json={**payload, 'agent_config': {'framework': 'codex', 'route': 'bridge'}}).json
+    assert bridge['generation_config']['max_tokens'] == 12
+    trial = {**payload, 'datasets': ['terminal_bench_v2'], 'agent_config': 'terminus-2'}
+    assert 'agent_config.timeout' not in client.post(url, json=trial).json['settings']
+    trial['agent_config'] = {'framework': 'terminus-2', 'timeout': 7}
+    assert client.post(url, json=trial).status_code == 400

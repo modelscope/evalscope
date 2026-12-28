@@ -180,7 +180,11 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
         for name in task_config.datasets:
             meta = BENCHMARK_REGISTRY.get(name)
             if meta is not None:
-                task_config.execution_route(name)
+                route = task_config.execution_route(name)
+                if route.cli_controls_generation and task_config.generation_config.model_fields_set - {'batch_size'}:
+                    logger.warning(
+                        f'{name}: {route.framework} controls model requests. generation_config does not apply to this CLI.'
+                    )
 
     # Initialize evaluator
     eval_results = {}
