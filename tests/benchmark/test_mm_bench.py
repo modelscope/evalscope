@@ -128,6 +128,28 @@ def test_circular_eval(name: str, version: str) -> None:
     assert (coverage.metric_name, coverage.score, coverage.num) == ('coverage_score', 1, 2)
 
 
+@pytest.mark.parametrize(('name', 'subset'), [('cc_bench', 'cc'), ('mm_bench', 'en')])
+def test_bayes_at_n_reports_row_accuracy(name: str, subset: str) -> None:
+    config = TaskConfig(
+        model='mock',
+        datasets=[name],
+        repeats=2,
+        dataset_args={name: {'aggregation': 'bayes_at_n', 'subset_list': [subset]}},
+    )
+    adapter = get_benchmark(name, config)
+    scores = _scores(adapter, [(42, 4)])
+    scores[0].score.main_value = 0
+    aggregates = adapter.aggregate_subset(subset, scores)
+    assert [score.aggregation for score in aggregates] == ['bayes_at_n', 'bayes_at_n_sd']
+
+    report = adapter.generate_report({subset: aggregates}, 'mock', '')
+    assert report.primary_metric_identity.aggregation == 'bayes_at_n'
+    assert report.primary_metric_identity.dimensions == {'n': 2}
+    assert report.num == 4
+    # One rotation has one correct attempt and the other three have two each.
+    assert report.score == pytest.approx((0.5 + 3 * 0.75) / 4)
+
+
 @pytest.mark.parametrize('name', ['mm_bench', 'cc_bench'])
 def test_circular_eval_per_attempt(name: str) -> None:
     adapter = _adapter(name, repeats=2)

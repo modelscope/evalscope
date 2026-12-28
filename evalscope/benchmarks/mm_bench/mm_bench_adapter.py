@@ -31,9 +31,20 @@ class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
         if self.shuffle_choices:
             raise ValueError(f'{self.pretty_name} CircularEval cannot be combined with shuffle_choices=True.')
 
+    @property
+    def primary_metric(self) -> MetricSelector | None:
+        """Use the row-level posterior for Bayes@N runs with the default selector."""
+        selector = super().primary_metric
+        if self.aggregation == 'bayes_at_n' and selector == _CIRCULAR_EVAL:
+            return MetricSelector(name='accuracy', aggregation='bayes_at_n')
+        return selector
+
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
-        """Average attempt accuracies equally, counting only complete rotation groups within each attempt."""
+        """Report row posteriors for Bayes@N. Otherwise, average attempts with complete rotation groups equally."""
         row_scores = super().aggregate_scores(sample_scores)
+        if self.aggregation == 'bayes_at_n':
+            return row_scores
+
         groups = defaultdict(list)
         for sample in sample_scores:
             metadata = sample.sample_metadata or {}
