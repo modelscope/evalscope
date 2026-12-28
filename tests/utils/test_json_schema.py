@@ -4,10 +4,10 @@ from typing import ClassVar, Dict, Literal, TypedDict
 from unittest import mock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from evalscope.api.tool import ToolCall, ToolFunction, validate_tool_arguments
-from evalscope.api.tool.tool_info import parse_tool_info
+from evalscope.api.tool.tool_info import ToolParams, parse_tool_info
 from evalscope.models.utils.openai import openai_chat_tool_param
 from evalscope.utils.json_schema import JSONSchema, json_schema
 
@@ -276,3 +276,30 @@ def test_bridge_keeps_tool_schema_with_nullable_property(api: str) -> None:
     assert validate_tool_arguments(call({'location': 'Paris', 'units': None}), tool) is None
     assert validate_tool_arguments(call({'location': 'Paris', 'units': 'celsius'}), tool) is None
     assert validate_tool_arguments(call({'location': 'Paris', 'units': 5}), tool) is not None
+
+
+def test_schema_accepts_a_single_entry_type_list() -> None:
+    assert JSONSchema.model_validate({'type': ['str']}).type == ['string']
+
+
+@pytest.mark.parametrize('bad_type', [[], ['string', 'string'], ['str', 'string'], ['null', 'string', 'None']])
+def test_schema_rejects_empty_or_duplicate_type_list(bad_type: list) -> None:
+    with pytest.raises(ValidationError):
+        JSONSchema.model_validate({'type': bad_type})
+    with pytest.raises(ValidationError):
+        ToolParams.model_validate({'properties': {'opt': {'type': bad_type}}})
+
+
+@pytest.mark.parametrize('bad_type', [[], ['string', 'string'], ['str', 'string']])
+def test_chat_bridge_does_not_skip_validation_for_malformed_type_list(bad_type: list) -> None:
+    from evalscope.agent.external.bridge.translate_openai import openai_tools_to_tool_infos
+
+    schema = {
+        'type': 'object',
+        'properties': {'z': {'type': 'integer'}, 'opt': {'type': bad_type}},
+        'required': ['z'],
+    }
+    tool = openai_tools_to_tool_infos([{'type': 'function', 'function': {'name': 'f', 'parameters': schema}}])[0]
+    call = ToolCall(id='call_1', function=ToolFunction(name='f', arguments={'opt': 4}))
+
+    assert validate_tool_arguments(call, tool) is not None

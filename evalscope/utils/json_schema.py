@@ -22,7 +22,7 @@ from typing import (
     is_typeddict,
 )
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from evalscope.utils.logger import get_logger
 
@@ -89,6 +89,19 @@ class JSONSchema(BaseModel):
             except ValueError:
                 pass
         return values
+
+    @field_validator('type')
+    @classmethod
+    def check_type_list(cls, value: Any) -> Any:
+        # A type array must be nonempty with unique items (JSON Schema validation
+        # spec, section 6.1.1). Aliases such as 'str' are normalized before this
+        # runs, so ['str', 'string'] is caught as a duplicate.
+        if isinstance(value, list):
+            if not value:
+                raise ValueError('type list must not be empty')
+            if len(set(value)) != len(value):
+                raise ValueError(f'type list must not contain duplicate entries: {value}')
+        return value
 
 
 def resolve_type_hints(obj: Any) -> Dict[str, Any]:
