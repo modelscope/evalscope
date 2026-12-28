@@ -526,7 +526,7 @@ class ComparisonIdentity(BaseModel):
     settings: dict[str, str]
 
     @classmethod
-    def from_snapshot(cls, path: Path, benchmark: str) -> Self:
+    def from_snapshot(cls, path: Path, benchmark: str, *, task_mode: bool = False) -> Self:
         """Read a native snapshot without instantiating a model or applying current adapter defaults."""
         config = yaml_to_dict(str(path)) if path.is_file() else None
         if not isinstance(config, dict):
@@ -574,6 +574,9 @@ class ComparisonIdentity(BaseModel):
         for key in ('api_url', 'limit', 'seed'):
             task.pop(key)
         spec = _fingerprint_benchmark_spec(resolved)
+        # The recording is the input data. Task feedback independently verifies each selected task.
+        if task_mode and benchmark == 'recorded_agent' and spec.get('extra_params'):
+            spec['extra_params'].pop('snapshot', None)
         for key in ('dataset_id', 'eval_split', 'subset_list'):
             spec.pop(key)
         spec['evaluation_version'] = version

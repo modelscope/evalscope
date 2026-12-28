@@ -15,7 +15,7 @@ from evalscope.api.analysis.config import TraceAnalysisConfig
 from evalscope.evaluation_versioning import ComparisonIdentity
 from evalscope.report.diagnosis import iter_review_files
 
-from .inputs import SampleInput, load_inputs
+from .inputs import BenchmarkInput, SampleInput, load_inputs
 
 _Path = str | Path
 _Weights = Mapping[str, float] | None
@@ -111,6 +111,13 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def _generation(sample: SampleInput, repeats: int) -> int:
+    repeat = sample.record.sample_score.generation_index
+    if (repeat is None and repeats > 1) or not 0 <= (repeat or 0) < repeats:
+        raise ValueError('Expected a valid generation index for repeated questions')
+    return repeat or 0
+
+
 def _identity(sample: SampleInput, repeats: int) -> tuple[_Key, str]:
     record = sample.record
     messages = record.messages
@@ -124,15 +131,19 @@ def _identity(sample: SampleInput, repeats: int) -> tuple[_Key, str]:
     ):
         raise ValueError('Comparison requires single-turn text questions with an unambiguous input')
     # Indices can change after shuffling. Never use the answer, a generated message or its ID as the join key.
-    repeat = record.sample_score.generation_index
-    if (repeat is None and repeats > 1) or not 0 <= (repeat or 0) < repeats:
-        raise ValueError('Expected a valid generation index for repeated questions')
     question = _digest(messages[-1].text)
     expected = _digest([messages[0].text if len(messages) == 2 else None, record.target])
-    return (sample.key.subset, question, repeat or 0), expected
+    return (sample.key.subset, question, _generation(sample, repeats)), expected
 
 
-def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
+def _read_run(
+    path: _Path,
+    benchmark: str | None,
+    model: str | None,
+    *,
+    task_mode: bool = False,
+    trace: TraceAnalysisConfig | None = None,
+) -> tuple[str, ComparisonIdentity, BenchmarkInput]:
     root = Path(path)
     choices = {
         (f.model, f.benchmark)
@@ -143,8 +154,8 @@ def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
         raise ValueError(f'Expected one model and benchmark in {root}. Check the run directory and benchmark name.')
     model, name = choices.pop()
     config = root / 'configs' / 'task_config.yaml'
-    identity = ComparisonIdentity.from_snapshot(config, name)
-    inputs = load_inputs(str(root), model, name, TraceAnalysisConfig())
+    identity = ComparisonIdentity.from_snapshot(config, name, task_mode=task_mode)
+    inputs = load_inputs(str(root), model, name, trace or TraceAnalysisConfig())
     execution = inputs.report.execution_summary if inputs.report else None
     if inputs.unreadable or not inputs.samples or (execution and execution.requested != len(inputs.samples)):
         raise ValueError(f'Incomplete or unreadable reviews in {root}. Finish the evaluation before comparing.')
@@ -152,24 +163,30 @@ def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
         counts = Counter(s.key.subset for s in inputs.samples)
         if any(counts[name] != part.requested for name, part in execution.subsets.items()):
             raise ValueError(f'Review counts by subset differ from the report in {root}')
-    rows = {}
-    sources = set()
     judges = set()
     for sample in inputs.samples:
         summary = sample.record.sample_score.score.judge_summary
         if summary:
             judges.update(summary.judge_models)
+    # An implicit judge is absent from the task snapshot. Keep the observed judges when comparing models.
+    if judges:
+        identity.settings['judge_models'] = _digest(sorted(judges))
+    return model, identity, inputs
+
+
+def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
+    model, identity, inputs = _read_run(path, benchmark, model)
+    rows = {}
+    sources = set()
+    for sample in inputs.samples:
         key, expected = _identity(sample, inputs.repeats)
         if key in rows:
-            raise ValueError(f'Ambiguous duplicate question in {root} at {sample.key}')
+            raise ValueError(f'Ambiguous duplicate question in {path} at {sample.key}')
         rows[key] = _Outcome(index=sample.key.index, expected=expected, passed=sample.case.outcome.task_success)
         sources.add(key[1])
         lineage = (sample.record.sample_score.sample_metadata or {}).get('lineage_id')
         if lineage is not None and lineage != '':
             sources.add(_digest(['lineage', lineage]))
-    # An implicit judge is absent from the task snapshot. Keep the observed judges when comparing models.
-    if judges:
-        identity.settings['judge_models'] = _digest(sorted(judges))
     return _Run(identity=identity, model=model, rows=rows, sources=sources)
 
 
@@ -186,11 +203,16 @@ class _Matched(BaseModel):
 
     def score(self, run: _Run) -> float:
         """Use empirical frequencies unless the caller specified a target mix."""
-        counts = Counter(k[0] for k in self.common if run.rows[k].passed)
+        return self.average({k: int(bool(run.rows[k].passed)) for k in self.common})
+
+    def average(self, values: Mapping[_Key, float]) -> float:
+        """Apply the same subset mix to binary outcomes and measured quantities."""
         if not self.weights:
-            return sum(counts.values()) / len(self.common)
-        sizes = Counter(k[0] for k in self.common)
-        return fsum(weight * (counts[s] / sizes[s]) for s, weight in self.weights.items()) / fsum(self.weights.values())
+            return fsum(values[k] for k in self.common) / len(self.common)
+        groups = defaultdict(list)
+        for k in self.common:
+            groups[k[0]].append(values[k])
+        return fsum(w * mean(groups[s]) for s, w in self.weights.items()) / fsum(self.weights.values())
 
     def change(self, baseline: _Run, candidate: _Run) -> ScoreChange:
         """Compute a difference using identical coverage and weights on both sides."""
@@ -211,22 +233,34 @@ class _Matched(BaseModel):
         )
 
 
-def _match(runs: list[_Run], weights: _Weights) -> _Matched:
+def _aligned_keys(runs: list[_Run]) -> list[_Key]:
     expected = {}
     for run in runs:
         runs[0].identity.check_compatible(run.identity)
         for key, row in run.rows.items():
             if expected.setdefault(key, row.expected) != row.expected:
-                raise ValueError(f'System prompt or reference answer changed in subset {key[0]} at index {row.index}')
-    common = [k for k in expected if all(k in r.rows and r.rows[k].passed is not None for r in runs)]
+                raise ValueError(
+                    f'System prompt, task conditions or reference answer changed in subset {key[0]} at index {row.index}'
+                )
+    return list(expected)
+
+
+def _match(runs: list[_Run], weights: _Weights) -> _Matched:
+    keys = _aligned_keys(runs)
+    common = [k for k in keys if all(k in r.rows and r.rows[k].passed is not None for r in runs)]
     if not common:
         raise ValueError('No common questions with known task outcomes. Check the inputs and scoring results.')
-    totals = Counter(k[0] for k in expected)
+    matched = _coverage(keys, common, weights)
+    if weights is not None and set(weights) != {key[0] for key in common}:
+        raise ValueError('A weighted subset has no common scored questions')
+    return matched
+
+
+def _coverage(keys: list[_Key], common: list[_Key], weights: _Weights) -> _Matched:
+    totals = Counter(k[0] for k in keys)
     if weights is not None:
         if set(weights) != set(totals) or any(not isfinite(w) or w <= 0 for w in weights.values()):
             raise ValueError('Provide a positive finite weight for every subset')
-        if set(weights) != {key[0] for key in common}:
-            raise ValueError('A weighted subset has no common scored questions')
     return _Matched(common=common, totals=totals, weights=weights or {})
 
 
