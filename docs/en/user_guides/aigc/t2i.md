@@ -313,6 +313,8 @@ run_task(task_cfg=task_cfg)
 
 Use `limit=1` to check the image and per-tag scores. Remove the limit once you confirm the run uses your manifest.
 
+If EvalMuse cannot score an image, its review records the error and the image is excluded from the reported mean. A measured score of zero still counts.
+
 ## Visualization
 
 [Start the dashboard](../../get_started/visualization.md), open the report in **Evaluations**, select the dataset, and go to **Samples**. Compare the prompt in the user message with the image in the assistant response. Scroll down to see the score.
