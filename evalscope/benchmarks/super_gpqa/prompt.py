@@ -1,5 +1,5 @@
 # flake8: noqa
-FEW_SHOT_SAMPLES = """Answer the following multiple choice question. There is only one correct answer. The last line of your response should be in the format 'ANSWER: [LETTER]' (without quotes), where [LETTER] is one of A, B, C, D, E, F, G, H, I, or J.
+FEW_SHOT_SAMPLES = r"""Answer the following multiple choice question. There is only one correct answer. The last line of your response should be in the format 'ANSWER: [LETTER]' (without quotes), where [LETTER] is one of A, B, C, D, E, F, G, H, I, or J.
 
 Question:
 A refracting telescope consists of two converging lenses separated by 100 cm. The eye-piece lens has a focal length of 20 cm. The angular magnification of the telescope is
@@ -30,9 +30,9 @@ H) 100 times more
 I) 10 times more
 J) N/A
 
-ANSWER: Let's think step by step. The amount of light a telescope can gather compared to the human eye is proportional to the area of its apertures. The area of a circle is given by the formula $A = \pi \left(\frac{{D}}{{2}}\right)^2$, where $D$ is the diameter. Therefore, the relative light-gathering power is calculated as:
+ANSWER: Let's think step by step. The amount of light a telescope can gather compared to the human eye is proportional to the area of its apertures. The area of a circle is given by the formula $A = \pi \left(\frac{D}{2}\right)^2$, where $D$ is the diameter. Therefore, the relative light-gathering power is calculated as:
 \[
-\frac{{\left(\frac{{50 \text{{ cm}}}}{{2}}\right)^2}}{{\left(\frac{{5 \text{{ mm}}}}{{2}}\right)^2}} = \frac{{\left(\frac{{50 \text{{ cm}}}}{{0.1 \text{{ cm}}}}\right)^2}}{{\left(\frac{{5 \text{{ mm}}}}{{0.1 \text{{ cm}}}}\right)^2}} = \frac{{500^2}}{{5^2}} = 10000.
+\frac{\left(\frac{50 \text{ cm}}{2}\right)^2}{\left(\frac{5 \text{ mm}}{2}\right)^2} = \frac{\left(\frac{50 \text{ cm}}{0.1 \text{ cm}}\right)^2}{\left(\frac{5 \text{ mm}}{0.1 \text{ cm}}\right)^2} = \frac{500^2}{5^2} = 10000.
 \]
 ANSWER: E.
 
@@ -80,7 +80,7 @@ J) 300 W
 
 ANSWER: Let's think step by step. The rate of energy usage, known as power, in an electrical circuit is calculated by the product of voltage and current. For a microwave oven connected to a 120 V outlet and drawing a current of 2 amps, the power consumption can be calculated as follows:
 \[
-\text{{Power}} = \text{{Voltage}} \times \text{{Current}} = 120 \, \text{{V}} \times 2 \, \text{{A}} = 240 \, \text{{W}}.
+\text{Power} = \text{Voltage} \times \text{Current} = 120 \, \text{V} \times 2 \, \text{A} = 240 \, \text{W}.
 \]
 Therefore, the microwave oven uses energy at a rate of 240 watts.
 ANSWER: A.
