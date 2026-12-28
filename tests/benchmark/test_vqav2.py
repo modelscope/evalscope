@@ -1,5 +1,6 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 """VQAv2 accuracy must match the official VQA evaluation (GT-Vision-Lab/VQA vqaEval.py)."""
+import json
 from typing import Any
 
 import pytest
@@ -72,8 +73,43 @@ def test_missing_answers_or_empty_normalized_prediction_score_zero(prediction: s
     assert _vqa_score(prediction, answers) == 0.0
 
 
+def test_numeric_annotations_keep_the_leave_one_out_denominator() -> None:
+    answers = [0, {'answer': 0, 'text': 'wrong'}, {'text': 0}, 2, 1.5] + ['other'] * 5
+    adapter = _adapter()
+    sample = adapter.record_to_sample({'question': 'How many?', 'answers': answers})
+    expected = ['0', '0', '0', '2', '1.5'] + ['other'] * 5
+    assert sample.metadata['answers'] == expected
+    assert json.loads(sample.target) == expected
+
+    state = TaskState(
+        model='mock',
+        sample=sample,
+        output=ModelOutput.from_content('mock', 'ANSWER: 0'),
+        completed=True,
+    )
+    scores = adapter.calculate_metrics(state).score.value
+    assert scores['vqa_score'] == pytest.approx(0.9)
+    assert scores['exact_match'] == 1.0
+
+
+@pytest.mark.parametrize(
+    'record, expected',
+    [
+        ({'multiple_choice_answer': 0, 'answer': 'wrong'}, ['0']),
+        ({'multiple_choice_answer': '', 'answer': 0}, ['0']),
+        ({'answers': [{'answer': '', 'text': 'fallback'}, None, {}, ' ']}, ['fallback']),
+        ({'answers': [{'answer': ' ', 'text': 0}]}, ['0']),
+        ({'answers': [None, {}, {'answer': None}]}, []),
+        ({'answers': [float('nan'), False, 2]}, ['2']),
+    ],
+)
+def test_numeric_answer_fallbacks(record: dict[str, Any], expected: list[str]) -> None:
+    sample = _adapter().record_to_sample({'question': 'How many?', **record})
+    assert sample.metadata['answers'] == expected
+
+
 def test_evaluation_version_bumped_for_scoring_change() -> None:
-    assert _adapter()._benchmark_meta.evaluation_version == 'v1.3'
+    assert _adapter()._benchmark_meta.evaluation_version == 'v1.4'
 
 
 @pytest.mark.parametrize(('prediction', 'answers', 'expected'), [

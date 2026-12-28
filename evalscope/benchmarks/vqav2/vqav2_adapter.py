@@ -1,4 +1,6 @@
 import json
+import math
+from numbers import Real
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
@@ -47,20 +49,26 @@ def _vqa_exact_match(prediction: str, answers: List[str]) -> float:
     return float(norm_pred in {normalize_exact_answer(a) for a in answers})
 
 
-def _ensure_answer_list(value: Any) -> List[str]:
-    if value is None:
-        return []
+def _answer_text(value: Any) -> str:
     if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        results = []
-        for item in value:
-            if isinstance(item, str):
-                results.append(item)
-            elif isinstance(item, dict):
-                results.append(str(item.get('answer') or item.get('text') or ''))
-        return [r for r in results if r.strip()]
-    return [str(value)]
+        return value if value.strip() else ''
+    if isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value):
+        return str(value)
+    return ''
+
+
+def _ensure_answer_list(value: Any) -> List[str]:
+    results = []
+    items = value if isinstance(value, list) else [value]
+    for item in items:
+        if isinstance(item, dict):
+            # Convert numeric zero before testing for a missing annotation.
+            answer = _answer_text(item.get('answer')) or _answer_text(item.get('text'))
+        else:
+            answer = _answer_text(item)
+        if answer:
+            results.append(answer)
+    return results
 
 
 @register_benchmark(
@@ -96,7 +104,7 @@ multimodal models can answer open-ended natural-language questions grounded in i
         primary_metric='vqa_score',
         eval_split='validation',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
     )
 )
 class VQAv2Adapter(VisionLanguageAdapter):
@@ -109,7 +117,9 @@ class VQAv2Adapter(VisionLanguageAdapter):
         question = str(record.get('question') or '').strip()
         answers = _ensure_answer_list(record.get('answers'))
         if not answers:
-            answers = _ensure_answer_list(record.get('multiple_choice_answer') or record.get('answer'))
+            answers = _ensure_answer_list(record.get('multiple_choice_answer'))
+        if not answers:
+            answers = _ensure_answer_list(record.get('answer'))
 
         content_list: List[Content] = [ContentText(text=self.prompt_template.format(question=question))]
         image = record.get('image')
