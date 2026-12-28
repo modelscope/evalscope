@@ -158,6 +158,7 @@ class Model:
         self.api = api
         self.config = config
         self.model_args = model_args
+        self._role: Optional[str] = None
 
     @property
     def name(self) -> str:
@@ -362,7 +363,10 @@ def get_model(
         return model
 
     if isinstance(model, ModelAPI):
-        return Model(model, config, model_args)
+        wrapped = Model(model, config, model_args)
+        if role is not None:
+            wrapped.role = role
+        return wrapped
 
     # see if we can return a memoized model instance
     # (exclude mockllm since custom_outputs is an infinite generator)

@@ -58,6 +58,23 @@ def test_same_eval_type_returns_memoized_model(fake_backends) -> None:
     assert again is first
 
 
+def test_model_without_a_role_can_be_printed() -> None:
+    model = get_model(model='example', eval_type='mock_llm')
+
+    assert str(model) == 'Model(name=example, role=None)'
+    assert model.role is None
+
+
+def test_get_model_preserves_role_when_wrapping_an_api() -> None:
+    api = FakeOpenAIBackend('example')
+    judge = get_model(model=api, eval_type='fake_openai_backend', role='judge')
+    other = get_model(model=api, eval_type='fake_openai_backend')
+
+    assert judge.role == 'judge'
+    assert other.role is None
+    assert judge.api is other.api is api
+
+
 def test_model_cache_separates_fields_that_share_a_string_prefix(fake_backends):
     first = get_model(model='shared', eval_type='fake_openai_backend', base_url='https://a.test/v1', api_key='key')
     second = get_model(model='shared', eval_type='fake_openai_backend', base_url='https://a.test/v1k', api_key='ey')
