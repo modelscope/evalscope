@@ -1,10 +1,12 @@
 # Evaluation diagnostics
 
-Diagnostics connect a score to samples worth inspecting and available evidence. The default `facts` level reads existing reviews, predictions and Agent traces, computes deterministic statistics, and makes no LLM calls or evaluation requests.
+Open an [evaluation report](reports.md), select a dataset and open **Diagnosis**. Choose an issue to inspect the answers, scores and tool calls. Basic analysis reads saved records without calling a model.
 
-To find questions the new model fixed or started getting wrong, see [Compare evaluation runs](compare.md).
+**Focus on new failures.** When [comparing runs](compare.md), click a score difference and select **Now fail**. The issue counts cover those questions only. One question can have several issues. If none explains the failure, inspect the original answer and score.
 
-## Usage
+**Generate basic analysis** updates the entire candidate dataset. For model explanations, open **Set up model analysis**, review the inputs and request limit, then start analysis. From the comparison view the model reviews up to 50 newly failed questions. Calls may incur charges and update the candidate’s diagnosis report.
+
+## Analyze with the CLI or Python
 
 Analyze saved results:
 
@@ -51,8 +53,6 @@ The Web reuses the saved basic-analysis settings, including score thresholds, fo
 When scores are available without a pass threshold, **Review sample scores** shows the distribution and links to samples prioritized by the primary metric's direction. Diagnosis links preserve the issue, sample position and referenced step.
 
 Diagnostics read saved evaluation records without requiring a benchmark adapter. A mean metric declared as accuracy or exact match can provide binary outcomes even if its score key uses a different name. Optional benchmark providers add benchmark-specific signals such as a safety verdict; they are not required for basic analysis.
-
-Reports use three tabs: **Results → Diagnosis → Samples**. The shared dataset navigator shows each dataset’s metric, score and sample count. Switching tabs preserves the dataset; switching datasets clears old subset, diagnostic filters and sample selection. Narrow screens use a dataset dropdown. Token counts use compact K/M notation with exact values in tooltips. Latency/token details and task configuration are expanded by default and can be collapsed.
 
 The **Diagnosis** tab starts with failed tasks and their known-outcome denominator. Open an issue to inspect its samples alongside the list. Unscored samples, unknown outcomes, and execution errors without records are shown separately. Analysis information shows the scope and, for model analysis, usage and citation checks.
 

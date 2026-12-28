@@ -9,6 +9,8 @@ import json
 import mimetypes
 import os
 import shutil
+from collections import Counter
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
@@ -18,6 +20,7 @@ import plotly.graph_objects as go
 from flask import Blueprint, Response, jsonify, request, send_file
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
+from yaml import YAMLError
 
 from evalscope.constants import PLOTLY_CDN_URL, PLOTLY_THEME
 from evalscope.metrics.semantics import PrimaryMetricRef
@@ -48,6 +51,8 @@ from evalscope.report.visualization import (
 )
 from evalscope.service.api_models import (
     AnalysisResponse,
+    ComparisonRequest,
+    ComparisonResponse,
     DataFrameResponse,
     DeleteReportResponse,
     ListReportsGroupedResponse,
@@ -71,7 +76,8 @@ from ..responses import json_response
 from ..utils import OUTPUT_DIR, active_task_ids, read_task_manifest, recorded_start_time, run_in_subprocess
 
 if TYPE_CHECKING:
-    from evalscope.api.analysis import AnalysisReportConfig
+    from evalscope.analysis.compare import ComparisonDetails
+    from evalscope.api.analysis import AnalysisReportConfig, SampleDiagnosis
 
 logger = get_logger()
 
@@ -705,9 +711,7 @@ def get_predictions(run_id: str, model_id: str) -> ResponseReturnValue:
         if request.if_none_match.contains_weak(etag) and os.path.isfile(review_path):
             resp = Response()
         else:
-            df = get_model_prediction(work_dir, ref.model_id, dataset_name, subset_name)
-            if index is not None and not df.empty:
-                df = df[df['Index'].astype(str) == index]
+            df = get_model_prediction(work_dir, ref.model_id, dataset_name, subset_name, index=index)
             resp = json_response(PredictionsResponse, {'predictions': _df_to_records(df)})
         resp.set_etag(etag)
         resp.headers['Cache-Control'] = 'no-cache'
@@ -743,6 +747,85 @@ def get_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
         return jsonify({'error': 'Diagnostic samples unavailable; rerun evalscope analyze.'}), 409
 
 
+def _diagnostic_samples(target: Path) -> Iterator['SampleDiagnosis']:
+    from evalscope.api.analysis import SampleDiagnosis
+
+    seen = set()
+    with (target / 'samples.jsonl').open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            sample = SampleDiagnosis.model_validate_json(line)
+            key = (sample.key.subset, sample.key.index)
+            if key not in seen:
+                seen.add(key)
+                yield sample
+
+
+def _compare_reports(options: ComparisonRequest) -> 'ComparisonDetails':
+    from evalscope.analysis.compare import compare_outcomes
+
+    baseline, candidate = ReportRef.parse(options.baseline), ReportRef.parse(options.candidate)
+    root = Path(_root_path()).resolve()
+    active = active_task_ids()
+    for ref in (baseline, candidate):
+        if ref.run_id in active:
+            raise ValueError('Wait for both evaluations to finish')
+        run = (root / ref.run_id).resolve()
+        report = run / 'reports' / ref.model_id / f'{options.dataset}.json'
+        if options.dataset in ('.', '..') or not run.is_relative_to(root) or not report.resolve().is_relative_to(run):
+            raise ValueError('Invalid report path')
+        if not report.is_file():
+            raise ValueError('Dataset report not found')
+    return compare_outcomes(
+        root / baseline.run_id,
+        root / candidate.run_id,
+        benchmark=options.dataset,
+        baseline_model=baseline.model_id,
+        candidate_model=candidate.model_id,
+        subset_weights=options.subset_weights,
+    )
+
+
+@bp_reports.route('/compare', methods=['POST'])
+def compare_reports() -> ResponseReturnValue:
+    """Compare existing reviews without inference or automatically starting diagnosis."""
+    from evalscope.report.diagnosis import load_diagnosis_snapshot
+
+    try:
+        options = ComparisonRequest.model_validate(request.get_json(silent=True))
+        candidate = ReportRef.parse(options.candidate)
+        details = _compare_reports(options)
+    except ValidationError:
+        return jsonify({'error': 'Invalid comparison request or report data'}), 400
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 409
+    except (OSError, YAMLError):
+        return jsonify({'error': 'Saved reviews or evaluation settings unavailable'}), 409
+
+    issues = Counter()
+    try:
+        status, _, target = load_diagnosis_snapshot(
+            os.path.join(_root_path(), candidate.run_id), candidate.model_id, options.dataset
+        )
+        if status == 'ready' and details.comparison.regressed:
+            keys = {(m.subset, m.candidate_index) for m in details.comparison.regressed}
+            for sample in _diagnostic_samples(target):
+                if (sample.key.subset, sample.key.index) in keys:
+                    issues.update(sample.issue_types)
+    except (ValueError, OSError):
+        status = 'error'
+        issues.clear()
+    return json_response(
+        ComparisonResponse,
+        {
+            'details': details,
+            'diagnosis_status': status,
+            'regression_issues': issues,
+        },
+    )
+
+
 def _analyze_saved_report(run_dir: str, model: str, dataset: str, config: 'AnalysisReportConfig') -> Optional[str]:
     from evalscope.analysis.diagnosis import MissingFactsSettingsError, diagnose_benchmark
 
@@ -756,7 +839,7 @@ def _analyze_saved_report(run_dir: str, model: str, dataset: str, config: 'Analy
 @bp_reports.route('/runs/<run_id>/models/<model_id>/diagnosis', methods=['POST'])
 def run_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
     """Analyze one completed dataset without rerunning evaluation."""
-    from evalscope.api.analysis import AnalysisModelConfig, AnalysisReportConfig
+    from evalscope.api.analysis import AnalysisModelConfig, AnalysisReportConfig, SampleKey
     from evalscope.report.diagnosis import diagnosis_dir, load_diagnosis
     from evalscope.service.api_models import DiagnosisResponse, DiagnosisRunRequest
 
@@ -803,12 +886,31 @@ def run_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
     if not source.is_file():
         return jsonify({'error': 'Dataset report not found'}), 404
 
+    samples = None
+    if options.regression_baseline is not None:
+        if options.level != 'diagnose' or options.scope != 'failed':
+            return jsonify({'error': 'Regression scope requires model analysis of failed samples'}), 400
+        try:
+            details = _compare_reports(
+                ComparisonRequest(
+                    baseline=options.regression_baseline,
+                    candidate=ref.key,
+                    dataset=dataset,
+                )
+            )
+        except (OSError, ValueError, YAMLError):
+            return jsonify({'error': 'Cannot verify regressions. Refresh the comparison.'}), 409
+        samples = [SampleKey(subset=m.subset, index=m.candidate_index) for m in details.comparison.regressed]
+        if not samples:
+            return jsonify({'error': 'No regressions to diagnose'}), 409
+
     try:
         config = AnalysisReportConfig(
             level=options.level,
             model=model,
             max_diagnosed_samples=options.max_diagnosed_samples,
             scope=options.scope,
+            samples=samples,
             include_trace=options.include_trace,
         )
         settings_error = run_in_subprocess(_analyze_saved_report, str(run_dir), ref.model_id, dataset, config)
@@ -825,7 +927,6 @@ def run_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
 @bp_reports.route('/runs/<run_id>/models/<model_id>/diagnosis/samples', methods=['GET'])
 def get_sample_diagnoses(run_id: str, model_id: str) -> ResponseReturnValue:
     """Filter before paging; stale sample identities are never joined to current predictions."""
-    from evalscope.api.analysis import SampleDiagnosis
     from evalscope.report.diagnosis import load_diagnosis_snapshot
     from evalscope.service.api_models import SampleDiagnosesResponse
 
@@ -844,46 +945,37 @@ def get_sample_diagnoses(run_id: str, model_id: str) -> ResponseReturnValue:
         root = os.path.join(_root_path(), ref.run_id)
         status, _, target = load_diagnosis_snapshot(root, ref.model_id, dataset)
         items, total = [], 0
-        seen = set()
         if status == 'ready':
-            with (target / 'samples.jsonl').open() as stream:
-                for line in stream:
-                    if not line.strip():
-                        continue
-                    sample = SampleDiagnosis.model_validate_json(line)
-                    identity = (sample.key.subset, sample.key.index)
-                    if identity in seen:
-                        continue
-                    seen.add(identity)
-                    if subset and subset != sample.key.subset:
-                        continue
-                    component = request.args.get('attribution')
-                    observed_components = {
-                        finding.attribution.value
-                        for finding in sample.findings
-                        if finding.category.value not in ('side_effect', 'tainted_side_effect')
-                    } or {'unknown'}
-                    if component and component not in observed_components:
-                        continue
-                    kind = request.args.get('failure_type')
-                    if kind and kind not in sample.issue_types:
-                        continue
-                    matches_outcome = {
-                        'failed': sample.task_success is False,
-                        'unscored': sample.is_unscored,
-                        'risk': sample.has_risk,
-                    }
-                    if outcome and not matches_outcome[outcome]:
-                        continue
-                    category = request.args.get('finding_category')
-                    if category and not any(f.category.value == category for f in sample.findings):
-                        continue
-                    index = request.args.get('index')
-                    if index is not None and sample.key.index != int(index):
-                        continue
-                    if (page - 1) * size <= total < page * size:
-                        items.append(sample.model_dump(mode='json'))
-                    total += 1
+            for sample in _diagnostic_samples(target):
+                if subset and subset != sample.key.subset:
+                    continue
+                component = request.args.get('attribution')
+                observed_components = {
+                    finding.attribution.value
+                    for finding in sample.findings
+                    if finding.category.value not in ('side_effect', 'tainted_side_effect')
+                } or {'unknown'}
+                if component and component not in observed_components:
+                    continue
+                kind = request.args.get('failure_type')
+                if kind and kind not in sample.issue_types:
+                    continue
+                matches_outcome = {
+                    'failed': sample.task_success is False,
+                    'unscored': sample.is_unscored,
+                    'risk': sample.has_risk,
+                }
+                if outcome and not matches_outcome[outcome]:
+                    continue
+                category = request.args.get('finding_category')
+                if category and not any(f.category.value == category for f in sample.findings):
+                    continue
+                index = request.args.get('index')
+                if index is not None and sample.key.index != int(index):
+                    continue
+                if (page - 1) * size <= total < page * size:
+                    items.append(sample.model_dump(mode='json'))
+                total += 1
         return json_response(
             SampleDiagnosesResponse, {'status': status, 'items': items, 'total': total, 'page': page, 'page_size': size}
         )

@@ -1,4 +1,4 @@
-import type { PredictionRow } from '@/api/types'
+import type { PredictionRow, ReportData } from '@/api/types'
 
 /**
  * One sample as answered by every report under comparison.
@@ -12,6 +12,49 @@ export interface MergedPrediction {
   Gold: string | string[]
   /** Keyed by report reference; a sample is only shown when every report answered it. */
   models: Record<string, PredictionRow>
+}
+
+export function metricsForDataset(reports: ReportData[], dataset: string) {
+  return Object.fromEntries(reports.filter(r => r.dataset_name === dataset).map(r => [
+    (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
+  ]))
+}
+
+/** Compare the saved prompts, never a local row number or a model's generated answer. */
+function promptKey(row: PredictionRow): string | null {
+  const prompts = row.Messages?.filter(m => m.role === 'user' || m.role === 'system')
+  const usable = prompts?.some(m => m.role === 'user' && (
+    typeof m.content === 'string' ? m.content.trim() : m.content.length
+  ))
+  if (prompts?.length ? !usable : !row.Input?.trim()) return null
+  const input = prompts?.length ? prompts.map(({ role, content }) => {
+    const text = Array.isArray(content) && content.every(part => part.type === 'text')
+      ? content.map(part => part.text).join('\n')
+      : content
+    return [role, text]
+  }) : row.Input
+  return JSON.stringify([input, row.Gold, row.GenerationIndex ?? 0])
+}
+
+export function mergePredictions(names: string[], predictions: PredictionRow[][]): MergedPrediction[] {
+  const byPrompt = new Map<string, MergedPrediction | null>()
+  predictions.forEach((rows, i) => {
+    const name = names[i]
+    for (const row of rows) {
+      const key = promptKey(row)
+      if (!key) continue
+      const match = byPrompt.get(key)
+      if (match?.models[name]) {
+        byPrompt.set(key, null) // Ambiguous within one report, even when the other side is unique.
+      } else if (match) {
+        match.models[name] = row
+      } else if (!i && match === undefined) {
+        byPrompt.set(key, { Index: row.Index, Input: row.Input, Gold: row.Gold, models: { [name]: row } })
+      }
+    }
+  })
+  return [...byPrompt.values()].filter((row): row is MergedPrediction =>
+    row !== null && names.every(name => row.models[name]))
 }
 
 /** Per-model view filter, relative to the score threshold. */

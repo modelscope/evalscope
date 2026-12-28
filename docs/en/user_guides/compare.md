@@ -1,8 +1,39 @@
 # Compare evaluation runs
 
-Which questions did the new model get right this time? Which ones did it start getting wrong? Compare two saved runs with `evalscope analyze` to see both changes, even when the overall score stays flat. The comparison makes no model calls.
+A flat score can hide both fixes and regressions. Compare saved reports to see which answers changed without rerunning evaluation or calling a model.
 
-## Find regressions
+## Find regressions in the WebUI
+
+1. [Open the sample reports](../get_started/visualization.md#compare-the-sample-reports), select `qwen-plus` and `qwen3-max` and click **Compare**.
+2. In **Score Comparison**, choose **Vs Baseline** and set `qwen-plus` as the baseline. Click **-10 pp** for `qwen3-max` on IFEval.
+3. **Question changes** shows eight questions both models passed, one both failed and one new failure. Select **Now fail** to compare the answers. Click either sample number to open the original report.
+4. Check **New failures** for recorded issues. If needed, click **Generate basic analysis**. Before requesting an explanation from a model, check the [scope and cost](diagnosis.md).
+
+The score table shows the original metric. Pass rates use only shared questions with a verdict in both runs, so the difference can vary. Sample numbers may differ. If scoring versions conflict or duplicate questions cannot be distinguished, the page explains the problem. You can still browse **Prediction Comparison**.
+
+## Browse scores across reports
+
+### Score Comparison
+
+**Absolute** shows raw scores. Choose **Vs Baseline** and select a reference report to see differences in percentage points (pp).
+
+![Scores by benchmark, differences from model-A and a radar chart for all three models](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/scores-en.webp)
+
+### Prediction Comparison
+
+Select a dataset and subset shared by two or three reports. **Split** shows samples where at least one model meets the threshold and another falls below it. To find scores that fell below the threshold, select **Above** for the baseline and **Below** for the new model.
+
+![52 of 100 FormatQA samples have split scores. Only model-C passes on this order](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/predictions-en.webp)
+
+This task requires JSON. Both `"168"` and `"true"` are strings. Only model-C returns the amount as a number (`168`) and the shipping status as a boolean (`true`).
+
+The filters show the share of scored samples at or above the threshold for each model. The percentage above each answer is its score on the current sample. Missing scores are ignored. Changing the threshold leaves the scores intact.
+
+### Model Management
+
+Add reports under **Selected Reports**. Score comparison includes all selected reports. Choose two or three at a time for prediction comparison.
+
+## Compare in the CLI and Python
 
 Run this command from the repository root to compare the two bundled IFEval reports.
 
@@ -48,7 +79,9 @@ If EvalScope reports a different or unverifiable scoring version, rescore each r
 
 ## Weight subsets by your workload
 
-Suppose IQ questions account for 80% of your workload and EQ questions for 20%. Apply that mix to the sample IQuiz results.
+Click the difference for IQuiz and expand **Subsets and target mix**. Set IQ to 8 and EQ to 2, then click **Apply weights**. The original pass rates are 85% and 80%. With this mix they become 94% and 92%. The same questions changed in both cases.
+
+Use Python to reproduce the same result.
 
 ```python
 from evalscope.analysis import compare_runs
@@ -62,7 +95,7 @@ result = compare_runs(
 print(f'{result.delta * 100:+.2f} pp')
 ```
 
-Both models have the same IQ pass rate. The new model scores 10 percentage points lower on EQ. The sample contains equal numbers of IQ and EQ questions, so the overall drop is 5 points by question count and 2 points with the workload weights. Every subset needs a positive weight and comparable questions. Weighting changes the overall rates and leaves the individual results intact.
+Both models have the same IQ pass rate. The new model scores 10 percentage points lower on EQ. The sample contains equal numbers of IQ and EQ questions, so the overall drop is 5 points by question count and 2 points with the workload weights. Every subset needs a positive weight and comparable questions.
 
 ## Check gains across seeds
 

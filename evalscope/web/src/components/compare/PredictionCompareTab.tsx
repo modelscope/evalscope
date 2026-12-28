@@ -1,3 +1,5 @@
+import type { SampleDiagnosis } from '@/api/types'
+import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { parseReportRef } from '@/domain/report/reportRef'
 import { formatMetric } from '@/domain/metric'
@@ -41,6 +43,7 @@ export default function PredictionCompareTab({
   threshold,
   setThreshold,
   aboveRates,
+  partial,
   mergedPredictions,
   filtered,
   currentRow,
@@ -68,6 +71,7 @@ export default function PredictionCompareTab({
   threshold: number
   setThreshold: (n: number) => void
   aboveRates: Record<string, number>
+  partial?: boolean
   mergedPredictions: MergedPrediction[]
   filtered: MergedPrediction[]
   currentRow: MergedPrediction | null
@@ -231,6 +235,8 @@ export default function PredictionCompareTab({
         </div>
       </div>
 
+      {partial && <p role="status" className="text-sm text-[var(--text-muted)]">{t('compare.partial')}</p>}
+
       {/* ── Stats Bar + Pagination ── */}
       {!predictionsLoading && mergedPredictions.length > 0 && (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-[var(--radius)] bg-[var(--bg-card)] border border-[var(--border)] gap-2 flex-wrap">
@@ -240,9 +246,6 @@ export default function PredictionCompareTab({
             {t('compare.of')}{' '}
             <strong className="text-[var(--text)]">{mergedPredictions.length}</strong>{' '}
             {t('compare.predictions')}
-            {currentRow && (
-              <span className="ml-2 rounded-md bg-[var(--bg-card2)] px-2 py-1 text-xs">#{currentRow.Index}</span>
-            )}
           </span>
           <SampleNavigator page={page} total={totalPages} onPageChange={setPage}>
             <span className="min-w-[5rem] text-center text-sm tabular-nums text-[var(--text-muted)]">
@@ -266,65 +269,9 @@ export default function PredictionCompareTab({
 
       {/* ── ChatView Columns ── */}
       {!predictionsLoading && currentRow && (
-        <div
-          className={`grid min-w-0 grid-cols-1 gap-4 ${modelColumns}`}
-        >
-          {reportNames.map((name, idx) => {
-            const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
-            const modelRow = currentRow.models[name]
-            if (!modelRow) return null
-            return (
-              <div
-                key={name}
-                className="flex flex-col rounded-[var(--radius)] border overflow-hidden"
-                style={{ borderColor: palette.border, background: palette.bg }}
-              >
-                {/* Column Header */}
-                <div
-                  className="flex items-center justify-between px-4 py-2.5 border-b shrink-0"
-                  style={{ borderColor: palette.border, background: palette.headerBg }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: palette.dot }}
-                    />
-                    <span
-                      className="text-sm font-semibold truncate"
-                      style={{ color: palette.dot }}
-                      title={displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
-                    >
-                      {displayNames[name] ?? displayLabels[name] ?? (parseReportRef(name).modelId || name)}
-                    </span>
-                  </div>
-                  {/*
-                    Native normalized score with a neutral gradient, independent
-                    of the view threshold. The threshold only filters
-                    rows in this view and is not a pass/fail verdict.
-                  */}
-                  {modelRow.NScore === null ? (
-                    <span className="ml-2 shrink-0 text-xs font-mono text-[var(--text-muted)]">
-                      {t('prediction.unavailable')}
-                    </span>
-                  ) : (
-                    <ScoreBadge
-                      score={modelRow.NScore}
-                      semantics={metricsByReport?.[name]?.find(m => m.identity.name === modelRow.Score.main_score_name)?.semantics ?? RATIO_PERCENT_SEMANTICS}
-                      className="ml-2 shrink-0 text-[var(--text)]!"
-                    />
-                  )}
-                </div>
-
-                {/* ChatView */}
-                <div
-                  className="min-w-0 flex-1 bg-[var(--bg-card)] px-2 sm:px-3 [--sample-reader-height:max(23rem,60dvh)]"
-                >
-                  <ChatView key={`${selectedDs}/${selectedSubset}/${currentRow.Index}`} navigation="toolbar" prediction={modelRow} threshold={threshold} metrics={metricsByReport?.[name]} />
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        <PredictionColumns reportNames={reportNames} metricsByReport={metricsByReport} displayNames={displayNames}
+          displayLabels={displayLabels} selectedDs={selectedDs} selectedSubset={selectedSubset}
+          models={currentRow.models} threshold={threshold} t={t} />
       )}
 
       {/* ── Empty state ── */}
@@ -339,6 +286,96 @@ export default function PredictionCompareTab({
           <EmptyStateSystem reason="no-match" context={{ view: 'compare' }} />
         </Card>
       )}
+    </div>
+  )
+}
+
+export function PredictionColumns({
+  reportNames, metricsByReport, displayNames, displayLabels, selectedDs, selectedSubset, models, threshold,
+  rootPath, diagnosis, t,
+}: {
+  reportNames: string[]
+  metricsByReport?: Record<string, ReportMetric[]>
+  displayNames: Record<string, string>
+  displayLabels: Record<string, string>
+  selectedDs: string
+  selectedSubset: string
+  models: MergedPrediction['models']
+  threshold?: number
+  rootPath?: string
+  diagnosis?: SampleDiagnosis
+  t: Translate
+}) {
+  const modelColumns = reportNames.length === 2 ? 'md:grid-cols-2' : 'lg:grid-cols-3'
+  return (
+    <div
+      className={`grid min-w-0 grid-cols-1 gap-4 ${modelColumns}`}
+    >
+      {reportNames.map((name, idx) => {
+        const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
+        const modelRow = models[name]
+        if (!modelRow) return null
+        const { runId, modelId } = parseReportRef(name)
+        const params = new URLSearchParams({ root_path: rootPath ?? '', tab: 'predictions',
+          dataset: selectedDs, subset: selectedSubset, sample: modelRow.Index })
+        return (
+          <div
+            key={name}
+            className="flex flex-col rounded-[var(--radius)] border overflow-hidden"
+            style={{ borderColor: palette.border, background: palette.bg }}
+          >
+            {/* Column Header */}
+            <div
+              className="flex items-center justify-between px-4 py-2.5 border-b shrink-0"
+              style={{ borderColor: palette.border, background: palette.headerBg }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: palette.dot }}
+                />
+                <span
+                  className="text-sm font-semibold truncate"
+                  style={{ color: palette.dot }}
+                  title={displayLabels[name] ?? displayNames[name] ?? (parseReportRef(name).modelId || name)}
+                >
+                  {displayNames[name] ?? displayLabels[name] ?? (parseReportRef(name).modelId || name)}
+                </span>
+              </div>
+              {rootPath ? (
+                <Link className="ml-auto text-xs underline" target="_blank" rel="noopener"
+                  title={t('compare.openSample')}
+                  to={`/reports/${encodeURIComponent(runId)}/${encodeURIComponent(modelId)}?${params}`}>
+                  #{modelRow.Index}
+                </Link>
+              ) : <span className="ml-auto text-xs">#{modelRow.Index}</span>}
+              {/*
+                Native normalized score with a neutral gradient, independent
+                of the view threshold. The threshold only filters
+                rows in this view and is not a pass/fail verdict.
+              */}
+              {modelRow.NScore === null ? (
+                <span className="ml-2 shrink-0 text-xs font-mono text-[var(--text-muted)]">
+                  {t('prediction.unavailable')}
+                </span>
+              ) : (
+                <ScoreBadge
+                  score={modelRow.NScore}
+                  semantics={metricsByReport?.[name]?.find(m => m.identity.name === modelRow.Score.main_score_name)?.semantics ?? RATIO_PERCENT_SEMANTICS}
+                  className="ml-2 shrink-0 text-[var(--text)]!"
+                />
+              )}
+            </div>
+
+            {/* ChatView */}
+            <div
+              className="min-w-0 flex-1 bg-[var(--bg-card)] px-2 sm:px-3 [--sample-reader-height:max(23rem,60dvh)]"
+            >
+              <ChatView key={`${selectedDs}/${selectedSubset}/${modelRow.Index}`} navigation="toolbar" prediction={modelRow} diagnosis={idx === 1 ? diagnosis : undefined} threshold={threshold} metrics={metricsByReport?.[name]} />
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }

@@ -29,7 +29,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
-import { matchesPrediction, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
+import { mergePredictions, matchesPrediction, metricsForDataset, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
 // Types                                                               //
@@ -205,11 +205,7 @@ export default function ComparePage() {
 
   // Resolve both selectors before fetching. A newly added report may lack the previous dataset or subset.
   const selectedDs = predCommonDatasets.includes(pickedDs) ? pickedDs : predCommonDatasets[0] ?? ''
-  const predictionMetricsByReport = useMemo(() => Object.fromEntries(
-    reports.filter(r => r.dataset_name === selectedDs).map(r => [
-      (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
-    ]),
-  ), [reports, selectedDs])
+  const predictionMetricsByReport = useMemo(() => metricsForDataset(reports, selectedDs), [reports, selectedDs])
   const subsets = useMemo(() => commonNames(predictionReportNames.map(name => {
     const names = new Set<string>()
     for (const metric of predictionMetricsByReport[name] ?? []) {
@@ -232,22 +228,8 @@ export default function ComparePage() {
           (name) => getPredictions(rootPath, name, selectedDs, selectedSubset, signal),
         ),
       )
-      // Align the reports sample by sample; only samples every report answered
-      // can be shown side by side.
-      const indexMap = new Map<string, MergedPrediction>()
-      results.forEach((res, i) => {
-        const modelName = predictionReportNames[i]
-        for (const p of res.predictions) {
-          if (!indexMap.has(p.Index)) {
-            indexMap.set(p.Index, { Index: p.Index, Input: p.Input, Gold: p.Gold, models: {} })
-          }
-          indexMap.get(p.Index)!.models[modelName] = p
-        }
-      })
-      const rows = [...indexMap.values()].filter((row) =>
-        predictionReportNames.every((m) => row.models[m]),
-      )
-      return { pageScope, rows }
+      const rows = mergePredictions(predictionReportNames, results.map(res => res.predictions))
+      return { pageScope, rows, partial: results.some(res => res.predictions.length !== rows.length) }
     },
     [pageScope],
     {
@@ -425,6 +407,8 @@ export default function ComparePage() {
                 </div>
               ) : (
                 <ScoreMatrixTab
+                  scope={JSON.stringify([scanToken, rootPath, reportKey])}
+                  reports={reports}
                   rootPath={rootPath}
                   reportNames={reportNames}
                   scoreTableColumns={scoreTableColumns}
@@ -450,6 +434,7 @@ export default function ComparePage() {
                 </Card>
               ) : (
                 <PredictionCompareTab
+                  partial={!predictionsError && data?.pageScope === pageScope && data.partial}
                   reportNames={predictionReportNames}
                   metricsByReport={predictionMetricsByReport}
                   displayNames={displayNames}

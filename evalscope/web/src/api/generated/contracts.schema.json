@@ -739,6 +739,102 @@
       ],
       "type": "object"
     },
+    "ComparisonDetails": {
+      "description": "Additional locations for interactive browsing, with the observed mix for reference.",
+      "properties": {
+        "both_failed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "both_passed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "comparison": {
+          "$ref": "#/$defs/RunComparison"
+        },
+        "observed": {
+          "$ref": "#/$defs/ScoreChange"
+        }
+      },
+      "required": [
+        "comparison",
+        "observed",
+        "both_passed",
+        "both_failed"
+      ],
+      "type": "object"
+    },
+    "ComparisonRequest": {
+      "additionalProperties": false,
+      "description": "Two saved report references and the dataset to inspect.",
+      "properties": {
+        "baseline": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "dataset": {
+          "pattern": "^[^/\\\\\\x00]+$",
+          "type": "string"
+        },
+        "subset_weights": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "baseline",
+        "candidate",
+        "dataset"
+      ],
+      "type": "object"
+    },
+    "ComparisonResponse": {
+      "additionalProperties": false,
+      "description": "Same-question transitions and available observations for newly failed questions.",
+      "properties": {
+        "details": {
+          "$ref": "#/$defs/ComparisonDetails"
+        },
+        "diagnosis_status": {
+          "enum": [
+            "ready",
+            "missing",
+            "stale",
+            "error"
+          ],
+          "type": "string"
+        },
+        "regression_issues": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "details",
+        "diagnosis_status",
+        "regression_issues"
+      ],
+      "type": "object"
+    },
     "Confidence": {
       "description": "How much a finding can be trusted.",
       "enum": [
@@ -1320,6 +1416,17 @@
           "type": "integer"
         },
         "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "regression_baseline": {
           "anyOf": [
             {
               "type": "string"
@@ -3506,6 +3613,10 @@
         "Generated": {
           "type": "string"
         },
+        "GenerationIndex": {
+          "default": 0,
+          "type": "integer"
+        },
         "Gold": {
           "anyOf": [
             {
@@ -4147,6 +4258,74 @@
       ],
       "type": "object"
     },
+    "RunComparison": {
+      "description": "Per-question transitions and per-subset results for a pair of runs.",
+      "properties": {
+        "baseline_model": {
+          "type": "string"
+        },
+        "baseline_score": {
+          "type": "number"
+        },
+        "benchmark": {
+          "type": "string"
+        },
+        "candidate_model": {
+          "type": "string"
+        },
+        "candidate_score": {
+          "type": "number"
+        },
+        "common": {
+          "type": "integer"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "excluded": {
+          "type": "integer"
+        },
+        "fixed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "regressed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "subsets": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScoreChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "common",
+        "excluded",
+        "baseline_score",
+        "candidate_score",
+        "delta",
+        "benchmark",
+        "baseline_model",
+        "candidate_model",
+        "fixed",
+        "regressed",
+        "subsets"
+      ],
+      "type": "object"
+    },
     "SampleDiagnosesResponse": {
       "additionalProperties": false,
       "description": "Filtered sample observations, paged after matching.",
@@ -4335,6 +4514,26 @@
       ],
       "type": "object"
     },
+    "SampleMatch": {
+      "description": "Locations of the same question in the two original review files.",
+      "properties": {
+        "baseline_index": {
+          "type": "integer"
+        },
+        "candidate_index": {
+          "type": "integer"
+        },
+        "subset": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subset",
+        "baseline_index",
+        "candidate_index"
+      ],
+      "type": "object"
+    },
     "SamplePerfMetrics": {
       "additionalProperties": false,
       "properties": {
@@ -4374,6 +4573,34 @@
         "latency",
         "input_tokens",
         "output_tokens"
+      ],
+      "type": "object"
+    },
+    "ScoreChange": {
+      "description": "Pass rates and signed change on the same observations, in fractions.",
+      "properties": {
+        "baseline_score": {
+          "type": "number"
+        },
+        "candidate_score": {
+          "type": "number"
+        },
+        "common": {
+          "type": "integer"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "excluded": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "common",
+        "excluded",
+        "baseline_score",
+        "candidate_score",
+        "delta"
       ],
       "type": "object"
     },
@@ -4911,6 +5138,12 @@
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
     },
+    "comparison_request": {
+      "$ref": "#/$defs/ComparisonRequest"
+    },
+    "comparison_response": {
+      "$ref": "#/$defs/ComparisonResponse"
+    },
     "config_response": {
       "$ref": "#/$defs/ConfigResponse"
     },
@@ -5046,6 +5279,8 @@
   },
   "required": [
     "config_response",
+    "comparison_request",
+    "comparison_response",
     "diagnosis_response",
     "diagnosis_run_request",
     "sample_diagnoses_response",

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom'
 
 import { loadFixture } from '@/test/loadFixture'
-import { getPredictions } from '@/api/reports'
+import { compareReports, getPredictions } from '@/api/reports'
 import type { LoadReportResponse, PredictionsResponse, ReportData } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
@@ -14,6 +14,7 @@ const useReportCacheMock = vi.hoisted(() => vi.fn())
 vi.mock('@/api/reports', async (original) => ({
   ...(await original<typeof import('@/api/reports')>()),
   getPredictions: vi.fn(),
+  compareReports: vi.fn(),
 }))
 
 vi.mock('@/contexts/ReportsContext', () => ({
@@ -217,6 +218,39 @@ describe('ComparePage', () => {
     expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
     expect(read.mock.calls.map(([, , ds, subset]) => ds + '/' + subset)).toEqual(Array(3).fill('gsm8k/main'))
     expect(screen.queryByText('Prediction')).toBeNull()
+  })
+
+  it('loads native outcomes on demand, opens both original indices and clears them on baseline change', async () => {
+    const change = { common: 1, excluded: 2, baseline_score: 1, candidate_score: 0, delta: -1 }
+    const compare = vi.mocked(compareReports)
+    compare.mockResolvedValue({
+      diagnosis_status: 'missing', regression_issues: {},
+      details: {
+        observed: change, both_passed: [], both_failed: [],
+        comparison: {
+          ...change, benchmark: 'gsm8k', baseline_model: 'a', candidate_model: 'b', subsets: { main: change },
+          fixed: [], regressed: [{ subset: 'main', baseline_index: 8, candidate_index: 1 }],
+        },
+      },
+    })
+    const [row] = loadFixture<PredictionsResponse>('predictions-tool-trace').predictions
+    vi.mocked(getPredictions).mockImplementation(async (_root, _ref, _dataset, _subset, _signal, index) => ({
+      predictions: [{ ...row, Index: String(index) }],
+    }))
+    await renderPage(runNames.slice(0, 2))
+    expect(compare).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Question changes/ })) })
+    const regression = screen.getByRole('button', { name: /Now fail/ })
+    expect(compare).toHaveBeenCalledWith('outputs', expect.objectContaining({
+      baseline: runNames[0], candidate: runNames[1], dataset: 'gsm8k',
+    }), expect.any(AbortSignal))
+    expect(getPredictions).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(regression) })
+    expect(screen.getByRole('link', { name: '#8' })).toHaveAttribute('href', expect.stringContaining('sample=8'))
+    expect(screen.getByRole('link', { name: '#1' })).toHaveAttribute('href', expect.stringContaining('sample=1'))
+    expect(screen.getByRole('button', { name: 'Generate basic analysis' })).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[1] } })
+    expect(screen.queryByRole('button', { name: /Now fail/ })).toBeNull()
   })
 
   it('shows full model labels and recomputes signed baseline deltas', async () => {
