@@ -31,6 +31,12 @@ def _score(target: str, completion: str, question_type: str = 'open', choices=No
         ("['24/7', '3.429']", '24/7', 1.0),
         ('30.0', '31', 0.0),
         ("['Tampa', 'Florida']", 'Miami', 0.0),
+        ('[0, 1)', '[0, 1)', 1.0),
+        ('[0, 1)', '(0, 1)', 0.0),
+        ('[0, 1]', '[0, 1]', 1.0),
+        ('[0, 1], [2, 3]', '[0, 1], [2, 3]', 1.0),
+        ('[x]', '[x]', 1.0),
+        ('[x]', '[y]', 0.0),
     ],
 )
 def test_open_question(target, answer, expected):

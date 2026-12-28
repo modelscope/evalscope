@@ -183,8 +183,16 @@ class MMMUAdapter(VisionLanguageAdapter):
         if task_state.metadata['question_type'] == OPEN_TYPE and score.main_score_name in score.value:
             from .utils import eval_open, parse_open_response
 
-            # Official MMMU open-question scoring; a list-valued answer is stored as its string repr.
-            gold = ast.literal_eval(reference) if reference.startswith('[') else reference
+            # MMMU stores alternative answers as the repr of a list of strings; other
+            # bracketed answers (intervals, symbolic expressions) are plain strings.
+            gold = reference
+            if reference.startswith('['):
+                try:
+                    parsed = ast.literal_eval(reference)
+                except (ValueError, SyntaxError):
+                    parsed = None
+                if isinstance(parsed, list) and all(isinstance(answer, str) for answer in parsed):
+                    gold = parsed
             score.value[score.main_score_name] = float(eval_open(gold, parse_open_response(filtered_prediction)))
         return score
 
