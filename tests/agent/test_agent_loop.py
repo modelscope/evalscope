@@ -12,7 +12,7 @@ Plan 覆盖点:
 import asyncio
 import itertools
 import unittest
-from typing import List, Optional
+from typing import Any, List, Optional
 from unittest.mock import AsyncMock, MagicMock
 
 import evalscope  # noqa: F401 - trigger strategy registration
@@ -492,6 +492,44 @@ class TestAgentLoopNudgeContent(unittest.TestCase):
         nudge_events = [e for e in result.trace.events
                         if e.payload and e.payload.get('source') == 'nudge']
         self.assertEqual(nudge_events[0].payload.get('message'), 'parse_error_reminder')
+
+    def test_rejected_calls_get_error_replies_before_the_nudge(self) -> None:
+        for strategy in (
+            get_strategy('function_calling')(max_tool_calls_per_turn=1),
+            get_strategy('swe_bench_toolcall')(),
+        ):
+            with self.subTest(strategy=strategy.name):
+                requests = []
+
+                async def generate(**kwargs: Any) -> ModelOutput:
+                    requests.append(list(kwargs['input']))
+                    if len(requests) == 1:
+                        return _make_output(tool_calls=[_tool_call(call_id='a'), _tool_call(call_id='b')])
+                    return _make_output(content='done')
+
+                model = MagicMock()
+                model.generate_async = generate
+                handler = AsyncMock(return_value='unexpected')
+                executor = ToolExecutor(handlers={'echo': handler}, environment=None)
+                loop = AgentLoop(model=model, strategy=strategy, tool_executor=executor, max_steps=2)
+                ctx = AgentContext(sample_id='s', messages=[ChatMessageUser(content='q')])
+                result = asyncio.run(loop.run(ctx))
+
+                retry = requests[1][-4:]
+                self.assertEqual([m.role for m in retry], ['assistant', 'tool', 'tool', 'user'])
+                assistant, first, second, nudge = retry
+                self.assertEqual([call.id for call in assistant.tool_calls], ['a', 'b'])
+                self.assertEqual([first.tool_call_id, second.tool_call_id], ['a', 'b'])
+                for reply in (first, second):
+                    self.assertIsInstance(reply, ChatMessageTool)
+                    self.assertEqual(reply.function, 'echo')
+                    self.assertEqual(reply.error.type, 'parsing')
+                self.assertEqual(nudge, self._nudge_messages(result)[0])
+                handler.assert_not_awaited()
+                self.assertFalse(any(e.type in (EventType.TOOL_CALL, EventType.TOOL_RESULT) for e in result.trace.events))
+                if strategy.name == 'swe_bench_toolcall':
+                    # No sentinel was emitted. Leave the adapter's diff fallback available.
+                    self.assertEqual(strategy.extract_final_answer(result), '')
 
     def test_no_submit_tool_reminder_omits_submit(self):
         # BrowserGym-style config: no submit tool. The reminder must not tell

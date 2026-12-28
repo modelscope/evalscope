@@ -18,8 +18,15 @@ import logging
 import time
 from typing import Any, List, Optional, Tuple
 
-from evalscope.api.messages import ChatMessage, ChatMessageSystem, ChatMessageUser
+from evalscope.api.messages import (
+    ChatMessage,
+    ChatMessageAssistant,
+    ChatMessageSystem,
+    ChatMessageTool,
+    ChatMessageUser,
+)
 from evalscope.api.model import Model, ModelOutput, ModelUsage
+from evalscope.api.tool import ToolCallError
 from evalscope.utils.logger import get_logger
 
 from .constants import LoopMessages, MetadataKeys, SubmissionSources, ToolSchemaModes, TraceSources
@@ -111,7 +118,7 @@ class AgentLoop:
 
             # ---- no tool calls but not done → nudge or implicit submit ----
             if parsed.outcome is not TurnOutcome.ACT:
-                if self._try_nudge(parsed, ctx):
+                if self._try_nudge(parsed, ctx, assistant_msg):
                     continue
                 self._emit_implicit_submit(ctx, parsed)
                 terminated_by_strategy = True
@@ -172,7 +179,7 @@ class AgentLoop:
         ctx.last_output = output
         return output, latency_ms
 
-    def _snapshot_assistant_message(self, output: ModelOutput) -> ChatMessage:
+    def _snapshot_assistant_message(self, output: ModelOutput) -> ChatMessageAssistant:
         """Deep-copy the assistant message before appending to ``ctx.messages``.
 
         Without this, ``DefaultDataAdapter._extract_final_answer`` would later
@@ -181,7 +188,7 @@ class AgentLoop:
         """
         return output.message.model_copy(deep=True)
 
-    def _try_nudge(self, parsed: ParsedAction, ctx: AgentContext) -> bool:
+    def _try_nudge(self, parsed: ParsedAction, ctx: AgentContext, assistant_msg: ChatMessageAssistant) -> bool:
         """Inject a 'please call a tool' reminder if the strategy allows it.
 
         Returns True when a nudge was injected (caller should ``continue``);
@@ -199,6 +206,19 @@ class AgentLoop:
         # fenced-block protocol) instead of the generic "call the submit tool"
         # text, which misleads when the strategy exposes no submit tool.
         reminder = self.strategy.nudge_message(parsed, ctx)
+        # A strategy can reject an entire batch (e.g. a one-call limit).
+        # Providers still need a reply to each original call before the user
+        # reminder. These are protocol replies, so no tool execution is traced.
+        for call in assistant_msg.tool_calls or []:
+            reason = parsed.error or 'Tool call rejected by the strategy.'
+            ctx.messages.append(
+                ChatMessageTool(
+                    tool_call_id=call.id,
+                    function=call.function.name,
+                    content=reason,
+                    error=ToolCallError(type='parsing', message=reason),
+                )
+            )
         nudge = ChatMessageUser(content=reminder)
         ctx.messages.append(nudge)
         if malformed:

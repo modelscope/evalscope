@@ -161,12 +161,12 @@ class SweBenchToolcallStrategy(AgentStrategy):
 
         ``format_observation`` archives the sentinel payload as a tool
         message whose content is the raw submission (no XML envelope).
-        We scan in reverse for the most recent tool message that is
+        We scan in reverse for the most recent successful tool message that is
         neither a ``<returncode>`` envelope nor a ``Tool call error``
         block — that's our submission payload.
         """
         for msg in reversed(result.messages):
-            if msg.role != 'tool':
+            if msg.role != 'tool' or msg.error is not None:
                 continue
             content = msg.text or ''
             if not content:
