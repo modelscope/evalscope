@@ -275,39 +275,51 @@ def build_generated_evaluation_metadata(
     }
 
 
-def _check_prediction_agent(snapshot: dict, name: str, task: 'TaskConfig') -> None:
-    # Review overrides may change the judge, but must not relabel predictions or mix runners on resume.
+def validate_prediction_agent(snapshot: dict, spec: ResolvedBenchmarkSpec, task: 'TaskConfig') -> None:
+    """Keep review-only overrides from relabeling predictions or mixing agents on resume."""
+    saved = (snapshot.get('resolved_benchmarks') or {}).get(spec.name)
+    if saved is None and spec.name not in (snapshot.get('datasets') or []):
+        return
     previous = snapshot.get('agent_config') or {}
-    spec = (snapshot.get('resolved_benchmarks') or {}).get(name) or {}
+    saved = saved or (snapshot.get('dataset_args') or {}).get(spec.name) or {}
+    extra = saved.get('extra_params') or {}
     framework = previous.get('framework')
     current = getattr(task.agent_config, 'framework', None)
-    if not framework and not current:
+    # Legacy trial configurations select the agent and environment through benchmark options.
+    if not framework and extra.get('agent_name'):
+        framework = f'harbor:{extra["agent_name"]}'
+    if not framework and not current and not spec.extra_params.get('agent_name'):
         return
+    if current:
+        route = task.execution_route(spec.name)
+        access, engine = route.route, route.engine
+    else:
+        current = f'harbor:{spec.extra_params["agent_name"]}' if spec.extra_params.get('agent_name') else None
+        access = 'harbor'
+        engine = task.sandbox.engine if task.sandbox.enabled else spec.extra_params.get('environment_type')
     if framework != current:
-        raise ValueError('Agent framework changed. Start a new run without use_cache.')
-    route = task.execution_route(name)
-    prior_route = spec.get('resolved_route') or previous.get('route', 'bridge')
-    sandbox = snapshot.get('sandbox') or {}
-    engine = (
-        (sandbox.get('engine') if sandbox.get('enabled') else None)
-        or (previous.get('environment_extra') or {}).get('engine')
-        or previous.get('environment')
+        raise ValueError(f'{spec.name}: Agent framework changed. Start a new run without use_cache.')
+
+    prior_access = (
+        'harbor' if framework.startswith('harbor:') else saved.get('resolved_route') or previous.get('route', 'bridge')
     )
-    if previous.get('environment') == 'local':
-        engine = 'local'
-    if framework.startswith('harbor:'):
-        prior_route = 'harbor'
+    sandbox = snapshot.get('sandbox') or {}
+    prior_engine = previous.get('environment')
+    if prior_engine in (None, 'enclave'):
+        prior_engine = (
+            (sandbox.get('engine') if sandbox.get('enabled') else None)
+            or (previous.get('environment_extra') or {}).get('engine')
+            or extra.get('environment_type')
+        )
     # Older auto snapshots did not persist their resolved route.
-    if prior_route not in ('auto', route.route) or engine not in (None, 'enclave', route.engine):
-        raise ValueError('Agent route or environment changed. Start a new run without use_cache.')
+    if prior_access not in ('auto', access) or prior_engine not in (None, engine):
+        raise ValueError(f'{spec.name}: Agent route or environment changed. Start a new run without use_cache.')
 
 
 def validate_cached_evaluation_identity(
     previous_config: Optional[Dict[str, Any]],
     current_identity: EvaluationIdentity,
     rerun_review: bool,
-    *,
-    task_config: Optional['TaskConfig'] = None,
 ) -> Dict[str, CacheSource]:
     """Validate native cache reuse and return review-rerun prediction sources.
 
@@ -326,8 +338,6 @@ def validate_cached_evaluation_identity(
             inferred_legacy = previous is not None
 
         try:
-            if rerun_review and previous_config and task_config is not None and (previous or previous_identity is None):
-                _check_prediction_agent(previous_config, benchmark_name, task_config)
             source = cache_source_for_identity(current, previous, inferred_legacy, rerun_review)
         except ValueError as exc:
             raise ValueError(f'Cannot reuse cache for {benchmark_name}: {exc}') from exc

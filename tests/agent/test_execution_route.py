@@ -846,25 +846,29 @@ def test_external_update_preserves_explicit_restrictions(framework: str) -> None
 
 def test_rescore_preserves_prediction_agent() -> None:
     from evalscope.api.registry import get_benchmark
-    from evalscope.evaluation_versioning import (
-        EvaluationIdentity,
-        ResolvedBenchmarkSpec,
-        build_evaluation_identity,
-        build_generated_evaluation_metadata,
-        validate_cached_evaluation_identity,
-    )
-
-    def identity(task: TaskConfig) -> EvaluationIdentity:
-        spec = ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k', task), task)
-        return build_evaluation_identity({'gsm8k': spec}, {'gsm8k': 'v1.0'}, task)
+    from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, validate_prediction_agent
 
     args = dict(**BASE, datasets=['gsm8k'], agent_config='dsh', sandbox='docker')
     task = TaskConfig(**args)
     spec = ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k', task), task)
-    snapshot = {**task.to_dict(), **build_generated_evaluation_metadata({'gsm8k': spec}, identity(task))}
+    snapshot = {**task.to_dict(), 'resolved_benchmarks': {'gsm8k': spec.model_dump()}}
     for change in [{'agent_config': 'claude-code'}, {'api_key': None}, {'sandbox': E2B}, {'agent_config': None}]:
         other = TaskConfig(**{**args, **change})
         with pytest.raises(ValueError, match='without use_cache'):
-            validate_cached_evaluation_identity(snapshot, identity(other), True, task_config=other)
-    judge = TaskConfig(**args, judge='same')
-    assert 'gsm8k' in validate_cached_evaluation_identity(snapshot, identity(judge), True, task_config=judge)
+            validate_prediction_agent(snapshot, spec, other)
+    validate_prediction_agent(snapshot, spec, TaskConfig(**args, judge='same'))
+
+
+def test_rescore_legacy_trial_agent() -> None:
+    from evalscope.api.registry import BENCHMARK_REGISTRY
+    from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, validate_prediction_agent
+
+    name = 'terminal_bench_v2'
+    task = TaskConfig(**BASE, datasets=[name])
+    spec = ResolvedBenchmarkSpec.from_meta(BENCHMARK_REGISTRY[name], task)
+    snapshot = {**task.to_dict(), 'resolved_benchmarks': {name: spec.model_dump()}}
+    validate_prediction_agent(snapshot, spec, task)
+    validate_prediction_agent(snapshot, spec, TaskConfig(**BASE, datasets=[name], agent_config='terminus-2'))
+    changed = spec.model_copy(update={'extra_params': {**spec.extra_params, 'agent_name': 'oracle'}})
+    with pytest.raises(ValueError, match='Agent framework changed'):
+        validate_prediction_agent(snapshot, changed, task)

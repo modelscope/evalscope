@@ -14,6 +14,7 @@ from evalscope.evaluation_versioning import (
     build_evaluation_identity,
     build_generated_evaluation_metadata,
     validate_cached_evaluation_identity,
+    validate_prediction_agent,
 )
 from evalscope.plugins import load_plugins, loaded_plugins
 from evalscope.utils.io_utils import OutputsStructure, current_time
@@ -216,8 +217,10 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
             previous_snapshot,
             evaluation_identity,
             task_config.rerun_review,
-            task_config=task_config,
         )
+        if previous_snapshot and task_config.rerun_review:
+            for spec in resolved_benchmarks.values():
+                validate_prediction_agent(previous_snapshot, spec, task_config)
         for benchmark_name, source in cache_sources.items():
             evaluation_identity.benchmarks[benchmark_name].cache_source = source
             if task_config.rerun_review:
