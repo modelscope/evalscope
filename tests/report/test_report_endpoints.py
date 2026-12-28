@@ -133,6 +133,16 @@ class TestReportEndpoints(unittest.TestCase):
             headers=headers or {},
         )
 
+    def test_histogram_uses_saved_predictions_and_requires_a_subset(self) -> None:
+        self._write_prediction_sources()
+        url = '/api/v1/reports/runs/20260101_120000/models/model-a/charts/histogram'
+        params = {'root_path': self.tmp, 'dataset_name': 'gsm8k'}
+        self.assertEqual(self.client.get(url, query_string=params).status_code, 400)
+        response = self.client.get(url, query_string={**params, 'subset_name': 'main'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'text/html')
+        self.assertIn('histogram', response.get_data(as_text=True))
+
     def test_predictions_conditional_get_skips_loading_and_serialization(self) -> None:
         self._write_prediction_sources()
         first = self._get_predictions()
@@ -252,8 +262,8 @@ class TestReportEndpoints(unittest.TestCase):
                 ReportRef(run_id='20260102_120000', model_id='m2'),
             ]
             with self.subTest(sort_by=sort_by, sort_order=sort_order), \
-                    mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=refs), \
-                    mock.patch('evalscope.service.blueprints.reports._build_report_meta', side_effect=case_items):
+                    mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=refs), \
+                    mock.patch('evalscope.service.report_catalog._build_report_meta', side_effect=case_items):
                 clear_report_meta_cache()
                 res = self.client.get(
                     '/api/v1/reports',
@@ -287,8 +297,8 @@ class TestReportEndpoints(unittest.TestCase):
             self._report_meta('other-model', run_id='run-c', dataset='gsm8k', timestamp='2026-08-17T10:00:00'),
         ]
         refs = [ReportRef(run_id=item['run_id'], model_id=item['model_id']) for item in items]
-        with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=refs), \
-                mock.patch('evalscope.service.blueprints.reports._build_report_meta', side_effect=items):
+        with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=refs), \
+                mock.patch('evalscope.service.report_catalog._build_report_meta', side_effect=items):
             clear_report_meta_cache()
             body = self.client.get(
                 '/api/v1/reports',
@@ -319,8 +329,8 @@ class TestReportEndpoints(unittest.TestCase):
     def test_report_list_ungrouped_by_default(self):
         item = self._report_meta('model')
         refs = [ReportRef(run_id=item['run_id'], model_id=item['model_id'])]
-        with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=refs), \
-                mock.patch('evalscope.service.blueprints.reports._build_report_meta', return_value=item):
+        with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=refs), \
+                mock.patch('evalscope.service.report_catalog._build_report_meta', return_value=item):
             clear_report_meta_cache()
             body = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp}).get_json()
 
@@ -329,8 +339,8 @@ class TestReportEndpoints(unittest.TestCase):
     def test_report_list_response_omits_score_comparability_fields(self):
         item = self._report_meta('model')
         ref = ReportRef(run_id='20260101_120000', model_id='model')
-        with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=[ref]), \
-                mock.patch('evalscope.service.blueprints.reports._build_report_meta', return_value=item):
+        with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=[ref]), \
+                mock.patch('evalscope.service.report_catalog._build_report_meta', return_value=item):
             body = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp}).get_json()
 
         self.assertNotIn('score_comparable', body['filters'])
@@ -356,7 +366,7 @@ class TestReportEndpoints(unittest.TestCase):
     def test_report_list_includes_report_without_config_yaml(self):
         self._seed_report_dir()
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ):
             res = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
@@ -381,7 +391,7 @@ class TestReportEndpoints(unittest.TestCase):
             _json.dumps(manifest), encoding='utf-8'
         )
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ):
             res = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
@@ -393,7 +403,7 @@ class TestReportEndpoints(unittest.TestCase):
 
         # Search matches the new identity fields too.
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ):
             by_alias = self.client.get(
@@ -410,7 +420,7 @@ class TestReportEndpoints(unittest.TestCase):
 
         report_file = self._seed_report_dir()
         manifest = report_file.parents[2] / 'task_info.json'
-        with mock.patch('evalscope.service.blueprints.reports.get_report_list', return_value=[self._fake_report()]):
+        with mock.patch('evalscope.service.report_catalog.get_report_list', return_value=[self._fake_report()]):
             first = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
             etag = first.headers['ETag']
             for alias in ('server-A', 'server-B'):
@@ -439,7 +449,7 @@ class TestReportEndpoints(unittest.TestCase):
         # editing a file busts that reference's entry.
         report_file = self._seed_report_dir()
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ) as get_list:
             self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
@@ -457,23 +467,40 @@ class TestReportEndpoints(unittest.TestCase):
         self._seed_report_dir()
         ref = ReportRef(run_id='20260101_120000', model_id='m')
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ) as get_list:
-            with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=[ref]):
+            with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=[ref]):
                 self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
-            with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=[]):
+            with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=[]):
                 self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
-            with mock.patch('evalscope.service.blueprints.reports.scan_report_refs', return_value=[ref]):
+            with mock.patch('evalscope.service.report_catalog.scan_report_refs', return_value=[ref]):
                 self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})
 
         self.assertEqual(get_list.call_count, 2)
+
+    def test_report_list_revalidates_each_view_without_mutating_cached_metadata(self) -> None:
+        self._seed_report_dir()
+        params = {'root_path': self.tmp, 'datasets': 'gsm8k'}
+        url = '/api/v1/reports'
+        with mock.patch('evalscope.service.report_catalog.get_report_list', return_value=[self._fake_report()]) as read:
+            flat = self.client.get(url, query_string=params)
+            headers = {'If-None-Match': flat.headers['ETag']}
+            grouped = self.client.get(url, query_string={**params, 'group_by': 'model'}, headers=headers)
+            self.assertEqual(grouped.status_code, 200)
+            self.assertEqual(grouped.json['reports'][0]['children'], flat.json['reports'])
+            second_page = self.client.get(url, query_string={**params, 'page': 2}, headers=headers)
+            self.assertEqual(second_page.status_code, 200)
+            self.assertEqual(second_page.json['reports'], [])
+            self.assertEqual(second_page.json['filters'], flat.json['filters'])
+            self.assertEqual(self.client.get(url, query_string=params, headers=headers).status_code, 304)
+            read.assert_called_once()
 
     def test_report_list_supports_conditional_get(self):
         # Layer B: unchanged data revalidates as 304; changed data returns 200.
         report_file = self._seed_report_dir()
         with mock.patch(
-            'evalscope.service.blueprints.reports.get_report_list',
+            'evalscope.service.report_catalog.get_report_list',
             return_value=[self._fake_report()],
         ):
             first = self.client.get('/api/v1/reports', query_string={'root_path': self.tmp})

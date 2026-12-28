@@ -6,13 +6,10 @@ from evalscope.metrics.semantics.baselines import SEMANTIC_BASELINES
 from evalscope.perf.utils.report.perf_charts import ChartBuilder
 from evalscope.report import Category, Metric, Report, ReportRef, Subset
 from evalscope.report.data_frames import get_comparison_quality_report_df, get_quality_report_df
-from evalscope.report.visualization import plot_multi_report_radar, plot_single_report_scores
-from evalscope.service.blueprints.reports import (
-    _apply_chart_theme,
-    _build_report_meta,
-    _match_radar_slots,
-    _report_to_service_dict,
-)
+from evalscope.report.visualization import plot_multi_report_bars, plot_multi_report_radar, plot_single_report_scores
+from evalscope.service.blueprints.charts import _apply_chart_theme, _match_radar_slots
+from evalscope.service.blueprints.reports import _report_to_service_dict
+from evalscope.service.report_catalog import _build_report_meta
 
 
 def test_apply_chart_theme_uses_light_template_for_light_console() -> None:
@@ -99,7 +96,7 @@ def test_build_report_meta_exposes_primary_metric_identity(monkeypatch) -> None:
         primary_metric_identity=identity,
     )
     monkeypatch.setattr(
-        'evalscope.service.blueprints.reports.get_report_list',
+        'evalscope.service.report_catalog.get_report_list',
         lambda _paths: [report],
     )
 
@@ -144,7 +141,7 @@ def test_build_report_meta_picks_the_primary_identity_not_the_first_metric(monke
         primary_metric_identity=normalized_identity,
     )
     monkeypatch.setattr(
-        'evalscope.service.blueprints.reports.get_report_list',
+        'evalscope.service.report_catalog.get_report_list',
         lambda _paths: [report],
     )
 
@@ -165,7 +162,7 @@ def test_build_report_meta_does_not_rank_multiple_datasets(monkeypatch) -> None:
         _semantic_report('f1', 0.6, 'quality.f1.ratio'),
     ]
     monkeypatch.setattr(
-        'evalscope.service.blueprints.reports.get_report_list',
+        'evalscope.service.report_catalog.get_report_list',
         lambda _paths: reports,
     )
 
@@ -232,3 +229,7 @@ def test_comparison_chart_keeps_separate_runs_of_the_same_model() -> None:
         'test-model (20260810_100000)',
         'test-model (20260810_110000)',
     ]
+    bars = plot_multi_report_bars(quality_df)
+    assert list(bars.data[0].x) == quality_df['Model'].tolist()
+    assert list(bars.data[0].y) == pytest.approx([0.75, 0.9])
+    assert list(bars.data[0].text) == quality_df['Display Score'].tolist()

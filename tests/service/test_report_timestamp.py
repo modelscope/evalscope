@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from evalscope.report import ReportRef
-from evalscope.service.blueprints.reports import _extract_timestamp
 from evalscope.service.perf_archive import extract_timestamp as extract_perf_timestamp
+from evalscope.service.report_catalog import _extract_timestamp
 
 STARTED = datetime(2026, 3, 1, 9, 30, 0)
 RESTORED = datetime(2026, 10, 30, 16, 0, 0)
