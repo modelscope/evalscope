@@ -1,6 +1,7 @@
 # flake8: noqa: E501
 import glob
 import os
+import random
 from collections import defaultdict
 from typing import Any, Dict, List, Literal
 
@@ -48,7 +49,7 @@ GRADER_TEMPLATE = "<|User Prompt|>\n{question}\n\n<|The Start of Assistant A's A
 @register_benchmark(
     BenchmarkMeta(
         name='general_arena',
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         pretty_name='GeneralArena',
         tags=[Tags.CUSTOM, Tags.ARENA],
         description="""
@@ -123,6 +124,13 @@ class GeneralArenaAdapter(DefaultDataAdapter):
         dataset_model_dict = self._load_common_datasets()
         datasets = self._build_pair_wise_data(dataset_model_dict)
 
+        # Pair lists are sorted by review index. Reuse one permutation so a
+        # limit selects the same questions for every candidate, even without
+        # a configured seed.
+        seed = self.seed
+        if self.shuffle and seed is None:
+            seed = random.getrandbits(64)
+
         # Convert to DatasetDict format
         dataset_dict = {}
         for subset_name, samples in datasets.items():
@@ -134,7 +142,7 @@ class GeneralArenaAdapter(DefaultDataAdapter):
                 limit=self.limit,
                 shuffle=self.shuffle,
                 repeats=self.repeats,
-                seed=None,
+                seed=seed,
             )
             dataset_dict[subset_name] = dataset
 
