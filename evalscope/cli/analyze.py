@@ -1,8 +1,24 @@
 """Analyze persisted evaluation outputs without rerunning evaluation."""
 
 from argparse import Namespace
+from collections.abc import Iterator
+from typing import TypeVar
+
+from pydantic import BaseModel
 
 from evalscope.cli.base import ArgumentParserWithSubParsers, CLICommand
+
+_Row = TypeVar('_Row', bound=BaseModel)
+
+
+def _read(path: str, schema: type[_Row]) -> Iterator[_Row]:
+    with open(path, encoding='utf-8-sig') as stream:
+        for number, line in enumerate(stream, 1):
+            if line.strip():
+                try:
+                    yield schema.model_validate_json(line)
+                except ValueError:
+                    raise ValueError(f'Invalid {schema.__name__} at line {number} of {path}') from None
 
 
 class AnalyzeCMD(CLICommand):
@@ -24,6 +40,18 @@ class AnalyzeCMD(CLICommand):
         parser.add_argument('--model', action='append')
         parser.add_argument('--benchmark', action='append')
         parser.add_argument(
+            '--format', choices=['text', 'json'], default='text', help='JSON reads saved feedback only.'
+        )
+        parser.add_argument('--detail', choices=['summary', 'samples', 'evidence'])
+        parser.add_argument('--select', nargs='+', help='Limit feedback details to these record references.')
+        parser.add_argument('--baseline-model')
+        parser.add_argument('--labels', help='JSONL labels by case_ref.')
+        parser.add_argument('--group-by', nargs='+')
+        parser.add_argument('--verdicts', help='JSONL checks by record_ref.')
+        parser.add_argument('--check-id')
+        parser.add_argument('--task-mode', action='store_true', help='Require trusted identities for agent pairing.')
+        parser.add_argument('--tasks', help='JSONL task identities by record_ref.')
+        parser.add_argument(
             '--level',
             choices=['facts', 'diagnose'],
             default=None,
@@ -41,6 +69,23 @@ class AnalyzeCMD(CLICommand):
         from evalscope.api.analysis import AnalysisReportConfig
         from evalscope.report.diagnosis import diagnosis_dir
 
+        args = self.args
+        if getattr(args, 'format', None) == 'json':
+            self._feedback()
+            return
+        options = (
+            'detail',
+            'select',
+            'baseline_model',
+            'labels',
+            'group_by',
+            'verdicts',
+            'check_id',
+            'task_mode',
+            'tasks',
+        )
+        if any(getattr(args, name, None) for name in options):
+            raise ValueError('Feedback options require --format json')
         if getattr(self.args, 'baseline_dir', None):
             self._compare()
             return
@@ -71,6 +116,35 @@ class AnalyzeCMD(CLICommand):
                 f'issue groups (all samples; may overlap): {patterns}; calls={report.cost.calls}; '
                 f'output={artifact}'
             )
+
+    def _feedback(self) -> None:
+        from evalscope.analysis import CaseLabels, TaskBinding, Verdict, analyze_feedback
+
+        args = self.args
+        if (
+            args.analysis_config
+            or args.max_samples
+            or args.force
+            or args.level
+            or any(len(items or []) > 1 for items in (args.model, args.benchmark))
+        ):
+            raise ValueError('Use --format json with one model and benchmark, without diagnosis options')
+        report = analyze_feedback(
+            args.run_dir,
+            baseline_dir=args.baseline_dir,
+            baseline_model=args.baseline_model,
+            benchmark=args.benchmark[0] if args.benchmark else None,
+            model=args.model[0] if args.model else None,
+            detail=args.detail or 'summary',
+            select=args.select,
+            group_by=args.group_by or (),
+            check_id=args.check_id,
+            labels=_read(args.labels, CaseLabels) if args.labels else (),
+            verdicts=_read(args.verdicts, Verdict) if args.verdicts else None,
+            task_mode=args.task_mode,
+            tasks=_read(args.tasks, TaskBinding) if args.tasks else (),
+        )
+        print(report.model_dump_json())
 
     def _compare(self) -> None:
         from evalscope.analysis import compare_runs
