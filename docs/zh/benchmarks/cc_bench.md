@@ -25,7 +25,10 @@ CCBench（Chinese Culture Bench）是 MMBench 的一个扩展，专门用于评�
 - 默认配置使用 **0-shot** 评估
 - 使用思维链（Chain-of-Thought, CoT）提示
 - 在测试集（test split）上进行评估
-- 使用简单准确率（accuracy）作为评分指标
+- CircularEval 只对轮换完整的题组评分。只有在每种选项排列下都答对，该组才算正确。
+  主分数是各次包含完整题组的评估准确率的算术平均值。
+- 同时报告逐行准确率和覆盖率（完整题组占所有题组的比例）。
+- CircularEval 不能与 `shuffle_choices=True` 同时使用，因为重新打乱选项可能破坏轮换顺序。
 - 要求模型同时具备视觉感知能力和文化知识
 
 ## 属性

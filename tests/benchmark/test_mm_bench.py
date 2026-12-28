@@ -52,6 +52,38 @@ def test_real_hint_is_separated_from_question() -> None:
     assert 'Hint: Figure: a spatula.\nQuestion: Which material is this spatula made of?' in text
 
 
+def test_circular_eval_rejects_choice_shuffle_before_evaluation() -> None:
+    records = [
+        {'index': 42, 'question': 'Which color?', 'A': 'red', 'B': 'blue', 'answer': 'A'},
+        {'index': 1_000_042, 'question': 'Which color?', 'A': 'blue', 'B': 'red', 'answer': 'B'},
+    ]
+    config = TaskConfig(
+        model='mock', datasets=['mm_bench'], seed=4, dataset_args={'mm_bench': {'shuffle_choices': True}}
+    )
+    adapter = _adapter()
+
+    # Reproduce the lost rotation with the raw loader, outside the benchmark's configuration check.
+    shuffled = DictDataLoader(
+        records, sample_fields=adapter.record_to_sample, shuffle_choices=True, seed=config.seed
+    ).load()
+    assert [(sample.choices, sample.target) for sample in shuffled] == [(['red', 'blue'], 'A')] * 2
+    with pytest.raises(ValueError, match='CircularEval.*shuffle_choices=True'):
+        get_benchmark('mm_bench', config)
+
+    # With the original rotation intact, always answering A gets only one row right.
+    dataset = DictDataLoader(
+        records, sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=config.seed
+    ).load()
+    scores = [
+        adapter.calculate_metrics(
+            TaskState(model='mock', sample=sample, output=ModelOutput.from_content('mock', 'ANSWER: A'), completed=True)
+        )
+        for sample in dataset
+    ]
+    circular, row, coverage = adapter.aggregate_scores(scores)
+    assert (circular.score, row.score, coverage.score) == (0.0, 0.5, 1.0)
+
+
 def _scores(adapter: DataAdapter, questions: list[tuple[int, int]]) -> list[SampleScore]:
     records = []
     for index, size in questions:

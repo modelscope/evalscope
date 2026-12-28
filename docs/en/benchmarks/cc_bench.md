@@ -25,7 +25,10 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
 - Default configuration uses **0-shot** evaluation
 - Uses Chain-of-Thought (CoT) prompting
 - Evaluates on test split
-- Simple accuracy metric for scoring
+- CircularEval scores only complete rotation groups. A group is correct only if every rotation is answered correctly.
+  The primary score averages accuracy equally across attempts with complete groups.
+- Row accuracy and coverage (the fraction of groups that are complete) are also reported.
+- CircularEval cannot be combined with `shuffle_choices=True` because reshuffling can break the choice rotations.
 - Requires both visual perception and cultural knowledge
 
 

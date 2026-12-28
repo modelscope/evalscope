@@ -24,6 +24,13 @@ def _valid_choices(choices: List[str]) -> List[str]:
 
 
 class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        if not isinstance(self.shuffle_choices, bool):
+            raise ValueError(f'{self.pretty_name} shuffle_choices must be a boolean. Set the seed separately.')
+        if self.shuffle_choices:
+            raise ValueError(f'{self.pretty_name} CircularEval cannot be combined with shuffle_choices=True.')
+
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Average attempt accuracies equally, counting only complete rotation groups within each attempt."""
         row_scores = super().aggregate_scores(sample_scores)
@@ -104,7 +111,10 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
 - Default configuration uses **0-shot** evaluation
 - Uses Chain-of-Thought (CoT) prompting
 - Evaluates on test split
-- Simple accuracy metric for scoring
+- CircularEval scores only complete rotation groups. A group is correct only if every rotation is answered correctly.
+  The primary score averages accuracy equally across attempts with complete groups.
+- Row accuracy and coverage (the fraction of groups that are complete) are also reported.
+- CircularEval cannot be combined with `shuffle_choices=True` because reshuffling can break the choice rotations.
 - Requires both visual perception and cultural knowledge
 """,
         dataset_id='lmms-lab/MMBench',
@@ -118,11 +128,6 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
     )
 )
 class CCBenchAdapter(_CircularEvalAdapter):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        if not isinstance(self.shuffle_choices, bool):
-            raise ValueError('CCBench shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
-
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         answers_list: List[str] = [record.get('A', ''), record.get('B', ''), record.get('C', ''), record.get('D', '')]
         input_text = prompt(question=record['question'], choices=answers_list, template=self.prompt_template)
@@ -190,11 +195,6 @@ MMBench is a systematically designed benchmark for evaluating vision-language mo
     )
 )
 class MMBenchAdapter(_CircularEvalAdapter):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        if not isinstance(self.shuffle_choices, bool):
-            raise ValueError('MMBench shuffle_choices must be a boolean. Set the top-level seed to control shuffling.')
-
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         answers_list: List[str] = [record.get('A', ''), record.get('B', ''), record.get('C', ''), record.get('D', '')]
         answers_list = _valid_choices(answers_list)

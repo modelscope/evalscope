@@ -62,6 +62,10 @@ def test_visible_choice_matches_scored_label(name: str, seed: int, shuffle: bool
         )
 
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': shuffle}}, seed=seed)
+    if shuffle and name in ('cc_bench', 'mm_bench'):
+        with pytest.raises(ValueError, match='CircularEval.*shuffle_choices=True'):
+            get_benchmark(name, config)
+        return
     adapter = get_benchmark(name, config)
     sample = DictDataLoader(
         [record], sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=config.seed
@@ -114,8 +118,9 @@ def test_shuffle_preserves_free_form_math_prompt(name: str) -> None:
     assert adapter.process_sample_messages_input(sample, sample.subset_key or 'default') == sample.input
 
 
-@pytest.mark.parametrize('name', ['micro_vqa', 'cc_bench', 'mm_bench'])
-@pytest.mark.parametrize('shuffle', [False, True])
-def test_choice_benchmarks_accept_boolean_shuffle_switches(name: str, shuffle: bool) -> None:
+@pytest.mark.parametrize(
+    ('name', 'shuffle'), [('micro_vqa', False), ('micro_vqa', True), ('cc_bench', False), ('mm_bench', False)]
+)
+def test_choice_benchmarks_accept_supported_shuffle_switches(name: str, shuffle: bool) -> None:
     config = TaskConfig(datasets=[name], dataset_args={name: {'shuffle_choices': shuffle}}, seed=42)
     assert get_benchmark(name, config).shuffle_choices is shuffle
