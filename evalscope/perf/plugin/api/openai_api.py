@@ -420,8 +420,8 @@ class OpenaiPlugin(DefaultApiPlugin):
             input_tokens += len(input_content)
             # handle image tokens if any
             for message in request['messages']:
-                content = message.get('content', '')
-                if isinstance(content, str):
+                content = message.get('content')
+                if content is None or isinstance(content, str):
                     continue
                 for cont in content:
                     if cont['type'] == 'image_url':

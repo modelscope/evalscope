@@ -17,7 +17,7 @@ from evalscope.api.model import ChatCompletionChoice, GenerateConfig
 from evalscope.api.tool import ToolChoice, ToolInfo
 from evalscope.models import openai_compatible
 from evalscope.models.openai_compatible import OpenAICompatibleAPI
-from evalscope.models.utils.openai import openai_chat_completion_part
+from evalscope.models.utils.openai import chat_messages_from_openai, openai_chat_completion_part, openai_chat_message
 
 DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 REMOTE_AUDIO_URL = 'https://example.test/audio'
@@ -129,6 +129,30 @@ def test_audio_data_uri_preserves_provider_compatibility() -> None:
 
     assert dashscope_part['input_audio']['data'] == data_uri
     assert openai_part['input_audio']['data'] == 'V0FWRQ=='
+
+
+@pytest.mark.parametrize(('audio_format', 'mime_type', 'payload'), [
+    ('wav', 'audio/wav', base64.b64decode('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==')),
+    ('mp3', 'audio/mpeg', b'\xff\xfb\x90\x00' + bytes(413)),
+    ('mp3', 'audio/mpeg', b'ID3\x04' + bytes(6) + b'\xff\xfb\x90\x00' + bytes(413)),
+])
+def test_input_audio_round_trips_raw_base64(audio_format: str, mime_type: str, payload: bytes) -> None:
+    data = base64.b64encode(payload).decode('ascii')
+    part = {'type': 'input_audio', 'input_audio': {'format': audio_format, 'data': data}}
+    message = {'role': 'user', 'content': [part]}
+    parsed = chat_messages_from_openai('test', [message])[0]
+
+    assert openai_chat_message(parsed) == message
+    dashscope = openai_chat_message(parsed, base_url=DASHSCOPE_BASE_URL)
+    assert dashscope['content'][0]['input_audio']['data'] == f'data:{mime_type};base64,{data}'
+
+
+@pytest.mark.parametrize('source', ['sample.wav', 'recording1234567', REMOTE_AUDIO_URL, 'data:audio/wav;base64,V0FWRQ=='])
+def test_input_audio_preserves_existing_sources(source: str) -> None:
+    part = {'type': 'input_audio', 'input_audio': {'format': 'wav', 'data': source}}
+    parsed = chat_messages_from_openai('test', [{'role': 'user', 'content': [part]}])[0]
+
+    assert parsed.content[0].audio == source
 
 
 def test_audio_download_failure_propagates() -> None:

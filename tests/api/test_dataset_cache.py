@@ -362,6 +362,36 @@ def test_read_only_processed_cache_still_loads(
         _make_loader(tmp_path, force_redownload=True).load()
 
 
+@pytest.mark.parametrize('with_media', [False, True])
+def test_read_only_cache_transforms_leave_split_unchanged(
+    with_media: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data_loader = _make_loader(tmp_path, shuffle=True, seed=42)
+    records = HFDataset.from_dict({'text': ['a', 'b', 'c', 'd']})
+    if with_media:
+        records = records.add_column('image', [{'bytes': b'image payload', 'path': None}] * len(records))
+        records = records.cast_column('image', datasets.Image())
+        data_loader.sample_fields = lambda record: Sample(input=record['text'], metadata={'image': record['image']})
+    cache = Path(data_loader._dataset_cache_dir())
+    records.save_to_disk(cache)
+    original_files = set(cache.iterdir())
+
+    def cannot_lock(*args: Any, **kwargs: Any) -> Any:
+        raise OSError(errno.EROFS, 'Read-only cache')
+
+    monkeypatch.setattr(loader, 'gettempdir', lambda: str(tmp_path))
+    monkeypatch.setattr(loader.FileLock, 'acquire', cannot_lock)
+    monkeypatch.setattr(loader.os, 'access', lambda *args, **kwargs: False)
+
+    result = data_loader.load()
+
+    assert [sample.input for sample in result] == list(records.shuffle(seed=42)['text'])
+    if with_media:
+        assert result[0].metadata['image']['bytes'] == b'image payload'
+    assert set(cache.iterdir()) == original_files
+    assert not list(tmp_path.glob('.hf-staging-*'))
+
+
 def test_conversion_error_cleans_temporary_parsing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     snapshot = tmp_path / 'snapshot'
     snapshot.mkdir()

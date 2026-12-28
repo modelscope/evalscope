@@ -5,6 +5,8 @@ from evalscope.benchmarks.tool_bench.utils import calculate_metrics
 from evalscope.metrics.semantics.legacy_identity import migrate_legacy_identity
 
 TOOLS = [{'name': 'get_place_by_ip_for_spott'}, {'name': 'Finish'}]
+GIVE_UP = 'Action: Finish\nAction Input: {"return_type": "give_up_and_restart"}'
+UNKNOWN = 'Action: unknown_tool\nAction Input: {}'
 CALL = 'Thought: \nAction: get_place_by_ip_for_spott\nAction Input: {\n  "is_id": "200.194.51.97"\n}'
 FINISH = (
     'Thought: \nAction: Finish\nAction Input: {\n  "return_type": "give_answer",\n'
@@ -28,6 +30,25 @@ def test_finish_step_has_no_action_metrics():
     assert 'Act.EM' not in metrics and 'F1' not in metrics
 
 
+def test_give_up_reference_counts_wrong_plans_and_hallucinations() -> None:
+    for prediction, plan_em, hallu_rate in [(GIVE_UP, 1, 0), (CALL, 0, 0), (FINISH, 0, 0), (UNKNOWN, 0, 1)]:
+        metrics = calculate_metrics({'target': GIVE_UP, 'predictions': prediction, 'tools': TOOLS})
+        assert metrics == {'Plan.EM': plan_em, 'HalluRate': hallu_rate}
+
+
+def test_unlisted_reference_tool_is_skipped_even_when_prediction_gives_up() -> None:
+    for prediction in (CALL, GIVE_UP):
+        assert calculate_metrics({'target': UNKNOWN, 'predictions': prediction, 'tools': TOOLS}) == {}
+
+
+def test_invalid_finish_is_not_an_explicit_give_up() -> None:
+    for arguments in ('{"return_type": "give_answer",', '{}', '{"return_type": "unknown"}'):
+        invalid = f'Action: Finish\nAction Input: {arguments}'
+        assert calculate_metrics({'target': invalid, 'predictions': GIVE_UP, 'tools': TOOLS}) == {}
+        metrics = calculate_metrics({'target': GIVE_UP, 'predictions': invalid, 'tools': TOOLS})
+        assert metrics == {'Plan.EM': 0, 'HalluRate': 0}
+
+
 def test_emitted_metric_keys_cover_declared_metric_list():
     # Plan.EM was emitted as 'plan_em', so the declared metric never got an aggregate bucket (#2024).
     # Compare canonical identities: registration rewrites 'F1' to 'f1', and 'Act.EM' / 'Plan.EM' differ only by target.
@@ -42,4 +63,4 @@ def test_emitted_metric_keys_cover_declared_metric_list():
 
 
 def test_evaluation_version():
-    assert BENCHMARK_REGISTRY['tool_bench'].evaluation_version == 'v1.2'
+    assert BENCHMARK_REGISTRY['tool_bench'].evaluation_version == 'v1.3'

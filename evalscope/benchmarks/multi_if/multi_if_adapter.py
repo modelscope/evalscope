@@ -5,15 +5,12 @@ from evalscope.api.benchmark import BenchmarkMeta, MultiTurnAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.messages import ChatMessage, ChatMessageUser, messages_pretty_str
-from evalscope.api.metric import AggScore, MetricSelector, SampleScore, Score
+from evalscope.api.metric import AggScore, MetricSelector, MetricUnavailableError, SampleScore, Score
 from evalscope.api.model import Model, ModelOutput
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.metrics.aggregators import METRIC_WEIGHTS_KEY
 from evalscope.utils.import_utils import check_import
-from evalscope.utils.logger import get_logger
-
-logger = get_logger()
 
 TURN_METRICS = ('prompt_level_strict', 'inst_level_strict', 'prompt_level_loose', 'inst_level_loose')
 
@@ -73,7 +70,7 @@ Multi-IF is a benchmark designed to evaluate LLM capabilities in multi-turn inst
         metric_list=[*TURN_METRICS, *(f'turn_{turn}_{name}' for turn in (1, 2, 3) for name in TURN_METRICS)],
         primary_metric='prompt_level_strict',
         aggregation='weighted_mean',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         few_shot_num=0,
         train_split=None,
         eval_split='train',
@@ -232,8 +229,7 @@ class MultiIFAdapter(MultiTurnAdapter):
             if results:
                 score.main_score_name = f'turn_{step}_prompt_level_strict'
 
-        except Exception as e:
-            logger.error(f'Error calculating ifeval metrics: {e}')
-            score.value = {}
+        except Exception as exc:
+            raise MetricUnavailableError(f'Multi-IF scoring failed: {exc}') from exc
 
         return score
