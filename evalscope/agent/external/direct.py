@@ -4,12 +4,10 @@ import time
 from typing import TYPE_CHECKING
 
 from evalscope.api.agent import AgentEnvironment, AgentTrace
-from evalscope.api.agent.trace import EventType
+from evalscope.api.agent.trace import EventType, link_messages, redact
 from evalscope.api.evaluator import InferenceResult
 from evalscope.api.messages import ChatMessageAssistant, ChatMessageUser
 from evalscope.api.model import ModelOutput
-from evalscope.trace.convert import link_messages
-from evalscope.trace.store import redact
 
 from .routing import direct_endpoint
 from .runners import AgentRunner, AgentRunResult, ExternalAgentTask
@@ -25,8 +23,6 @@ async def run_direct(
     agent = task.agent_config
     endpoint = direct_endpoint(task)
     engine = getattr(env, 'engine', None) or getattr(env, 'name', None)
-    if engine == 'enclave' and task.sandbox and task.sandbox.enabled:
-        engine = task.sandbox.engine
     trace = AgentTrace(framework=agent.framework, environment=engine, strategy='direct')
     trace.add_event(step=0, type=EventType.RUN_START, payload={'framework': agent.framework, 'route': 'direct'})
     start = time.monotonic()

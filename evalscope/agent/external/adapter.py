@@ -187,7 +187,7 @@ async def run_external_agent_async(
         env = get_environment(name)(**options)
 
     actual = getattr(env, 'engine', None) or getattr(env, 'name', None)
-    if route and actual in ('docker', 'e2b', 'local', 'volcengine', 'modal', 'daytona') and route.engine != actual:
+    if route and route.engine and route.engine != actual:
         if close_environment:
             await env.close()
         raise ValueError(f'Requested workspace {route.engine}, got {actual}. Refusing to run {config.framework}.')

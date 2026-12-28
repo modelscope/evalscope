@@ -119,7 +119,7 @@ Your final message may summarize what you produced, but files requested by the t
 @register_benchmark(
     BenchmarkMeta(
         name='job_bench',
-        execution_environments=('docker',),
+        execution_environments=('docker', 'host'),
         pretty_name='JobBench',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_DESCRIPTION,
@@ -195,9 +195,17 @@ class JobBenchAdapter(AgentLoopAdapter):
         }
 
     def build_environment(self, sample: Sample) -> Optional[AgentEnvironment]:
+        from evalscope.agent.external.config import ExternalAgentConfig
+
         require_docker_engine(self._task_config)
         agent_config = self._task_config.agent_config if self._task_config is not None else None
-        if agent_config is not None and agent_config.environment == 'docker':
+        if isinstance(agent_config, ExternalAgentConfig):
+            engine = self._task_config.execution_route(self.name).engine
+        else:
+            engine = agent_config.environment if agent_config is not None else None
+            if not engine and self._task_config and self._task_config.sandbox.enabled:
+                engine = self._task_config.sandbox.engine
+        if engine == 'docker':
             return self._build_docker_environment(sample)
 
         from evalscope.agent.environments.local import TemporaryLocalAgentEnvironment
@@ -265,7 +273,7 @@ class JobBenchAdapter(AgentLoopAdapter):
     def _build_cases(self, context: JudgeContext) -> List[JudgeCase]:
         output_dir = Path(context.task_state.metadata['artifact_dir']) / SANDBOX_OUTPUT_DIR
         rubrics = parse_rubrics(context.task_state.metadata.get('rubric_json'))
-        if not rubrics or not output_dir.exists() or not any(path.is_file() for path in output_dir.rglob('*')):
+        if not rubrics:
             return []
         contents = extract_all_file_contents(output_dir)
         if not contents.strip():

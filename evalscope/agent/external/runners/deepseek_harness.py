@@ -96,7 +96,10 @@ class DeepSeekHarnessRunner(AgentRunner):
             if install.timed_out:
                 raise TimeoutError(f'DSH isolated installation timed out after {self._install_timeout_s}s.')
             if install.returncode:
-                raise RuntimeError(f'DSH isolated Node.js installation failed (rc={install.returncode})')
+                from evalscope.api.agent.trace import redact
+
+                detail = redact((install.stderr or install.stdout or '').strip())[-500:]
+                raise RuntimeError(f'DSH isolated Node.js installation failed (rc={install.returncode}): {detail}')
             self._bin_dir = f'{prefix}/node_modules/.bin'
             probe = await env.exec(self._command(['dsh', '--help']))
             if probe.returncode:
@@ -238,12 +241,17 @@ class DeepSeekHarnessRunner(AgentRunner):
             },
         }
         content = shlex.quote(json.dumps(settings))
+        # A title request can finish before the real task and pollute both the trace and token counts.
+        # Only change the isolated profile we own, never a user-supplied home.
+        patch = ''
+        if self._home_override is None and 'DSH_HOME' in env_vars:
+            patch = ' && echo "[{id: session-title-llm, disabled: true}]" > "$settings_dir/cordis.patch.yml"'
         write = await env.exec(
             [
                 'bash',
                 '-c',
                 f'settings_dir="${{DSH_HOME:-$HOME/.dsh}}"; mkdir -p "$settings_dir"; '
-                f'printf %s {content} > "$settings_dir/settings.yaml"',
+                f'printf %s {content} > "$settings_dir/settings.yaml"{patch}',
             ],
             timeout=10,
             env=env_vars,

@@ -2,8 +2,13 @@
 
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from evalscope.api.agent import AgentTrace, EventType
+from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
+from evalscope.api.tool import ToolCall, ToolFunction
 
 from .store import TraceNode, TraceRecord
 
@@ -126,3 +131,116 @@ def read_atif(path: Path, attempt: str | None = None, *, trial: bool = False) ->
         digest = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
         records.append(TraceRecord(source=source, trace_id=digest, attempt=attempt, nodes=nodes))
     return records
+
+
+def project_atif(
+    record: TraceRecord, *, environment: str | None = None, perf_metrics: list[Any] | None = None
+) -> tuple[AgentTrace, list[ChatMessage]]:
+    """Render the same turns for live trials and replay, keeping child agents and call IDs distinct."""
+    root = record.nodes[0]
+    trace = AgentTrace(framework=root.name, environment=environment, strategy=record.source)
+    messages: list[ChatMessage] = []
+    agents = {node.id: node.data['header'] for node in record.nodes if node.kind == 'agent'}
+    turns = [node for node in record.nodes if 'step' in node.data]
+    perf_index = 0
+    for index, node in enumerate(turns):
+        step = node.data['step']
+        ordinal = step.get('step_id', index) if len(agents) == 1 else index
+        content = step.get('message') or ''
+        if isinstance(content, list):
+            content = '\n'.join(p['text'] for p in content if isinstance(p, dict) and isinstance(p.get('text'), str))
+        timestamp = 0.0
+        if step.get('timestamp'):
+            try:
+                timestamp = datetime.fromisoformat(step['timestamp']).timestamp()
+            except (ValueError, TypeError, OverflowError):
+                pass
+        if node.kind != 'model':
+            user = ChatMessageUser(content=content)
+            messages.append(user)
+            trace.add_event(
+                step=ordinal,
+                type=EventType.ENV_EXEC,
+                message_id=user.id,
+                payload={'source': node.name, 'node_id': node.id},
+            ).timestamp = timestamp
+            continue
+
+        model = (agents[node.parent].get('agent') or {}).get('model_name')
+        calls = []
+        by_id = {}
+        for i, call in enumerate(step.get('tool_calls') or []):
+            raw_id = call.get('tool_call_id')
+            # Stored traces can contain duplicate provider IDs across different sessions.
+            uid = raw_id if len(agents) == 1 and raw_id else f'{node.id}/t{i}'
+            tool = ToolCall(
+                id=uid,
+                function=ToolFunction(
+                    name=call.get('function_name') or 'bash_command', arguments=call.get('arguments') or {}
+                ),
+            )
+            calls.append(tool)
+            if raw_id:
+                by_id[raw_id] = tool
+        assistant = ChatMessageAssistant(
+            content=content,
+            model=model,
+            tool_calls=calls or None,
+            perf_metrics=perf_metrics[perf_index] if perf_metrics and perf_index < len(perf_metrics) else None,
+        )
+        messages.append(assistant)
+        perf_index += 1
+        usage = node.data['token_usage']
+        trace.add_event(
+            step=ordinal,
+            type=EventType.MODEL_GENERATE,
+            message_id=assistant.id,
+            token_usage=usage if all(isinstance(v, int) for v in usage.values()) else None,
+            payload={'node_id': node.id},
+        ).timestamp = timestamp
+        for tool in calls:
+            trace.add_event(
+                step=ordinal,
+                type=EventType.TOOL_CALL,
+                payload={
+                    'node_id': node.id,
+                    'id': tool.id,
+                    'name': tool.function.name,
+                    'arguments': tool.function.arguments,
+                },
+            ).timestamp = timestamp
+        results = (step.get('observation') or {}).get('results') or []
+        for i, result in enumerate(results):
+            ref = result.get('source_call_id')
+            # Harbor can return one combined observation for a batch of keystrokes.
+            shared = not ref and len(results) == 1 and len(calls) > 1
+            linked = by_id.get(ref)
+            if not ref and i < len(calls):
+                linked = calls[-1] if shared else calls[i]
+            uid = linked.id if linked else None
+            msg = ChatMessageTool(
+                content=result.get('content') or '',
+                tool_call_id=uid,
+                function=linked.function.name if linked else 'bash_command',
+            )
+            messages.append(msg)
+            trace.add_event(
+                step=ordinal,
+                type=EventType.TOOL_RESULT,
+                message_id=msg.id,
+                payload={'node_id': node.id, 'id': uid, 'error': result.get('is_error', 'unknown'), 'shared': shared},
+            ).timestamp = timestamp
+
+    metrics = agents[root.id].get('final_metrics') or {}
+    if all(isinstance(metrics.get(k), int) for k in ('total_prompt_tokens', 'total_completion_tokens')):
+        trace.add_event(
+            step=len(turns),
+            type=EventType.SUBMIT,
+            token_usage={
+                'input': metrics['total_prompt_tokens'],
+                'output': metrics['total_completion_tokens'],
+                'cached': metrics.get('total_cached_tokens') or 0,
+            },
+            payload={'node_id': root.id},
+        ).timestamp = 0
+    return trace, messages

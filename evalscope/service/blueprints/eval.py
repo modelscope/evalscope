@@ -13,7 +13,6 @@ from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters.agent_adapter import AgentLoopAdapter
-from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
 from evalscope.api.model.generate_config import GenerateConfig
 from evalscope.api.registry import (
     BENCHMARK_REGISTRY,
@@ -231,9 +230,7 @@ def _benchmark_options(meta: BenchmarkMeta) -> BenchmarkOptions:
     support = HarnessSupport.for_benchmark(meta)
     managed = support.harbor
     loop = issubclass(adapter, AgentLoopAdapter)
-    hook = getattr(adapter, '_on_inference', None)
-    # Only the standard inference paths route through the external runner bridge.
-    standard = hook in (DefaultDataAdapter._on_inference, AgentLoopAdapter._on_inference)
+    standard = support.standard
     fixed = adapter.fixed_agent_fields if loop else ()
     grader = meta.extra_params.get('grader_template')
     grader_defaults = None

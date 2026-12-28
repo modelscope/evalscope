@@ -38,7 +38,7 @@ def test_direct_no_bridge(monkeypatch: pytest.MonkeyPatch, framework: str, proto
     endpoint = direct_endpoint(task)
     assert endpoint.base_url == url and endpoint.direct
     assert 'fake-' not in str(endpoint) + endpoint.model_dump_json() + route.model_dump_json() + str(task)
-    env = SimpleNamespace(name='enclave', prepare=AsyncMock(), close=AsyncMock())
+    env = SimpleNamespace(name='enclave', engine='e2b', prepare=AsyncMock(), close=AsyncMock())
     proxy = AsyncMock(side_effect=AssertionError('Unexpected proxy'))
     monkeypatch.setattr(ModelProxyServer, 'get_or_start', proxy)
     runner = get_runner(framework)
@@ -449,10 +449,11 @@ def test_block_unsupported_workspace_or_inputs(name: str) -> None:
         task.execution_route(name)
 
 
-def test_borrowed_workspace_cannot_silently_use_host() -> None:
+@pytest.mark.parametrize('actual', ['local', 'unidentified-wrapper'])
+def test_borrowed_workspace_must_confirm_engine(actual: str) -> None:
     task = TaskConfig(**BASE, datasets=['officeqa'], agent_config='codex')
     assert task.execution_route('officeqa').engine == 'docker'
-    env = SimpleNamespace(name='local', prepare=AsyncMock(), close=AsyncMock())
+    env = SimpleNamespace(name=actual, prepare=AsyncMock(), close=AsyncMock())
     with pytest.raises(ValueError, match='Requested workspace'):
         run_external_agent(
             task_config=task,
@@ -657,8 +658,7 @@ def test_stored_bridge_output_survives_without_report_messages(tmp_path: Path) -
 
 def test_cli_messages_keep_text_and_pair_calls_by_id() -> None:
     from evalscope.agent.external.runners.evidence import claude_result, codex_events
-    from evalscope.api.agent.trace import AgentTrace
-    from evalscope.trace.convert import link_messages
+    from evalscope.api.agent.trace import AgentTrace, link_messages
 
     items = [
         {'type': 'reasoning', 'text': 'hidden'},
@@ -728,6 +728,8 @@ def test_forwarded_port_parallelism(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match='eval_batch_size=1'):
         TaskConfig(**args, sandbox=E2B, eval_batch_size=2)
     task.update({'agent_config': 'codex'})
+    assert task.eval_batch_size == 1
+    task.update({'agent_config': {'route': 'auto'}})
     assert task.eval_batch_size > 1
     assert TaskConfig(**args, sandbox='docker', eval_batch_size=2).eval_batch_size == 2
     legacy = TaskConfig(
@@ -735,3 +737,77 @@ def test_forwarded_port_parallelism(monkeypatch: pytest.MonkeyPatch) -> None:
         dataset_args={'terminal_bench_v2': {'extra_params': {'environment_type': 'e2b'}}},
     )
     assert legacy.eval_batch_size == 1
+
+
+@pytest.mark.parametrize('agent', ['dsh', {'framework': 'dsh'}])
+def test_partial_switch_preserves_credential_policy(agent: str | dict) -> None:
+    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox='docker',
+                      agent_config={'framework':'codex', 'timeout':601, 'allow_sandbox_credentials':False,
+                                    'kwargs':{'extra_args':['--old-flag']}})
+    task.update({'agent_config':agent})
+    assert task.execution_route('gsm8k').route == 'bridge'
+    assert not task.agent_config.allow_sandbox_credentials
+    assert task.agent_config.timeout == 601 and not task.agent_config.kwargs
+
+
+@pytest.mark.parametrize('engine', ['docker','local'])
+def test_job_bench_actual_workspace(engine: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
+    from evalscope.agent.environments.local import TemporaryLocalAgentEnvironment
+    from evalscope.api.registry import get_benchmark
+    from evalscope.benchmarks.job_bench.utils import JobBenchArtifactEnvironment
+
+    args = (dict(agent_config='codex',sandbox='docker') if engine == 'docker' else
+            dict(agent_config={'mode':'external','framework':'codex','environment':'local'}))
+    task = TaskConfig(**BASE,datasets=['job_bench'],judge='same',**args)
+    bench = get_benchmark('job_bench',task)
+    runner = get_runner('codex')
+    run = AsyncMock(return_value=AgentRunResult(output='done',final_answer='done'))
+    monkeypatch.setattr(runner,'setup',AsyncMock())
+    monkeypatch.setattr(runner,'run',run)
+    monkeypatch.setattr(JobBenchArtifactEnvironment,'prepare',AsyncMock())
+    sample = Sample(id=1,input='question',metadata={'artifact_dir':str(tmp_path)})
+    result = bench._maybe_run_external_agent(task.agent_config,SimpleNamespace(name='mock'),sample)
+    workspace=run.await_args.kwargs['env']
+    assert workspace.engine == result.trace.environment == engine
+    assert isinstance(workspace._env, EnclaveAgentEnvironment if engine=='docker' else TemporaryLocalAgentEnvironment)
+
+
+def test_job_bench_rejects_unavailable_workspace() -> None:
+    task = TaskConfig(**BASE,datasets=['job_bench'],agent_config='dsh',sandbox=E2B)
+    with pytest.raises(ValueError,match='job_bench does not support e2b'):
+        task.execution_route('job_bench')
+
+
+def test_auto_route_in_saved_benchmark_identity(tmp_path: Path) -> None:
+    from evalscope.api.registry import get_benchmark
+    from evalscope.evaluation_versioning import ComparisonIdentity, ResolvedBenchmarkSpec, build_benchmark_identity
+    from evalscope.utils.io_utils import dict_to_yaml
+
+    task = TaskConfig(**BASE,datasets=['gsm8k'],agent_config='dsh',sandbox='docker')
+    spec=ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k',task),task)
+    assert spec.resolved_route=='direct'
+    saved=[]
+    for route in ('bridge','direct'):
+        current=spec.model_copy(update={'resolved_route':route})
+        identity=build_benchmark_identity(current,'v1.0',task)
+        path=tmp_path/f'{route}.yaml'
+        dict_to_yaml({**task.to_dict(),'resolved_benchmarks':{'gsm8k':current.model_dump(mode='json')},
+                      'evaluation_identity':{'benchmarks':{'gsm8k':identity.model_dump()}}},str(path))
+        saved.append((identity.fingerprint, ComparisonIdentity.from_snapshot(path,'gsm8k').settings))
+    assert saved[0][0]!=saved[1][0] and saved[0][1]!=saved[1][1]
+
+
+def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None:
+    from evalscope.benchmarks.job_bench.utils import collect_image_attachments, extract_all_file_contents
+
+    output = tmp_path / 'output'
+    output.mkdir()
+    (output/'answer.txt').write_text('answer')
+    other = tmp_path/'other.txt'
+    other.write_text('outside')
+    for name in ('link.txt', 'link.png'):
+        (output / name).symlink_to(other)
+    contents = extract_all_file_contents(output)
+    assert 'answer' in contents and 'outside' not in contents
+    assert not collect_image_attachments(output)

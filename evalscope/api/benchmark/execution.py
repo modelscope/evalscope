@@ -27,6 +27,7 @@ class HarnessSupport(BaseModel):
     """Capabilities of the complete inference path, including custom wrappers."""
 
     model_config = ConfigDict(frozen=True)
+    standard: bool
     external: bool
     owns_environment: bool
     harbor: bool
@@ -38,18 +39,21 @@ class HarnessSupport(BaseModel):
         adapter = meta.data_adapter
         harbor = getattr(adapter, 'manages_trial', False)
         loop = issubclass(adapter, AgentLoopAdapter)
-        standard = getattr(adapter, 'run_inference', None) is DefaultDataAdapter.run_inference and getattr(
-            adapter, '_on_inference', None
-        ) in (DefaultDataAdapter._on_inference, AgentLoopAdapter._on_inference)
+        standard = getattr(adapter, '_on_inference', None) in (
+            DefaultDataAdapter._on_inference,
+            AgentLoopAdapter._on_inference,
+        )
+        default_path = standard and getattr(adapter, 'run_inference', None) is DefaultDataAdapter.run_inference
         text_input = not issubclass(adapter, (VisionLanguageAdapter, AudioLanguageAdapter, FunctionCallAdapter))
         text_input = text_input and not set(meta.tags or ()).intersection(
             {Tags.MULTI_MODAL, Tags.AUDIO, Tags.VIDEO, Tags.FUNCTION_CALLING}
         )
         return cls(
+            standard=standard,
             external=harbor
             or (
                 not (loop and adapter.fixed_agent_fields)
-                and getattr(adapter, 'supports_external_agent', standard and text_input)
+                and getattr(adapter, 'supports_external_agent', default_path and text_input)
             ),
             owns_environment=harbor
             or (loop and adapter.provides_agent_environment)

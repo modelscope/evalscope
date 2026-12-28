@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -10,30 +9,7 @@ from typing import Any, Iterable
 
 from pydantic import BaseModel, Field
 
-_SENSITIVE = re.compile(
-    r'(?i)(api[._-]?key|authorization|access[._-]?token|cookie|password|secret|credential|auth_token)'
-)
-_TOKEN = re.compile(r'(?i)\b(?:bearer\s+[\w.~/+-]+=*|sk-[\w-]{8,}|e2b_[\w-]{8,})')
-
-
-_ASSIGNMENT = re.compile(
-    r"""(?i)\b([\w.-]*(?:api[_-]?key|access[_-]?token|password|secret|auth_token)\s*=\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s;]+)"""
-)
-
-
-def redact(value: Any, *, secret: str | None = None) -> Any:
-    """Strip known credentials from nested attributes before persistence."""
-    if isinstance(value, dict):
-        if isinstance(value.get('key'), str) and _SENSITIVE.search(value['key']):
-            return {'key': value['key'], 'value': {'stringValue': '[REDACTED]'}}
-        return {k: '[REDACTED]' if _SENSITIVE.search(k) else redact(v, secret=secret) for k, v in value.items()}
-    if isinstance(value, list):
-        return [redact(v, secret=secret) for v in value]
-    if isinstance(value, str):
-        if secret:
-            value = value.replace(secret, '[REDACTED]')
-        return _ASSIGNMENT.sub(r'\1[REDACTED]', _TOKEN.sub('[REDACTED]', value))
-    return value
+from evalscope.api.agent.trace import redact
 
 
 class TraceNode(BaseModel):
@@ -150,7 +126,9 @@ class TraceStore:
     def read(self, key: str) -> TraceRecord:
         """Read a consistent snapshot."""
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute('SELECT source,trace_id,attempt,payload FROM nodes WHERE record=?', (key,)).fetchall()
+            rows = db.execute(
+                'SELECT source,trace_id,attempt,payload FROM nodes WHERE record=? ORDER BY rowid', (key,)
+            ).fetchall()
         if not rows:
             raise KeyError('Unknown trace')
         source, trace_id, attempt, _ = rows[0]
@@ -160,6 +138,7 @@ class TraceStore:
             n.id == 'root' or n.id.isdecimal() for n in nodes
         ):
             nodes.sort(key=lambda n: -1 if n.id == 'root' else int(n.id))
-        else:
+        elif not source.startswith('atif'):
+            # ATIF documents arrive whole, in traversal order, often without timestamps.
             nodes.sort(key=lambda n: (n.start_ns, n.id))
         return TraceRecord(source=source, trace_id=trace_id, attempt=attempt, nodes=nodes)

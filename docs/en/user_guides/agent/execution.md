@@ -54,6 +54,7 @@ Replace `datasets` and remove `dataset_args` from the example. Omit `agent_confi
 | Solve text questions with a CLI | `datasets=['gsm8k']`. No judge required |
 | Evaluate a search agent | `datasets=['deepsearchqa']` requires a judge. If the endpoint supports Chat Completions, `judge='same'` reuses the model connection. Judge calls incur separate charges |
 | Let a CLI read GAIA attachments | Use `datasets=['gaia']` with Docker. The CLI uses its own tools and does not inherit benchmark tools |
+| Evaluate deliverables with JobBench | Set `datasets=['job_bench']`, use `sandbox='docker'` and configure a judge. Reference files are read-only. The agent writes deliverables to `jobbench_output/`. JobBench requires directory mounts and does not yet support E2B. |
 | Run specialized interactions such as Multi-IF or MCP Atlas | Omit the external CLI and keep the benchmark workflow |
 
 ## Choose Direct or Bridge

@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from evalscope.agent.external.config import ExternalAgentConfig
-from evalscope.api.agent import AgentTrace, AgentTraceEvent, EventType
+from evalscope.api.agent import AgentTrace, AgentTraceEvent
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import InferenceResult
-from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
+from evalscope.api.messages import ChatMessage
 from evalscope.api.model import Model, ModelOutput
-from evalscope.api.tool import ToolCall, ToolFunction
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.logger import get_logger
 
@@ -129,7 +126,7 @@ def load_harbor_trace(
 ) -> Tuple[Optional[AgentTrace], Optional[List[ChatMessage]]]:
     """Project upstream ATIF into the existing sample review schema."""
     trial_uri = result_dict.get('trial_uri') or ''
-    from evalscope.trace.atif import documents, trial_trajectory
+    from evalscope.trace.atif import project_atif, read_atif, trial_trajectory
 
     if not trial_uri.startswith('file://'):
         return None, None
@@ -137,151 +134,9 @@ def load_harbor_trace(
     if not trajectory_path:
         return None, None
     try:
-        _, trajectories = documents(trajectory_path)
-        if len(trajectories) != 1:
-            return None, None
-        raw = trajectories[0]
+        records = read_atif(trajectory_path)
+        if len(records) == 1:
+            return project_atif(records[0], environment=environment, perf_metrics=perf_metrics)
     except Exception as exc:
         logger.warning(f'Unable to read Harbor trajectory ({type(exc).__name__})')
-        return None, None
-
-    agent_info = raw.get('agent', {})
-    model_name = agent_info.get('model_name')
-    trace = AgentTrace(
-        framework=agent_info.get('name', 'harbor'),
-        environment=environment,
-    )
-    messages: List[ChatMessage] = []
-    perf_index = 0
-
-    for step in raw.get('steps', []):
-        msg_id = uuid.uuid4().hex[:8]
-        source = step.get('source', '')
-        content = step.get('message') or ''
-        if isinstance(content, list):
-            content = '\n'.join(p['text'] for p in content if isinstance(p, dict) and isinstance(p.get('text'), str))
-        step_id = step.get('step_id', 0)
-
-        ts_epoch: Optional[float] = None
-        ts_raw = step.get('timestamp')
-        if ts_raw:
-            try:
-                ts_epoch = datetime.fromisoformat(ts_raw).timestamp()
-            except (ValueError, TypeError):
-                pass
-
-        if source == 'agent':
-            tool_calls = []
-            for tc in step.get('tool_calls') or []:
-                tool_calls.append(
-                    ToolCall(
-                        id=tc.get('tool_call_id', uuid.uuid4().hex[:8]),
-                        function=ToolFunction(
-                            name=tc.get('function_name', 'bash_command'),
-                            arguments=tc.get('arguments', {}),
-                        ),
-                    )
-                )
-            messages.append(
-                ChatMessageAssistant(
-                    id=msg_id,
-                    content=content,
-                    model=model_name,
-                    tool_calls=tool_calls or None,
-                    perf_metrics=(
-                        perf_metrics[perf_index] if perf_metrics and perf_index < len(perf_metrics) else None
-                    ),
-                )
-            )
-            perf_index += 1
-            token_usage = None
-            step_metrics = step.get('metrics')
-            if step_metrics and all(
-                isinstance(step_metrics.get(key), int) for key in ('prompt_tokens', 'completion_tokens')
-            ):
-                token_usage = {
-                    'input': step_metrics.get('prompt_tokens', 0),
-                    'output': step_metrics.get('completion_tokens', 0),
-                }
-            trace.add(
-                AgentTraceEvent(
-                    step=step_id,
-                    type=EventType.MODEL_GENERATE,
-                    message_id=msg_id,
-                    timestamp=ts_epoch or 0,
-                    token_usage=token_usage,
-                )
-            )
-
-            for tc in tool_calls:
-                trace.add(
-                    AgentTraceEvent(
-                        step=step_id,
-                        type=EventType.TOOL_CALL,
-                        timestamp=ts_epoch or 0,
-                        payload={'id': tc.id, 'name': tc.function.name, 'arguments': tc.function.arguments},
-                    )
-                )
-
-            obs = step.get('observation') or {}
-            results = obs.get('results', [])
-            for i, result in enumerate(results):
-                tool_msg_id = uuid.uuid4().hex[:8]
-                # Harbor batches N keystrokes per step but returns one
-                # combined terminal observation.  Link the (single) result
-                # to the last tool_call so the UI shows it after all calls.
-                call_id = result.get('source_call_id')
-                if call_id:
-                    linked = next((tc for tc in tool_calls if tc.id == call_id), None)
-                else:
-                    index = len(tool_calls) - 1 if len(results) == 1 and tool_calls else i
-                    linked = tool_calls[index] if index < len(tool_calls) else None
-                    call_id = linked.id if linked else None
-                fn_name = linked.function.name if linked else 'bash_command'
-                messages.append(
-                    ChatMessageTool(
-                        id=tool_msg_id,
-                        content=result.get('content', ''),
-                        tool_call_id=call_id,
-                        function=fn_name,
-                    )
-                )
-                trace.add(
-                    AgentTraceEvent(
-                        step=step_id,
-                        type=EventType.TOOL_RESULT,
-                        message_id=tool_msg_id,
-                        timestamp=ts_epoch or 0,
-                        payload={
-                            'id': call_id,
-                            'error': result.get('is_error', 'unknown'),
-                            'shared': len(tool_calls) > 1 and len(results) == 1 and not result.get('source_call_id'),
-                        },
-                    )
-                )
-        else:
-            messages.append(ChatMessageUser(id=msg_id, content=content))
-            trace.add(
-                AgentTraceEvent(
-                    step=step_id,
-                    type=EventType.ENV_EXEC,
-                    message_id=msg_id,
-                    timestamp=ts_epoch or 0,
-                    payload={'source': source},
-                )
-            )
-
-    metrics = raw.get('final_metrics', {})
-    if metrics and all(isinstance(metrics.get(key), int) for key in ('total_prompt_tokens', 'total_completion_tokens')):
-        trace.add(
-            AgentTraceEvent(
-                step=len(raw.get('steps', [])),
-                type=EventType.SUBMIT,
-                token_usage={
-                    'input': metrics.get('total_prompt_tokens', 0),
-                    'output': metrics.get('total_completion_tokens', 0),
-                    'cached': metrics.get('total_cached_tokens', 0),
-                },
-            )
-        )
-    return trace, messages
+    return None, None

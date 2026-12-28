@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from evalscope.api.agent.otel import _attributes
-from evalscope.api.agent.trace import AgentTrace, AgentTraceEvent, EventType
-from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool
-from evalscope.api.tool import ToolCall, ToolFunction
+from evalscope.api.agent.trace import AgentTrace, AgentTraceEvent, EventType, link_messages
+from evalscope.api.messages import ChatMessage
 
 from .store import TraceNode, TraceRecord
 
@@ -120,101 +119,6 @@ def native(trace: AgentTrace, attempt: str, source: str) -> TraceRecord:
     return TraceRecord(source=source, trace_id=trace.trial_id or attempt, attempt=attempt, nodes=nodes)
 
 
-def link_messages(trace: AgentTrace, model: str | None = None) -> list[ChatMessage]:
-    """Link observed CLI turns and tool responses to the same messages used by AgentLoop."""
-    messages: list[ChatMessage] = []
-    turns: dict[int, ChatMessageAssistant] = {}
-    calls: dict[str, int] = {}
-    for event in trace.events:
-        payload = event.payload
-        uid = payload.get('tool_call_id') or payload.get('id')
-        if not isinstance(uid, str):
-            uid = None
-        if event.type == EventType.TOOL_RESULT:
-            if uid in calls:
-                event.step = calls[uid]
-            text = payload.get('output', payload.get('stdout'))
-            if isinstance(text, str):
-                msg = ChatMessageTool(content=text, tool_call_id=uid, function=payload.get('name'))
-                event.message_id = msg.id
-                messages.append(msg)
-            continue
-        if event.type not in (EventType.MODEL_GENERATE, EventType.TOOL_CALL):
-            continue
-        if (
-            event.type == EventType.MODEL_GENERATE
-            and not payload.get('text')
-            and not event.token_usage
-            and not payload.get('model')
-        ):
-            continue
-        turn = turns.get(event.step)
-        if turn is None:
-            turn = ChatMessageAssistant(content='', model=payload.get('model') or model)
-            turns[event.step] = turn
-            messages.append(turn)
-        event.message_id = turn.id
-        if event.type == EventType.MODEL_GENERATE and payload.get('text'):
-            turn.content = payload['text']
-        if event.type == EventType.TOOL_CALL and uid:
-            calls[uid] = event.step
-            args = {'command': payload['command']} if 'command' in payload else payload.get('arguments', {})
-            if not isinstance(args, dict):
-                args = {'input': args}
-            tool = ToolCall(id=uid, function=ToolFunction(name=payload.get('name') or 'tool', arguments=args))
-            if turn.tool_calls is None:
-                turn.tool_calls = []
-            turn.tool_calls.append(tool)
-    return messages
-
-
-def _append_atif_turn(trace: AgentTrace, node: TraceNode, index: int) -> None:
-    data = node.data
-    step = data.get('step')
-    if node.kind != 'model' or not isinstance(step, dict):
-        return
-    # ATIF already groups calls and observations by turn. Scope IDs to that turn.
-    message = step.get('message')
-    if isinstance(message, list):
-        message = '\n'.join(
-            part['text'] for part in message if isinstance(part, dict) and isinstance(part.get('text'), str)
-        )
-    if isinstance(message, str) and message:
-        trace.add_event(step=index, type=EventType.MODEL_GENERATE, payload={'node_id': node.id, 'text': message})
-    calls = step.get('tool_calls') or []
-    results = (step.get('observation') or {}).get('results') or []
-    ids = {}
-    for i, call in enumerate(calls):
-        uid = f'{node.id}/t{i}'
-        if call.get('tool_call_id'):
-            ids[call['tool_call_id']] = uid
-        trace.add_event(
-            step=index,
-            type=EventType.TOOL_CALL,
-            payload={
-                'node_id': node.id,
-                'id': uid,
-                'name': call.get('function_name') or 'tool',
-                'arguments': call.get('arguments', {}),
-            },
-        )
-    for i, res in enumerate(results):
-        ref = res.get('source_call_id')
-        shared = not ref and len(results) == 1 and len(calls) > 1
-        uid = ids.get(ref) if ref else f'{node.id}/t{len(calls) - 1 if shared else i}'
-        trace.add_event(
-            step=index,
-            type=EventType.TOOL_RESULT,
-            payload={
-                'node_id': node.id,
-                'id': uid,
-                'output': res.get('content'),
-                'error': res.get('is_error'),
-                'shared': shared,
-            },
-        )
-
-
 def recorded_message(attrs: dict, role: str) -> tuple[str, list[dict]]:
     """Read GenAI messages and preserve raw OpenInference answers, including JSON."""
     direction = 'input' if role == 'user' else 'output'
@@ -257,6 +161,10 @@ def recorded_message(attrs: dict, role: str) -> tuple[str, list[dict]]:
 def timeline(record: TraceRecord) -> tuple[AgentTrace, list[ChatMessage]]:
     """Project stored evidence into the existing sample timeline, leaving raw nodes and scoring untouched."""
     root = next((n for n in record.nodes if n.kind == 'agent'), None)
+    if record.source.startswith('atif-'):
+        from .atif import project_atif
+
+        return project_atif(record)
     trace = AgentTrace(framework=root.name if root else record.source, strategy=record.source)
     requests: dict[str, tuple[int, dict] | None] = {}
     for index, node in enumerate(record.nodes, 1):
@@ -265,9 +173,6 @@ def timeline(record: TraceRecord) -> tuple[AgentTrace, list[ChatMessage]]:
             event = AgentTraceEvent.model_validate(data).model_copy(deep=True, update={'message_id': None})
             event.payload['node_id'] = node.id
             trace.add(event)
-            continue
-        if record.source.startswith('atif'):
-            _append_atif_turn(trace, node, index)
             continue
         attrs = data.get('attributes', {})
         latency = (node.end_ns - node.start_ns) / 1e6 if node.end_ns and node.start_ns else None
@@ -326,7 +231,7 @@ def timeline(record: TraceRecord) -> tuple[AgentTrace, list[ChatMessage]]:
                 },
             )
     # Imported events may have no clock. Do not show the time of the HTTP read as execution time.
-    if record.source.startswith(('atif', 'otlp')):
+    if record.source.startswith('otlp'):
         times = {n.id: n.start_ns / 1e9 for n in record.nodes}
         for event in trace.events:
             event.timestamp = times[event.payload['node_id']]

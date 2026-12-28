@@ -273,3 +273,25 @@ def test_openinference_answer(client: FlaskClient, value: str | None, reference:
         'recorded_agent'
     ]
     assert {m['identity']['name']: m['score'] for m in report['metrics']} == ({'exact_match': 1.0} if value else {})
+
+
+def test_atif_trial_and_replay_keep_numeric_order_and_shared_observation(tmp_path: Path) -> None:
+    from evalscope.agent.harbor.runtime import load_harbor_trace
+    from evalscope.trace.convert import timeline
+
+    path = tmp_path/'agent'/'trajectory.json'
+    path.parent.mkdir()
+    steps=[{'source':'agent','message':str(i),'step_id':i} for i in range(13)]
+    steps[-1].update(tool_calls=[{'function_name':'shell','tool_call_id':uid} for uid in ('a','b')],
+                     observation={'results':[{'content':'combined'}]})
+    path.write_text(json.dumps({'agent':{'name':'parent'},'steps':steps,
+                                 'subagent_trajectories':[{'agent':{'name':'child'},'steps':steps}]}))
+    store=TraceStore(tmp_path)
+    key,=store.put(read_file(path))
+    record=store.read(key)
+    live=load_harbor_trace('docker',{'trial_uri':tmp_path.as_uri()})
+    for trace,messages in (live,timeline(record)):
+        assert [m.content for m in messages if m.role=='assistant']==[str(i) for i in range(13)]*2
+        assert messages[-1].tool_call_id==messages[-2].tool_calls[-1].id
+        assert messages[-1].content=='combined' and trace.events[-1].payload['shared']
+    assert [m.content for m in timeline(record.select('root/a0'))[1]][:13]==[str(i) for i in range(13)]

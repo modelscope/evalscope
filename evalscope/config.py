@@ -835,6 +835,9 @@ class TaskConfig(BaseArgument):
         other = _secretize_api_keys(other)
         current = self._to_update_dict()
         incoming_agent_config = other.get('agent_config')
+        if isinstance(incoming_agent_config, str):
+            incoming_agent_config = {'framework': incoming_agent_config}
+            other = {**other, 'agent_config': incoming_agent_config}
         current_agent_config = current.get('agent_config')
         if isinstance(incoming_agent_config, dict) and isinstance(current_agent_config, dict):
             mode = incoming_agent_config.get('mode')

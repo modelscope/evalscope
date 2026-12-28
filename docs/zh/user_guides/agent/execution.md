@@ -54,6 +54,7 @@ run_task(config)
 | 用 CLI 解普通文本题 | `datasets=['gsm8k']`，无需配置裁判 |
 | 评测搜索任务 | `datasets=['deepsearchqa']`，需要模型裁判。被测连接支持 Chat Completions 时，可加 `judge='same'` 复用连接，裁判调用单独计费 |
 | 让 CLI 读取 GAIA 附件 | `datasets=['gaia']`，使用 Docker。CLI 使用自己的工具，不会自动继承基准专用工具 |
+| 用 JobBench 评测文件交付 | 设置 `datasets=['job_bench']`、`sandbox='docker'`，并配置模型裁判。参考文件只读，交付文件写入 `jobbench_output/`。该基准依赖目录挂载，暂不支持 E2B |
 | 使用 Multi-IF、MCP Atlas 等专用交互流程 | 省略外部 CLI，沿用基准原有流程 |
 
 ## 怎么选 Direct 和 Bridge
