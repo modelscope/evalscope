@@ -240,7 +240,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         # reporting only, never as an extra token total.
         reasoning_details = usage.get('output_tokens_details')
         if reasoning_details and isinstance(reasoning_details, dict):
-            reasoning = cls._as_int(reasoning_details, 'reasoning_tokens', where='output_tokens_details')
+            reasoning = cls._as_non_negative_int(reasoning_details, 'reasoning_tokens', where='output_tokens_details')
             if reasoning is not None:
                 output.reasoning_tokens = reasoning
 

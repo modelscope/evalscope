@@ -202,7 +202,9 @@ class DefaultApiPlugin(ApiPluginBase):
         # Reasoning tokens are already included in completion_tokens.
         r_details = usage.get('completion_tokens_details')
         if r_details and isinstance(r_details, dict):
-            output.reasoning_tokens = self._as_int(r_details, 'reasoning_tokens', where='completion_tokens_details')
+            output.reasoning_tokens = self._as_non_negative_int(
+                r_details, 'reasoning_tokens', where='completion_tokens_details'
+            )
 
     async def process_request(
         self, client_session: aiohttp.ClientSession, url: str, headers: Dict, body: Dict

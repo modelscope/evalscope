@@ -338,8 +338,14 @@ class MetricsAccumulator:
             # field; missing means unknown and stays out of both sum and coverage.
             # Reasoning tokens are already included in completion_tokens — never
             # added to total token counts a second time.
-            if data.reasoning_tokens is not None:
-                self.total_reasoning_tokens += data.reasoning_tokens
+            # A negative count is not a measurement either: it would subtract from
+            # the total, so it is ignored rather than aggregated.
+            reasoning_tokens = data.reasoning_tokens
+            if reasoning_tokens is not None and reasoning_tokens < 0:
+                logger.warning(f'Ignoring negative reasoning_tokens: {reasoning_tokens}')
+                reasoning_tokens = None
+            if reasoning_tokens is not None:
+                self.total_reasoning_tokens += reasoning_tokens
                 self.n_reasoning_reported += 1
 
             # Speculative decoding specific

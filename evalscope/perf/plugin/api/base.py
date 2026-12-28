@@ -129,6 +129,24 @@ class ApiPluginBase:
         return value
 
     @staticmethod
+    def _as_non_negative_int(usage: Dict, key: str, *, where: str = 'usage') -> Optional[int]:
+        """Read a token count that cannot be negative.
+
+        A negative count is not a measurement: it would subtract from the totals and
+        make the per-request reporting look better than the server said, so it is
+        treated as unreported, matching the per-request detail path. An explicit ``0``
+        is still a measured value.
+
+        Returns:
+            The value when it is a genuine non-negative ``int``, otherwise ``None``.
+        """
+        value = ApiPluginBase._as_int(usage, key, where=where)
+        if value is None or value >= 0:
+            return value
+        logger.warning(f'Ignoring negative {key} in {where}: {value!r}')
+        return None
+
+    @staticmethod
     def replace_values(input_json: Any, model: str, prompt: str):
         if isinstance(input_json, dict):
             for key, value in input_json.items():
