@@ -233,7 +233,7 @@ class _Matched(BaseModel):
         )
 
 
-def _aligned_keys(runs: list[_Run]) -> list[_Key]:
+def _aligned_keys(runs: list[_Run]) -> dict[_Key, str]:
     expected = {}
     for run in runs:
         runs[0].identity.check_compatible(run.identity)
@@ -242,11 +242,11 @@ def _aligned_keys(runs: list[_Run]) -> list[_Key]:
                 raise ValueError(
                     f'System prompt, task conditions or reference answer changed in subset {key[0]} at index {row.index}'
                 )
-    return list(expected)
+    return expected
 
 
 def _match(runs: list[_Run], weights: _Weights) -> _Matched:
-    keys = _aligned_keys(runs)
+    keys = list(_aligned_keys(runs))
     common = [k for k in keys if all(k in r.rows and r.rows[k].passed is not None for r in runs)]
     if not common:
         raise ValueError('No common questions with known task outcomes. Check the inputs and scoring results.')

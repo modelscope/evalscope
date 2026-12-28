@@ -73,18 +73,9 @@ class AnalyzeCMD(CLICommand):
         if getattr(args, 'format', None) == 'json':
             self._feedback()
             return
-        options = (
-            'detail',
-            'select',
-            'baseline_model',
-            'labels',
-            'group_by',
-            'verdicts',
-            'check_id',
-            'task_mode',
-            'tasks',
-        )
-        if any(getattr(args, name, None) for name in options):
+        files = ('labels', 'tasks', 'verdicts')
+        options = ('detail', 'select', 'baseline_model', 'group_by', 'check_id', 'task_mode')
+        if any(getattr(args, name, None) for name in files + options):
             raise ValueError('Feedback options require --format json')
         if getattr(self.args, 'baseline_dir', None):
             self._compare()

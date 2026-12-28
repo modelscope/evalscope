@@ -118,9 +118,13 @@ def _evidence(sample: SampleInput, secrets: list[str], config: TraceAnalysisConf
         nonlocal remaining, truncated
         clean = redact(text, secrets)
         limit = min(remaining, 1500)
-        truncated |= len(clean) > limit
-        remaining -= min(len(clean), limit)
-        return clean[:limit]
+        if len(clean) > limit:
+            truncated = True
+            # Long retrieval prompts often end with the question, and answers with the final verdict.
+            half = (limit - 1) // 2
+            clean = clean[:half] + '…' + clean[-half:] if half > 0 else clean[:limit]
+        remaining -= len(clean)
+        return clean
 
     answer = _answer(sample)
     prompt = excerpt(_prompt(sample))
@@ -193,8 +197,9 @@ def _prepare(
         record = sample.record
         subset, index = sample.key.subset, sample.key.index
         meta = record.sample_score.sample_metadata or {}
-        # Exclude generated defaults (message IDs, timestamps) when reading legacy rows.
-        ref = _digest([source, subset, index, record.model_dump(mode='json', exclude_unset=True)])
+        # ChatMessage assigns random IDs even when the source did not persist them.
+        content = record.model_dump(mode='json', exclude_unset=True, exclude={'messages': {'__all__': {'id'}}})
+        ref = _digest([source, subset, index, content])
         task = tasks.get(ref)
         if task_mode:
             if 'feedback_task' in meta:

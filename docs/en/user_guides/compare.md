@@ -99,70 +99,58 @@ print(result.fixed, result.regressed)
 
 ## Check saved answers against a new requirement
 
-A notification can follow every formatting rule and still omit a parcel ID. Inspect a few answers that passed in both runs with `compare_outcomes`, then check all answers independently with `analyze_feedback`. Omit `baseline_dir` for a single run. Select models with `model` and `baseline_model` in multi-model directories.
+Inspect some answers that passed in both runs. A formatted notification may still omit a parcel ID. Check all saved answers with a trusted local callback or external verdicts. Original scores stay intact. Omit `baseline_dir` for a single run.
 
 ```python
+import re
 from evalscope.analysis import analyze_feedback, compare_outcomes
+
+def keep_id(prompt: str, answer: str) -> bool | None:
+    ids = re.findall(r'\b[A-Z]{3}-[0-9]{4}\b', prompt)
+    return ids[0] in answer if len(ids) == 1 else None
 
 base, new = 'examples/viz/qwen-plus', 'examples/viz/qwen3-max'
 pairs = compare_outcomes(base, new, benchmark='ifeval')
 review = analyze_feedback(new, baseline_dir=base, benchmark='ifeval',
                           detail='evidence', select=pairs.both_passed[:2])
 print(review.overall.metrics['task_success'].common, len(review.samples))  # 10 2
-
-def keep_id(prompt: str, answer: str) -> bool | None:
-    import re
-    ids = re.findall(r'\b[A-Z]{3}-[0-9]{4}\b', prompt)
-    return ids[0] in answer if len(ids) == 1 else None
-
-report = analyze_feedback(new, baseline_dir=base, benchmark='ifeval',
-                          check_id='keep_id@1', check=keep_id)
-print(report.overall.metrics['check'].common)
+assert keep_id('Send ABC-1234', 'Sent') is False
+report = analyze_feedback(new, baseline_dir=base, benchmark='ifeval', check_id='keep_id@1', check=keep_id)
+print(report.overall.metrics['check'].common)  # 0
 ```
 
-The example runs illustrate evidence selection. The check applies only to prompts containing exactly one matching ID. With no applicable questions, `common` is zero and scores are `None`. A trusted Python callback receives raw local text, including explicit empty answers. Missing text stays unknown. Return only `True`, `False` or `None`. Exceptions propagate. Checks leave the original scores and reports intact.
+Callbacks receive full user text and the original answer. Return `True`, `False` or `None`. Explicit empty strings can be checked. Missing text and unsubmitted judgments stay unknown. Exceptions propagate. Each metric has its own `common`, `excluded` and `delta`. Scores are `None` without common evidence. Audit some cases counted in `passed_but_failed_check` to verify the rule.
 
 ### Feedback for agents
 
-Use `--detail evidence --select <record_ref>` or `select=[record_ref]` to expand text for just the requested side.
+`evalscope analyze --run-dir candidate --baseline-dir base --benchmark ifeval --format json` returns aggregates by default. Export references with `--detail samples`, then request bounded redacted excerpts with `--detail evidence --select <record_ref>`. Selection preserves totals. Include each side's `values` and `transitions` so the agent need not guess verdicts from excerpts. The host controls access. Run model-assisted [diagnostics](diagnosis.md) separately.
 
-The default `summary` contains aggregates and requested dimensions. `samples` adds positions, references, outcomes and exclusion reasons. `evidence` adds bounded, redacted text, scoring explanations and tool evidence. `select` filters paired details only. The host controls access. Use public codes for dimensions and check names. JSON feedback makes no model calls. Run [diagnostics](diagnosis.md) separately for model-assisted analysis.
+| Additional options | JSONL examples, one per line with real references |
+| --- | --- |
+| `--labels labels.jsonl --group-by scenario` | `{"case_ref":"…","labels":{"scenario":"parcel"}}` |
+| `--check-id keep_id@1 --verdicts checks.jsonl` | `{"record_ref":"…","check_id":"keep_id@1","verdict":false}` |
 
-External frameworks can return decisions. Export references first, then put the two example rows below in `labels.jsonl` and `checks.jsonl` respectively. Substitute actual references from each side of `samples.json`. The CLI accepts data files only.
+Generations share question labels. Each answer has its own verdict. Use public codes only. Conflicts, stale references and mismatched check versions raise errors. Python accepts `labels` and either `verdicts` or `check`.
 
-```bash
-evalscope analyze --run-dir candidate --baseline-dir base --benchmark ifeval \
-  --format json --detail samples > samples.json
-
-evalscope analyze --run-dir candidate --baseline-dir base --benchmark ifeval \
-  --format json --labels labels.jsonl --group-by scenario constraints \
-  --check-id keep_id@1 --verdicts checks.jsonl
-```
-
-```json
-{"case_ref":"<case_ref>","labels":{"scenario":"parcel","constraints":"multiple"}}
-```
-
-```json
-{"record_ref":"<record_ref>","check_id":"keep_id@1","verdict":false,"reason":"missing_id"}
-```
-
-- `case_ref` shares labels across generations of a question. `record_ref` identifies one answer within a run. Export references again after moving runs or changing answers. Order is irrelevant. Conflicts, unknown references and mismatched check IDs raise errors. Missing and null decisions remain unknown. Python accepts `labels=[CaseLabels(...)]` and either `verdicts=[Verdict(...)]` or a local `check`.
-- Each metric has independent coverage. Read `common`, `excluded` and `exclusions` before interpreting `delta` (candidate minus baseline, multiply ratios by 100 for percentage points). `passed_but_failed_check` counts disagreements on each side. Audit the check itself on a sample.
-- `group_by` combines named native metadata and imported labels. Use one scalar type per dimension. Missing values form a separate group. Declare anticipated combinations with `expected_groups=[{'scenario': 'parcel', 'constraints': 'multiple'}]`. Distinguish uncovered, unknown, sparse and weak groups. Weak groups need at least 20 distinct scored questions and a pass rate at least 10 percentage points below the overall rate by default. Groups use observed frequencies. `subset_weights` affects overall scores only. Missing coverage in any weighted subset leaves the estimate unavailable.
-- Identify gaps before training. Freeze checks and label definitions, then measure gains and regressions on independent held-out questions. The caller owns synthesis, training and selection.
+`group_by` combines named metadata and labels. Use one scalar type per dimension. Missing values form a separate group. Declare anticipated combinations with `expected_groups=[{'scenario': 'parcel'}]`. Weak groups need at least 20 distinct scored questions and a pass rate at least 10 percentage points below the overall rate by default. `subset_weights` affects overall scores only. Missing coverage in a weighted subset leaves the estimate unknown. Freeze the checks and retest on independent questions after training.
 
 ### Compare agent tasks
 
-Set `task_mode=True` or `--task-mode` to pair by subset, stable task ID and generation. Save the following fields in `sample_metadata.feedback_task` without `record_ref`, or export sample references and supply `tasks=[TaskBinding(...)]` or `--tasks tasks.jsonl`.
+Use `task_mode=True` or `--task-mode` to pair by subset, stable task ID and generation. Supply trusted metadata through `--tasks tasks.jsonl` or `tasks=[TaskBinding(...)]`. Alternatively embed the fields below without `record_ref` in `sample_metadata.feedback_task`.
 
 ```json
 {"record_ref":"<record_ref>","case_id":"q17","context":"input-v3","environment":"index-v2-readonly","verifier":"em@1","scope":"root","version":"skill-v2"}
 ```
 
-Identify full input context, initial environment and permissions with `context` and `environment`. Use `root` or a stable subtree name for `scope`. Set `version` to the workflow under comparison. Conflicting conditions fail validation. Unidentified tasks keep side-specific observations only. Step counts may differ. Task outcomes, tools, duration, token usage and safety have separate coverage. Missing signals remain unknown. Tool success alone cannot establish recorded task success.
+Identify the input context, initial environment and permissions, verifier, task scope and workflow version. Conflicts raise errors. Missing identities keep side-specific observations only. Tool results and task success have separate denominators.
 
-See `examples/agent/searchqa_feedback.py` in the repository for MS-Agent SearchQA. It reports saved EM and F1 per version before comparing common tasks, tracking missing files and empty rollouts separately.
+Import MS-Agent SearchQA results from one test split into a fresh directory for repeated CLI queries. Restrict access to imported prompts and answers. Token counts require complete usage records.
+
+```bash
+python examples/agent/searchqa_feedback.py test/items.json workdir/test/{init,last,best} \
+  --output feedback --environment readonly-index-v1 --verifier searchqa-a8c249d3
+evalscope analyze --run-dir feedback/best --baseline-dir feedback/init --task-mode --format json --detail samples
+```
 
 ## Compare your own runs
 

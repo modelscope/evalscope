@@ -230,27 +230,46 @@ def test_recorded_task_pairing_and_supplemental_manifest(saved: Callable) -> Non
 
 
 def test_searchqa_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture) -> None:
-    from examples.agent.searchqa_feedback import main
+    from examples.agent.searchqa_feedback import Question, convert, main
 
     dataset = tmp_path / 'dataset.json'
-    dataset.write_text(json.dumps([dict(id=i, question=str(i), context='read', answers=['A']) for i in range(3)]))
+    context = 'read ' * 1000
+    dataset.write_text(json.dumps([dict(id=i, question=str(i), context=context, answers=['A']) for i in range(3)]))
+    usage = dict(record_id='call1', usage_status='complete', usage=dict(prompt_tokens=100, completion_tokens=8))
     runs = [tmp_path / name for name in ('init', 'last', 'best')]
     for i, run in enumerate(runs):
         directory = run / 'evaluation_results'
         directory.mkdir(parents=True)
         for j in (1, 0):
             messages = [
-                dict(role='user', content=f'## Context\nread\n\n## Question\n{j}'),
-                dict(role='assistant', content='A' if i else 'B'),
+                dict(role='system', content=f"QA task\n## Your workspace and the framework's records\nrun-{i}-{j}"),
+                dict(role='assistant', tool_calls=[dict(id='tool1', tool_name='skill_view')], usage_records=[usage]),
+                dict(role='tool', tool_call_id='tool1', content='not exported'),
+                dict(role='user', content=f'## Context\n{context}\n\n## Question\n{j}'),
+                dict(role='assistant', content='A' if i else 'B', usage_records=[usage] if not j else []),
             ]
             result = dict(messages=messages, score=int(bool(i)), f1_score=1 if i else 0.5, answers=['A'])
             if j and i == 1:
                 result = dict(messages=[], score=0)
             (directory / f'{j}.json').write_text(json.dumps(result))
-    monkeypatch.setattr('sys.argv', ['searchqa', str(dataset), *map(str, runs), '--environment', 'env', '--verifier', 'v1'])
+    output = tmp_path / 'reviews'
+    monkeypatch.setattr('sys.argv', ['searchqa', str(dataset), *map(str, runs), '--output', str(output),
+                                     '--environment', 'env', '--verifier', 'v1'])
     main()
     reports = [json.loads(line) for line in capfd.readouterr().out.splitlines() if line.startswith('{')]
     assert [r['em'] for r in reports[:3]] == [0, 0.5, 1]
     assert reports[1]['missing'] == reports[1]['empty'] == reports[1]['f1_n'] == 1
     assert reports[3]['task_success']['common'] == 1
     assert reports[4]['f1']['common'] == 2 and reports[4]['f1']['delta'] == 0.5
+    assert reports[4]['historical_tokens']['common'] == 1
+    assert reports[4]['historical_tokens']['candidate_score'] == 108
+    opts = dict(baseline_dir=output / 'init', task_mode=True)
+    ref = analyze_feedback(output / 'best', detail='samples', **opts).samples[0].candidate.record_ref
+    pair, = analyze_feedback(output / 'best', detail='evidence', select=[ref], **opts).samples
+    assert pair.transitions['task_success'] == 'fixed' and pair.baseline.values['task_success'] is False
+    assert pair.candidate.evidence.prompt.endswith('## Question\n0') and pair.candidate.evidence.truncated
+    assert 'skill_view' in pair.candidate.evidence.tools[0] and 'not exported' not in pair.model_dump_json()
+    original = runs[0] / 'evaluation_results/0.json'
+    original.write_text(original.read_text().replace('QA task', 'Changed instructions'))
+    with pytest.raises(ValueError, match='Inconsistent system prompts'):
+        convert([Question(**q) for q in json.loads(dataset.read_text())], runs[0], tmp_path / 'bad', 'env', 'v1')

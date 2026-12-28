@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Literal
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, ConfigDict, validate_call
 
 from evalscope.api.analysis.schema import AnalysisFactsConfig
 
@@ -203,6 +203,7 @@ def _groups(
     return result
 
 
+@validate_call(config=ConfigDict(hide_input_in_errors=True))
 def analyze_feedback(
     run_dir: _Path,
     *,
@@ -214,9 +215,9 @@ def analyze_feedback(
     select: Iterable[SampleMatch | str] | None = None,
     check: Check | None = None,
     verdicts: Iterable[Verdict] | None = None,
-    check_id: str | None = None,
+    check_id: Code | None = None,
     labels: Iterable[CaseLabels] = (),
-    group_by: Sequence[str] = (),
+    group_by: Sequence[Code] = (),
     expected_groups: Iterable[Mapping[str, Scalar]] = (),
     subset_weights: _Weights = None,
     task_mode: bool = False,
@@ -231,20 +232,16 @@ def analyze_feedback(
     Use task_mode for agent runs and supply trusted task identities inline or via tasks.
     """
     paired = baseline_dir is not None
-    if detail not in ('summary', 'samples', 'evidence') or (select is not None and detail == 'summary'):
+    if select is not None and detail == 'summary':
         raise ValueError('Select records only with samples or evidence detail')
     if baseline_model and not paired:
         raise ValueError('baseline_model requires baseline_dir')
     if (check is not None) + (verdicts is not None) != int(check_id is not None):
         raise ValueError('Supply check_id and exactly one of check or verdicts together')
-    if check_id is not None:
-        TypeAdapter(Code).validate_python(check_id)
-    if isinstance(group_by, str) or len(set(group_by)) != len(group_by):
+    if len(set(group_by)) != len(group_by):
         raise ValueError('group_by must be a sequence of unique dimension names')
-    TypeAdapter(list[Code]).validate_python(list(group_by))
     bindings = {}
-    for raw in tasks:
-        binding = TaskBinding.model_validate(raw)
+    for binding in tasks:
         task = AgentTask.model_validate(binding.model_dump(exclude={'record_ref'}))
         if not task_mode or bindings.setdefault(binding.record_ref, task) != task:
             raise ValueError('Task bindings require task_mode and a unique identity per record')
@@ -254,37 +251,34 @@ def analyze_feedback(
     if paired:
         baseline, left = _prepare(baseline_dir, benchmark, baseline_model, task_mode, bindings, facts.trace)
         runs.insert(0, baseline)
-    keys = _aligned_keys(runs)
+    case_refs = {
+        key: _digest([candidate.identity.benchmark, *key[:2], expected])
+        for key, expected in _aligned_keys(runs).items()
+    }
     refs = {obs.record_ref for records in (left, right) for _, obs in records.values()}
     if bindings.keys() - refs:
         raise ValueError('Stale or unknown task record_ref')
     decisions = {}
-    if verdicts is not None:
-        for raw in verdicts:
-            item = Verdict.model_validate(raw)
-            if item.record_ref not in refs or item.check_id != check_id:
-                raise ValueError('Stale or unknown record_ref or wrong check_id')
-            if decisions.setdefault(item.record_ref, item) != item:
-                raise ValueError('Conflicting verdicts for record_ref')
-    tags = defaultdict(dict)
-    case_refs = {}
-    for key in keys:
-        source = candidate.rows.get(key) or runs[0].rows[key]
-        ref = _digest([candidate.identity.benchmark, *key[:2], source.expected])
-        case_refs[key] = ref
+    for item in verdicts or ():
+        if item.record_ref not in refs or item.check_id != check_id:
+            raise ValueError('Stale or unknown record_ref or wrong check_id')
+        if decisions.setdefault(item.record_ref, item) != item:
+            raise ValueError('Conflicting verdicts for record_ref')
+    tags = {ref: {} for ref in case_refs.values()}
+    # Resolve case-level metadata across all generations before projecting any row.
+    if group_by:
         for records in (left, right):
-            if key in records:
-                meta = records[key][0].record.sample_score.sample_metadata or {}
-                native = CaseLabels(case_ref=ref, labels={d: meta[d] for d in group_by if meta.get(d) is not None})
-                _merge(tags[ref], native)
-    for raw in labels:
-        item = CaseLabels.model_validate(raw)
+            for key, (sample, _) in records.items():
+                meta = sample.record.sample_score.sample_metadata or {}
+                native = {d: meta[d] for d in group_by if meta.get(d) is not None}
+                _merge(tags[case_refs[key]], CaseLabels(case_ref=case_refs[key], labels=native))
+    for item in labels:
         if item.case_ref not in tags:
             raise ValueError('Unknown case_ref for labels')
         _merge(tags[item.case_ref], item)
 
     locations, requested = set(), set()
-    for match in select if select is not None else ():
+    for match in select or ():
         if isinstance(match, str):
             requested.add(match)
         elif paired and isinstance(match, SampleMatch):
@@ -299,6 +293,16 @@ def analyze_feedback(
     for key, ref in case_refs.items():
         a = left[key][1] if key in left else None
         b = right[key][1] if key in right else None
+        location = (key[0], a.index if a else None, b.index if b else None)
+        both = select is None or location in locations
+        for records in (left, right):
+            if key not in records:
+                continue
+            sample, obs = records[key]
+            if check_id is not None:
+                _supplement(sample, obs, check, decisions)
+            if detail == 'evidence' and (both or obs.record_ref in requested):
+                obs.evidence = _evidence(sample, secrets, facts.trace)
         row = FeedbackSample(
             case_ref=ref,
             subset=key[0],
@@ -309,18 +313,9 @@ def analyze_feedback(
             transitions={},
         )
         rows[key] = row
-        location = (key[0], a.index if a else None, b.index if b else None)
-        both = select is None or location in locations
         if samples is not None and (both or any(obs and obs.record_ref in requested for obs in (a, b))):
             samples.append(row)
             locations.discard(location)
-        for records in (left, right):
-            if key in records:
-                sample, obs = records[key]
-                if check_id is not None:
-                    _supplement(sample, obs, check, decisions)
-                if detail == 'evidence' and (both or obs.record_ref in requested):
-                    obs.evidence = _evidence(sample, secrets, facts.trace)
     if locations:
         raise ValueError('Selected sample locations do not match these runs')
     names = list(next(iter(right.values()))[1].values)
