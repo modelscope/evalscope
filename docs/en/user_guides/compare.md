@@ -15,13 +15,13 @@ Which answers improved after a model change? Which ones got worse? [Open the sam
 
 Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column, `qwen-plus` scores 90% and `qwen3-max` scores 80%. Click **-10 pp** to see the answers behind that ten-percentage-point drop.
 
-![The IFEval column shows a difference of -10 pp for qwen3-max](images/compare-scores.webp)
+![The IFEval column shows a difference of -10 pp for qwen3-max](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-scores-en.webp)
 
 ## Find new failures
 
 **Answer Comparison** opens on **Newly incorrect** when the candidate missed a question the baseline passed. Of the ten questions, both models passed eight and missed one. The remaining question asks for a letter entirely in lowercase. The candidate used capital letters in the signature `[Your Name]`.
 
-![The baseline used lowercase throughout, while the candidate capitalized its signature](images/compare-outcomes.webp)
+![The baseline used lowercase throughout, while the candidate capitalized its signature](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-outcomes-en.webp)
 
 - Choose **Newly correct** to inspect fixes. If there are fixes and no new failures, they appear first.
 - Expand **Reference and scoring details** to check the verdict. Click either sample number to open the original report. The numbers can differ.
@@ -35,7 +35,7 @@ Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column
 
 Choose a dataset and subset shared by two or three models. For IFEval, select `default`, keep the threshold at 0.99 and click **Split**. This finds questions where at least one model reaches the threshold and another falls below it. You can also filter each model separately.
 
-![One of ten IFEval questions has scores on opposite sides of the threshold](images/compare-scores-filter.webp)
+![One of ten IFEval questions has scores on opposite sides of the threshold](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-scores-filter-en.webp)
 
 The threshold only filters the view. Each model’s rate excludes unscored answers. Select three models or open a pair without verifiable verdicts and the page automatically uses score filters. Ambiguous matches are skipped. Multi-turn conversations and agent traces retain their own context.
 
@@ -43,7 +43,7 @@ The threshold only filters the view. Each model’s rate excludes unscored answe
 
 In **Score Comparison → Vs Baseline**, expand **Weight scores by workload** and select IQuiz. Enter 80% for IQ and 20% for EQ, then click **Apply weights**. The original pass rates are 85% and 80%. With this workload mix they become 94% and 92%. Click **Reset** to restore the original shares.
 
-![The IQuiz gap falls from five percentage points to two after weighting](images/compare-mix.webp)
+![The IQuiz gap falls from five percentage points to two after weighting](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-mix-en.webp)
 
 Each subset needs shared questions with known verdicts and a positive share. The shares must add up to 100%. The calculation leaves the original reports intact.
 

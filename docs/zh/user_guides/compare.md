@@ -15,13 +15,13 @@
 
 将 `qwen-plus` 设为基准。查看 IFEval 这一列，`qwen-plus` 得分为 90%，`qwen3-max` 为 80%，相差 10 个百分点。点击 **-10 pp**，直接查看这两个模型在 IFEval 上的回答。
 
-![分数对比中，IFEval 一列的分差为 -10 pp](images/compare-scores.webp)
+![分数对比中，IFEval 一列的分差为 -10 pp](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-scores-zh.webp)
 
 ## 找到新增错题
 
 进入**回答对比**后，页面会优先显示**新增答错**的题目。示例中的 10 道题有 8 道均正确、1 道均错误、1 道新增答错。题目要求整封信都用小写，右侧回答却在署名 `[Your Name]` 中用了大写字母。
 
-![同一道题的两份回答，左侧全部小写，右侧署名中有大写字母](images/compare-outcomes.webp)
+![同一道题的两份回答，左侧全部小写，右侧署名中有大写字母](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-outcomes-zh.webp)
 
 - 想看改对了哪些题，选择**新增答对**。没有新增错题时，页面会优先显示改对的题。
 - 想了解判分依据，展开**参考答案与评分详情**。点击任一回答上方的题号，可在原报告中打开该题。两边的题号可能不同。
@@ -35,7 +35,7 @@
 
 选择两到三个模型共有的数据集和子集。在 IFEval 的 `default` 子集上，保持阈值 0.99，点击**有分歧**，即可找到至少一个模型达到阈值、另一个低于阈值的题目。也可单独设置每个模型的筛选条件。
 
-![按分数筛选后，IFEval 的 10 道题中有 1 道存在分歧](images/compare-scores-filter.webp)
+![按分数筛选后，IFEval 的 10 道题中有 1 道存在分歧](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-scores-filter-zh.webp)
 
 阈值只影响筛选，不改变评测结果。达标率只统计已评分的题目。选择三个模型或无法核实评分条件时，页面自动使用这种方式。无法唯一匹配的题目会跳过。多轮对话和 Agent 轨迹保留各自的上下文。
 
@@ -43,7 +43,7 @@
 
 在**分数对比 → 相对基准**中展开**按业务占比计算得分**，选择 IQuiz。将 IQ 设为 80%、EQ 设为 20%，点击**应用权重**。按题数计算，两个模型的通过率分别为 85% 和 80%。按业务占比计算，结果为 94% 和 92%。点击**恢复默认**可回到原来的占比。
 
-![IQuiz 按题数相差 5 个百分点，按业务占比相差 2 个百分点](images/compare-mix.webp)
+![IQuiz 按题数相差 5 个百分点，按业务占比相差 2 个百分点](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-mix-zh.webp)
 
 每个子集都要有可比题目，占比必须大于零，合计为 100%。权重仅用于本次试算，不修改原始报告。
 

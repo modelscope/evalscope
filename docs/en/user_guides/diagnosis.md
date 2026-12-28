@@ -8,7 +8,7 @@ When [comparing runs](compare.md), click a score difference and select **Newly i
 
 The example shows **No recorded issue**. Reading the original answer reveals capital letters in the signature, contrary to the instructions.
 
-![View diagnosis groups newly incorrect answers by recorded issue](images/compare-issues.webp)
+![View diagnosis groups newly incorrect answers by recorded issue](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261228-1bb2e998/compare-issues-en.webp)
 
 - **Generate basic analysis** updates the diagnosis for the entire candidate dataset.
 - For model explanations, open **Set up model analysis**, review the inputs and request limit, then start analysis. From the comparison view the model reviews up to 50 newly failed questions. Calls may incur charges and update the candidate’s diagnosis report.
