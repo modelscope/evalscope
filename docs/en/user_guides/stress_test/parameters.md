@@ -7,10 +7,10 @@ Execute `evalscope perf --help` to get a full parameter description.
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
 | `--model` | `str` | Name or path of the test model | - |
-| `--url` | `str` | API address, supporting `/chat/completions`, `/completions`, `/responses`, and `/v1/messages` endpoints | - |
+| `--url` | `str` | Service base URL or full endpoint. Without a URL, the built-in OpenAI-compatible APIs use the path for `--api`, e.g. `/v1/embeddings` for `openai_embedding` or `/v1/reranks` for `openai_rerank`. Pass the full URL if your service uses `/v1/rerank`. | `http://127.0.0.1:8877/v1` + API path |
 | `--name` | `str` | Name for wandb/swanlab database result and result database | `{model_name}_{current_time}` |
 | `--alias` | `str` | Human-readable run alias shown in the Web dashboard lists and reports to distinguish runs of the same model (display label only) | `None` |
-| `--api` | `str` | Service API type<br>• `openai`: OpenAI-compatible Chat Completions API (requires `--url`)<br>• `openai_responses`: OpenAI official Responses API<br>• `anthropic`: Anthropic Messages API<br>• `openai_embedding`: OpenAI-compatible Embedding API<br>• `openai_rerank`: OpenAI/Cohere-compatible Rerank API<br>• `local`: Start local transformers inference<br>• `local_vllm`: Start local vLLM inference service<br>• Custom: See [Custom API Guide](./custom.md#custom-api-requests) | - |
+| `--api` | `str` | Service API type<br>• `openai`: OpenAI-compatible Chat Completions API<br>• `openai_responses`: OpenAI official Responses API<br>• `anthropic`: Anthropic Messages API<br>• `openai_embedding`: OpenAI-compatible Embedding API<br>• `openai_rerank`: OpenAI/Cohere-compatible Rerank API<br>• `local`: Start local transformers inference<br>• `local_vllm`: Start local vLLM inference service<br>• Custom: See [Custom API Guide](./custom.md#custom-api-requests) | - |
 | `--port` | `int` | Port for local inference service<br>Only applicable to `local` and `local_vllm` | `8877` |
 | `--attn-implementation` | `str` | Attention implementation method<br>Only effective when `api=local` | `None`<br>(Optional: `flash_attention_2`, `eager`, `sdpa`) |
 | `--api-key` | `str` | API key | `None` |
