@@ -884,7 +884,7 @@ def test_web_reuses_cli_facts_settings_for_both_analysis_levels(
     make_run: Callable, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from evalscope.service.app import create_app
-    from evalscope.service.blueprints import reports
+    from evalscope.service.blueprints import diagnosis as routes
 
     records = [review(0), review(1, 1)]
     for row, score in zip(records, (0.6, 1.0)):
@@ -900,7 +900,7 @@ def test_web_reuses_cli_facts_settings_for_both_analysis_levels(
     def inline(func: Callable, *args: object) -> object:
         return func(*args)
 
-    monkeypatch.setattr(reports, 'run_in_subprocess', inline)
+    monkeypatch.setattr(routes, 'run_in_subprocess', inline)
     calls = []
     fake_model(
         monkeypatch, lambda prompt, _: '{}' if 'Summarize evaluation' in prompt else verdict().model_dump_json(), calls

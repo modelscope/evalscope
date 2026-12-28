@@ -1,17 +1,65 @@
-import type { PredictionRow } from '@/api/types'
+import type { PredictionRow, ReportData } from '@/api/types'
 
-/**
- * One sample as answered by every report under comparison.
- *
- * `Input` and `Gold` come from whichever report was seen first: they describe the
- * sample, not the answer, so they are identical across reports by construction.
- */
-export interface MergedPrediction {
-  Index: string
-  Input: string
-  Gold: string | string[]
-  /** Keyed by report reference; a sample is only shown when every report answered it. */
-  models: Record<string, PredictionRow>
+/** One shared question, with each report's own answer and original sample number. */
+export type MergedPrediction = Record<string, PredictionRow>
+
+export function reportSubsets(metrics: ReportData['metrics']) {
+  const names = new Set<string>()
+  for (const metric of metrics) {
+    for (const category of metric.categories) {
+      if (category.name.join('/') === '-') continue
+      for (const subset of category.subsets) {
+        if (!subset.is_aggregate && subset.name !== 'overall_score') names.add(subset.name)
+      }
+    }
+  }
+  return names
+}
+
+export function metricsForDataset(reports: ReportData[], dataset: string) {
+  return Object.fromEntries(reports.filter(r => r.dataset_name === dataset).map(r => [
+    (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
+  ]))
+}
+
+/** Compare the saved prompts, never a local row number or a model's generated answer. */
+function promptKey(row: PredictionRow): string | null {
+  // A follow-up can refer to earlier replies. Agent tool trajectories are outputs, not shared context.
+  const lastUser = row.Messages?.findLastIndex(m => m.role === 'user') ?? -1
+  const prompts = row.Messages?.filter((m, i) =>
+    m.role === 'user' || m.role === 'system' || (i < lastUser && !row.AgentTrace))
+  const usable = prompts?.some(m => m.role === 'user' && (
+    typeof m.content === 'string' ? m.content.trim() : m.content.length
+  ))
+  if (row.Messages?.length ? !usable : !row.Input?.trim()) return null
+  const input = prompts?.length ? prompts.map(({ role, content }) => {
+    const text = Array.isArray(content) && content.every(part => part.type === 'text')
+      ? content.map(part => part.text).join('\n')
+      : content
+    return [role, text]
+  }) : row.Input
+  return JSON.stringify([input, row.Gold, row.GenerationIndex ?? 0])
+}
+
+export function mergePredictions(names: string[], predictions: PredictionRow[][]): MergedPrediction[] {
+  const byPrompt = new Map<string, MergedPrediction | null>()
+  predictions.forEach((rows, i) => {
+    const name = names[i]
+    for (const row of rows) {
+      const key = promptKey(row)
+      if (!key) continue
+      const match = byPrompt.get(key)
+      if (match?.[name]) {
+        byPrompt.set(key, null) // Ambiguous within one report, even when the other side is unique.
+      } else if (match) {
+        match[name] = row
+      } else if (!i && match === undefined) {
+        byPrompt.set(key, { [name]: row })
+      }
+    }
+  })
+  return [...byPrompt.values()].filter((row): row is MergedPrediction =>
+    row !== null && names.every(name => row[name]))
 }
 
 /** Per-model view filter, relative to the score threshold. */

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
+import type { ReportData } from '@/api/types'
 import { Download } from 'lucide-react'
+import SubsetWeights from './SubsetWeights'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -22,6 +24,11 @@ const deltaTextClass = {
 }
 
 export default function ScoreMatrixTab({
+  scope,
+  reports,
+  onInspect,
+  baselineReport,
+  onBaselineChange,
   rootPath,
   reportNames,
   scoreTableColumns,
@@ -31,6 +38,11 @@ export default function ScoreMatrixTab({
   displayLabels,
   t,
 }: {
+  scope: string
+  reports: ReportData[]
+  baselineReport: string
+  onBaselineChange: (ref: string) => void
+  onInspect: (baseline: string, candidate: string, dataset: string) => void
   rootPath: string
   reportNames: string[]
   scoreTableColumns: { key: string; label: string }[]
@@ -45,11 +57,6 @@ export default function ScoreMatrixTab({
   const { locale } = useLocale()
   const { theme } = useTheme()
   const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('baseline')
-  const [selectedBaselineReport, setSelectedBaselineReport] = useState(reportKeys[0] ?? '')
-  const baselineReport = reportKeys.includes(selectedBaselineReport)
-    ? selectedBaselineReport
-    : reportKeys[0] ?? ''
-
   const matrix = useMemo(() => buildScoreMatrix({
     data: scoreTableData, reportKeys, scoreSemantics, displayNames, displayLabels,
     mode: comparisonMode, baseline: baselineReport, baselineLabel: t('compare.baseline'),
@@ -109,7 +116,7 @@ export default function ScoreMatrixTab({
                   label: displayNames[report] ?? displayLabels[report] ?? report,
                 }))}
                 value={baselineReport}
-                onChange={setSelectedBaselineReport}
+                onChange={onBaselineChange}
               />
             </div>
             <Button variant="outline" size="sm" className="shrink-0" disabled={isMatrixEmpty} onClick={handleExport}>
@@ -139,7 +146,7 @@ export default function ScoreMatrixTab({
                     <th
                       key={column.key}
                       title={column.title}
-                      className="min-w-[120px] border-l border-[var(--border)] px-3 py-2 text-center type-table-xs !normal-case whitespace-nowrap first:border-l-0"
+                      className="relative min-w-[120px] border-l border-[var(--border)] px-3 py-2 text-center type-table-xs !normal-case whitespace-nowrap first:border-l-0"
                     >
                       <span className="flex flex-col items-center justify-center gap-0.5">
                         <span>{column.dataset}</span>
@@ -182,7 +189,7 @@ export default function ScoreMatrixTab({
                     {row.cells.map((cell, columnIndex) => (
                       <td
                         key={matrix.columns[columnIndex].key}
-                        className="min-w-[120px] border-l border-[var(--border)] p-0 text-center transition-colors duration-[var(--transition)]"
+                        className="relative min-w-[120px] border-l border-[var(--border)] p-0 text-center transition-colors duration-[var(--transition)]"
                         style={cell.style}
                       >
                         <div className="flex min-h-12 flex-col items-center justify-center px-3 py-1 tabular-nums">
@@ -197,7 +204,17 @@ export default function ScoreMatrixTab({
                             )}
                             {cell.primary}
                           </span>
-                          {cell.delta && (
+                          {cell.delta && !row.isBaseline && scoreTableData[columnIndex][baselineReport] != null ? (
+                            <button
+                              type="button"
+                              className={cn('mt-0.5 cursor-pointer text-xs font-medium underline decoration-dotted underline-offset-4 before:absolute before:inset-0 hover:decoration-solid', deltaTextClass[cell.delta.tone])}
+                              title={t('compare.inspect')}
+                              aria-label={`${t('compare.changes')} · ${row.label} · ${matrix.columns[columnIndex].title} · ${cell.delta.text}`}
+                              onClick={() => onInspect(baselineReport, row.key, String(scoreTableData[columnIndex].source_dataset_id))}
+                            >
+                              {cell.delta.text}
+                            </button>
+                          ) : cell.delta && (
                             <span className={cn('mt-0.5 text-xs font-medium', deltaTextClass[cell.delta.tone])}>
                               {cell.delta.text}
                             </span>
@@ -212,6 +229,13 @@ export default function ScoreMatrixTab({
           </div>
         )}
       </div>
+      {comparisonMode === 'baseline' && !isMatrixEmpty && (
+        <>
+          <p className="text-xs text-[var(--text-muted)]">{t('compare.changeHint')}</p>
+          <SubsetWeights key={scope + baselineReport} rootPath={rootPath} baseline={baselineReport}
+            reports={reports} displayNames={displayNames} reportKeys={reportKeys} />
+        </>
+      )}
       <PlotlyChart
         src={getCompareChartUrl(rootPath, reportNames, 'radar')}
         fallbackTable={{

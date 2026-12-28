@@ -8,7 +8,7 @@ from typing import Iterator, List, Optional, Tuple
 
 from pydantic import BaseModel
 
-from evalscope.api.analysis import DiagnosisReport
+from evalscope.api.analysis import DiagnosisReport, SampleDiagnosis
 from evalscope.api.analysis.schema import AnalysisFactsConfig
 from evalscope.utils.io_utils import OutputsStructure, yaml_to_dict
 from evalscope.utils.logger import get_logger
@@ -175,3 +175,51 @@ def read_diagnosis_snapshot(
     except (ValueError, OSError):
         fresh = False
     return ('ready' if fresh else 'stale'), report
+
+
+def iter_diagnostic_samples(
+    target: Path,
+    *,
+    subset: str | None = None,
+    index: int | None = None,
+    issue: str | None = None,
+    attribution: str | None = None,
+    category: str | None = None,
+    outcome: str | None = None,
+) -> Iterator[SampleDiagnosis]:
+    """Stream the first record per sample from a verified snapshot, filtering before pagination."""
+    if outcome and outcome not in ('failed', 'unscored', 'risk'):
+        raise ValueError('Invalid outcome')
+    seen = set()
+    with (target / 'samples.jsonl').open(encoding='utf-8') as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            sample = SampleDiagnosis.model_validate_json(line)
+            key = (sample.key.subset, sample.key.index)
+            if key in seen:
+                continue
+            seen.add(key)
+            if subset and subset != sample.key.subset:
+                continue
+            if index is not None and index != sample.key.index:
+                continue
+            if issue and issue not in sample.issue_types:
+                continue
+            if outcome == 'failed' and sample.task_success is not False:
+                continue
+            if outcome == 'unscored' and not sample.is_unscored:
+                continue
+            if outcome == 'risk' and not sample.has_risk:
+                continue
+            if category and not any(f.category.value == category for f in sample.findings):
+                continue
+            if attribution:
+                components = {
+                    f.attribution.value
+                    for f in sample.findings
+                    if f.category.value not in ('side_effect', 'tainted_side_effect')
+                } or {'unknown'}
+                if attribution not in components:
+                    continue
+            yield sample
