@@ -671,18 +671,19 @@ def content_from_openai(
         return [ContentAudio(audio=_input_audio_source(audio['data'], audio['format']), format=audio['format'])]
     elif content['type'] == 'video_url':  # type: ignore[comparison-overlap]
         video_url = content['video_url']
+        # DashScope puts fps on the content part. Keep explicit metadata on the URL object authoritative.
+        fps = content.get('fps')
         if isinstance(video_url, str):
             video = video_url
             video_format = guess_video_format(video)
             start = None
             end = None
-            fps = None
         else:
             video = video_url['url']
             video_format = video_url.get('format') or guess_video_format(video)
             start = video_url.get('start')
             end = video_url.get('end')
-            fps = video_url.get('fps')
+            fps = video_url.get('fps', fps)
         return [ContentVideo(video=video, format=video_format, start=start, end=end, fps=fps)]
     elif content['type'] == 'refusal':
         return [ContentText(text=content['refusal'], refusal=True)]
