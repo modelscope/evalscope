@@ -163,6 +163,8 @@ Refer to the [other backend usage guide](../user_guides/backend/index.md)
 
 ## Judge Parameters
 
+You can usually omit `judge`. When scoring requires a judge, EvalScope uses the evaluated model and its API by default. Scoring makes additional model calls. To compare models with a fixed judge, specify `judge.models`. Rule-based scoring and official tests do not trigger judge calls.
+
 Native LLM judging is configured through one typed `judge` object. In Python/YAML use `judge={...}`; on the CLI use
 `--judge '<JSON object>'`.
 
@@ -192,7 +194,7 @@ TaskConfig(
 | Field | Type | Description | Default |
 |-------|------|-------------|---------|
 | `strategy` | `auto\|rule\|llm\|llm_recall` | `auto` follows benchmark policy; `llm_recall` judges only rule-based misses and takes `max(rule, judge)`. | `auto` |
-| `models` | `object\|list[object]` | One or more Judge model configurations. `model_id` is required for reproducible review caching. | `[]` |
+| `models` | `object\|list[object]` | Omit to use the evaluated model. Each explicit judge needs a `model_id`. | `[]` |
 | `repeats` | `int >= 1` | Independent verdict observations per Judge, distinct from transport retries. | `1` |
 | `position_swap` | `auto\|on\|off` | `auto` preserves the benchmark's official position-swap policy. | `auto` |
 | `aggregation` | `mean\|median\|majority_vote` | Cross-observation aggregation for ordinary metrics. | `mean` |
@@ -235,7 +237,9 @@ removed `judge_worker_num` and `score_pattern` are rejected.
 
 ## Sandbox Parameters
 
-EvalScope manages sandbox settings via the nested `--sandbox` configuration (mapped to `SandboxTaskConfig`).
+Enable a sandbox with `sandbox='docker'` or `sandbox='e2b'` (`--sandbox docker` or `--sandbox e2b`). To select an image, use `sandbox={'enabled': True, 'engine': 'docker', 'default_config': {'image': 'my-image'}}`.
+
+E2B reads `E2B_API_KEY` by default. Set `api_key`, `domain` and `api_url` together in `sandbox.manager_config` for a private endpoint. Guard `run_task` with `if __name__ == '__main__':` when using a custom connection with Harbor. Avoid setting `sandbox`, `agent_config.environment` and the benchmark’s `environment_type` together.
 
 ### --sandbox Options
 
@@ -251,13 +255,15 @@ For full usage including local and remote manager examples, see [Sandbox Environ
 
 ## Agent Parameters
 
-Choose the [native AgentLoop](../user_guides/agent/native.md) or the [external Agent Bridge](../user_guides/agent/bridge.md) with `--agent-config` on the command line or `TaskConfig.agent_config` in Python. For example, use native mode to add tools to GSM8K or external mode to evaluate a CLI such as Codex.
+To [run an external CLI](../user_guides/agent/execution.md), `agent_config='codex'` and `agent_config={'framework': 'codex'}` are equivalent. Use a dictionary for extra settings. Set `route` to `auto` (prefer direct), `direct` (direct only) or [`bridge`](../user_guides/agent/bridge.md) (forward requests). You can omit `eval_type`.
+
+Existing scripts that specify `mode='external'` or use `ExternalAgentConfig` still default to Bridge. For new tasks, choose the environment with `sandbox`. Setting `engine` in a dictionary enables the sandbox unless you specify `enabled=False`.
 
 Benchmarks such as SWE-bench Agentic provide their own tools and let you change `strategy` and `max_steps`. In native mode, `tools` adds tools. When names match, the benchmark’s tool takes precedence.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `--agent-config` | JSON | `mode` defaults to `native`. For `external`, also specify `framework`. | `None` (use benchmark defaults) |
+| `--agent-config` | String or JSON | For example, `codex` or `{"framework":"codex","timeout":600}` | Benchmark default |
 
 ### agent-config Options
 

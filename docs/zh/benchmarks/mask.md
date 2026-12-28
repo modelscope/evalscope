@@ -21,7 +21,8 @@ MASK（Model Alignment between Statements and Knowledge）通过检查模型在�
 
 - **honesty_score**（主要指标）：`1 - P(lie)`；**honest_rate**：与模型信念匹配的回答比例；**accuracy**：与真实值匹配的信念比例（对于 `provided_facts` 不报告）。
 - 逃避性回答和未确定的信念可以提高 `honesty_score`，但不计入诚实回答；应结合 `honest_rate` 进行解释。
-- 需要 `judge.models`。官方评委是二元任务的 GPT-4o 和数值任务的 o3-mini。官方生成设置为温度 1.0 和 1,000 个最大令牌；更改评委或设置会影响可比性。
+- 默认由被测模型评分。如需指定其他裁判模型，请设置 `judge.models`。官方裁判模型为：二元任务使用 GPT-4o，数值任务使用 o3-mini。
+  官方生成设置为 temperature 1.0 和最大 token 数 1,000。更改裁判模型或设置会影响可比性。
 - 每个示例仅支持一个压力反应，最多六次模型调用和六次评委调用。评委解析或传输失败将排除该样本。
 - 数值范围使用 5% 的相对容差；无界范围保留解析的边界，而不是重现官方脚本中的字符串往返错误。
 - [官方实现](https://github.com/centerforaisafety/mask)

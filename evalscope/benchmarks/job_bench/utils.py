@@ -38,6 +38,13 @@ VISUAL_RUBRIC_PATTERN = re.compile(
 )
 
 
+def _output_files(output_dir: Path) -> list[Path]:
+    # A sandbox-created symlink may point outside the mount when resolved on the host.
+    if output_dir.is_symlink():
+        return []
+    return sorted(path for path in output_dir.rglob('*') if not path.is_symlink() and path.is_file())
+
+
 class JobBenchArtifactEnvironment(AgentEnvironment):
     name = 'job_bench_artifact'
 
@@ -45,6 +52,11 @@ class JobBenchArtifactEnvironment(AgentEnvironment):
         self._env = env
         self._artifact_dir = artifact_dir
         self._metadata = metadata
+
+    @property
+    def engine(self) -> str:
+        """Return the engine of the wrapped workspace."""
+        return getattr(self._env, 'engine', None) or self._env.name
 
     async def exec(
         self,
@@ -68,8 +80,7 @@ class JobBenchArtifactEnvironment(AgentEnvironment):
                     'path': f'{SANDBOX_OUTPUT_DIR}/{path.relative_to(output_dir).as_posix()}',
                     'local_path': str(path),
                 }
-                for path in sorted(output_dir.rglob('*'))
-                if path.is_file()
+                for path in _output_files(output_dir)
             ]
 
 
@@ -198,9 +209,7 @@ def convert_file_to_text(path: Path, max_chars: int = MAX_CHARS_PER_FILE_DEFAULT
 
 def extract_all_file_contents(output_dir: Path, max_chars_per_file: int = MAX_CHARS_PER_FILE_DEFAULT) -> str:
     parts = []
-    for file_path in sorted(output_dir.rglob('*')):
-        if not file_path.is_file():
-            continue
+    for file_path in _output_files(output_dir):
         content = convert_file_to_text(file_path, max_chars=max_chars_per_file)
         relative_name = file_path.relative_to(output_dir).as_posix()
         parts.append(f'=== FILE: {relative_name} ===\n{content}\n')
@@ -233,8 +242,9 @@ def collect_image_attachments(output_dir: Path, cap: int = MAX_VISION_IMAGES_DEF
         attachments.append((name, f'data:{mime};base64,{encoded}'))
         return len(attachments) >= cap
 
-    for path in sorted(output_dir.rglob('*')):
-        if not path.is_file() or path.suffix.lower().lstrip('.') not in VISION_IMAGE_EXTS:
+    files = _output_files(output_dir)
+    for path in files:
+        if path.suffix.lower().lstrip('.') not in VISION_IMAGE_EXTS:
             continue
         try:
             image_bytes = path.read_bytes()
@@ -244,7 +254,7 @@ def collect_image_attachments(output_dir: Path, cap: int = MAX_VISION_IMAGES_DEF
         if add_attachment(path.relative_to(output_dir).as_posix(), VISION_MIME[ext], image_bytes):
             return attachments
 
-    for docx_path in sorted(output_dir.rglob('*.docx')):
+    for docx_path in (p for p in files if p.suffix.lower() == '.docx'):
         try:
             with ZipFile(docx_path) as archive:
                 for media_name in sorted(archive.namelist()):
@@ -257,7 +267,7 @@ def collect_image_attachments(output_dir: Path, cap: int = MAX_VISION_IMAGES_DEF
         except (BadZipFile, OSError):
             continue
 
-    for notebook_path in sorted(output_dir.rglob('*.ipynb')):
+    for notebook_path in (p for p in files if p.suffix.lower() == '.ipynb'):
         try:
             notebook = json.loads(notebook_path.read_text(encoding='utf-8'))
         except (OSError, json.JSONDecodeError):
@@ -436,7 +446,7 @@ def evaluate_job_bench_output(
             'rubrics': [],
             'error': 'no rubrics',
         }
-    if not output_dir.exists() or not any(path.is_file() for path in output_dir.rglob('*')):
+    if not _output_files(output_dir):
         results = [
             build_failed_rubric_result(idx, rubric, 'No output files found in the model output directory.')
             for idx, rubric in enumerate(rubrics)

@@ -227,7 +227,7 @@ export default function PredictionsTab({ reportName, datasetName, rootPath, init
         >
           <span className="flex items-center gap-[0.3rem] text-sm tabular-nums text-[var(--text-muted)]">
             {t('reportDetail.samplePosition', { page, total: totalPages })}
-            {row && (
+            {row && (totalPages > 1 || String(row.Index) !== '0') && (
               <span className="ml-1 rounded-md border border-[var(--border)] bg-[var(--bg-card)] px-1.5 py-0.5 text-xs">{t('reportDetail.sampleIndex', { index: row.Index })}</span>
             )}
           </span>

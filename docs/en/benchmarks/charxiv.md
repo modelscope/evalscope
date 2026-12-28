@@ -31,7 +31,7 @@ chart element perception (descriptive) and high-level reasoning about chart data
 - Each chart yields 5 samples: 4 descriptive + 1 reasoning
 - Primary metric: **Accuracy** via LLM-as-judge
 - Subsets: `descriptive` and `reasoning` (also by category)
-- Requires an LLM judge configured through `judge.models`
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge
 - [Paper](https://arxiv.org/abs/2406.18521) | [GitHub](https://github.com/princeton-nlp/CharXiv)
 
 

@@ -37,3 +37,11 @@ def test_harbor_llm_maps_usage() -> None:
     assert response.usage.prompt_tokens == 10
     assert response.usage.completion_tokens == 4
     assert response.usage.cache_tokens == 3
+
+
+def test_generation_budget_does_not_shrink_the_context_window() -> None:
+    from types import SimpleNamespace
+
+    llm = HarborLLM(SimpleNamespace(config=SimpleNamespace(max_tokens=8192)))
+    assert llm.get_model_output_limit() == 8192
+    assert llm.get_model_context_limit() > 8192

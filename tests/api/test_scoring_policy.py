@@ -81,8 +81,8 @@ def test_rule_default_benchmark_scores_by_rule_under_auto():
     assert not adapter.use_llm_judge
 
 
-def test_missing_judge_models_fails_before_generating():
-    cfg = TaskConfig(model='m', datasets=['simple_qa'], judge={'strategy': JudgeStrategy.LLM})
+def test_unusable_default_judge_fails_before_generating() -> None:
+    cfg = TaskConfig(model='m', eval_type='mock_llm', datasets=['simple_qa'], judge={'strategy': JudgeStrategy.LLM})
 
     adapter = get_benchmark('simple_qa', cfg)
     with pytest.raises(ValueError, match='judge.models must be provided'):
@@ -99,3 +99,31 @@ def test_every_benchmark_declares_a_known_policy():
     for name, meta in BENCHMARK_REGISTRY.items():
         policy = meta.data_adapter.scoring_policy
         assert isinstance(policy, ScoringPolicy), f'{name} declares a non-ScoringPolicy value: {policy!r}'
+
+
+@pytest.mark.parametrize('protocol', ['openai_api', 'openai_responses_api', 'anthropic_api'])
+def test_only_required_judges_inherit_the_model_connection(protocol: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    factory = Mock()
+    monkeypatch.setattr('evalscope.api.model.get_model', factory)
+    task = TaskConfig(
+        model='tested',
+        api_url='https://example.org/v1',
+        api_key='test-key',
+        eval_type=protocol,
+        datasets=['gsm8k', 'deepsearchqa'],
+        judge={'repeats': 2},
+    )
+    rule = get_benchmark('gsm8k', task)
+    graded = get_benchmark('deepsearchqa', task)
+    graded.validate_judge_strategy()
+    assert not rule.use_llm_judge and not rule.llm_judges
+    factory.assert_not_called()
+    assert graded.llm_judge.model_id == 'tested'
+    assert not task.judge.models
+    options = factory.call_args.kwargs
+    assert options['eval_type'] == protocol
+    assert options['base_url'] == task.api_url and options['api_key'] == 'test-key'
+    task.update({'judge': {'models': [{'model_id': 'different'}]}})
+    assert get_benchmark('deepsearchqa', task).llm_judge.model_id == 'different'

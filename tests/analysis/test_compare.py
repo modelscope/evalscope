@@ -9,6 +9,7 @@ import pytest
 
 from evalscope.analysis import compare_replicates, compare_runs, validate_model_selection
 from evalscope.api.evaluator.cache import ReviewResult
+from evalscope.api.metric import JudgeSummary
 from evalscope.cli.analyze import AnalyzeCMD
 from evalscope.constants import ScoreStatus
 from tests.analysis.helpers import review
@@ -66,6 +67,18 @@ def test_ambiguous_or_changed_evidence_is_rejected(saved: Callable) -> None:
         f.write('{bad row}\n')
     with pytest.raises(ValueError, match='unreadable'):
         compare_runs(a, other)
+
+
+def test_comparisons_check_observed_judges_but_allow_shared_judges(saved: Callable) -> None:
+    def run(name: str, judge: str) -> Path:
+        row = _row(1, 'question', 1)
+        row.sample_score.score.judge_summary = JudgeSummary(judge_models=[judge], valid_observations=1)
+        return saved(name, [_row(0, 'rule shortcut', 1), row])
+
+    first = run('first', 'judge-a')
+    assert compare_runs(first, run('same', 'judge-a')).common == 2
+    with pytest.raises(ValueError, match='judge'):
+        compare_runs(first, run('other', 'judge-b'))
 
 
 def test_repeat_positions_are_not_compacted(saved: Callable) -> None:

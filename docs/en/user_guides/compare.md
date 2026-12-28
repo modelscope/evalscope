@@ -11,6 +11,8 @@ Which answers improved after a model change? Which ones got worse? [Open the sam
 
 ## Score Comparison
 
+For benchmarks that use a model to grade answers, use the same `judge.models` for both runs. If each model graded its own answers, set a common judge and use `rerun_review=True` with each cached run to rescore the original predictions.
+
 **Absolute** shows the original scores for all selected reports. For side-by-side answers, choose two or three reports in the left panel.
 
 Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column, `qwen-plus` scores 90% and `qwen3-max` scores 80%. Click **-10 pp** to see the answers behind that ten-percentage-point drop.

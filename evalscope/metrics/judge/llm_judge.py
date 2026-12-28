@@ -3,7 +3,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from evalscope.api.messages import ChatMessage
-from evalscope.api.model import ModelOutput
+from evalscope.api.model import Model, ModelOutput
 from evalscope.constants import EvalType, JudgeScoreType
 from evalscope.utils.logger import get_logger
 
@@ -60,7 +60,9 @@ class LLMJudge:
         generation_config: Optional[Dict[str, Any]] = None,
         score_mapping: Optional[Dict[str, float]] = None,
         score_type: str = JudgeScoreType.PATTERN,  # 'pattern', 'numeric'
-    ):
+        *,
+        model: Optional[Model] = None,
+    ) -> None:
         """
         Initialize LLMJudge metric.
 
@@ -68,6 +70,7 @@ class LLMJudge:
             api_key (str, optional): API key for OpenAI or compatible service
             api_url (str, optional): API base URL
             model_id (str, optional): Model ID for LLM
+            model: Existing model for in-process evaluation.
             eval_type (str, optional): Evaluation LLM type for the judge
             model_args (dict, optional): Additional model arguments for the judge
             system_prompt (str, optional): System prompt for the judge
@@ -98,7 +101,10 @@ class LLMJudge:
 
         self.score_mapping = score_mapping or {'A': 1.0, 'B': 0.0}
 
-        self._init_server_adapter()
+        if model is None:
+            self._init_server_adapter()
+        else:
+            self.model = model
 
     def _init_server_adapter(self) -> None:
         from evalscope.api.model import GenerateConfig, get_model

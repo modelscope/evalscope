@@ -59,7 +59,7 @@ DRACO tests whether an agent can research open-ended questions and write accurat
 ## Evaluation Notes
 
 - The primary score weights rubric criteria. The report also shows the share of criteria met, giving credit for both strengths demonstrated and errors avoided. Failed judge evaluations exclude the affected task.
-- Configure an agent with working web search and page retrieval tools, and configure a judge in `judge.models`. To match the [paper's judge setup](https://arxiv.org/html/2602.11685v1#S4.SS2), use Gemini 3 Pro with `judge.repeats=5` and `judge.aggregation='mean'`.
+- Configure an agent with working web search and page retrieval tools. The evaluated model grades responses by default. Set `judge.models` to use a separate judge. To match the [paper's judge setup](https://arxiv.org/html/2602.11685v1#S4.SS2), use Gemini 3 Pro with `judge.repeats=5` and `judge.aggregation='mean'`.
 - Grading cost grows with the number of rubric criteria and judge repeats. For a smoke test, start with one domain and `--limit 1`.
 
 For the native CLI example, supply a web search and page retrieval MCP endpoint with the following option. In Python, pass the same endpoint in `NativeAgentConfig(mcp_servers=[...])`.

@@ -73,7 +73,7 @@ export function patchField(fields: Fields, key: string, value: unknown): Fields 
 
 export function environment(sandbox: Fields): string {
   if (sandbox.enabled === false) return 'host'
-  return sandbox.enabled === true ? String(sandbox.engine ?? '') : ''
+  return String(sandbox.engine ?? '')
 }
 
 export function datasetEnvironment(args: Fields, name: string): string {
@@ -128,7 +128,7 @@ function containsSecret(value: unknown): boolean {
 
 export function groupError(group: Group, fields: Fields, options?: EvalOptionsResponse): string | undefined {
   if (containsSecret(fields)) return 'eval.useSecretField'
-  const schema = group === 'agent_config' ? (fields.mode === 'external' ? 'external' : 'native') : group
+  const schema = group === 'agent_config' ? (fields.mode === 'external' || (!fields.mode && fields.framework) ? 'external' : 'native') : group
   const keys = group === 'settings' ? settingsKeys : options?.group_fields[schema]
   if (keys && Object.keys(fields).some((key) => !keys.includes(key))) return 'eval.unknownField'
   if (group === 'agent_config' && 'mode' in fields && fields.mode !== 'native' && fields.mode !== 'external')
@@ -140,7 +140,7 @@ export function groupError(group: Group, fields: Fields, options?: EvalOptionsRe
     return FORM_MESSAGE_KEYS.datasetArgsInvalidStructure
   if (group === 'sandbox' && Object.keys(fields).length) {
     if (fields.enabled === false && Object.keys(fields).length !== 1) return 'eval.invalidGroup'
-    if (fields.enabled !== false && (fields.enabled !== true || !Object.hasOwn(SANDBOX_ENGINES, String(fields.engine))))
+    if (fields.enabled !== false && ((fields.enabled !== undefined && fields.enabled !== true) || !Object.hasOwn(SANDBOX_ENGINES, String(fields.engine))))
       return 'eval.invalidGroup'
     if (['manager_config', 'default_config'].some((key) => key in fields && !isObject(fields[key])))
       return 'eval.invalidGroup'
@@ -185,7 +185,16 @@ export function e2bProvider(manager: Fields): string {
   return domain || manager.api_url ? 'custom' : ''
 }
 
+function normalizeAgent(agent: Fields): Fields {
+  if (!agent.framework) return agent
+  const framework = agent.framework === 'dsh' ? 'deepseek-harness' : agent.framework
+  if (!agent.mode) return { mode: 'external', route: 'auto', ...agent, framework }
+  return framework === agent.framework ? agent : { ...agent, framework }
+}
+
 export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): EvalDraft {
+  if (group === 'agent_config') fields = normalizeAgent(fields)
+  if (group === 'sandbox' && fields.engine && fields.enabled === undefined) fields = { ...fields, enabled: true }
   const next = { ...draft, [group]: fields, omitted: draft.omitted.filter((name) => name !== group) }
   if (group === 'sandbox') {
     const before = objectField(draft.sandbox.manager_config)
@@ -216,7 +225,8 @@ export function updateGroup(draft: EvalDraft, group: Group, fields: Fields): Eva
 
 /** Resolve the visible controls and submission together without mutating saved drafts. */
 export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse | undefined, api: string) {
-  const { generation_config: generation, agent_config: agent, judge } = draft
+  const { generation_config: generation, judge } = draft
+  const agent = normalizeAgent(draft.agent_config)
   const names = datasetNames(draft.datasets)
   const benchmarks = names.flatMap(name => {
     const rules = options?.benchmarks?.[name]
@@ -226,7 +236,8 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const activeMode = Object.keys(agent).length ? String(agent.mode ?? 'native') : ''
   const incompatible = benchmarks.filter(item => activeMode && !item.modes.includes(activeMode))
   const fixedBenchmarks = benchmarks.filter(item => item.fixed_agent_fields.length > 0)
-  const agentEnvironment = !benchmarks.length || benchmarks.some(item => !item.owns_environment)
+  const shared = Boolean(draft.sandbox.engine && draft.sandbox.enabled !== false && !agent.environment)
+  const agentEnvironment = !shared && (!benchmarks.length || benchmarks.some(item => !item.owns_environment))
   const models = Array.isArray(judge.models) ? judge.models : []
   const strategy = String(judge.strategy ?? 'auto')
   const needsJudge = benchmarks.length
@@ -240,11 +251,11 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const fixedConflict = activeMode === 'native' && fixedBenchmarks.some(item =>
     item.fixed_agent_fields.some(key => agent[key] && Object.keys(agent[key]).length) ||
     (agent.strategy && agent.strategy !== item.strategy))
-  const allowed = options?.generation_fields?.[api]
+  const allowed = options?.generation_fields?.[api === 'auto' ? 'openai' : api]
   const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
   const supports = (field: string) => !(thinking && ['temperature', 'top_k'].includes(field)) &&
     (!allowed || allowed.includes(field))
-  const active = { ...draft, generation_config: { ...generation } }
+  const active = { ...draft, agent_config: agent, generation_config: { ...generation } }
   if (allowed) {
     const managed = new Set(Object.values(options?.generation_fields ?? {}).flat())
     for (const key of managed) {
@@ -264,7 +275,6 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const errors = validateEvalDraft(active, options, true)
   if (incompatible.length || fixedConflict) errors.agent_config = 'eval.modeConflict'
   if (judgeConflict.length || invalidJudge) errors.judge = 'eval.judgeConflict'
-  if (needsJudge && !models.length) errors.judgeModel = 'eval.needJudge'
   if (agent.mode === 'external' && agentEnvironment && !agent.environment) errors.environment = 'eval.needEnvironment'
   return {
     names, benchmarks, modes, activeMode, incompatible, fixed: fixedBenchmarks.length > 0, fixedConflict, agentEnvironment,
@@ -295,6 +305,7 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     numeric('reasoningTokens', g.reasoning_tokens, 1),
     numeric('retries', g.retries, 0),
     numeric('maxSteps', draft.agent_config.max_steps, 1),
+    numeric('agentTimeout', draft.agent_config.timeout, 0, undefined, 0),
     numeric('sandboxPool', sandbox.pool_size, 1),
     numeric('sandboxE2BMax', manager.max_sandboxes, 1),
     numeric('sandboxE2BTimeout', defaults.sandbox_timeout, 1),
@@ -310,11 +321,13 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
       (draft.limitMode === 'count' ? !Number.isSafeInteger(limit) : limit > 100))
   )
     errors.limit = 'eval.invalidLimit'
+  if (draft.agent_config.timeout != null && Number(draft.agent_config.timeout) <= 0) errors.agentTimeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (g.timeout != null && Number(g.timeout) <= 0) errors.timeout = FORM_MESSAGE_KEYS.numericBelowMin
   if (s.model_id && /[/\\]|^\.{1,2}$/.test(String(s.model_id))) errors.model_id = 'eval.invalidModelId'
   const { environments, choices, required, officialOnly, allowsDefault, graders, templatePattern } = requirements(names, draft.dataset_args, options)
   for (const [name, allowed] of environments) {
-    if (!allowed.includes(datasetEnvironment(draft.dataset_args, name))) {
+    const selected = datasetEnvironment(draft.dataset_args, name) || (draft.agent_config.framework && environment(sandbox))
+    if (!allowed.includes(String(selected))) {
       errors['environment-' + name] = 'eval.chooseEnvironment'
     }
   }
@@ -345,7 +358,7 @@ export function validateEvalDraft(draft: EvalDraft, options?: EvalOptionsRespons
     if (domain && (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(domain) || validateApiUrl('https://' + domain, true))) {
       errors.sandboxE2BDomain = 'eval.sandboxE2BInvalidDomain'
     }
-    if (draft.agent_config.mode === 'external') errors.sandboxEngine = 'eval.externalE2B'
+
   }
   for (const group of GROUPS) {
     const error = groupError(group, draft[group], options)
@@ -389,6 +402,12 @@ export function buildEvalPayload(draft: EvalDraft): Fields {
       ...draft.sandbox,
       manager_config: { ...objectField(draft.sandbox.manager_config), api_key: draft.sandboxE2BKey.trim() },
     }
+  }
+  const agent = draft.agent_config
+  if (agent.mode === 'external' && agent.route && ['docker', 'e2b'].includes(String(agent.environment)) &&
+      (!payload.sandbox || draft.sandbox.engine === agent.environment)) {
+    payload.sandbox ??= { enabled: true, engine: agent.environment }
+    payload.agent_config = patchField(agent, 'environment', undefined)
   }
   const judge = singleJudge(draft.judge)
   if (draft.judgeKey && judge) {

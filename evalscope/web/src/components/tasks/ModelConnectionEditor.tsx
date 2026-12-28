@@ -8,10 +8,11 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { inputClass } from '@/components/ui/formStyles'
 import { AliasField, ApiUrlField, ModelField } from './TaskFormFields'
 import PresetToolbar from './PresetToolbar'
-import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, sameConnectionTarget, isConnectionApi, isRemoteApi, validateConnection, type ModelConnection, type FieldErrors } from './taskConfig'
+import { CONNECTION_APIS, DEFAULT_CONNECTION, displayEndpoint, sameConnectionTarget, isConnectionApi, isRemoteApi, perfApi, validateConnection, type ModelConnection, type FieldErrors } from './taskConfig'
 import type { ConnectionPreset } from './configStorage'
 
 interface Props {
+  allowAuto?: boolean
   trace?: boolean
   connection: ModelConnection
   entries: ConnectionPreset[]
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export default function ModelConnectionEditor({
+  allowAuto = false,
   connection,
   trace,
   entries,
@@ -94,19 +96,19 @@ export default function ModelConnectionEditor({
       </p>
       <div id="model-connection-fields" hidden={!showFields} onChangeCapture={() => setExpanded(true)}>
         <div className="mt-3 grid grid-cols-1 gap-2 sm:gap-x-5 sm:gap-y-3 md:grid-cols-2 lg:grid-cols-3">
-          <Field id="connection-api" name="api" labelKey="perf.task.apiType" hintKey="perf.task.apiHint">
+          <Field id="connection-api" name="api" labelKey="perf.task.apiType" hintKey={allowAuto ? 'eval.automaticApiHint' : 'perf.task.apiHint'}>
             {(aria) => (
               <select
                 {...aria}
                 className={inputClass()}
-                value={connection.api}
+                value={allowAuto ? connection.api : perfApi(connection.api)}
                 onChange={(event) => {
                   const api = event.target.value
                   if (isConnectionApi(api)) onChange({ api })
                 }}
               >
-                {Object.entries(CONNECTION_APIS).map(([api, label]) => (
-                  <option key={api} value={api}>{label}</option>
+                {Object.entries(CONNECTION_APIS).map(([api, label]) => (api !== 'auto' || allowAuto) && (
+                  <option key={api} value={api}>{api === 'auto' ? t('eval.choice_auto') : label}</option>
                 ))}
               </select>
             )}

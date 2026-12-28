@@ -13,7 +13,6 @@ from evalscope.agent.external.config import ExternalAgentConfig
 from evalscope.api.agent import NativeAgentConfig
 from evalscope.api.benchmark import BenchmarkMeta
 from evalscope.api.benchmark.adapters.agent_adapter import AgentLoopAdapter
-from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
 from evalscope.api.model.generate_config import GenerateConfig
 from evalscope.api.registry import (
     BENCHMARK_REGISTRY,
@@ -162,19 +161,8 @@ def _parse_request() -> tuple[dict, str]:
     return data, task_id
 
 
-def _e2b_api_address(url: str) -> tuple[str, str | None, int, str]:
-    parsed = urlsplit(url)
-    default_port = 443 if parsed.scheme == 'https' else 80
-    return (
-        parsed.scheme,
-        parsed.hostname,
-        parsed.port if parsed.port is not None else default_port,
-        parsed.path.rstrip('/'),
-    )
-
-
 def _validate_e2b_connection(manager: dict) -> None:
-    from e2b import ConnectionConfig
+    from evalscope.api.sandbox.e2b import matches_service_connection
 
     api_url = manager.get('api_url')
     domain = manager.get('domain')
@@ -203,13 +191,7 @@ def _validate_e2b_connection(manager: dict) -> None:
 
     if get_secret_value(manager.get('api_key')):
         return
-    # Resolve endpoints exactly as the SDK does. A browser-supplied address must
-    # never inherit a service credential intended for a different destination.
-    default = ConnectionConfig()
-    requested = ConnectionConfig(api_url=api_url, domain=domain)
-    if requested.domain.lower() != default.domain.lower() or _e2b_api_address(requested.api_url) != _e2b_api_address(
-        default.api_url
-    ):
+    if not matches_service_connection(domain, api_url):
         raise RequestValidationError('An E2B API key is required for a custom E2B connection', field='sandboxE2BKey')
 
 
@@ -243,10 +225,12 @@ def _resolve_benchmarks(names: list[str]) -> BenchmarkSelection:
 
 def _benchmark_options(meta: BenchmarkMeta) -> BenchmarkOptions:
     adapter = meta.data_adapter
+    from evalscope.api.benchmark.execution import HarnessSupport
+
+    support = HarnessSupport.for_benchmark(meta)
+    managed = support.harbor
     loop = issubclass(adapter, AgentLoopAdapter)
-    hook = getattr(adapter, '_on_inference', None)
-    # Only the standard inference paths route through the external runner bridge.
-    standard = hook in (DefaultDataAdapter._on_inference, AgentLoopAdapter._on_inference)
+    standard = support.standard
     fixed = adapter.fixed_agent_fields if loop else ()
     grader = meta.extra_params.get('grader_template')
     grader_defaults = None
@@ -254,14 +238,16 @@ def _benchmark_options(meta: BenchmarkMeta) -> BenchmarkOptions:
         grader_defaults = {
             k: v for k, v in meta.get_extra_params().items() if k in ('agent_template', 'grader_timeout')
         }
-    modes = ['native', 'external'] if standard and not fixed else (['native'] if loop else [])
+    modes = ['native'] if standard or loop else []
+    if support.external:
+        modes.append('external')
     policy = getattr(adapter, 'scoring_policy', ScoringPolicy.RULE_DEFAULT)
     return BenchmarkOptions(
         inference='loop' if loop else ('single' if standard else 'managed'),
-        modes=modes,
+        modes=['external'] if managed else modes,
         strategy=adapter.strategy_name if loop else None,
         steps=adapter.max_steps_default if loop else None,
-        owns_environment=loop and adapter.provides_agent_environment,
+        owns_environment=support.owns_environment,
         e2b_official_only=loop and adapter.e2b_official_only,
         sandbox_default_fields=adapter.sandbox_default_fields if loop else None,
         scoring=policy.value,
@@ -310,10 +296,10 @@ def _validate_benchmark_settings(config: TaskConfig, selection: BenchmarkSelecti
         if agent and agent.mode not in rules.modes:
             raise RequestValidationError(f'{name}: unsupported agent mode {agent.mode}', field='agent_config')
         if isinstance(agent, ExternalAgentConfig):
-            if agent.environment == 'e2b' or (sandbox.enabled and sandbox.engine == 'e2b'):
-                raise RequestValidationError(f'{name}: external agents cannot use E2B', field='agent_config')
-            if not rules.owns_environment and agent.environment not in list_environments():
-                raise RequestValidationError(f'{name}: select an external agent environment', field='agent_config')
+            try:
+                config.execution_route(name)
+            except ValueError as exc:
+                raise RequestValidationError(f'{name}: {exc}', field='agent_config') from None
         if rules.fixed_agent_fields and not BENCHMARK_REGISTRY[name].data_adapter.accepts_agent_config(agent):
             raise RequestValidationError(f'{name}: use the benchmark strategy and tools', field='agent_config')
         if rules.grader_defaults is not None:
@@ -330,8 +316,11 @@ def _validate_benchmark_settings(config: TaskConfig, selection: BenchmarkSelecti
         requirement = rules.judge_requirements[judge.strategy]
         if requirement == 'conflict':
             raise RequestValidationError(f'{name}: rule scoring is unavailable', field='judge')
-        if requirement == 'required' and not judge.models:
-            raise RequestValidationError(f'{name}: judge model required', field='judge')
+        if requirement == 'required':
+            try:
+                judge = config.resolve_judge()
+            except ValueError as exc:
+                raise RequestValidationError(f'{name}: {exc}', field='judge') from None
         if rules.single_judge and (
             len(judge.models) != 1 or judge.repeats != 1 or judge.min_valid_judges != 1 or judge.position_swap == 'on'
         ):
@@ -342,15 +331,23 @@ def _validate_benchmark_settings(config: TaskConfig, selection: BenchmarkSelecti
 def evaluation_options() -> Response:
     """Return lightweight suggestions and constraints for the current selection."""
     selection = _resolve_benchmarks(request.args.get('datasets', '').split(','))
+    rules = selection.benchmarks
+    runners = (
+        [name for name in list_runners() if name != 'mock']
+        if all('external' in item.modes for item in rules.values())
+        else []
+    )
+    if rules and all(getattr(BENCHMARK_REGISTRY[name].data_adapter, 'manages_trial', False) for name in rules):
+        runners.append('terminus-2')
     return json_response(
         EvalOptionsResponse,
         {
             'datasets': discover_all_benchmarks(),
             **selection.model_dump(),
-            'runners': list_runners(),
+            'runners': runners,
             'strategies': list_strategies(),
             'tools': list_agent_tools(),
-            'agent_environments': [name for name in list_environments() if name in ('local', 'docker')],
+            'agent_environments': [name for name in list_environments() if name in ('local', 'docker', 'e2b')],
             'generation_fields': {
                 'openai': ['temperature', 'reasoning_effort', 'enable_thinking', 'top_k'],
                 'openai_responses': ['temperature', 'reasoning_effort'],
@@ -406,13 +403,18 @@ def _validate_web_fields(data: dict, selection: BenchmarkSelection) -> None:
         elif sandbox.get('enabled') is True:
             selected = sandbox.get('engine')
     engines, per_dataset = selection.environments, selection.dataset_environments
-    if per_dataset and not any(engines.values()) and all(name in engines for name in data['datasets']):
+    shared = bool(data.get('agent_config') and selected and selected != 'host')
+    if not shared and per_dataset and not any(engines.values()) and all(name in engines for name in data['datasets']):
         # An inactive sandbox draft must not affect validation or the effective environment.
         data.pop('sandbox', None)
     for name, environments in per_dataset.items():
         args = data.get('dataset_args')
         entry = args.get(name) if isinstance(args, dict) else None
         extra = entry.get('extra_params') if isinstance(entry, dict) else None
+        if shared and selected in environments and (extra is None or isinstance(extra, dict)):
+            extra = data.setdefault('dataset_args', {}).setdefault(name, {}).setdefault('extra_params', {})
+            if extra.setdefault('environment_type', selected) != selected:
+                raise RequestValidationError('Conflicting environment selections', field='sandbox')
         if not isinstance(extra, dict) or extra.get('environment_type') not in environments:
             raise RequestValidationError(f'Select an environment for {name}', field='dataset_args')
     for name, choices in engines.items():
@@ -420,6 +422,11 @@ def _validate_web_fields(data: dict, selection: BenchmarkSelection) -> None:
             raise RequestValidationError(
                 f'Select an execution environment for {name} ({", ".join(choices)})', field='sandbox'
             )
+    agent = data.get('agent_config')
+    if selected == 'host' and any(engines.values()) and isinstance(agent, dict) and agent.get('mode') == 'external':
+        if agent.get('environment') not in (None, 'local'):
+            raise RequestValidationError('Conflicting environment selections', field='sandbox')
+        data['agent_config'] = {**agent, 'environment': 'local'}
     # TaskConfig wraps missing manager credentials in a model-level validation error.
     if selected == 'e2b' and 'sandbox' in data and not os.getenv('E2B_API_KEY'):
         manager = sandbox.get('manager_config', {})
@@ -430,8 +437,9 @@ def _validate_web_fields(data: dict, selection: BenchmarkSelection) -> None:
 def _build_task_config(data: dict, selection: BenchmarkSelection | None = None) -> TaskConfig:
     """Build a TaskConfig from request data with common defaults applied."""
     selection = selection or _resolve_benchmarks(data.get('datasets', []))
+    data = TaskConfig.normalize_execution_input(data)
     _validate_web_fields(data, selection)
-    if not data.get('eval_type'):
+    if not data.get('eval_type') and not (data.get('agent_config') and data.get('api_url')):
         data['eval_type'] = EvalType.OPENAI_API
 
     from evalscope.api.sandbox.engine import SandboxConfigError, SandboxEngine, resolve_engine
@@ -451,7 +459,14 @@ def _build_task_config(data: dict, selection: BenchmarkSelection | None = None) 
         error = exc.__cause__ or exc
         field = None
         if isinstance(error, ValidationError):
-            location = error.errors(include_input=False)[0]['loc']
+            issue = error.errors(include_input=False)[0]
+            if issue['type'] == 'agent_api_key':
+                raise RequestValidationError(issue['msg'], field='apiKey') from None
+            if issue['type'] == 'agent_protocol':
+                raise RequestValidationError(issue['msg'], field='eval_type') from None
+            if issue['type'] == 'e2b_bridge_batch_size':
+                raise RequestValidationError(issue['msg'], field='batchSize') from None
+            location = issue['loc']
             if location and location[0] in TaskConfig.model_fields:
                 field = location[0]
         raise RequestValidationError(
@@ -566,6 +581,12 @@ def _inference_settings(config: TaskConfig, selection: BenchmarkSelection) -> di
     for name, rules in selection.benchmarks.items():
         agent = config.agent_config
         settings = result[name] = {'inference': agent.mode if agent else rules.inference}
+        if isinstance(agent, NativeAgentConfig) and not rules.owns_environment:
+            from evalscope.agent.runner import native_environment_name
+
+            if rules.inference != 'loop' or agent.environment or agent.tools:
+                if environment := native_environment_name(config):
+                    settings['agent_environment'] = environment
         if isinstance(agent, NativeAgentConfig) or (not agent and rules.inference == 'loop'):
             settings['max_steps'] = (
                 agent.max_steps if agent and ('max_steps' in agent.model_fields_set or not rules.steps) else rules.steps
@@ -598,7 +619,7 @@ def preview_evaluation() -> Response:
     config = _build_task_config(data, selection)
     sandbox = config.sandbox
     environment = sandbox.engine if sandbox.enabled else None
-    if not sandbox.enabled and data.get('sandbox', {}) and data['sandbox'].get('enabled') is False:
+    if not sandbox.enabled and any('host' in choices for choices in selection.environments.values()):
         environment = 'host'
     generation = config.generation_config.model_dump(
         include={
@@ -631,7 +652,10 @@ def preview_evaluation() -> Response:
         'debug': config.debug,
         'judge.strategy': config.judge.strategy,
         'judge.aggregation': config.judge.aggregation,
-        'judge.models': len(config.judge.models),
+        'judge.models': len(config.judge.models)
+        or int(
+            any(rule.judge_requirements[config.judge.strategy] == 'required' for rule in selection.benchmarks.values())
+        ),
     }
     if config.eval_type in (EvalType.OPENAI_API, EvalType.OPENAI_RESPONSES_API):
         from evalscope.models.utils.openai import is_openai_official_endpoint, is_openai_reasoning_model
@@ -645,7 +669,19 @@ def preview_evaluation() -> Response:
         generation['extra_body.enable_thinking'] = thinking
     if config.agent_config:
         if isinstance(config.agent_config, ExternalAgentConfig):
-            settings['agent_config.timeout'] = config.agent_config.timeout
+            settings['agent_config.framework'] = config.agent_config.framework
+            for name in config.datasets:
+                route = config.execution_route(name)
+                settings[f'{name}.agent_environment'] = route.engine
+                settings['agent_config.route'] = route.route
+                if route.route != 'harbor':
+                    settings['agent_config.timeout'] = config.agent_config.timeout
+                if route.cli_controls_generation:
+                    generation.clear()
+                    settings.pop('request.max_tokens', None)
+                    settings.pop('request.omit_sampling', None)
+                    settings['agent_config.cli_generation'] = True
+            settings['agent_config.protocol'] = config.eval_type
         if isinstance(config.agent_config, NativeAgentConfig) and 'max_steps' in config.agent_config.model_fields_set:
             settings['agent.max_steps'] = config.agent_config.max_steps
         settings['agent.mode'] = config.agent_config.mode

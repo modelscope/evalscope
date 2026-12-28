@@ -52,7 +52,8 @@ def test_agent_capabilities_match_execution(client: FlaskClient) -> None:
     assert rules['osworld_verified']['e2b_official_only']
     assert not rules['nl2repobench']['e2b_official_only']
     assert rules['agentharm_benign']['single_judge']
-    assert rules['mcp_atlas']['modes'] == rules['gsm8k']['modes'] == ['native', 'external']
+    assert rules['mcp_atlas']['modes'] == ['native']
+    assert rules['gsm8k']['modes'] == ['native', 'external']
     assert not rules['mcp_atlas']['owns_environment']
     assert rules['gaia']['owns_environment']
 
@@ -63,7 +64,7 @@ NL2_ARGS = {'dataset_args': {'nl2repobench': {'extra_params': {'grader_template'
 
 
 @pytest.mark.parametrize(('name', 'overrides'), [
-    ('agentharm', {'judge': {}}),
+    ('agentharm', {'judge': {'min_valid_judges': 2}}),
     ('agentharm', {'judge': {'models': [{'model_id': 'a'}, {'model_id': 'b'}]}}),
     ('agentharm', {'judge': {**JUDGE, 'strategy': 'rule'}}),
     ('agentharm', {'judge': JUDGE, 'agent_config': {**EXTERNAL, 'environment': 'docker'}}),
@@ -169,7 +170,7 @@ def test_replay_length_matching_follows_protocol(client: FlaskClient, api: str, 
 
 def test_external_environment_is_required_only_when_not_supplied(client: FlaskClient) -> None:
     url = '/api/v1/eval/preview'
-    data = {**BASE, 'datasets': ['mcp_atlas'], 'judge': JUDGE}
+    data = {**BASE, 'datasets': ['deepsearchqa'], 'judge': JUDGE}
     for environment in ('local', 'docker'):
         assert client.post(url, json={**data, 'agent_config': {**EXTERNAL, 'environment': environment}}).status_code == 200
     data.update(agent_config=EXTERNAL, sandbox={'enabled': True, 'engine': 'docker'})
@@ -314,3 +315,103 @@ def test_old_manifest_reads_safe_config_fields(
     assert 'secret' not in json.dumps(body) and domain not in json.dumps(body)
     path.write_text('sandbox: [')
     assert client.get('/api/v1/tasks/eval_old').get_json()['config']['limit'] == 2
+
+
+def test_harness_shortcuts_preview_matches_execution(client: FlaskClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('E2B_API_KEY', 'management-secret')
+    data = {
+        **BASE,
+        'api_url': 'https://model.example/v1',
+        'api_key': 'task-secret',
+        'datasets': ['deepsearchqa'],
+        'agent_config': 'codex',
+        'sandbox': 'e2b',
+    }
+    response = client.post('/api/v1/eval/preview', json=data)
+    assert response.status_code == 200, response.text
+    assert 'secret' not in response.text
+    assert response.json['settings']['judge.models'] == 1
+    assert response.json['settings']['agent_config.route'] == 'direct'
+    assert response.json['environment'] == 'e2b'
+    assert response.json['settings']['deepsearchqa.agent_environment'] == 'e2b'
+    assert response.json['settings']['agent_config.protocol'] == 'openai_responses_api'
+    data.update(agent_config={'framework': 'codex', 'timeout': 600}, sandbox={'engine': 'e2b'})
+    expanded = client.post('/api/v1/eval/preview', json=data)
+    assert expanded.json['settings'] == response.json['settings']
+    data.update(eval_type='openai_api', sandbox='docker')
+    chat = client.post('/api/v1/eval/preview', json=data)
+    assert chat.json['settings']['agent_config.route'] == 'bridge'
+    assert chat.json['settings']['agent_config.protocol'] == 'openai_api'
+    monkeypatch.setenv('EVALSCOPE_BRIDGE_PUBLIC_URL', 'https://gateway.example')
+    monkeypatch.setenv('EVALSCOPE_BRIDGE_PORT', '9123')
+    data.update(sandbox='e2b', eval_batch_size=2)
+    rejected = client.post('/api/v1/eval/preview', json=data)
+    assert rejected.status_code == 400 and 'eval_batch_size=1' in rejected.json['error']
+
+
+def test_harness_options_respect_benchmark_selection(client: FlaskClient) -> None:
+    def runners(datasets: str) -> list[str]:
+        return client.get('/api/v1/eval/options', query_string={'datasets': datasets}).json['runners']
+
+    assert 'terminus-2' in runners('terminal_bench_v2')
+    assert 'terminus-2' not in runners('terminal_bench_v2,gsm8k')
+    assert 'codex' in runners('gsm8k')
+    assert not runners('multi_if')
+
+
+@pytest.mark.parametrize('sandbox,engine', [({'enabled': False}, 'local'), ('docker', 'docker')])
+def test_job_bench_environment_selection(client: FlaskClient, sandbox: dict | str, engine: str) -> None:
+    config = {**BASE, 'datasets': ['job_bench'], 'sandbox': sandbox, 'agent_config': 'dsh'}
+    res = client.post('/api/v1/eval/preview', json=config)
+    assert res.status_code == 200
+    assert res.json['environment'] == ('host' if engine == 'local' else engine)
+    assert res.json['settings']['job_bench.agent_environment'] == engine
+
+
+def test_preview_only_offers_effective_options(client: FlaskClient) -> None:
+    url = '/api/v1/eval/preview'
+    options = client.get('/api/v1/eval/options?datasets=terminal_bench_v2').json
+    assert 'terminus-2' in options['runners'] and 'mock' not in options['runners']
+    assert not any(name.startswith('harbor:') for name in options['runners'])
+    payload = {
+        **BASE,
+        'api_key': 'test',
+        'sandbox': 'docker',
+        'agent_config': 'codex',
+        'generation_config': {'max_tokens': 12},
+    }
+    direct = client.post(url, json=payload).json
+    assert direct['settings']['agent_config.cli_generation'] and not direct['generation_config']
+    assert direct['settings']['judge.models'] == 0
+    bridge = client.post(url, json={**payload, 'agent_config': {'framework': 'codex', 'route': 'bridge'}}).json
+    assert bridge['generation_config']['max_tokens'] == 12
+    trial = {**payload, 'datasets': ['terminal_bench_v2'], 'agent_config': 'terminus-2'}
+    assert 'agent_config.timeout' not in client.post(url, json=trial).json['settings']
+    trial['agent_config'] = {'framework': 'terminus-2', 'timeout': 7}
+    assert client.post(url, json=trial).status_code == 400
+
+
+@pytest.mark.parametrize('agent,protocol', [('codex', 'openai_responses_api'), ('claude-code', 'anthropic_api')])
+def test_e2b_protocol_defaults_and_explicit_override(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, agent: str, protocol: str
+) -> None:
+    monkeypatch.delenv('EVALSCOPE_BRIDGE_PUBLIC_URL', raising=False)
+    monkeypatch.setenv('E2B_API_KEY', 'fake')
+    payload = {**BASE, 'api_url': 'https://example.org/v1', 'api_key': 'test', 'agent_config': agent, 'sandbox': 'e2b'}
+    url = '/api/v1/eval/preview'
+    preview = client.post(url, json=payload).json
+    assert preview['eval_type'] == protocol and preview['settings']['agent_config.route'] == 'direct'
+    error = client.post(url, json={**payload, 'eval_type': 'openai_api'})
+    assert error.status_code == 400 and protocol in error.json['error']
+    missing = client.post(url, json={**payload, 'api_key': ''})
+    assert missing.status_code == 400 and missing.json['field'] == 'apiKey'
+
+
+@pytest.mark.parametrize('environment,expected', [('local', 'local'), ('e2b', 'docker'), (None, 'docker')])
+def test_native_preview_shows_actual_execution_environment(
+    client: FlaskClient, environment: str | None, expected: str
+) -> None:
+    agent = {'mode': 'native', 'tools': ['bash'], 'environment': environment}
+    res = client.post('/api/v1/eval/preview', json={**BASE, 'agent_config': agent, 'sandbox': 'docker'})
+    assert res.status_code == 200
+    assert res.json['settings']['gsm8k.agent_environment'] == expected

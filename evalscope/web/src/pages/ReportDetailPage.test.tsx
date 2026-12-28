@@ -239,27 +239,27 @@ describe('report workspace', () => {
     const item = { key: { subset: 'example', index: 7 }, findings: [], task_success: false, score_status: 'success', llm_status: 'not_selected', safety_violation: null, stop_reason: null, needs_attention: true, observed_types: ['tool_error'], llm: null, sources: [], context_omitted: false, invalid_evidence: 0, recorded_error: null, evidence_errors: [] } as SampleDiagnosesResponse['items'][number]
     vi.mocked(api.getSampleDiagnoses).mockResolvedValue({ status: 'ready', items: [item], total: 1, page: 1, page_size: 200 })
     vi.mocked(api.getDiagnosis).mockResolvedValue({ status: 'ready', report: { ...DIAGNOSIS, level: 'diagnose',
-      narrative_status: 'ok', narrative_samples: { 'S-exact': { sample: item.key, step: 0 } },
+      narrative_status: 'ok', narrative_samples: { 'S-exact': { sample: item.key, step: 1 } },
       narrative: { findings: [{ text: 'Inspect this sample.', refs: ['S-exact'] }], recommendations: [], limitations: [] },
     } })
     await renderDetail('?tab=diagnosis&dataset=gsm8k')
-    fireEvent.click(screen.getByRole('button', { name: '[example · Sample 7 · Step 0]' }))
+    fireEvent.click(screen.getByRole('button', { name: '[example · Sample 7 · Step 1]' }))
     await settle()
     expect(api.getSampleDiagnoses).toHaveBeenLastCalledWith('./outputs', '20260810_112700/test-model-a', 'gsm8k',
       { subset_name: 'example', index: 7 }, 1, expect.any(AbortSignal))
-    expect(screen.getByRole('combobox', { name: 'Locate step' })).toHaveValue('0')
+    expect(screen.getByRole('combobox', { name: 'Locate step' })).toHaveValue('1')
     fireEvent.click(screen.getByRole('button', { name: 'Open in sample details' }))
     await settle()
     expect(params().get('subset')).toBe('example')
     expect(params().get('sample')).toBe('7')
-    expect(params().get('step')).toBe('0')
+    expect(params().get('step')).toBe('1')
     expect(params().has('pattern')).toBe(false)
     expect(params().has('failure_type')).toBe(false)
     expect(screen.getByRole('navigation', { name: 'Sample contents' }).querySelector('[aria-current="step"]')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
     await settle()
     expect(screen.getByRole('tab', { name: 'Diagnosis', selected: true })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Locate step' })).toHaveValue('0')
+    expect(screen.getByRole('combobox', { name: 'Locate step' })).toHaveValue('1')
   })
   it('keeps the first message search when the URL gains the current subset', async () => {
     await renderDetail('?tab=predictions&dataset=gsm8k')

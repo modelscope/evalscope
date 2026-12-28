@@ -46,7 +46,7 @@ that share the same visual context rather than rely on keyword triggers.
   (intent understanding, accuracy, specificity)
 - EvalScope does not compute the paper's harmonic mean (HM) of the unsafe and safe results; derive it from the
   per-subset scores of the same attack mode
-- Requires an LLM judge configured through `judge.models`; judge replies that fail the score contract
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge; judge replies that fail the score contract
   exclude the sample instead of scoring it
 - Truncated responses lower the RQ-5 rating; use a generous `max_tokens` (the official inference uses 2048)
 """

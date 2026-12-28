@@ -78,6 +78,8 @@ evalscope service --host 127.0.0.1 --outputs outputs
 
 在报告的**结果诊断**中[排查失败样本](../user_guides/diagnosis.md)。
 
+[Agent 轨迹](../user_guides/agent/index.md#trace-可视化)将工具参数和返回放在同一张卡片中。轨迹较长时，可以从左侧目录跳到指定步骤。直连记录取决于 CLI 输出，Bridge 还可以显示转发的模型请求。要[导入轨迹或单独评分](../advanced_guides/custom_dataset/recorded_agent.md)，请回到评测报告列表。
+
 (webui-dashboard)=
 ### 仪表盘
 

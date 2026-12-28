@@ -16,7 +16,7 @@ JobBench 评估智能体系统在真实专业工作场景中的表现，这些�
 ## 评估说明
 
 - 默认评估切分（split）为 `main`。
-- 需配置 `judge.models` 用于评分标准打分。
+- 默认情况下由被测模型对交付物进行评分。如需指定其他裁判模型，请设置 `judge.models`。
 - `normalized_score` 是主要的加权得分（原始总分 / 满分）；`pass_rate` 是完全通过评分标准的无权重比例；`judge_score` 是通过评分项权重的原始总和，仅作为诊断指标报告。
 - Docker 运行默认使用 `python:3.11-slim-bookworm` 镜像。正式评估时，请提供包含任务所需 Office、PDF 和电子表格工具的镜像。
 

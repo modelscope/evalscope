@@ -29,7 +29,7 @@ CharXiv 是 NeurIPS 2024 提出的一个全面的图表理解基准测试，用�
 - 每张图表生成 5 个样本：4 个描述性 + 1 个推理型
 - 主要指标：通过 LLM-as-judge 计算的 **准确率（Accuracy）**
 - 子集划分：`descriptive` 和 `reasoning`（也可按类别细分）
-- 需通过 `judge.models` 配置 LLM 评判器
+- 默认由被测模型评分。设置 `judge.models` 可使用独立的裁判模型
 - [论文](https://arxiv.org/abs/2406.18521) | [GitHub](https://github.com/princeton-nlp/CharXiv)
 
 

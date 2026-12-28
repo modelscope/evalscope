@@ -422,7 +422,7 @@ class TestConfigPlumbing(unittest.TestCase):
             final_output=_output(content='answer'),
             trace=AgentTrace(strategy='function_calling', max_steps=30),
         )
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(MagicMock(), Sample(input='hi'))
         self.assertTrue(run_loop.call_args.kwargs['validate_tool_arguments'])
 
@@ -435,6 +435,6 @@ class TestConfigPlumbing(unittest.TestCase):
             final_output=_output(content='answer'),
             trace=AgentTrace(strategy='function_calling', max_steps=30),
         )
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(MagicMock(), Sample(input='hi'))
         self.assertFalse(run_loop.call_args.kwargs['validate_tool_arguments'])

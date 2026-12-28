@@ -36,6 +36,7 @@ function TaskFormHarness({ kind, onSubmit }: Props & { kind: 'eval' | 'perf' }) 
   return (
     <>
       <ModelConnectionEditor
+        allowAuto={kind === 'eval'}
         connection={connection}
         entries={[]}
         selectedId=""

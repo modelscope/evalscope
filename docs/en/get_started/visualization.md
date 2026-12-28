@@ -77,6 +77,8 @@ To inspect two or three answers side by side, [filter by score](../user_guides/c
 
 Open **Diagnosis** in a report to [investigate failures](../user_guides/diagnosis.md).
 
+[Agent Trace](../user_guides/agent/index.md#trace-visualization) shows each tool call and its result together. For longer traces, use the sidebar to jump to a step. Direct shows what the CLI recorded. Bridge also shows forwarded model requests. Return to Reports to [import or score traces](../advanced_guides/custom_dataset/recorded_agent.md).
+
 ### Dashboard
 
 In **Dashboard → Eval**, search for a model or benchmark and expand a row to see past scores. Select two runs and click **Compare** to see which answers changed.

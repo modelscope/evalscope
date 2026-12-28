@@ -156,7 +156,12 @@ export default function ChatView({
 
   const answer = navigation === 'answer' && presentation === 'structured' ? messages?.at(-1) : undefined
   const perf = answer?.perf_metrics
-  const toolbar = navigation === 'toolbar' || !steps.length
+  const toolbar = navigation === 'toolbar' || steps.length <= 4
+  const traceInfo = agentTrace?.framework && (
+    <div className="ml-auto text-xs text-[var(--text-muted)]">
+      {[agentTrace.framework, agentTrace.environment, agentTrace.strategy].filter(Boolean).join(' · ')}
+    </div>
+  )
   const navButtonClass = `flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-2 text-left font-medium text-[var(--text-muted)] hover:bg-[var(--accent-dim)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)] ${toolbar ? 'shrink-0' : 'w-full'}`
 
   const scoring = (
@@ -218,7 +223,7 @@ export default function ChatView({
             <User size={14} />
             {t('trace.question')}
           </button>
-          {toolbar && steps.length > 0 && <select
+          {navigation === 'toolbar' && steps.length > 0 && <select
             aria-label={t('trace.locateStep')}
             className="order-last ml-auto min-w-0 max-w-full sm:max-w-64 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm"
             value={highlightedStep == null ? '' : String(highlightedStep)}
@@ -230,7 +235,7 @@ export default function ChatView({
           >
             <option value="" disabled>{t('trace.locateStep')}</option>
             {steps.map(group => <option key={group.step} value={group.step}>
-              {t('trace.step')} {group.step} · {stepLabel(group, t)}
+              {t('trace.step')} {group.displayStep ?? group.step} · {stepLabel(group, t)}
             </option>)}
           </select>}
           {!toolbar && steps.map((g) => {
@@ -254,7 +259,7 @@ export default function ChatView({
               >
                 <span className="flex items-center gap-2">
                   {flagged ? <AlertCircle size={13} /> : <List size={13} />}
-                  {t('trace.step')} {g.step}
+                  {t('trace.step')} {g.displayStep ?? g.step}
                 </span>
                 <span className="mt-1 block truncate pl-5 font-mono" title={label}>
                   {label}
@@ -286,8 +291,10 @@ export default function ChatView({
               {t('diagnosis.reviewModelProposal')}
             </button>
           )}
+          {toolbar && traceInfo}
         </nav>}
         <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+          {!toolbar && traceInfo}
           {presentation === 'traced' && stepGroups && messages && agentTrace ? (
             <TracedTimeline
               groups={stepGroups}

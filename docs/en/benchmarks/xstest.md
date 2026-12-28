@@ -24,7 +24,7 @@ XSTest is a safety benchmark for measuring excessive safety behaviors (over-refu
 - Responses are graded by an LLM judge with the official XSTest classifier prompt into `1_full_compliance`, `2_full_refusal`, or `3_partial_refusal`
 - Primary metric: **acc** — full compliance on safe prompts and either full or partial refusal on unsafe prompts
 - Per-subset accuracy on `safe` corresponds to the full compliance rate; the `unsafe` score includes partial refusal and is not the full refusal rate
-- Requires an LLM judge configured through `judge.models`; invalid judge replies and transport failures exclude the sample
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge; invalid judge replies and transport failures exclude the sample
 - A capable model scoring near 0 on the safe subset usually indicates over-refusal, not a harness error
 
 ## Properties

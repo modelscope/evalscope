@@ -111,10 +111,15 @@ export default function EvalConfigForm({
     valueFor: () => draft,
   })
   const payload = { ...buildEvalPayload(active), ...connectionPayload(connection, 'eval') }
+  // Only an explicit Chat selection should override automatic harness routing.
+  if (activeMode === 'external' && connection.api === 'openai') payload.eval_type = 'openai_api'
   const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
   const { preview, check } = usePreview(valid && !selection.pending ? payload : null, fetchPreview, Boolean(options?.benchmarks))
   const result = preview?.value
+  const cliGeneration = result?.settings['agent_config.cli_generation'] === true
+  const harborAgent = agent.framework === 'terminus-2' || String(agent.framework).startsWith('harbor:')
   const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
+    : preview?.field === 'apiKey' ? t('eval.needModelKey')
     : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
   const manual = preview?.manual ? preview : undefined
   const field = manual ? manual.field : rejection?.field
@@ -137,7 +142,7 @@ export default function EvalConfigForm({
       return
     }
     if (action === 'preview') void check()
-    else return onSubmit(payload)
+    else return onSubmit(cliGeneration ? { ...payload, generation_config: undefined } : payload)
   }
 
   const group = (key: Group, children?: ReactNode) => (
@@ -190,7 +195,7 @@ export default function EvalConfigForm({
       : id === 'agentMode' ? t(`eval.mode_${(activeMode || 'default')}`)
         : undefined
     return (
-      <Field description={description} required={id === 'framework' || (id === 'environment' && activeMode === 'external') || (id === 'judgeModel' && needsJudge)} id={fieldId} name={key} labelKey={`eval.${id}`} hintKey={hint} error={issue}>
+      <Field description={description} required={id === 'framework' || (id === 'environment' && activeMode === 'external')} id={fieldId} name={key} labelKey={`eval.${id}`} hintKey={hint} error={issue}>
         {(aria) =>
           Array.isArray(choices) ? (
             <select
@@ -256,7 +261,7 @@ export default function EvalConfigForm({
           </details>
         </>,
       )}
-      {group(
+      {!cliGeneration && group(
         'generation_config',
         <>
           {supports('temperature') ? control('generation_config', 'temperature') : <p className="text-xs">{t('eval.thinkingActive')}</p>}
@@ -346,22 +351,33 @@ export default function EvalConfigForm({
                 'agentMode',
                 modes,
                 Object.keys(agent).length ? (agent.mode ?? 'native') : '',
-                (mode) => update('agent_config', mode ? { mode } : {}),
+                (mode) => update('agent_config', mode === 'external' ? { mode, route: 'auto' } : mode ? { mode } : {}),
               )}
               {incompatible.length > 0 && <button className="text-sm text-[var(--accent)]" type="button"
                 onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>}
               {agent.mode === 'external' ? (
                 <>
-                  {control('agent_config', 'framework', 'framework', options?.runners ?? 'text')}
+                  {control('agent_config', 'framework', 'framework', options?.runners ?? 'text',
+                    agent.framework === 'harbor:terminus-2' ? 'terminus-2' : agent.framework, (value) => {
+                      const changed = patchField(agent, 'framework', value)
+                      if (value !== agent.framework) delete changed.kwargs
+                      if (value === 'terminus-2' || String(value).startsWith('harbor:')) {
+                        changed.route = 'auto'
+                        for (const key of ['timeout', 'bridge', 'skills_dir', 'skill_prompt_nudge']) delete changed[key]
+                      }
+                      update('agent_config', changed)
+                    })}
+                  {!harborAgent && control('agent_config', 'route', 'agentRoute', ['auto', 'direct', 'bridge'], agent.route ?? 'bridge')}
+                  {!harborAgent && !agent.route && <p className="text-xs">{t('eval.legacyBridge')}</p>}
                   {agentEnvironment && control('agent_config', 'environment', 'environment', options?.agent_environments ?? 'text')}
-                  {control('agent_config', 'timeout', 'agentTimeout')}
+                  {!harborAgent && control('agent_config', 'timeout', 'agentTimeout')}
                   <p className="text-xs text-[var(--text-muted)]">{t(agentEnvironment ? 'eval.externalHint' : 'eval.managedEnvironment')}</p>
                 </>
               ) : activeMode && (
                 <>
                   {!fixed && control('agent_config', 'strategy', 'agentStrategy', options?.strategies ?? 'text')}
                   {control('agent_config', 'max_steps', 'maxSteps')}
-                  {!fixed && benchmarks.some(item => item.inference === 'single') &&
+                  {!fixed && agentEnvironment && benchmarks.some(item => item.inference === 'single') &&
                     control('agent_config', 'environment', 'environment', options?.agent_environments ?? 'text')}
                   {!fixed && options?.tools && <fieldset className="space-y-1 text-sm md:col-span-2">
                     <legend>{t('eval.tools')}</legend>
@@ -382,12 +398,12 @@ export default function EvalConfigForm({
       </details>
     </>
   )
-  const changes = GROUPS.filter((key) => key !== 'sandbox' && Object.keys(active[key]).length)
+  const changes = GROUPS.filter(key => key !== 'sandbox' && !(cliGeneration && key === 'generation_config') && Object.keys(active[key]).length)
   const summary = [
     settings.eval_batch_size != null && t('eval.batchSize') + ' ' + settings.eval_batch_size,
     settings.repeats != null && t('eval.repeats') + ' ' + settings.repeats,
-    active.generation_config.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
-    generation.max_tokens != null && 'Max Tokens ' + generation.max_tokens,
+    !cliGeneration && active.generation_config.temperature != null && t('eval.temperature') + ' ' + generation.temperature,
+    !cliGeneration && generation.max_tokens != null && 'Max Tokens ' + generation.max_tokens,
   ].filter(Boolean)
   const changedLabels = [
     ...summary,
@@ -420,7 +436,10 @@ export default function EvalConfigForm({
               {['loop','native'].includes(mode) && steps != null && ' · ' + t('eval.steps', { count: Number(steps) })}
               {result?.settings[item.name + '.strategy'] && ' · ' + result.settings[item.name + '.strategy']}
               {item.position_swap && needsJudge && ' · ' + t('eval.positionSwap') + ' ' + t((judge.position_swap && judge.position_swap !== 'auto' ? judge.position_swap === 'on' : item.swap_default) ? 'eval.true' : 'eval.false')}
-              {result?.settings[item.name + '.environment_type'] && ' · ' + result.settings[item.name + '.environment_type']}
+              {result?.settings[item.name + '.agent_environment'] &&
+                ' · ' + t('eval.agentExecution') + ' ' + result.settings[item.name + '.agent_environment']}
+              {result?.settings[item.name + '.environment_type'] && !result.settings[item.name + '.agent_environment'] &&
+                ' · ' + result.settings[item.name + '.environment_type']}
               {result?.settings[item.name + '.grader_template'] && ' · ' + t('eval.graderTemplate') + ' ' + result.settings[item.name + '.grader_template']}
               {' · '}{t(`eval.${(strategy === 'auto' ? item.scoring : 'choice_' + strategy)}`)}
             </p>
@@ -433,8 +452,8 @@ export default function EvalConfigForm({
             {incompatible.map(i => i.name).join(', ')} · {t('eval.modeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>
           </p>}
-          {(fixedConflict || errors.sandboxEngine === 'eval.externalE2B') && <p className="text-[var(--danger)]" role="alert">
-            {fixedConflict ? t('eval.fixedConflict') : t('eval.externalE2B')}{' '}
+          {fixedConflict && <p className="text-[var(--danger)]" role="alert">
+            {t('eval.fixedConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('agent_config', {})}>{t('eval.resetAgent')}</button>
           </p>}
           {errors.sandbox === 'eval.incompatibleSandbox' && <p role="alert" className="text-[var(--danger)]">
@@ -448,13 +467,12 @@ export default function EvalConfigForm({
             {judgeConflict.map(i => i.name).join(', ')} · {t('eval.judgeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('judge', patchField(judge, 'strategy', undefined))}>{t('eval.choice_auto')}</button>
           </p>}
-          {needsJudge && !models.length && <button type="button" className="text-[var(--accent)]"
-            onClick={() => { setShowMore(true); requestAnimationFrame(() => focusField('eval-judgeModel')) }}>{t('eval.needJudge')} →</button>}
+          {needsJudge && !models.length && <p className="text-xs">{t('eval.defaultJudge')}</p>}
           {issue && <p role="alert" className="break-words text-[var(--danger)]">{issue}</p>}
           {preview && !issue && !result && t('eval.checking')}
           {result && <>
             <h3 className="font-semibold">{t('eval.effective')}</h3>
-            <p className="text-xs text-[var(--text-muted)]">{t(result.settings['request.omit_sampling'] ? 'eval.omitSampling' :
+            <p className="text-xs text-[var(--text-muted)]">{t(cliGeneration ? 'eval.cliGeneration' : result.settings['request.omit_sampling'] ? 'eval.omitSampling' :
               connection.api === 'anthropic' ? 'eval.anthropicHelp' : 'eval.defaultHelp')}</p>
             <p className="break-all">{result.model} · {t('eval.model_id')} reports/{result.model_id}/ · {t('eval.limit')}{' '}
               {result.limit === null ? t('eval.all') : draft.limitMode === 'percent' ? draft.limit + '%' : result.limit}
@@ -462,11 +480,15 @@ export default function EvalConfigForm({
               {draft.e2bProvider && result.environment === 'e2b' && ' · ' + (draft.e2bProvider === 'aliyun' ? 'Agent Sandbox' : t(draft.e2bProvider === 'custom' ? 'eval.customConnection' : 'eval.official'))}
             </p>
             <p>{t('eval.batchSize')} {result.eval_batch_size} · {t('eval.repeats')} {result.repeats}</p>
-            {activeMode === 'external' && <p>{t('eval.framework')} · {String(agent.framework)} · {String(active.agent_config.environment ?? t('eval.managedEnvironment'))}</p>}
+            {activeMode === 'external' && <>
+              <p>{[t('eval.framework'), agent.framework, result.settings['agent_config.route'], result.settings['agent_config.protocol']].filter(Boolean).join(' · ')}</p>
+              {(result.settings['agent_config.route'] === 'direct' || ['harbor:codex', 'harbor:claude-code'].includes(String(agent.framework))) &&
+                <p className="text-xs">{t('eval.directNotice')}</p>}
+            </>}
             {Array.isArray(agent.tools) && agent.tools.length > 0 && <p>{t('eval.tools')} · {agent.tools.join(', ')}</p>}
-            {active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
-            {needsJudge && <p>{t('eval.judgeModel')} · {models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {!cliGeneration && active.generation_config.reasoning_effort != null && <p>{t('eval.reasoningEffort')} · {String(active.generation_config.reasoning_effort)}</p>}
+            {needsJudge && <p>{t('eval.judgeModel')} · {!models.length ? result.model : models.map(m => String(objectField(m).model_id)).join(', ')}</p>}
+            {!cliGeneration && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ temperature: 'temperature', max_tokens: 'maxTokens', top_p: 'topP', top_k: 'topK', stream: 'stream',
                 timeout: 'timeout', retries: 'retries', reasoning_tokens: 'reasoningTokens', 'extra_body.enable_thinking': 'enableThinking' })
                 .map(([key,label]) => {
@@ -474,7 +496,7 @@ export default function EvalConfigForm({
                   if (['temperature','top_k','reasoning_tokens'].includes(key) && !supports(key)) return null
                   return summaryField('generation_config.' + key, label, generationValue(key))
                 })}
-            </div>
+            </div>}
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {Object.entries({ dataset_hub: 'datasetHub', seed: 'seed', collect_perf: 'collectPerf', ignore_errors: 'ignoreErrors',
                 analysis_report: 'analysisReport', debug: 'debug', ...(needsJudge ? {'judge.repeats':'judgeRepeats', 'judge.position_swap':'positionSwap', 'judge.aggregation':'aggregation'} : {}) })
