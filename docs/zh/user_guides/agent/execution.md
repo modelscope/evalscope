@@ -43,6 +43,8 @@ run_task(config)
 | `'dsh'`（DeepSeek Harness） | Chat Completions | 同上 |
 | `'terminus-2'` | 由 EvalScope 调用模型 | 仅 Harbor 任务，命令在沙箱内执行 |
 
+在 WebUI 新建评测时，API 类型保留「自动判断」即可按 Agent 选择协议。手动指定或已保存的协议优先。
+
 示例中的百炼地址可以复用，省略 `eval_type` 即可。使用其他网关时，确认所选模型支持表中的接口。沙箱需要能访问模型和安装源。安装慢时，可以[预装 CLI](bridge.md#预构建-docker-镜像)。Terminal-Bench 由 Harbor 准备题目环境并执行官方测试，请保留题目镜像和依赖。
 
 ## 换基准

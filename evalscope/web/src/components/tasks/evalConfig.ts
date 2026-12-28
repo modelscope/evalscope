@@ -251,7 +251,7 @@ export function resolveEvalForm(draft: EvalDraft, options: EvalOptionsResponse |
   const fixedConflict = activeMode === 'native' && fixedBenchmarks.some(item =>
     item.fixed_agent_fields.some(key => agent[key] && Object.keys(agent[key]).length) ||
     (agent.strategy && agent.strategy !== item.strategy))
-  const allowed = options?.generation_fields?.[api]
+  const allowed = options?.generation_fields?.[api === 'auto' ? 'openai' : api]
   const thinking = allowed?.includes('reasoning_tokens') && generation.reasoning_tokens != null
   const supports = (field: string) => !(thinking && ['temperature', 'top_k'].includes(field)) &&
     (!allowed || allowed.includes(field))

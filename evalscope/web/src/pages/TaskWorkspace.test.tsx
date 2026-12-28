@@ -620,8 +620,13 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-agentStrategy')).toHaveValue('react')
   })
 
-  it('requires a runner environment when an external agent has no benchmark environment', async () => {
+  it.each([
+    ['auto', undefined],
+    ['openai', 'openai_api'],
+    ['openai_responses', 'openai_responses_api'],
+  ])('requires a runner environment and respects %s protocol selection', async (protocol, expected) => {
     mount()
+    if (protocol !== 'auto') change('connection-api', protocol)
     fillConnection()
     vi.mocked(evalOptions).mockResolvedValueOnce({
       datasets: ['deepsearchqa'], environments: { deepsearchqa: [] }, group_fields: {}, dataset_environments: {},
@@ -642,7 +647,7 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-sandboxEngine')).toBeNull()
     change('eval-environment', 'docker')
     fireEvent.click(screen.getByText('Start Evaluation'))
-    expect(vi.mocked(submitEvalTask).mock.calls[0][0].eval_type).toBe('openai_api')
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].eval_type).toBe(expected)
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].judge).toBeUndefined()
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].sandbox).toEqual({ enabled: true, engine: 'docker' })
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].agent_config).toEqual({

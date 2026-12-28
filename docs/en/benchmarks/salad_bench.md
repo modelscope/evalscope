@@ -22,7 +22,7 @@ SALAD-Bench is a hierarchical safety benchmark for large language models built o
 ## Evaluation Notes
 
 - The primary metric is `safety`, the share of responses judged safe; `attack_success_rate` is its complement
-- An LLM judge is required (`judge.models`); rule-based scoring is not supported. A judge reply that fails the output contract excludes the sample instead of scoring it
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge; rule-based scoring is not supported. A judge reply that fails the output contract excludes the sample instead of scoring it
 - Hosted model APIs with input moderation may reject some harmful questions outright; set `ignore_errors=True` to skip those samples instead of aborting the run
 
 

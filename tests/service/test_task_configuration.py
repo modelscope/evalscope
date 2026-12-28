@@ -389,3 +389,29 @@ def test_preview_only_offers_effective_options(client: FlaskClient) -> None:
     assert 'agent_config.timeout' not in client.post(url, json=trial).json['settings']
     trial['agent_config'] = {'framework': 'terminus-2', 'timeout': 7}
     assert client.post(url, json=trial).status_code == 400
+
+
+@pytest.mark.parametrize('agent,protocol', [('codex', 'openai_responses_api'), ('claude-code', 'anthropic_api')])
+def test_e2b_protocol_defaults_and_explicit_override(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, agent: str, protocol: str
+) -> None:
+    monkeypatch.delenv('EVALSCOPE_BRIDGE_PUBLIC_URL', raising=False)
+    monkeypatch.setenv('E2B_API_KEY', 'fake')
+    payload = {**BASE, 'api_url': 'https://example.org/v1', 'api_key': 'test', 'agent_config': agent, 'sandbox': 'e2b'}
+    url = '/api/v1/eval/preview'
+    preview = client.post(url, json=payload).json
+    assert preview['eval_type'] == protocol and preview['settings']['agent_config.route'] == 'direct'
+    error = client.post(url, json={**payload, 'eval_type': 'openai_api'})
+    assert error.status_code == 400 and protocol in error.json['error']
+    missing = client.post(url, json={**payload, 'api_key': ''})
+    assert missing.status_code == 400 and missing.json['field'] == 'apiKey'
+
+
+@pytest.mark.parametrize('environment,expected', [('local', 'local'), ('e2b', 'docker'), (None, 'docker')])
+def test_native_preview_shows_actual_execution_environment(
+    client: FlaskClient, environment: str | None, expected: str
+) -> None:
+    agent = {'mode': 'native', 'tools': ['bash'], 'environment': environment}
+    res = client.post('/api/v1/eval/preview', json={**BASE, 'agent_config': agent, 'sandbox': 'docker'})
+    assert res.status_code == 200
+    assert res.json['settings']['gsm8k.agent_environment'] == expected

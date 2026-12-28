@@ -154,7 +154,11 @@ def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
             raise ValueError(f'Review counts by subset differ from the report in {root}')
     rows = {}
     sources = set()
+    judges = set()
     for sample in inputs.samples:
+        summary = sample.record.sample_score.score.judge_summary
+        if summary:
+            judges.update(summary.judge_models)
         key, expected = _identity(sample, inputs.repeats)
         if key in rows:
             raise ValueError(f'Ambiguous duplicate question in {root} at {sample.key}')
@@ -163,6 +167,9 @@ def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
         lineage = (sample.record.sample_score.sample_metadata or {}).get('lineage_id')
         if lineage is not None and lineage != '':
             sources.add(_digest(['lineage', lineage]))
+    # An implicit judge is absent from the task snapshot. Keep the observed judges when comparing models.
+    if judges:
+        identity.settings['judge_models'] = _digest(sorted(judges))
     return _Run(identity=identity, model=model, rows=rows, sources=sources)
 
 

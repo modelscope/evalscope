@@ -867,6 +867,8 @@ class TaskConfig(BaseArgument):
                         for key in ('route', 'timeout', 'bridge', 'skills_dir', 'skill_prompt_nudge'):
                             current_agent_config.pop(key, None)
                         current_agent_config['route'] = 'auto'
+        if isinstance(other.get('sandbox'), str):
+            other = {**other, **self.normalize_execution_input({'sandbox': other['sandbox']})}
         sandbox = other.get('sandbox')
         if isinstance(sandbox, dict) and self.sandbox is not None:
             # Do not transfer credentials or templates to a different engine or service.

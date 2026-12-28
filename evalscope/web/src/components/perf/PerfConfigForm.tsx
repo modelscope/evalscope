@@ -14,6 +14,7 @@ import {
   validatePerfDraft,
   type ModelConnection,
   perfRequires,
+  perfApi,
   usesOpenLoop,
   validateConnection,
   type PerfField,
@@ -155,7 +156,7 @@ export default function PerfConfigForm({ formId, selection, onSubmit, toolbar, c
           {preview?.error ? <p role="alert" className="text-[var(--danger)]">
             {preview.invalid ? preview.error : t('perf.unavailable')}
           </p> : preview?.value ? <>
-            <strong>{t('eval.effective')} · {dataset} · {connection.api}{!option?.trace && ' · ' + connection.model}</strong>
+            <strong>{t('eval.effective')} · {dataset} · {perfApi(connection.api)}{!option?.trace && ' · ' + connection.model}</strong>
             <p>{option?.trace ? t('perf.traceMode') : option?.multi_turn ? t('perf.multiMode') : open ? t('perf.openMode') : t('perf.closedMode')}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1 break-all text-xs">
               {Object.entries(preview.value.values).map(([key, value]) => {

@@ -77,6 +77,7 @@ run_task(task_config)
 | `submit` | 提交最终答案（自动注入，无需手动配置） |
 
 ```{tip}
+- 工具在 Docker 或 E2B 中运行时，只需设置 `sandbox`。若显式指定 `environment='local'`，工具仍在宿主机执行，即使基准使用沙箱判分。
 - `local` 环境无文件系统隔离，生产请改用 `docker`。
 - `agent_config` 也接受字典形式，`TaskConfig` 会自动转成 `NativeAgentConfig`。
 ```

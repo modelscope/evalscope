@@ -77,6 +77,7 @@ Available tools (`tools`):
 | `submit` | Submit the final answer (auto-injected; do not configure manually) |
 
 ```{tip}
+- Set `sandbox` once to run tools in Docker or E2B. An explicit `environment='local'` runs tools on the host even when the benchmark uses a grading sandbox.
 - `local` has no filesystem isolation; use `docker` in production.
 - `agent_config` also accepts a plain dict; `TaskConfig` converts it to `NativeAgentConfig` automatically.
 ```

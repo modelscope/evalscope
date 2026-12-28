@@ -77,6 +77,21 @@ def resolve_route(task: 'TaskConfig', *, engine: str | None = None, harbor: bool
     compatible = bool(
         protocol and task.eval_type == protocol and isinstance(task.model, str) and task.api_url and explicit_key
     )
+    public = os.getenv('EVALSCOPE_BRIDGE_PUBLIC_URL', '').rstrip('/') if engine == 'e2b' else ''
+    needs_direct = native or agent.route == 'direct' or (engine == 'e2b' and agent.route == 'auto' and not public)
+    if needs_direct and protocol:
+        if task.eval_type != protocol:
+            raise PydanticCustomError(
+                'agent_protocol',
+                '{agent}: direct access requires {protocol}. Select the matching API type or use automatic selection.{hint}',
+                {
+                    'agent': agent.framework,
+                    'protocol': protocol,
+                    'hint': ' An alternative is a reachable Bridge.' if agent.route == 'auto' and not native else '',
+                },
+            )
+        if task.api_url and not explicit_key:
+            raise PydanticCustomError('agent_api_key', 'Enter a model API key for direct access.')
     if (agent.route == 'direct' or native) and not compatible:
         raise ValueError(
             f'{agent.framework}: direct access requires {protocol or "a direct-capable runner"}, '
@@ -99,7 +114,6 @@ def resolve_route(task: 'TaskConfig', *, engine: str | None = None, harbor: bool
         if engine == 'e2b' and url.hostname in ('localhost', '127.0.0.1', '::1'):
             raise ValueError('An E2B sandbox cannot reach a host loopback API URL.')
     elif engine == 'e2b':
-        public = os.getenv('EVALSCOPE_BRIDGE_PUBLIC_URL', '').rstrip('/')
         if public:
             if task.eval_batch_size != 1:
                 raise PydanticCustomError(

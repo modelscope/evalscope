@@ -43,6 +43,8 @@ Open [Samples in the report](index.md#trace-visualization) to inspect tool calls
 | `'dsh'` (DeepSeek Harness) | Chat Completions | Same as above |
 | `'terminus-2'` | EvalScope calls the model | Harbor tasks only. Commands run in the sandbox |
 
+In a new WebUI evaluation, leave the API type on **Automatic** to follow the selected agent. An explicit choice, including one in a saved connection, takes precedence.
+
 Keep the Model Studio URL above and omit `eval_type`. For other gateways, check that the selected model supports the required API. The sandbox needs access to the model and package sources. To save setup time, [preinstall the CLI](bridge.md#pre-built-docker-images). Harbor prepares the Terminal-Bench environment and runs the official tests. Preserve the task image and dependencies.
 
 ## Switch benchmarks

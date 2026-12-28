@@ -26,7 +26,7 @@ PLawBench 是一个基于评分细则（rubric）的基准测试，用于评估�
 
 ## 评估说明
 
-- 需要 LLM 裁判：设置 `judge.strategy='llm'`（或 `'auto'`，这将为此基准启用裁判），并提供 `judge.models`。不支持 `judge.strategy='rule'`。
+- 默认由被测模型评分。设置 `judge.models` 可使用独立的裁判模型。不支持 `judge.strategy='rule'`。
 - 指标为 `[0, 1]` 区间内的得分比例。每个子集均报告 `acc`；`case_analysis` 额外报告 `conclusion_acc`、`fact_acc`、`reasoning_acc` 和 `law_acc`。这些指标与官方排行榜列一一对应：`legal_consultation` 对应 Task1，`case_analysis` 对应 Task2-Avg 及其四个维度，两个文书起草子集分别对应 Task3-Plaintiff 和 Task3-Defendant。
 - 请比较各子集的得分，而非 `OVERALL` 行。`OVERALL` 是逐样本的平均值，因此 `case_analysis` 对其影响占主导（280 个样本中有 250 个）。论文中的 `Overall` 列是三个任务得分的等权平均值，这与发布的表格数据吻合度更高（在官方排名的 24 个模型上进行拟合，平均绝对误差为 0.72，而按样本加权平均值的误差为 2.87）。
 - 评分细则的总分来自数据集，而非裁判输出，且获得的分数会被限制在 `[0, max_points]` 范围内，因此即使裁判错误地报告了分母，也不会扭曲最终得分。

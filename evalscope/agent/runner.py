@@ -128,6 +128,17 @@ def run_native_agent(
     return InferenceResult(output=output, messages=result.messages, trace=result.trace)
 
 
+def native_environment_name(task_config: 'TaskConfig') -> Optional[str]:
+    """Resolve native execution independently of a separate grading sandbox."""
+    agent = task_config.agent_config
+    sandbox = task_config.sandbox
+    selected = sandbox.engine if sandbox and sandbox.enabled else None
+    name = agent.environment or selected
+    if name not in ('enclave', 'docker', 'e2b', 'volcengine'):
+        return name
+    return agent.environment_extra.get('engine') or selected or ('docker' if name == 'enclave' else name)
+
+
 def build_native_environment(
     task_config: 'TaskConfig',
     sample: 'Sample',
@@ -145,13 +156,13 @@ def build_native_environment(
          to the environment constructor (last word for power users).
     """
     sandbox = task_config.sandbox
-    name = task_config.agent_config.environment or (sandbox.engine if sandbox and sandbox.enabled else None)
+    name = native_environment_name(task_config)
     if name is None:
         return None
     env_kwargs: Dict[str, Any] = {}
     base_sandbox_cfg: Dict[str, Any] = {}
 
-    if sandbox is not None and sandbox.enabled:
+    if sandbox is not None and sandbox.enabled and name != 'local':
         env_kwargs['engine'] = sandbox.engine
         base_sandbox_cfg = dict(sandbox.default_config or {})
         if sandbox.manager_config:
@@ -174,4 +185,4 @@ def build_native_environment(
     env_kwargs.update(task_config.agent_config.environment_extra)
     if name in ('docker', 'e2b', 'volcengine'):
         env_kwargs.setdefault('engine', name)
-    return get_environment(name)(**env_kwargs)
+    return get_environment(task_config.agent_config.environment or name)(**env_kwargs)

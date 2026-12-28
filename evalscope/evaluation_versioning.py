@@ -592,6 +592,10 @@ class ComparisonIdentity(BaseModel):
             raise ValueError(f'Cannot compare different benchmarks: {self.benchmark}, {other.benchmark}')
         a, b = self.settings, other.settings
         changed = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+        if 'judge_models' in changed:
+            raise ValueError(
+                'The runs used different judges. Rescore both runs with the same judge.models before comparing.'
+            )
         if changed:
             raise ValueError(f'Evaluation settings differ: {", ".join(changed)}')
 

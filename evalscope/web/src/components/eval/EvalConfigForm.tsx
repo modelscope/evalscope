@@ -111,7 +111,7 @@ export default function EvalConfigForm({
     valueFor: () => draft,
   })
   const payload = { ...buildEvalPayload(active), ...connectionPayload(connection, 'eval') }
-  // The form offers Chat and Responses separately. Preserve that choice during harness routing.
+  // Only an explicit Chat selection should override automatic harness routing.
   if (activeMode === 'external' && connection.api === 'openai') payload.eval_type = 'openai_api'
   const valid = !Object.keys(errors).length && !Object.keys(validateConnection(connection)).length && connection.api !== 'local'
   const { preview, check } = usePreview(valid && !selection.pending ? payload : null, fetchPreview, Boolean(options?.benchmarks))
@@ -119,6 +119,7 @@ export default function EvalConfigForm({
   const cliGeneration = result?.settings['agent_config.cli_generation'] === true
   const harborAgent = agent.framework === 'terminus-2' || String(agent.framework).startsWith('harbor:')
   const issue = preview?.field === 'sandboxE2BKey' ? t('eval.needE2BKey')
+    : preview?.field === 'apiKey' ? t('eval.needModelKey')
     : preview?.error === 'unavailable' ? t('eval.unavailable') : preview?.error
   const manual = preview?.manual ? preview : undefined
   const field = manual ? manual.field : rejection?.field
@@ -435,8 +436,10 @@ export default function EvalConfigForm({
               {['loop','native'].includes(mode) && steps != null && ' · ' + t('eval.steps', { count: Number(steps) })}
               {result?.settings[item.name + '.strategy'] && ' · ' + result.settings[item.name + '.strategy']}
               {item.position_swap && needsJudge && ' · ' + t('eval.positionSwap') + ' ' + t((judge.position_swap && judge.position_swap !== 'auto' ? judge.position_swap === 'on' : item.swap_default) ? 'eval.true' : 'eval.false')}
-              {(result?.settings[item.name + '.agent_environment'] || result?.settings[item.name + '.environment_type']) &&
-                ' · ' + (result?.settings[item.name + '.agent_environment'] || result?.settings[item.name + '.environment_type'])}
+              {result?.settings[item.name + '.agent_environment'] &&
+                ' · ' + t('eval.agentExecution') + ' ' + result.settings[item.name + '.agent_environment']}
+              {result?.settings[item.name + '.environment_type'] && !result.settings[item.name + '.agent_environment'] &&
+                ' · ' + result.settings[item.name + '.environment_type']}
               {result?.settings[item.name + '.grader_template'] && ' · ' + t('eval.graderTemplate') + ' ' + result.settings[item.name + '.grader_template']}
               {' · '}{t(`eval.${(strategy === 'auto' ? item.scoring : 'choice_' + strategy)}`)}
             </p>

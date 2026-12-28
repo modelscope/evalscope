@@ -460,6 +460,10 @@ def _build_task_config(data: dict, selection: BenchmarkSelection | None = None) 
         field = None
         if isinstance(error, ValidationError):
             issue = error.errors(include_input=False)[0]
+            if issue['type'] == 'agent_api_key':
+                raise RequestValidationError(issue['msg'], field='apiKey') from None
+            if issue['type'] == 'agent_protocol':
+                raise RequestValidationError(issue['msg'], field='eval_type') from None
             if issue['type'] == 'e2b_bridge_batch_size':
                 raise RequestValidationError(issue['msg'], field='batchSize') from None
             location = issue['loc']
@@ -577,6 +581,12 @@ def _inference_settings(config: TaskConfig, selection: BenchmarkSelection) -> di
     for name, rules in selection.benchmarks.items():
         agent = config.agent_config
         settings = result[name] = {'inference': agent.mode if agent else rules.inference}
+        if isinstance(agent, NativeAgentConfig) and not rules.owns_environment:
+            from evalscope.agent.runner import native_environment_name
+
+            if rules.inference != 'loop' or agent.environment or agent.tools:
+                if environment := native_environment_name(config):
+                    settings['agent_environment'] = environment
         if isinstance(agent, NativeAgentConfig) or (not agent and rules.inference == 'loop'):
             settings['max_steps'] = (
                 agent.max_steps if agent and ('max_steps' in agent.model_fields_set or not rules.steps) else rules.steps

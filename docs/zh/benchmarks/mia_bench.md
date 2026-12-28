@@ -24,7 +24,7 @@ MIA-Bench 是一个多模态指令遵循基准测试，旨在评估视觉-语言
 
 - 默认评估使用 **test** 划分（400 个样本）
 - 主要指标：**judge_score**（各样本归一化总分 [0–1] 的均值）
-- 需配置一个能力强的 LLM 评判器（例如 GPT-4o、Qwen-Max），通过 `judge.models` 设置
+- 默认由被测模型评分。若需使用独立的裁判模型，请将 `judge.models` 设置为功能强大的模型，如 GPT-4o 或 Qwen-Max。
 - 评判策略应设为 `judge.strategy='llm'`
 
 ## 属性

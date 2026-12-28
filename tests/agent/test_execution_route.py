@@ -916,3 +916,18 @@ def test_claude_default_judge_uses_the_same_provider_endpoint() -> None:
     judge = task.resolve_judge().models[0]
     assert judge.eval_type == 'anthropic_api'
     assert judge.api_url == 'https://dashscope.aliyuncs.com/apps/anthropic'
+
+
+@pytest.mark.parametrize('selection', ['e2b', {'engine': 'e2b'}])
+def test_reselecting_e2b_preserves_target_and_template(selection: str | dict) -> None:
+    sandbox = {
+        'engine': 'e2b',
+        'manager_config': {'domain': 'sandbox.example.org', 'api_key': 'scoped-key'},
+        'default_config': {'template': 'my-image'},
+    }
+    task = TaskConfig(**BASE, datasets=['simple_qa'], agent_config='codex', sandbox=sandbox)
+    before = task.sandbox.model_copy(deep=True)
+    task.update({'sandbox': selection})
+    assert task.sandbox == before
+    task.update({'sandbox': 'docker'})
+    assert not task.sandbox.manager_config and not task.sandbox.default_config
