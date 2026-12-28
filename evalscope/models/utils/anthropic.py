@@ -911,7 +911,9 @@ def _append_content_block(
         # Tool use block
         try:
             input_data = json.loads(tool_input) if tool_input else {}
-        except json.JSONDecodeError as exc:
+            if not isinstance(input_data, dict):
+                raise ValueError(f'Expected a JSON object, got {type(input_data).__name__}')
+        except ValueError as exc:
             content_blocks.append(
                 _MalformedToolUseBlock(
                     type='tool_use',
