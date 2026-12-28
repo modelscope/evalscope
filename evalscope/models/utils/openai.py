@@ -623,6 +623,21 @@ def tool_call_from_openai(tool_call: ChatCompletionMessageToolCallParam) -> Tool
     )
 
 
+def _input_audio_source(data: str, audio_format: str) -> str:
+    """Wrap bare OpenAI audio in a data URI while preserving dataset paths and URLs."""
+    # An extensionless filename can also be valid base64. Check just the audio header
+    # without decoding a potentially large recording.
+    if len(data) < 16 or len(data) % 4 or not re.fullmatch(r'[A-Za-z0-9+/]+={0,2}', data):
+        return data
+    header = base64.b64decode(data[:16])
+    if audio_format == 'wav' and header.startswith(b'RIFF') and header[8:12] == b'WAVE':
+        return f'data:audio/wav;base64,{data}'
+    # MP3 can start with an ID3 tag or directly with an MPEG frame sync.
+    if audio_format == 'mp3' and (header.startswith(b'ID3') or (header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
+        return f'data:audio/mpeg;base64,{data}'
+    return data
+
+
 def content_from_openai(
     content: Union[ChatCompletionContentPartParam, ChatCompletionContentPartRefusalParam, Content],
     parse_reasoning: bool = False,
@@ -652,12 +667,8 @@ def content_from_openai(
     elif content['type'] == 'image_url':
         return [ContentImage(image=content['image_url']['url'], detail=content['image_url'].get('detail', 'auto'))]
     elif content['type'] == 'input_audio':
-        return [
-            ContentAudio(
-                audio=content['input_audio']['data'],
-                format=content['input_audio']['format'],
-            )
-        ]
+        audio = content['input_audio']
+        return [ContentAudio(audio=_input_audio_source(audio['data'], audio['format']), format=audio['format'])]
     elif content['type'] == 'video_url':  # type: ignore[comparison-overlap]
         video_url = content['video_url']
         if isinstance(video_url, str):
