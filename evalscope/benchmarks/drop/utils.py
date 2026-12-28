@@ -118,11 +118,11 @@ def _get_gold_answers(input_d: dict) -> List[str]:
     Parse the raw input labels (gold).
     """
 
-    def _flatten_validated_answers(validated_answers: dict) -> List[dict]:
+    def _flatten_validated_answers(validated_answers: dict | list[dict]) -> List[dict]:
         """
-        Flatten the validated_answers structure into a list of answer dictionaries.
+        Keep DROP's native list of answers or rebuild it from columnar data.
 
-        Expected input:
+        Columnar input:
             validated_answers: {
                 'number': [...],
                 'date':   [...],
@@ -132,6 +132,9 @@ def _get_gold_answers(input_d: dict) -> List[str]:
         Each returned dict has keys: 'number', 'date', 'spans'.
         If the input lists have different lengths, iteration stops at the shortest.
         """
+        if isinstance(validated_answers, list):
+            return validated_answers
+
         # Safely read lists from the input dict (default to empty lists)
         numbers = validated_answers.get('number', [])
         dates = validated_answers.get('date', [])
@@ -147,7 +150,10 @@ def _get_gold_answers(input_d: dict) -> List[str]:
 
     answers = []
     answers_set = set()
-    candidates = [input_d['answer']] + _flatten_validated_answers(input_d['validated_answers'])
+    candidates = [input_d['answer']]
+    validated = input_d.get('validated_answers')
+    if validated:
+        candidates.extend(_flatten_validated_answers(validated))
     for candidate in candidates:
         answer = parse_answer(candidate)
         if answer in answers_set:

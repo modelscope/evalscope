@@ -7,6 +7,32 @@ from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 
 
+@pytest.mark.parametrize('layout', ['rows', 'columns', 'empty', 'missing', 'null'])
+def test_drop_scores_validated_answers(layout: str) -> None:
+    adapter = get_benchmark('drop', TaskConfig(datasets=['drop']))
+    answer = {'number': '', 'spans': ['Brady'], 'date': {}}
+    alternative = {'number': '', 'spans': ['Brady', 'Palmer'], 'date': {}}
+    record = {
+        'passage': 'Brady and Palmer scored.',
+        'question': 'Who scored?',
+        'answer': answer,
+    }
+    if layout == 'rows':
+        record['validated_answers'] = [answer, alternative]
+    elif layout == 'columns':
+        record['validated_answers'] = {key: [answer[key], alternative[key]] for key in answer}
+    elif layout == 'empty':
+        record['validated_answers'] = []
+    elif layout == 'null':
+        record['validated_answers'] = None
+
+    sample = adapter.record_to_sample(record)
+    completion = 'Answer: ["Brady", "Palmer"]'
+    state = TaskState(model='mock', sample=sample, completed=True, output=ModelOutput.from_content('mock', completion))
+    expected = {'em': 1, 'f1': 1} if layout in ('rows', 'columns') else {'em': 0, 'f1': 0.5}
+    assert adapter.calculate_metrics(state).score.value == expected
+
+
 @pytest.mark.parametrize(('prediction', 'gold', 'em', 'f1'), [
     ('["Brady", "Palmer"]', [('Brady', 'Palmer')], 1, 1),
     ('["Palmer", "Brady"]', [('Brady', 'Palmer')], 1, 1),
@@ -59,9 +85,9 @@ def test_drop_falls_back_to_prediction_without_answer_marker() -> None:
     assert score.value == {'em': 1, 'f1': 1}
 
 
-def test_drop_evaluation_version_bumped_for_extraction_change() -> None:
+def test_drop_evaluation_version() -> None:
     adapter = get_benchmark('drop', TaskConfig(datasets=['drop']))
-    assert adapter._benchmark_meta.evaluation_version == 'v1.2'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.3'
 
 
 @pytest.mark.parametrize('last_line', ['Answer:', 'Answer: [ANSWER]'])

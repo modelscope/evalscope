@@ -34,7 +34,7 @@ Answer:  43
 @register_benchmark(
     BenchmarkMeta(
         name='drop',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         pretty_name='DROP',
         tags=[Tags.REASONING],
         description="""
@@ -104,7 +104,7 @@ class DROPAdapter(DefaultDataAdapter):
             metadata={
                 'passage': record['passage'],
                 'answer': record['answer'],
-                'validated_answers': record['validated_answers'],
+                'validated_answers': record.get('validated_answers'),
             },
         )
 
