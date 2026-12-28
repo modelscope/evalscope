@@ -6,7 +6,9 @@ block (e.g. Vertex AI's Gemini 2.5 reasoning mode omits
 ``completion_tokens`` from ``usage`` when ``max_tokens`` is reached
 with only reasoning tokens emitted).
 """
+import json
 import unittest
+from unittest.mock import Mock
 
 import pytest
 
@@ -177,6 +179,25 @@ def plugin_with_tokenizer():
     plug = OpenaiPlugin(args)
     plug.tokenizer = _StubTokenizer()
     return plug
+
+
+def test_parse_responses_null_content_in_tool_call_history(plugin_with_tokenizer: OpenaiPlugin) -> None:
+    """A previous assistant tool call can have null content in the request."""
+    call = {'id': 'c1', 'type': 'function', 'function': {'name': 'order_status', 'arguments': '{}'}}
+    messages = [
+        {'role': 'user', 'content': 'Has my order shipped?'},
+        {'role': 'assistant', 'content': None, 'tool_calls': [call]},
+        {'role': 'tool', 'tool_call_id': 'c1', 'content': 'shipped'},
+    ]
+    request = json.dumps({'messages': messages})
+    template = Mock(return_value=[1, 2, 3])
+    plugin_with_tokenizer.tokenizer.apply_chat_template = template
+    response = {'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'Yes.'}}]}
+
+    assert plugin_with_tokenizer.parse_responses([response], request=request) == (3, 4)
+    template.assert_called_once_with(messages, tokenize=True, add_generation_prompt=True)
+    response['usage'] = {'completion_tokens': 7}
+    assert plugin_with_tokenizer.parse_responses([response], request=request) == (3, 7)
 
 
 def test_parse_responses_non_stream_tool_call_null_content(plugin_with_tokenizer):
