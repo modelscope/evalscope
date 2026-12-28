@@ -236,10 +236,30 @@ def test_extra_rows_in_an_active_subset_cannot_hide_a_missing_subset(saved: Call
         compare_runs(root, root)
 
 
+def test_regression_issues_only_count_each_candidate_once_per_issue(saved: Callable) -> None:
+    from evalscope.api.analysis import SampleDiagnosis
+
+    baseline = saved('a', [_row(0, 'A', 1), _row(1, 'B', 1)])
+    candidate = saved('b', [_row(9, 'A', 0), _row(8, 'B', 0)])
+    comparison = compare_runs(baseline, candidate)
+    samples = [
+        SampleDiagnosis(
+            key={'subset': subset, 'index': index}, task_success=False, score_status='success', observed_types=issues
+        )
+        for subset, index, issues in [
+            ('default', 9, ['tool_error', 'tool_error', 'bad_arguments']),
+            ('other', 9, ['bad_arguments']),
+            ('default', 0, ['tool_error']),
+            ('default', 8, []),
+        ]
+    ]
+    assert comparison.regression_samples(samples) == {'tool_error': [1], 'bad_arguments': [1], 'unexplained': [0]}
+
+
 def test_web_changes_and_diagnosis_use_candidate_locations(saved: Callable, monkeypatch: pytest.MonkeyPatch) -> None:
     from evalscope.analysis import diagnose_benchmark
     from evalscope.service.app import create_app
-    from evalscope.service.blueprints import reports
+    from evalscope.service.blueprints import diagnosis as routes
 
     a = saved('a', [_row(0, 'A', 1), _row(1, 'B', 0), _row(2, 'C', 1), _row(3, 'D', 0), _row(4, 'E', None)])
     b = saved('b', [_row(7, 'B', 1), _row(8, 'C', 1), _row(9, 'A', 0), _row(10, 'D', 0), _row(11, 'E', 0)])
@@ -267,7 +287,7 @@ def test_web_changes_and_diagnosis_use_candidate_locations(saved: Callable, monk
     assert result['regression_samples'] == {'unexplained': [0]}
 
     selected = []
-    monkeypatch.setattr(reports, 'run_in_subprocess', lambda *args: selected.append(args[-1].samples))
+    monkeypatch.setattr(routes, 'run_in_subprocess', lambda *args: selected.append(args[-1].samples))
     diagnosis = '/api/v1/reports/runs/b/models/m/diagnosis?dataset_name=demo'
     config = {'level': 'diagnose', 'model_id': 'analyst', 'api_url': 'http://localhost/v1', 'regression_baseline': 'a/m'}
     assert client.post(diagnosis, json=config).status_code == 200

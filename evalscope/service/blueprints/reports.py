@@ -9,17 +9,14 @@ import json
 import mimetypes
 import os
 import shutil
-from collections.abc import Iterator
 from datetime import datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import plotly.express as px
 import plotly.graph_objects as go
 from flask import Blueprint, Response, jsonify, request, send_file
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
-from yaml import YAMLError
 
 from evalscope.constants import PLOTLY_CDN_URL, PLOTLY_THEME
 from evalscope.metrics.semantics import PrimaryMetricRef
@@ -50,8 +47,6 @@ from evalscope.report.visualization import (
 )
 from evalscope.service.api_models import (
     AnalysisResponse,
-    ComparisonRequest,
-    ComparisonResponse,
     DataFrameResponse,
     DeleteReportResponse,
     ListReportsGroupedResponse,
@@ -69,14 +64,10 @@ from evalscope.service.report_meta_cache import (
 )
 from evalscope.utils.io_utils import OutputsStructure
 from evalscope.utils.logger import get_logger
-from evalscope.utils.uri_utils import sanitize_endpoint, validate_http_endpoint
+from evalscope.utils.uri_utils import sanitize_endpoint
 
 from ..responses import json_response
-from ..utils import OUTPUT_DIR, active_task_ids, read_task_manifest, recorded_start_time, run_in_subprocess
-
-if TYPE_CHECKING:
-    from evalscope.analysis.compare import ComparisonDetails
-    from evalscope.api.analysis import AnalysisReportConfig, SampleDiagnosis
+from ..utils import OUTPUT_DIR, active_task_ids, read_task_manifest, recorded_start_time
 
 logger = get_logger()
 
@@ -371,7 +362,7 @@ def _refresh_html_report(reports_dir: str) -> None:
 
         gen_html_report_file(reports_dir)
     except Exception as e:
-        logger.warning(f'Failed to refresh report HTML after deletion, removing stale file: {e}')
+        logger.warning(f'Failed to refresh report HTML, removing stale file: {e}')
         try:
             os.remove(html_report)
         except OSError as remove_error:
@@ -718,272 +709,6 @@ def get_predictions(run_id: str, model_id: str) -> ResponseReturnValue:
     except Exception:
         logger.error('Failed to get predictions', exc_info=True)
         return jsonify({'error': 'Failed to get predictions'}), 500
-
-
-@bp_reports.route('/runs/<run_id>/models/<model_id>/diagnosis', methods=['GET'])
-def get_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
-    """Read diagnostic facts without starting analysis or a paid request."""
-    from evalscope.report.diagnosis import load_diagnosis
-    from evalscope.service.api_models import DiagnosisResponse
-
-    dataset = request.args.get('dataset_name', '')
-    try:
-        ref = _parse_path_ref(run_id, model_id)
-        if not dataset or os.path.basename(dataset) != dataset or dataset in ('.', '..'):
-            raise ValueError('Invalid dataset_name')
-        root = os.path.join(_root_path(), ref.run_id)
-        status, report = load_diagnosis(root, ref.model_id, dataset)
-        return json_response(
-            DiagnosisResponse,
-            {
-                'status': status,
-                'report': report,
-            },
-        )
-    except (ValueError, ValidationError):
-        return jsonify({'error': 'Invalid report reference or dataset_name'}), 400
-    except OSError:
-        return jsonify({'error': 'Diagnostic samples unavailable; rerun evalscope analyze.'}), 409
-
-
-def _diagnostic_samples(target: Path) -> Iterator['SampleDiagnosis']:
-    from evalscope.api.analysis import SampleDiagnosis
-
-    seen = set()
-    with (target / 'samples.jsonl').open() as stream:
-        for line in stream:
-            if not line.strip():
-                continue
-            sample = SampleDiagnosis.model_validate_json(line)
-            key = (sample.key.subset, sample.key.index)
-            if key not in seen:
-                seen.add(key)
-                yield sample
-
-
-def _compare_reports(options: ComparisonRequest) -> 'ComparisonDetails':
-    from evalscope.analysis.compare import compare_outcomes
-
-    baseline, candidate = ReportRef.parse(options.baseline), ReportRef.parse(options.candidate)
-    root = Path(_root_path()).resolve()
-    active = active_task_ids()
-    for ref in (baseline, candidate):
-        if ref.run_id in active:
-            raise ValueError('Wait for both evaluations to finish')
-        run = (root / ref.run_id).resolve()
-        report = run / 'reports' / ref.model_id / f'{options.dataset}.json'
-        if options.dataset in ('.', '..') or not run.is_relative_to(root) or not report.resolve().is_relative_to(run):
-            raise ValueError('Invalid report path')
-        if not report.is_file():
-            raise ValueError('Dataset report not found')
-    return compare_outcomes(
-        root / baseline.run_id,
-        root / candidate.run_id,
-        benchmark=options.dataset,
-        baseline_model=baseline.model_id,
-        candidate_model=candidate.model_id,
-        subset_weights=options.subset_weights,
-    )
-
-
-@bp_reports.route('/compare', methods=['POST'])
-def compare_reports() -> ResponseReturnValue:
-    """Compare existing reviews without inference or automatically starting diagnosis."""
-    from evalscope.report.diagnosis import load_diagnosis_snapshot
-
-    try:
-        options = ComparisonRequest.model_validate(request.get_json(silent=True))
-        candidate = ReportRef.parse(options.candidate)
-        details = _compare_reports(options)
-    except ValidationError:
-        return jsonify({'error': 'Invalid comparison request or report data'}), 400
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 409
-    except (OSError, YAMLError):
-        return jsonify({'error': 'Saved reviews or evaluation settings unavailable'}), 409
-
-    issues: dict[str, list[int]] = {}
-    try:
-        status, _, target = load_diagnosis_snapshot(
-            os.path.join(_root_path(), candidate.run_id), candidate.model_id, options.dataset
-        )
-        if status == 'ready' and details.comparison.regressed:
-            positions = {(m.subset, m.candidate_index): i for i, m in enumerate(details.comparison.regressed)}
-            for sample in _diagnostic_samples(target):
-                position = positions.get((sample.key.subset, sample.key.index))
-                if position is not None:
-                    for issue in dict.fromkeys(sample.issue_types):
-                        issues.setdefault(issue, []).append(position)
-    except (ValueError, OSError):
-        status = 'error'
-        issues.clear()
-    return json_response(
-        ComparisonResponse,
-        {
-            'details': details,
-            'diagnosis_status': status,
-            'regression_samples': issues,
-        },
-    )
-
-
-def _analyze_saved_report(run_dir: str, model: str, dataset: str, config: 'AnalysisReportConfig') -> Optional[str]:
-    from evalscope.analysis.diagnosis import MissingFactsSettingsError, diagnose_benchmark
-
-    try:
-        diagnose_benchmark(run_dir, model, dataset, config, inherit_facts=True)
-    except MissingFactsSettingsError as error:
-        return str(error)
-    return None
-
-
-@bp_reports.route('/runs/<run_id>/models/<model_id>/diagnosis', methods=['POST'])
-def run_diagnosis(run_id: str, model_id: str) -> ResponseReturnValue:
-    """Analyze one completed dataset without rerunning evaluation."""
-    from evalscope.api.analysis import AnalysisModelConfig, AnalysisReportConfig, SampleKey
-    from evalscope.report.diagnosis import diagnosis_dir, load_diagnosis
-    from evalscope.service.api_models import DiagnosisResponse, DiagnosisRunRequest
-
-    if request.headers.get('Sec-Fetch-Site') in ('same-site', 'cross-site'):
-        return jsonify({'error': 'Open the report in EvalScope to start analysis'}), 403
-
-    dataset = request.args.get('dataset_name', '')
-    try:
-        ref = _parse_path_ref(run_id, model_id)
-        if not dataset or os.path.basename(dataset) != dataset or dataset in ('.', '..'):
-            raise ValueError('Invalid dataset_name')
-        options = DiagnosisRunRequest.model_validate(request.get_json(silent=True))
-        model = None
-        if options.level == 'diagnose':
-            if not options.model_id or not options.model_id.strip():
-                raise ValueError('Enter an explicit analysis model')
-            validate_http_endpoint(options.api_url)
-            key = options.api_key.get_secret_value().strip() if options.api_key else ''
-            if key.startswith('env:'):
-                raise ValueError('Enter a literal API key in the Web form')
-            # An empty form field must not forward the server's evaluation key to a user-selected endpoint.
-            model = AnalysisModelConfig(
-                model_id=options.model_id.strip(), api_url=options.api_url.strip(), api_key=key or 'EMPTY'
-            )
-        elif any(value is not None for value in (options.model_id, options.api_url, options.api_key)):
-            raise ValueError('Basic analysis does not take a model configuration')
-    except ValidationError:
-        return jsonify({'error': 'Invalid analysis configuration'}), 400
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
-
-    if ref.run_id in active_task_ids():
-        return jsonify({'error': 'Wait for the evaluation to finish before analyzing its results'}), 409
-    root = Path(_root_path()).resolve()
-    run_dir = (root / ref.run_id).resolve()
-    source = (run_dir / 'reports' / ref.model_id / f'{dataset}.json').resolve()
-    base = diagnosis_dir(str(run_dir), ref.model_id, dataset)
-    if (
-        not run_dir.is_relative_to(root)
-        or not source.is_relative_to(run_dir)
-        or any(not path.resolve().is_relative_to(run_dir) for path in (base, base / 'cache', base / 'diagnose'))
-    ):
-        return jsonify({'error': 'Invalid report path'}), 400
-    if not source.is_file():
-        return jsonify({'error': 'Dataset report not found'}), 404
-
-    samples = None
-    if options.regression_baseline is not None:
-        if options.level != 'diagnose' or options.scope != 'failed':
-            return jsonify({'error': 'Regression scope requires model analysis of failed samples'}), 400
-        try:
-            details = _compare_reports(
-                ComparisonRequest(
-                    baseline=options.regression_baseline,
-                    candidate=ref.key,
-                    dataset=dataset,
-                )
-            )
-        except (OSError, ValueError, YAMLError):
-            return jsonify({'error': 'Cannot verify regressions. Refresh the comparison.'}), 409
-        samples = [SampleKey(subset=m.subset, index=m.candidate_index) for m in details.comparison.regressed]
-        if not samples:
-            return jsonify({'error': 'No regressions to diagnose'}), 409
-
-    try:
-        config = AnalysisReportConfig(
-            level=options.level,
-            model=model,
-            max_diagnosed_samples=options.max_diagnosed_samples,
-            scope=options.scope,
-            samples=samples,
-            include_trace=options.include_trace,
-        )
-        settings_error = run_in_subprocess(_analyze_saved_report, str(run_dir), ref.model_id, dataset, config)
-        if settings_error is not None:
-            return jsonify({'error': settings_error}), 409
-        _refresh_html_report(str(run_dir / 'reports'))
-        status, report = load_diagnosis(str(run_dir), ref.model_id, dataset)
-        return json_response(DiagnosisResponse, {'status': status, 'report': report})
-    except Exception as error:
-        logger.warning(f'Could not analyze report {ref.key}: {type(error).__name__}')
-        return jsonify({'error': 'Analysis could not finish. Check the report and model connection, then retry.'}), 500
-
-
-@bp_reports.route('/runs/<run_id>/models/<model_id>/diagnosis/samples', methods=['GET'])
-def get_sample_diagnoses(run_id: str, model_id: str) -> ResponseReturnValue:
-    """Filter before paging; stale sample identities are never joined to current predictions."""
-    from evalscope.report.diagnosis import load_diagnosis_snapshot
-    from evalscope.service.api_models import SampleDiagnosesResponse
-
-    dataset = request.args.get('dataset_name', '')
-    try:
-        ref = _parse_path_ref(run_id, model_id)
-        if not dataset or os.path.basename(dataset) != dataset or dataset in ('.', '..'):
-            raise ValueError('Invalid dataset_name')
-        outcome = request.args.get('outcome')
-        if outcome and outcome not in ('failed', 'unscored', 'risk'):
-            raise ValueError('Invalid outcome')
-        page, size = int(request.args.get('page', 1)), int(request.args.get('page_size', 50))
-        if page < 1 or not 1 <= size <= 200:
-            raise ValueError('Invalid page')
-        subset = request.args.get('subset_name')
-        root = os.path.join(_root_path(), ref.run_id)
-        status, _, target = load_diagnosis_snapshot(root, ref.model_id, dataset)
-        items, total = [], 0
-        if status == 'ready':
-            for sample in _diagnostic_samples(target):
-                if subset and subset != sample.key.subset:
-                    continue
-                component = request.args.get('attribution')
-                observed_components = {
-                    finding.attribution.value
-                    for finding in sample.findings
-                    if finding.category.value not in ('side_effect', 'tainted_side_effect')
-                } or {'unknown'}
-                if component and component not in observed_components:
-                    continue
-                kind = request.args.get('failure_type')
-                if kind and kind not in sample.issue_types:
-                    continue
-                matches_outcome = {
-                    'failed': sample.task_success is False,
-                    'unscored': sample.is_unscored,
-                    'risk': sample.has_risk,
-                }
-                if outcome and not matches_outcome[outcome]:
-                    continue
-                category = request.args.get('finding_category')
-                if category and not any(f.category.value == category for f in sample.findings):
-                    continue
-                index = request.args.get('index')
-                if index is not None and sample.key.index != int(index):
-                    continue
-                if (page - 1) * size <= total < page * size:
-                    items.append(sample.model_dump(mode='json'))
-                total += 1
-        return json_response(
-            SampleDiagnosesResponse, {'status': status, 'items': items, 'total': total, 'page': page, 'page_size': size}
-        )
-    except (ValueError, ValidationError):
-        return jsonify({'error': 'Invalid diagnosis query or stored sample data'}), 400
-    except OSError:
-        return jsonify({'error': 'Diagnostic samples unavailable; rerun evalscope analyze.'}), 409
 
 
 @bp_reports.route('/runs/<run_id>/models/<model_id>/analysis', methods=['GET'])

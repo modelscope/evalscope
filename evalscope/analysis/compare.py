@@ -3,13 +3,14 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from math import fsum, isclose, isfinite
 from pathlib import Path
 from statistics import mean
 
 from pydantic import BaseModel
 
+from evalscope.api.analysis import SampleDiagnosis
 from evalscope.api.analysis.config import TraceAnalysisConfig
 from evalscope.evaluation_versioning import ComparisonIdentity
 from evalscope.report.diagnosis import iter_review_files
@@ -48,6 +49,17 @@ class RunComparison(ScoreChange):
     fixed: list[SampleMatch]
     regressed: list[SampleMatch]
     subsets: dict[str, ScoreChange | None]
+
+    def regression_samples(self, samples: Iterable[SampleDiagnosis]) -> dict[str, list[int]]:
+        """Group positions in regressed by observed issue using the candidate's original sample keys."""
+        positions = {(m.subset, m.candidate_index): i for i, m in enumerate(self.regressed)}
+        issues: dict[str, list[int]] = {}
+        for sample in samples:
+            position = positions.get((sample.key.subset, sample.key.index))
+            if position is not None:
+                for issue in dict.fromkeys(sample.issue_types):
+                    issues.setdefault(issue, []).append(position)
+        return issues
 
 
 class ReplicateComparison(BaseModel):
