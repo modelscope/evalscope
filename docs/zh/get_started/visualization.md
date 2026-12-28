@@ -16,7 +16,7 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 1. 打开终端打印的网址。在**评估**中勾选 `qwen-plus` 和 `qwen3-max`，点击**对比**。
 2. 在**分数对比**中选择**相对基准**，将 `qwen-plus` 设为基准。两份报告的 IFEval 得分分别为 90% 和 80%。
-3. 点击 IFEval 的分差 **-10 pp**，选择**由对转错**。如果没有这个入口，切换到**预测对比**，选择 **IFEval** 和 `default` 子集。保持阈值 0.99，点击**有分歧**。旧版没有此按钮时，分别为 `qwen-plus` 选**高于**、`qwen3-max` 选**低于**。
+3. 点击 IFEval 的分差 **-10 pp**。页面会打开**回答对比**，直接显示**新增答错**的题目。旧版可在**预测对比**中选择 IFEval 的 `default` 子集，将阈值设为 0.99，分别为 `qwen-plus` 选**高于**、`qwen3-max` 选**低于**。
 
 10 道题里，两个模型只有第 8 题的评分不同。题目要求整封信都用小写。`qwen3-max` 在署名 `[Your Name]` 中用了两个大写字母，得分为 0。`qwen-plus` 得了满分。
 
@@ -64,9 +64,11 @@ evalscope service --host 127.0.0.1 --outputs outputs
 勾选多份报告，点击**对比**。[查看哪些题进步或退步](../user_guides/compare.md)，也可以按业务占比重新计算通过率。
 
 (webui-predictions)=
-#### 预测对比
+<span id="预测对比"></span>
 
-要并排查看两到三个模型的回答，见[按分数筛选回答](../user_guides/compare.md#预测对比)。
+#### 回答对比
+
+要并排查看两到三个模型的回答，见[按分数筛选回答](../user_guides/compare.md#按分数筛选)。
 
 ### 单模型评测详情
 

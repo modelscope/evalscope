@@ -14,6 +14,19 @@ export interface MergedPrediction {
   models: Record<string, PredictionRow>
 }
 
+export function reportSubsets(metrics: ReportData['metrics']) {
+  const names = new Set<string>()
+  for (const metric of metrics) {
+    for (const category of metric.categories) {
+      if (category.name.join('/') === '-') continue
+      for (const subset of category.subsets) {
+        if (!subset.is_aggregate && subset.name !== 'overall_score') names.add(subset.name)
+      }
+    }
+  }
+  return names
+}
+
 export function metricsForDataset(reports: ReportData[], dataset: string) {
   return Object.fromEntries(reports.filter(r => r.dataset_name === dataset).map(r => [
     (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,

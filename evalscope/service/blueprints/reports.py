@@ -9,7 +9,6 @@ import json
 import mimetypes
 import os
 import shutil
-from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -803,16 +802,18 @@ def compare_reports() -> ResponseReturnValue:
     except (OSError, YAMLError):
         return jsonify({'error': 'Saved reviews or evaluation settings unavailable'}), 409
 
-    issues = Counter()
+    issues: dict[str, list[int]] = {}
     try:
         status, _, target = load_diagnosis_snapshot(
             os.path.join(_root_path(), candidate.run_id), candidate.model_id, options.dataset
         )
         if status == 'ready' and details.comparison.regressed:
-            keys = {(m.subset, m.candidate_index) for m in details.comparison.regressed}
+            positions = {(m.subset, m.candidate_index): i for i, m in enumerate(details.comparison.regressed)}
             for sample in _diagnostic_samples(target):
-                if (sample.key.subset, sample.key.index) in keys:
-                    issues.update(sample.issue_types)
+                position = positions.get((sample.key.subset, sample.key.index))
+                if position is not None:
+                    for issue in dict.fromkeys(sample.issue_types):
+                        issues.setdefault(issue, []).append(position)
     except (ValueError, OSError):
         status = 'error'
         issues.clear()
@@ -821,7 +822,8 @@ def compare_reports() -> ResponseReturnValue:
         {
             'details': details,
             'diagnosis_status': status,
-            'regression_issues': issues,
+            'regression_issues': {issue: len(rows) for issue, rows in issues.items()},
+            'regression_samples': issues,
         },
     )
 

@@ -265,6 +265,7 @@ def test_web_changes_and_diagnosis_use_candidate_locations(saved: Callable, monk
     result = client.post(url, json=options).json
     assert result['diagnosis_status'] == 'ready'
     assert result['regression_issues'] == {'unexplained': 1}
+    assert result['regression_samples'] == {'unexplained': [0]}
 
     selected = []
     monkeypatch.setattr(reports, 'run_in_subprocess', lambda *args: selected.append(args[-1].samples))

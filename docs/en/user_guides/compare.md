@@ -1,37 +1,41 @@
 # Compare evaluation runs
 
-A flat score can hide both fixes and regressions. Compare saved reports to see which answers changed without rerunning evaluation or calling a model.
+Which answers improved after a model change? Which ones got worse? [Open the sample reports](../get_started/visualization.md#compare-the-sample-reports), select `qwen-plus` and `qwen3-max` in **Evaluations**, and click **Compare**. No API key is needed to inspect saved results.
 
-## Find regressions in the WebUI
+| Goal | Where to start |
+| --- | --- |
+| Compare dataset scores | [Score Comparison](#score-comparison) |
+| Find new failures | [Answer Comparison → By outcome](#find-new-failures) |
+| Inspect three models or set a threshold | [Answer Comparison → Filter by score](#filter-by-score) |
+| Estimate performance for your workload | [Score Comparison → Weight scores by workload](#weight-subsets-by-your-workload) |
 
-1. [Open the sample reports](../get_started/visualization.md#compare-the-sample-reports), select `qwen-plus` and `qwen3-max` and click **Compare**.
-2. In **Score Comparison**, choose **Vs Baseline** and set `qwen-plus` as the baseline. Click **-10 pp** for `qwen3-max` on IFEval.
-3. **Question changes** shows eight questions both models passed, one both failed and one new failure. Select **Now fail** to compare the answers. Click either sample number to open the original report.
-4. Check **New failures** for recorded issues. If needed, click **Generate basic analysis**. Before requesting an explanation from a model, check the [scope and cost](diagnosis.md).
+## Score Comparison
 
-The score table shows the original metric. Pass rates use only shared questions with a verdict in both runs, so the difference can vary. Sample numbers may differ. If scoring versions conflict or duplicate questions cannot be distinguished, the page explains the problem. You can still browse **Prediction Comparison**.
+Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column, `qwen-plus` scores 90% and `qwen3-max` scores 80%. Click **-10 pp** to see the answers behind that ten-percentage-point drop.
 
-## Browse scores across reports
+![The IFEval column shows a difference of -10 pp for qwen3-max](images/compare-scores.webp)
 
-### Score Comparison
+## Find new failures
 
-**Absolute** shows raw scores. Choose **Vs Baseline** and select a reference report to see differences in percentage points (pp).
+**Answer Comparison** opens on **Newly incorrect** when the candidate missed a question the baseline passed. Of the ten questions, both models passed eight and missed one. The remaining question asks for a letter entirely in lowercase. The candidate used capital letters in the signature `[Your Name]`.
 
-![Scores by benchmark, differences from model-A and a radar chart for all three models](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/scores-en.webp)
+![The baseline used lowercase throughout, while the candidate capitalized its signature](images/compare-outcomes.webp)
 
-### Prediction Comparison
+- Choose **Newly correct** to inspect fixes. If there are fixes and no new failures, they appear first.
+- Expand **Reference and scoring details** to check the verdict. Click either sample number to open the original report. The numbers can differ.
+- To investigate a group of failures, choose **Newly incorrect → View diagnosis** and [filter by issue](diagnosis.md).
 
-Select a dataset and subset shared by two or three reports. **Split** shows samples where at least one model meets the threshold and another falls below it. To find scores that fell below the threshold, select **Above** for the baseline and **Below** for the new model.
+The pass rate covers only shared questions with a verdict in both runs. The score table shows the original metric, which may cover different samples.
 
-![52 of 100 FormatQA samples have split scores. Only model-C passes on this order](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/predictions-en.webp)
+<span id="prediction-comparison"></span>
 
-This task requires JSON. Both `"168"` and `"true"` are strings. Only model-C returns the amount as a number (`168`) and the shipping status as a boolean (`true`).
+## Filter by score
 
-The filters show the share of scored samples at or above the threshold for each model. The percentage above each answer is its score on the current sample. Missing scores are ignored. Changing the threshold leaves the scores intact.
+Choose a dataset and subset shared by two or three models. For IFEval, select `default`, keep the threshold at 0.99 and click **Split**. This finds questions where at least one model reaches the threshold and another falls below it. You can also filter each model separately.
 
-### Model Management
+![One of ten IFEval questions has scores on opposite sides of the threshold](images/compare-scores-filter.webp)
 
-Add reports under **Selected Reports**. Score comparison includes all selected reports. Choose two or three at a time for prediction comparison.
+The threshold only filters the view. Select three models or open a pair without verifiable verdicts and the page automatically uses score filters. Ambiguous matches are skipped. Multi-turn conversations and agent traces retain their own context.
 
 ## Compare in the CLI and Python
 
@@ -52,7 +56,7 @@ Fixed: 0  Regressed: 1
 Regressed examples: default/8
 ```
 
-Of these 10 questions, none went from incorrect to correct (`Fixed`) and one went from correct to incorrect (`Regressed`). Open [Prediction Comparison](../get_started/visualization.md#compare-the-sample-reports) and check sample 8 in the `default` subset. The question requires all lowercase letters, but `qwen3-max` signed the letter with `[Your Name]`.
+Of these 10 questions, none went from incorrect to correct (`Fixed`) and one went from correct to incorrect (`Regressed`). Open [Answer Comparison](#find-new-failures) and check sample 8 in the `default` subset. The question requires all lowercase letters, but `qwen3-max` signed the letter with `[Your Name]`.
 
 The command lists up to five examples of each change using indices from the new run. Use Python to see all changes and the corresponding indices in both reports.
 
@@ -79,9 +83,11 @@ If EvalScope reports a different or unverifiable scoring version, rescore each r
 
 ## Weight subsets by your workload
 
-Click the difference for IQuiz and expand **Subsets and target mix**. Set IQ to 8 and EQ to 2, then click **Apply weights**. The original pass rates are 85% and 80%. With this mix they become 94% and 92%. The same questions changed in both cases.
+In **Score Comparison**, expand **Weight scores by workload** and select IQuiz. Enter 80% for IQ and 20% for EQ, then click **Apply weights**. The original pass rates are 85% and 80%. With this workload mix they become 94% and 92%. Click **Reset** to restore the original shares.
 
-Use Python to reproduce the same result.
+![The IQuiz gap falls from five percentage points to two after weighting](images/compare-mix.webp)
+
+Each subset needs shared questions with known verdicts and a positive share. The shares must add up to 100%. The calculation leaves the original reports intact. You can reproduce it in Python.
 
 ```python
 from evalscope.analysis import compare_runs
@@ -95,7 +101,7 @@ result = compare_runs(
 print(f'{result.delta * 100:+.2f} pp')
 ```
 
-Both models have the same IQ pass rate. The new model scores 10 percentage points lower on EQ. The sample contains equal numbers of IQ and EQ questions, so the overall drop is 5 points by question count and 2 points with the workload weights. Every subset needs a positive weight and comparable questions.
+Both models have the same IQ pass rate. The candidate trails by ten percentage points on EQ, so reducing the share of EQ narrows the overall gap.
 
 ## Check gains across seeds
 

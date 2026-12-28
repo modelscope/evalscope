@@ -266,6 +266,12 @@ export interface ComparisonResponse {
   regression_issues: {
     [k: string]: number;
   };
+  /**
+   * Positions in comparison.regressed, grouped by observed issue.
+   */
+  regression_samples?: {
+    [k: string]: number[];
+  };
 }
 /**
  * Additional locations for interactive browsing, with the observed mix for reference.

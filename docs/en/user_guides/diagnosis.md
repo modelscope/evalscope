@@ -2,7 +2,13 @@
 
 Open an [evaluation report](reports.md), select a dataset and open **Diagnosis**. Choose an issue to inspect the answers, scores and tool calls. Basic analysis reads saved records without calling a model.
 
-**Focus on new failures.** When [comparing runs](compare.md), click a score difference and select **Now fail**. The issue counts cover those questions only. One question can have several issues. If none explains the failure, inspect the original answer and score.
+## Investigate new failures
+
+When [comparing runs](compare.md), click a score difference and select **Newly incorrect → View diagnosis**. Click an issue to filter the answers and click it again to clear the filter. A question can have several issues, so counts may overlap.
+
+The example shows **No recorded issue**. Reading the original answer reveals capital letters in the signature, contrary to the instructions.
+
+![View diagnosis groups newly incorrect answers by recorded issue](images/compare-issues.webp)
 
 **Generate basic analysis** updates the entire candidate dataset. For model explanations, open **Set up model analysis**, review the inputs and request limit, then start analysis. From the comparison view the model reviews up to 50 newly failed questions. Calls may incur charges and update the candidate’s diagnosis report.
 

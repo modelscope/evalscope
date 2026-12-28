@@ -16,7 +16,7 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 1. Open the URL printed in the terminal. In **Evaluations**, select `qwen-plus` and `qwen3-max` and click **Compare**.
 2. In **Score Comparison**, choose **Vs Baseline** and set `qwen-plus` as the baseline. The IFEval scores are 90% and 80%, respectively.
-3. Click **-10 pp** for IFEval and select **Now fail**. If the difference is not clickable, open **Prediction Comparison**, select **IFEval** and the `default` subset. Keep the threshold at 0.99 and click **Split**. On versions without **Split**, select **Above** for `qwen-plus` and **Below** for `qwen3-max`.
+3. Click **-10 pp** for IFEval. **Answer Comparison** opens on **Newly incorrect**. On older versions, open **Prediction Comparison**, choose IFEval and `default`, set the threshold to 0.99 and select **Above** for `qwen-plus` and **Below** for `qwen3-max`.
 
 Only one of the ten samples has different scores. Sample **#8** asks for a letter entirely in lowercase. The `qwen3-max` response scores zero because its signature, `[Your Name]`, contains two capital letters. The `qwen-plus` response earns full credit.
 
@@ -63,9 +63,11 @@ In **Evaluations**, select one report to [inspect scores, usage and individual a
 
 Select several reports and click **Compare**. [Find fixes and regressions](../user_guides/compare.md) or recalculate pass rates for your workload.
 
-#### Prediction Comparison
+<span id="prediction-comparison"></span>
 
-To inspect two or three answers side by side, [filter by score](../user_guides/compare.md#prediction-comparison).
+#### Answer Comparison
+
+To inspect two or three answers side by side, [filter by score](../user_guides/compare.md#filter-by-score).
 
 ### Single Model Evaluation Details
 

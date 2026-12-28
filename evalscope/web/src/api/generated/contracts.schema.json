@@ -826,6 +826,16 @@
             "type": "integer"
           },
           "type": "object"
+        },
+        "regression_samples": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "description": "Positions in comparison.regressed, grouped by observed issue.",
+          "type": "object"
         }
       },
       "required": [

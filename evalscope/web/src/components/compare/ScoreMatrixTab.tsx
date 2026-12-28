@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ReportData } from '@/api/types'
 import { Download } from 'lucide-react'
-import { useScopedState } from '@/hooks/useScopedState'
-import OutcomePanel from './OutcomePanel'
+import SubsetWeights from './SubsetWeights'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -27,6 +26,9 @@ const deltaTextClass = {
 export default function ScoreMatrixTab({
   scope,
   reports,
+  onInspect,
+  baselineReport,
+  onBaselineChange,
   rootPath,
   reportNames,
   scoreTableColumns,
@@ -38,6 +40,9 @@ export default function ScoreMatrixTab({
 }: {
   scope: string
   reports: ReportData[]
+  baselineReport: string
+  onBaselineChange: (ref: string) => void
+  onInspect: (baseline: string, candidate: string, dataset: string) => void
   rootPath: string
   reportNames: string[]
   scoreTableColumns: { key: string; label: string }[]
@@ -51,13 +56,7 @@ export default function ScoreMatrixTab({
   const reportKeys = useMemo(() => scoreTableColumns.slice(1).map((c) => c.key), [scoreTableColumns])
   const { locale } = useLocale()
   const { theme } = useTheme()
-  const [selected, setSelected] = useScopedState<{ candidate: string; dataset: string } | undefined>(scope, undefined)
   const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('baseline')
-  const [selectedBaselineReport, setSelectedBaselineReport] = useState(reportKeys[0] ?? '')
-  const baselineReport = reportKeys.includes(selectedBaselineReport)
-    ? selectedBaselineReport
-    : reportKeys[0] ?? ''
-
   const matrix = useMemo(() => buildScoreMatrix({
     data: scoreTableData, reportKeys, scoreSemantics, displayNames, displayLabels,
     mode: comparisonMode, baseline: baselineReport, baselineLabel: t('compare.baseline'),
@@ -98,7 +97,7 @@ export default function ScoreMatrixTab({
                   { value: 'baseline', label: t('compare.vsBaseline') },
                 ]}
                 value={comparisonMode}
-                onChange={mode => { setComparisonMode(mode); setSelected(undefined) }}
+                onChange={setComparisonMode}
                 ariaLabel={t('compare.baselineMode')}
                 className="min-w-0 max-w-full overflow-x-auto [&>button]:shrink-0"
               />
@@ -117,7 +116,7 @@ export default function ScoreMatrixTab({
                   label: displayNames[report] ?? displayLabels[report] ?? report,
                 }))}
                 value={baselineReport}
-                onChange={ref => { setSelectedBaselineReport(ref); setSelected(undefined) }}
+                onChange={onBaselineChange}
               />
             </div>
             <Button variant="outline" size="sm" className="shrink-0" disabled={isMatrixEmpty} onClick={handleExport}>
@@ -209,9 +208,9 @@ export default function ScoreMatrixTab({
                             <button
                               type="button"
                               className={cn('mt-0.5 cursor-pointer text-xs font-medium underline decoration-dotted underline-offset-4 before:absolute before:inset-0 hover:decoration-solid', deltaTextClass[cell.delta.tone])}
-                              title={t('compare.changes')}
+                              title={t('compare.inspect')}
                               aria-label={`${t('compare.changes')} · ${row.label} · ${matrix.columns[columnIndex].title} · ${cell.delta.text}`}
-                              onClick={() => setSelected({ candidate: row.key, dataset: String(scoreTableData[columnIndex].source_dataset_id) })}
+                              onClick={() => onInspect(baselineReport, row.key, String(scoreTableData[columnIndex].source_dataset_id))}
                             >
                               {cell.delta.text}
                             </button>
@@ -233,10 +232,9 @@ export default function ScoreMatrixTab({
       {comparisonMode === 'baseline' && !isMatrixEmpty && (
         <p className="text-xs text-[var(--text-muted)]">{t('compare.changeHint')}</p>
       )}
-      {selected && (
-        <OutcomePanel key={JSON.stringify([scope, selected])} rootPath={rootPath} baseline={baselineReport}
-          candidate={selected.candidate} dataset={selected.dataset} displayNames={displayNames}
-          reports={reports} onClose={() => setSelected(undefined)} />
+      {comparisonMode === 'baseline' && !isMatrixEmpty && (
+        <SubsetWeights key={scope + baselineReport} rootPath={rootPath} baseline={baselineReport}
+          reports={reports} displayNames={displayNames} reportKeys={reportKeys} />
       )}
       <PlotlyChart
         src={getCompareChartUrl(rootPath, reportNames, 'radar')}

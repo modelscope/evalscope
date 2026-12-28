@@ -17,6 +17,7 @@ import SegmentedControl, { type SegmentedOption } from '@/components/ui/Segmente
 import ScoreThresholdInput from '@/components/ui/ScoreThresholdInput'
 import SampleNavigator from '@/components/reports/SampleNavigator'
 import ChatView from '@/components/chat/ChatView'
+import { MessageRow, SystemPromptRow } from '@/components/chat/MessageComponents'
 import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import {
   MODEL_PALETTE,
@@ -292,7 +293,7 @@ export default function PredictionCompareTab({
 
 export function PredictionColumns({
   reportNames, metricsByReport, displayNames, displayLabels, selectedDs, selectedSubset, models, threshold,
-  rootPath, diagnosis, t,
+  rootPath, diagnosis, verdicts, t,
 }: {
   reportNames: string[]
   metricsByReport?: Record<string, ReportMetric[]>
@@ -304,13 +305,28 @@ export function PredictionColumns({
   threshold?: number
   rootPath?: string
   diagnosis?: SampleDiagnosis
+  verdicts?: boolean[]
   t: Translate
 }) {
   const modelColumns = reportNames.length === 2 ? 'md:grid-cols-2' : 'lg:grid-cols-3'
+  // Only native, matched single-turn text reviews have a verified shared prompt.
+  const shared = verdicts && reportNames.every(name => {
+    const row = models[name]
+    const messages = row?.Messages
+    return !row?.AgentTrace && messages && messages.at(-1)?.role === 'assistant'
+      && ['user,assistant', 'system,user,assistant'].includes(messages.map(m => m.role).join(','))
+      && messages.every(m => !m.tool_calls?.length &&
+        (typeof m.content === 'string' || m.content.every(part => part.type === 'text')))
+  })
   return (
-    <div
-      className={`grid min-w-0 grid-cols-1 gap-4 ${modelColumns}`}
-    >
+    <div className={`grid min-w-0 grid-cols-1 gap-3 ${modelColumns}`}>
+      {shared && (
+        <div className="col-span-full max-h-60 min-w-0 space-y-2 overflow-auto [overflow-wrap:anywhere]">
+          {models[reportNames[0]].Messages?.slice(0, -1).map(m => m.role === 'system'
+            ? <SystemPromptRow key={m.role} content={m.content} />
+            : <MessageRow key={m.role} role="user" content={m.content} labelOverride={t('trace.question')} />)}
+        </div>
+      )}
       {reportNames.map((name, idx) => {
         const palette = MODEL_PALETTE[idx] ?? MODEL_PALETTE[0]
         const modelRow = models[name]
@@ -342,8 +358,13 @@ export function PredictionColumns({
                   {displayNames[name] ?? displayLabels[name] ?? (parseReportRef(name).modelId || name)}
                 </span>
               </div>
+              {verdicts && (
+                <span className={`ml-2 shrink-0 text-xs font-medium ${verdicts[idx] ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>
+                  {t(verdicts[idx] ? 'trace.passed' : 'trace.failed')}
+                </span>
+              )}
               {rootPath ? (
-                <Link className="ml-auto text-xs underline" target="_blank" rel="noopener"
+                <Link className="ml-auto shrink-0 pl-2 text-xs underline" target="_blank" rel="noopener"
                   title={t('compare.openSample')}
                   to={`/reports/${encodeURIComponent(runId)}/${encodeURIComponent(modelId)}?${params}`}>
                   #{modelRow.Index}
@@ -369,9 +390,9 @@ export function PredictionColumns({
 
             {/* ChatView */}
             <div
-              className="min-w-0 flex-1 bg-[var(--bg-card)] px-2 sm:px-3 [--sample-reader-height:max(23rem,60dvh)]"
+              className="min-w-0 flex-1 bg-[var(--bg-card)] p-2 sm:px-3 [--sample-reader-height:max(23rem,60dvh)]"
             >
-              <ChatView key={`${selectedDs}/${selectedSubset}/${modelRow.Index}`} navigation="toolbar" prediction={modelRow} diagnosis={idx === 1 ? diagnosis : undefined} threshold={threshold} metrics={metricsByReport?.[name]} />
+              <ChatView key={`${selectedDs}/${selectedSubset}/${modelRow.Index}`} navigation={shared ? 'answer' : 'toolbar'} prediction={modelRow} diagnosis={idx === 1 ? diagnosis : undefined} threshold={threshold} metrics={metricsByReport?.[name]} />
             </div>
           </div>
         )
