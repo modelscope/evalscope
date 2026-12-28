@@ -9,7 +9,7 @@ import aiohttp
 
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.plugin.api.base import ApiPluginBase
-from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
+from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body, is_token_count
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -76,11 +76,6 @@ def _malformed_choices_error(choices: Any) -> str:
     return f'Malformed choices in response: {detail[:200]}'
 
 
-def _is_token_count(value: Any) -> bool:
-    # The metrics consumer writes token counts to SQLite INTEGER columns.
-    return type(value) is int and 0 <= value < 2**63
-
-
 def _record_usage(output: BenchmarkData, usage: Any) -> None:
     """Keep invalid counts out of the shared metrics consumer while allowing partial usage."""
     if not isinstance(usage, dict):
@@ -89,21 +84,18 @@ def _record_usage(output: BenchmarkData, usage: Any) -> None:
 
     prompt = usage.get('prompt_tokens')
     completion = usage.get('completion_tokens')
-    details = usage.get('prompt_tokens_details')
-    cached = details.get('cached_tokens') if isinstance(details, dict) else None
-    for field, count in (
-        ('prompt_tokens', prompt),
-        ('completion_tokens', completion),
-        ('prompt_tokens_details.cached_tokens', cached),
-    ):
-        if count is not None and not _is_token_count(count):
+    for field, count in (('prompt_tokens', prompt), ('completion_tokens', completion)):
+        if count is not None and not is_token_count(count):
             output.error = output.error or f'Invalid usage.{field}: expected a non-negative signed 64-bit integer.'
             return
 
     output.prompt_tokens = prompt
     output.completion_tokens = completion
+    # Cache reporting is optional and must not invalidate the main counts.
+    details = usage.get('prompt_tokens_details')
+    cached = details.get('cached_tokens') if isinstance(details, dict) else None
     if cached is not None:
-        output.real_cached_tokens = cached
+        output.real_cached_tokens = cached if is_token_count(cached) else None
 
 
 def _select_primary_choice(choices: list[Dict[str, Any]]) -> Dict[str, Any] | None:
