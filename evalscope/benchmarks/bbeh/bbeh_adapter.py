@@ -140,7 +140,7 @@ class BBEHAdapter(DefaultDataAdapter):
         return not self.mini or sample.metadata['mini']
 
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
-        return extract_answer(prediction, strip_empty_boxes=True)
+        return extract_answer(prediction)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
