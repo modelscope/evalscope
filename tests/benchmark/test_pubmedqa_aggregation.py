@@ -5,10 +5,12 @@ from typing import Dict, List, Tuple
 import pytest
 
 from evalscope.api.evaluator import TaskState
+from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.benchmarks.pumed_qa.pubmed_qa_adapter import PubMedQAAdapter
 from evalscope.config import TaskConfig
+from evalscope.constants import ScoreStatus
 
 
 @pytest.fixture
@@ -79,3 +81,36 @@ def test_existing_boundary_cases(adapter: PubMedQAAdapter, mode: str) -> None:
 @pytest.mark.parametrize('label', ['YES', 'NO', 'MAYBE'])
 def test_reply_naming_several_labels_is_not_credited(adapter: PubMedQAAdapter, label: str) -> None:
     assert aggregate(adapter, [(label, 'YES or NO: MAYBE')])['accuracy'] == 0.0
+
+
+def test_unusable_samples_are_excluded_from_aggregation(adapter: PubMedQAAdapter) -> None:
+    usable = SampleScore(
+        score=Score(value={'acc': 1}, extracted_prediction='YES', prediction='YES', status=ScoreStatus.SUCCESS),
+        sample_id=0,
+        sample_metadata={'answer': 'yes', 'reasoning': ''},
+    )
+    excluded = SampleScore(
+        score=Score(value={}, extracted_prediction='NO', prediction='NO', status=ScoreStatus.EXCLUDED),
+        sample_id=1,
+        sample_metadata={'answer': 'no', 'reasoning': ''},
+    )
+
+    agg_by_name = {agg.metric_name: agg for agg in adapter.aggregate_scores([usable, excluded])}
+    assert agg_by_name['accuracy'].score == pytest.approx(1.0)
+    assert agg_by_name['accuracy'].num == 1
+    assert agg_by_name['precision'].score == pytest.approx(1 / 3)
+    assert agg_by_name['recall'].score == pytest.approx(1 / 3)
+    assert agg_by_name['yes_ratio'].score == pytest.approx(1.0)
+    assert agg_by_name['maybe_ratio'].score == pytest.approx(0.0)
+
+
+def test_all_unusable_samples_yield_empty_aggregation(adapter: PubMedQAAdapter) -> None:
+    excluded = [
+        SampleScore(score=Score(value={}, status=ScoreStatus.EXCLUDED), sample_id=0, sample_metadata={}),
+        SampleScore(score=Score(value={}, status=ScoreStatus.PARSE_ERROR), sample_id=1, sample_metadata={}),
+    ]
+    assert adapter.aggregate_scores(excluded) == []
+
+
+def test_pubmedqa_evaluation_version_bumped(adapter: PubMedQAAdapter) -> None:
+    assert adapter._benchmark_meta.evaluation_version == 'v1.3'

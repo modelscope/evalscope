@@ -58,7 +58,7 @@ PubMedQA is a biomedical question answering dataset designed to evaluate models'
 @register_benchmark(
     BenchmarkMeta(
         name='pubmedqa',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         pretty_name='PubMedQA',
         tags=[Tags.KNOWLEDGE, Tags.YES_NO],
         description=DESCRIPTION.strip(),
@@ -191,9 +191,13 @@ class PubMedQAAdapter(DefaultDataAdapter):
                 'maybe_ratio': maybe_ratio,
             }
 
-        overall_metrics = compute_metrics(sample_scores)
+        usable_scores = [ss for ss in sample_scores if ss.score.status.is_usable and ss.score.value]
+        if sample_scores and not usable_scores:
+            return []
+
+        overall_metrics = compute_metrics(usable_scores)
         agg_scores = []
         for metric_name, value in overall_metrics.items():
-            agg_scores.append(AggScore(metric_name=metric_name, score=value, num=len(sample_scores), metadata={}))
+            agg_scores.append(AggScore(metric_name=metric_name, score=value, num=len(usable_scores), metadata={}))
 
         return agg_scores
