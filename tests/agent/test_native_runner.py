@@ -374,3 +374,40 @@ def test_run_native_agent_reports_the_adapter_resolved_prediction() -> None:
 
 def _model_output(text: str) -> ModelOutput:
     return ModelOutput(model='fake', choices=[ChatCompletionChoice.from_content(text)])
+
+
+@pytest.mark.parametrize('engine', ['docker', 'e2b'])
+@pytest.mark.parametrize('agent_benchmark', [False, True])
+def test_native_shell_inherits_selected_sandbox(
+    engine: str, agent_benchmark: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from evalscope.api.benchmark.adapters.agent_adapter import AgentLoopAdapter
+    from evalscope.api.benchmark.adapters.default_data_adapter import DefaultDataAdapter
+
+    env = FakeEnvironment()
+    env.engine = engine
+    env.exec = AsyncMock(return_value=ExecResult(stdout='/work'))
+    factory = Mock(return_value=env)
+    monkeypatch.setattr('evalscope.agent.runner.get_environment', lambda name: factory)
+
+    def run(**kwargs: Any) -> AgentLoopResult:
+        assert kwargs['environment'] is env and kwargs['trace_env_name'] == engine
+        call = ToolCall(id='tool', function=ToolFunction(name='bash', arguments={'command': 'pwd'}))
+        assert '/work' in asyncio.run(kwargs['handlers']['bash'](call, env))
+        env.exec.assert_awaited_once()
+        return AgentLoopResult(
+            messages=[], final_output=_model_output('done'), trace=AgentTrace(strategy='fake', max_steps=1)
+        )
+
+    monkeypatch.setattr('evalscope.agent.runner.run_agent_loop', run)
+    monkeypatch.setattr('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', run)
+    cls = AgentLoopAdapter if agent_benchmark else DefaultDataAdapter
+    adapter = cls.__new__(cls)
+    adapter._task_config = TaskConfig(
+        agent_config={'tools': ['bash'], 'max_steps': 1},
+        sandbox={'engine': engine, 'manager_config': {'api_key': 'fake'}},
+    )
+    adapter._on_inference(object(), Sample(id=0, input='task'))
+    assert factory.call_args.kwargs['engine'] == engine

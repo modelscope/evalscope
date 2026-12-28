@@ -7,7 +7,7 @@ import type { PredictionRow, SampleDiagnosis } from '@/api/types'
 import { EvidenceByMessage } from '@/contexts/EvidenceContext'
 import SampleDiagnosisCard from '@/components/reports/SampleDiagnosisCard'
 import { hasSystemPrompt, parseSystemUser, contentToText } from '@/domain/chat/messageText'
-import { MessageRow, SystemPromptRow, HeaderPerfChip } from './MessageComponents'
+import { MessageRow, SystemPromptRow, HeaderPerfChip, MsgIdChip, CopyIconButton } from './MessageComponents'
 import { StructuredMessages, TracedTimeline } from './AgentTraceView'
 import { buildStepGroups } from '@/domain/trace/stepGroups'
 import { CollapsibleJson, EvalResultPanel } from './EvalResultPanel'
@@ -34,7 +34,7 @@ interface Props {
   diagnosis?: SampleDiagnosis
   focusEvidence?: boolean
   focusStep?: number
-  navigation?: 'sidebar' | 'toolbar'
+  navigation?: 'sidebar' | 'toolbar' | 'answer'
 }
 
 /** Plain input/output rendering when no structured Messages or AgentTrace are available. */
@@ -154,14 +154,49 @@ export default function ChatView({
   const steps = stepGroups?.filter((g) => g.step >= 0) ?? []
   const answerStep = steps.filter((g) => g.assistant && contentToText(g.assistant.content).trim()).at(-1)?.step
 
-  const toolbar = navigation === 'toolbar' || !steps.length
+  const answer = navigation === 'answer' && presentation === 'structured' ? messages?.at(-1) : undefined
+  const perf = answer?.perf_metrics
+  const toolbar = navigation === 'toolbar' || steps.length <= 4
+  const traceInfo = agentTrace?.framework && (
+    <div className="ml-auto text-xs text-[var(--text-muted)]">
+      {[agentTrace.framework, agentTrace.environment, agentTrace.strategy].filter(Boolean).join(' · ')}
+    </div>
+  )
   const navButtonClass = `flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-2 text-left font-medium text-[var(--text-muted)] hover:bg-[var(--accent-dim)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)] ${toolbar ? 'shrink-0' : 'w-full'}`
+
+  const scoring = (
+    <>
+      {answer && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {answer.id && <MsgIdChip msgId={answer.id} />}
+          {perf && <HeaderPerfChip latency={perf.latency != null ? perf.latency * 1000 : null}
+            ttft={perf.ttft} tpot={perf.tpot} inTok={perf.input_tokens} outTok={perf.output_tokens} />}
+        </div>
+      )}
+      <DecisionPanel metadata={prediction.Score.metadata} />
+
+      <EvalResultPanel
+        pred={prediction.Pred}
+        gold={prediction.Gold}
+        nScore={prediction.NScore}
+        status={prediction.Status ?? undefined}
+        score={scoreForDetail}
+        metadata={prediction.Metadata}
+        threshold={answer ? undefined : threshold}
+        showPred={!!showPred}
+        metrics={metrics}
+        recordedError={diagnosis?.recorded_error}
+      />
+
+      {answer && judgeReview && <JudgeReviewPanel review={judgeReview} />}
+    </>
+  )
 
   return (
     <EvidenceByMessage.Provider value={evidenceByMessage}>
       <div data-sample-scroll
         className={`grid max-h-[var(--sample-reader-height,max(22rem,calc(100dvh-360px)))] ${toolbar ? 'grid-cols-1 gap-3' : 'grid-cols-1 gap-2 md:grid-cols-[150px_minmax(0,1fr)] md:gap-4'} items-start overflow-auto ${toolbar ? 'pb-2' : 'py-2'}`} ref={readerRef}>
-        <nav
+        {!answer && <nav
           aria-label={t('trace.readingOutline')}
           data-reader-toolbar={toolbar || undefined}
           className={toolbar
@@ -188,7 +223,7 @@ export default function ChatView({
             <User size={14} />
             {t('trace.question')}
           </button>
-          {toolbar && steps.length > 0 && <select
+          {navigation === 'toolbar' && steps.length > 0 && <select
             aria-label={t('trace.locateStep')}
             className="order-last ml-auto min-w-0 max-w-full sm:max-w-64 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--field)] px-3 py-2 text-sm"
             value={highlightedStep == null ? '' : String(highlightedStep)}
@@ -200,7 +235,7 @@ export default function ChatView({
           >
             <option value="" disabled>{t('trace.locateStep')}</option>
             {steps.map(group => <option key={group.step} value={group.step}>
-              {t('trace.step')} {group.step} · {stepLabel(group, t)}
+              {t('trace.step')} {group.displayStep ?? group.step} · {stepLabel(group, t)}
             </option>)}
           </select>}
           {!toolbar && steps.map((g) => {
@@ -224,7 +259,7 @@ export default function ChatView({
               >
                 <span className="flex items-center gap-2">
                   {flagged ? <AlertCircle size={13} /> : <List size={13} />}
-                  {t('trace.step')} {g.step}
+                  {t('trace.step')} {g.displayStep ?? g.step}
                 </span>
                 <span className="mt-1 block truncate pl-5 font-mono" title={label}>
                   {label}
@@ -256,8 +291,10 @@ export default function ChatView({
               {t('diagnosis.reviewModelProposal')}
             </button>
           )}
-        </nav>
+          {toolbar && traceInfo}
+        </nav>}
         <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+          {!toolbar && traceInfo}
           {presentation === 'traced' && stepGroups && messages && agentTrace ? (
             <TracedTimeline
               groups={stepGroups}
@@ -271,7 +308,9 @@ export default function ChatView({
             />
           ) : presentation === 'structured' && messages ? (
             <div className="flex flex-col gap-2">
-              <StructuredMessages messages={messages} highlightId={activeMessageId} />
+              {answer
+                ? <MessageRow role="assistant" content={answer.content} msgId={answer.id} compact />
+                : <StructuredMessages messages={messages} highlightId={activeMessageId} />}
             </div>
           ) : (
             <LegacyMessages prediction={prediction} />
@@ -281,24 +320,18 @@ export default function ChatView({
 
           <div id={`${prefix}-scoring`} className="scroll-mt-24 border-t border-[var(--border)]" />
 
-          <DecisionPanel metadata={prediction.Score.metadata} />
-
-          <EvalResultPanel
-            pred={prediction.Pred}
-            gold={prediction.Gold}
-            nScore={prediction.NScore}
-            status={prediction.Status ?? undefined}
-            score={scoreForDetail}
-            metadata={prediction.Metadata}
-            threshold={threshold}
-            showPred={!!showPred}
-            metrics={metrics}
-            recordedError={diagnosis?.recorded_error}
-          />
+          {answer ? (
+            <div className="text-sm">
+              <span className="float-right"><CopyIconButton text={contentToText(answer.content)} /></span>
+              <details>
+                <summary className="cursor-pointer font-medium text-[var(--accent)]">{t('compare.scoringDetails')}</summary>
+                {scoring}
+              </details>
+            </div>
+          ) : scoring}
 
           {diagnosis && <SampleDiagnosisCard diagnosis={diagnosis} showFindings={!toolbar || presentation !== 'traced'} />}
-
-          {judgeReview && <JudgeReviewPanel review={judgeReview} />}
+          {!answer && judgeReview && <JudgeReviewPanel review={judgeReview} />}
         </div>
       </div>
     </EvidenceByMessage.Provider>

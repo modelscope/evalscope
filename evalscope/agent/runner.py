@@ -71,15 +71,9 @@ def run_native_agent(
     # Resolve ToolInfo schemas from the registry so the model can see them.
     registered_tool_infos = resolve_tool_infos(cfg.tools)
 
-    environment: Optional[AgentEnvironment] = environment_override
-    if environment is None and cfg.environment is not None:
-        env_cls = get_environment(cfg.environment)
-        env_kwargs = _resolve_env_kwargs(
-            task_config=task_config,
-            sample=sample,
-            build_sandbox_config=build_sandbox_config,
-        )
-        environment = env_cls(**env_kwargs)
+    environment = environment_override
+    if environment is None:
+        environment = build_native_environment(task_config, sample, build_sandbox_config)
     owns_environment = environment_override is None
 
     if isinstance(sample.input, list):
@@ -122,7 +116,7 @@ def run_native_agent(
         max_steps=cfg.max_steps,
         sample_id=sample.id,
         trace_strategy_name=cfg.strategy,
-        trace_env_name=cfg.environment,
+        trace_env_name=getattr(environment, 'engine', None) or getattr(environment, 'name', cfg.environment),
         mcp_configs=list(cfg.mcp_servers) or None,
         close_environment=owns_environment,
         validate_tool_arguments=cfg.validate_tool_arguments,
@@ -134,13 +128,23 @@ def run_native_agent(
     return InferenceResult(output=output, messages=result.messages, trace=result.trace)
 
 
-def _resolve_env_kwargs(
-    *,
+def native_environment_name(task_config: 'TaskConfig') -> Optional[str]:
+    """Resolve native execution independently of a separate grading sandbox."""
+    agent = task_config.agent_config
+    sandbox = task_config.sandbox
+    selected = sandbox.engine if sandbox and sandbox.enabled else None
+    name = agent.environment or selected
+    if name not in ('enclave', 'docker', 'e2b', 'volcengine'):
+        return name
+    return agent.environment_extra.get('engine') or selected or ('docker' if name == 'enclave' else name)
+
+
+def build_native_environment(
     task_config: 'TaskConfig',
     sample: 'Sample',
     build_sandbox_config: Callable[['Sample'], Optional[Dict[str, Any]]],
-) -> Dict[str, Any]:
-    """Merge task-level + per-sample sandbox config into env constructor kwargs.
+) -> Optional[AgentEnvironment]:
+    """Build the native environment from task settings and sample overrides.
 
     Precedence (lowest -> highest):
       1. ``task_config.sandbox`` — engine / default_config / manager_config
@@ -151,15 +155,18 @@ def _resolve_env_kwargs(
       4. ``agent_config.environment_extra`` — raw kwargs forwarded verbatim
          to the environment constructor (last word for power users).
     """
+    sandbox = task_config.sandbox
+    name = native_environment_name(task_config)
+    if name is None:
+        return None
     env_kwargs: Dict[str, Any] = {}
     base_sandbox_cfg: Dict[str, Any] = {}
 
-    task_sandbox = task_config.sandbox
-    if task_sandbox is not None and task_sandbox.enabled:
-        env_kwargs['engine'] = task_sandbox.engine
-        base_sandbox_cfg = dict(task_sandbox.default_config or {})
-        if task_sandbox.manager_config:
-            env_kwargs['manager_config'] = dict(task_sandbox.manager_config)
+    if sandbox is not None and sandbox.enabled and name != 'local':
+        env_kwargs['engine'] = sandbox.engine
+        base_sandbox_cfg = dict(sandbox.default_config or {})
+        if sandbox.manager_config:
+            env_kwargs['manager_config'] = dict(sandbox.manager_config)
 
     try:
         per_sample_cfg = build_sandbox_config(sample) or {}
@@ -176,4 +183,6 @@ def _resolve_env_kwargs(
 
     # environment_extra wins over everything above.
     env_kwargs.update(task_config.agent_config.environment_extra)
-    return env_kwargs
+    if name in ('docker', 'e2b', 'volcengine'):
+        env_kwargs.setdefault('engine', name)
+    return get_environment(task_config.agent_config.environment or name)(**env_kwargs)

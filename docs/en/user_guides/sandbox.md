@@ -1,6 +1,6 @@
 # Sandbox Environments
 
-Code evaluations run model-generated programs, while agent evaluations may execute commands, edit files or run tests. Sandboxes provide an isolated environment for these operations. EvalScope uses [ms-enclave](https://github.com/modelscope/ms-enclave) to create these environments, execute tasks and release resources automatically.
+When [running an agent](agent/execution.md), set `sandbox='e2b'` to execute commands remotely without installing Docker locally. Use `sandbox='docker'` for local Docker. [ms-enclave](https://github.com/modelscope/ms-enclave) manages ordinary tasks, while Harbor prepares Terminal-Bench environments. The following sections cover images, templates and resources for ordinary tasks.
 
 ## Choose an Execution Environment
 

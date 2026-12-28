@@ -1,5 +1,6 @@
 """Installation helpers shared by external runners."""
 
+import shlex
 from typing import TYPE_CHECKING, Callable, List, Optional
 
 from evalscope.agent.skills import install_agent_skills, skills_from_sample_metadata
@@ -53,6 +54,8 @@ async def ensure_node_via_apt(
         ],
         timeout=timeout_s,
     )
+    if prep.timed_out:
+        raise TimeoutError(f'{runner_name} prerequisite installation timed out after {timeout_s}s.')
     if prep.returncode != 0:
         raise RuntimeError(
             f'{runner_name}.setup: apt prerequisite install failed (rc={prep.returncode}). '
@@ -70,10 +73,27 @@ async def ensure_node_via_apt(
         ],
         timeout=timeout_s,
     )
+    if node.timed_out:
+        raise TimeoutError(f'{runner_name} Node.js installation timed out after {timeout_s}s.')
     if node.returncode != 0:
         raise RuntimeError(
             f'{runner_name}.setup: Node.js install failed (rc={node.returncode}). '
             f'stderr={node.stderr.strip()[-1000:]!r}'
+        )
+
+
+async def install_npm_cli(env: 'AgentEnvironment', package: str, timeout_s: float, runner_name: str) -> None:
+    """Install a CLI with a setup budget independent of the sample execution timeout."""
+    result = await env.exec(
+        ['bash', '-c', f'set -e; npm install -g --no-fund --no-audit {shlex.quote(package)} >/dev/null'],
+        timeout=timeout_s,
+    )
+    if result.timed_out:
+        raise TimeoutError(f'{runner_name} installation timed out after {timeout_s}s.')
+    if result.returncode:
+        raise RuntimeError(
+            f'{runner_name}.setup: npm installation failed (rc={result.returncode}). '
+            f'stderr={result.stderr.strip()[-1000:]!r}'
         )
 
 

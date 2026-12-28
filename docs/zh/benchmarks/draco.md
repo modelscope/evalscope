@@ -19,7 +19,7 @@ DRACO 测试智能体是否能够研究开放式问题，并撰写准确、完�
 ## 评估说明
 
 - 主要得分加权了评分标准的各项指标。报告还显示了达标指标的占比，既认可展现出的优势，也认可避免的错误。失败的评判员评估将排除受影响的任务。
-- 配置具有可用网络搜索和页面检索工具的智能体，并在 `judge.models` 中配置评判员。为了匹配[论文中的评判员设置](https://arxiv.org/html/2602.11685v1#S4.SS2)，请使用 Gemini 3 Pro 配合 `judge.repeats=5` 和 `judge.aggregation='mean'`。
+- 配置具有可用网络搜索和页面检索工具的智能体。默认由被测模型评分。如需指定其他裁判模型，请设置 `judge.models`。为了匹配[论文的裁判模型设置](https://arxiv.org/html/2602.11685v1#S4.SS2)，请使用 Gemini 3 Pro 配合 `judge.repeats=5` 和 `judge.aggregation='mean'`。
 - 评分成本随着评分标准数量和评判员重复次数的增加而增长。对于冒烟测试，请从一个领域开始并使用 `--limit 1`。
 
 对于原生 CLI 示例，请通过以下选项提供网络搜索和页面检索 MCP 端点。在 Python 中，请在 `NativeAgentConfig(mcp_servers=[...])` 中传递相同的端点。

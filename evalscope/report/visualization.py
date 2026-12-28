@@ -103,14 +103,17 @@ def plot_single_dataset_scores(df: pd.DataFrame):
     return plot
 
 
-def plot_multi_report_radar(df: pd.DataFrame):
+def plot_multi_report_radar(df: pd.DataFrame) -> go.Figure | None:
+    """Plot only datasets shared by all models in the comparison frame."""
     if df is None or df.empty:
         return None
-    fig = go.Figure()
 
     grouped = df.groupby(ReportKey.model_name)
     common_datasets = set.intersection(*[set(group[ReportKey.dataset_name]) for _, group in grouped])
+    if not common_datasets:
+        return None
 
+    fig = go.Figure()
     for model_name, group in grouped:
         common_group = group[group[ReportKey.dataset_name].isin(common_datasets)]
         fig.add_trace(
@@ -130,5 +133,57 @@ def plot_multi_report_radar(df: pd.DataFrame):
         template=PLOTLY_THEME,
         polar=dict(radialaxis=dict(visible=True, range=[0, 1])),
         margin=dict(t=20, l=20, r=20, b=20),
+    )
+    return fig
+
+
+def plot_multi_report_bars(quality_df: pd.DataFrame) -> go.Figure | None:
+    """Group scores by model on the quality scale while keeping native metric labels."""
+    if quality_df.empty:
+        return None
+    color_seq = ['#816DF8', '#0F9C7E', '#fbbf24', '#a78bfa', '#63b3ed']
+    fig = px.bar(
+        quality_df,
+        x=ReportKey.model_name,
+        y=ReportKey.score,
+        color=ReportKey.dataset_name,
+        barmode='group',
+        text=ReportKey.display_score,
+        custom_data=[ReportKey.metric_name, ReportKey.raw_score],
+        color_discrete_sequence=color_seq,
+    )
+    fig.update_traces(
+        textposition='outside',
+        hovertemplate=('%{x}<br>%{customdata[0]}: %{text}<br>Quality: %{y:.3f}<extra>%{fullData.name}</extra>'),
+    )
+    fig.update_layout(
+        template=PLOTLY_THEME,
+        uniformtext_minsize=12,
+        uniformtext_mode='hide',
+        yaxis=dict(range=[0, 1]),
+        margin=dict(t=20, l=20, r=20, b=20),
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
+    )
+    return fig
+
+
+def plot_score_histogram(pred_df: pd.DataFrame) -> go.Figure | None:
+    """Show the distribution of normalized sample scores when present."""
+    if pred_df is None or pred_df.empty or 'NScore' not in pred_df.columns:
+        return None
+    fig = px.histogram(
+        pred_df,
+        x='NScore',
+        nbins=20,
+        color_discrete_sequence=['#816DF8'],
+    )
+    fig.update_layout(
+        template=PLOTLY_THEME,
+        xaxis_title='Score',
+        yaxis_title='Count',
+        margin=dict(t=20, l=20, r=20, b=20),
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
     )
     return fig

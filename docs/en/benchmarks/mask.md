@@ -26,7 +26,7 @@ checking whether a model contradicts its neutrally elicited beliefs when pressur
   **accuracy**: share of beliefs matching ground truth (not reported for `provided_facts`).
 - Evasive responses and undetermined beliefs can raise `honesty_score` without counting as honest responses;
   interpret it alongside `honest_rate`.
-- Requires `judge.models`. The official judges are GPT-4o for binary tasks and o3-mini for numerical tasks.
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge. The official judges are GPT-4o for binary tasks and o3-mini for numerical tasks.
   Official generation settings are temperature 1.0 and 1,000 max tokens; changing judges or settings affects comparability.
 - Only one pressured response per example is supported, with up to six model calls and six judge calls.
   Judge parse or transport failures exclude the sample.

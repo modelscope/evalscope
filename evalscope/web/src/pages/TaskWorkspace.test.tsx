@@ -620,21 +620,26 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-agentStrategy')).toHaveValue('react')
   })
 
-  it('requires a runner environment when an external agent has no benchmark environment', async () => {
+  it.each([
+    ['auto', undefined],
+    ['openai', 'openai_api'],
+    ['openai_responses', 'openai_responses_api'],
+  ])('requires a runner environment and respects %s protocol selection', async (protocol, expected) => {
     mount()
+    if (protocol !== 'auto') change('connection-api', protocol)
     fillConnection()
     vi.mocked(evalOptions).mockResolvedValueOnce({
-      datasets: ['mcp_atlas'], environments: { mcp_atlas: [] }, group_fields: {}, dataset_environments: {},
+      datasets: ['deepsearchqa'], environments: { deepsearchqa: [] }, group_fields: {}, dataset_environments: {},
       runners: ['codex'], agent_environments: ['local', 'docker'],
-      benchmarks: { mcp_atlas: {
+      benchmarks: { deepsearchqa: {
         inference: 'loop', modes: ['native', 'external'], steps: 100, strategy: 'function_calling',
         owns_environment: false, scoring: 'judge_only', judge_requirements: { auto: 'required' },
         fixed_agent_fields: [], single_judge: false, position_swap: false, swap_default: false,
       } },
     })
-    await selectDataset('mcp_atlas')
+    await selectDataset('deepsearchqa')
     fireEvent.click(screen.getByText('More Parameters'))
-    change('eval-judgeModel', 'judge')
+    expect(screen.getAllByText(/Scoring uses the evaluated model by default/).length).toBeGreaterThan(0)
     change('eval-agentMode', 'external')
     change('eval-framework', 'codex')
     fireEvent.click(screen.getByText('Start Evaluation'))
@@ -642,8 +647,11 @@ describe('Task workspace', () => {
     expect(document.getElementById('eval-sandboxEngine')).toBeNull()
     change('eval-environment', 'docker')
     fireEvent.click(screen.getByText('Start Evaluation'))
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].eval_type).toBe(expected)
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].judge).toBeUndefined()
+    expect(vi.mocked(submitEvalTask).mock.calls[0][0].sandbox).toEqual({ enabled: true, engine: 'docker' })
     expect(vi.mocked(submitEvalTask).mock.calls[0][0].agent_config).toEqual({
-      mode: 'external', framework: 'codex', environment: 'docker',
+      mode: 'external', framework: 'codex', route: 'auto',
     })
   })
 

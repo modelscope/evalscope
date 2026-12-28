@@ -258,6 +258,12 @@ def run_in_subprocess(func, *args, task_id=None, task_meta=None, **kwargs):
 
 def run_eval_wrapper(task_config: TaskConfig):
     """Run an evaluation task and return the result."""
+    import os
+
+    from evalscope.agent.harbor.config import worker_environment
+
+    # This entry point runs in the service's dedicated job subprocess.
+    os.environ.update(worker_environment(task_config))
     return run_task(task_config)
 
 

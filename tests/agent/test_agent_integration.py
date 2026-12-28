@@ -247,7 +247,7 @@ class TestAgentLoopAdapterOverrides(unittest.TestCase):
             trace=trace,
         )
 
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(_mock_model_generate_final(), Sample(input='hi', tools=[BASH_TOOL_INFO]))
 
         call_args = run_loop.call_args.kwargs
@@ -276,7 +276,7 @@ class TestAgentLoopAdapterOverrides(unittest.TestCase):
             trace=AgentTrace(strategy='function_calling', max_steps=30),
         )
 
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(_mock_model_generate_final(), Sample(input='hi', tools=[BASH_TOOL_INFO]))
 
         call_args = run_loop.call_args.kwargs
@@ -310,7 +310,7 @@ class TestAgentLoopAdapterOverrides(unittest.TestCase):
             trace=AgentTrace(strategy='swe_bench_backticks', max_steps=250),
         )
 
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result) as run_loop:
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result) as run_loop:
             adapter._on_inference(_mock_model_generate_final(), Sample(input='hi'))
 
         self.assertEqual(run_loop.call_args.kwargs['strategy'].name, 'swe_bench_backticks')
@@ -368,7 +368,7 @@ class TestAgentLoopAdapterOverrides(unittest.TestCase):
         )
         model = _mock_model_generate_final('finalized')
 
-        with patch('evalscope.api.agent.run_agent_loop', return_value=loop_result):
+        with patch('evalscope.api.benchmark.adapters.agent_adapter.run_agent_loop', return_value=loop_result):
             result = adapter._on_inference(model, Sample(input='question'))
 
         self.assertEqual(result.output.completion, 'finalized')

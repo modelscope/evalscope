@@ -739,6 +739,106 @@
       ],
       "type": "object"
     },
+    "ComparisonDetails": {
+      "description": "Additional locations for interactive browsing, with the observed mix for reference.",
+      "properties": {
+        "both_failed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "both_passed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "comparison": {
+          "$ref": "#/$defs/RunComparison"
+        },
+        "observed": {
+          "$ref": "#/$defs/ScoreChange"
+        }
+      },
+      "required": [
+        "comparison",
+        "observed",
+        "both_passed",
+        "both_failed"
+      ],
+      "type": "object"
+    },
+    "ComparisonRequest": {
+      "additionalProperties": false,
+      "description": "Two saved report references and the dataset to inspect.",
+      "properties": {
+        "baseline": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "dataset": {
+          "pattern": "^[^/\\\\\\x00]+$",
+          "type": "string"
+        },
+        "subset_weights": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "baseline",
+        "candidate",
+        "dataset"
+      ],
+      "type": "object"
+    },
+    "ComparisonResponse": {
+      "additionalProperties": false,
+      "description": "Same-question transitions and available observations for newly failed questions.",
+      "properties": {
+        "details": {
+          "$ref": "#/$defs/ComparisonDetails"
+        },
+        "diagnosis_status": {
+          "enum": [
+            "ready",
+            "missing",
+            "stale",
+            "error"
+          ],
+          "type": "string"
+        },
+        "regression_samples": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "description": "Positions in comparison.regressed, grouped by observed issue.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "details",
+        "diagnosis_status",
+        "regression_samples"
+      ],
+      "type": "object"
+    },
     "Confidence": {
       "description": "How much a finding can be trusted.",
       "enum": [
@@ -1320,6 +1420,17 @@
           "type": "integer"
         },
         "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "regression_baseline": {
           "anyOf": [
             {
               "type": "string"
@@ -3506,6 +3617,10 @@
         "Generated": {
           "type": "string"
         },
+        "GenerationIndex": {
+          "default": 0,
+          "type": "integer"
+        },
         "Gold": {
           "anyOf": [
             {
@@ -4147,6 +4262,74 @@
       ],
       "type": "object"
     },
+    "RunComparison": {
+      "description": "Per-question transitions and per-subset results for a pair of runs.",
+      "properties": {
+        "baseline_model": {
+          "type": "string"
+        },
+        "baseline_score": {
+          "type": "number"
+        },
+        "benchmark": {
+          "type": "string"
+        },
+        "candidate_model": {
+          "type": "string"
+        },
+        "candidate_score": {
+          "type": "number"
+        },
+        "common": {
+          "type": "integer"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "excluded": {
+          "type": "integer"
+        },
+        "fixed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "regressed": {
+          "items": {
+            "$ref": "#/$defs/SampleMatch"
+          },
+          "type": "array"
+        },
+        "subsets": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScoreChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "common",
+        "excluded",
+        "baseline_score",
+        "candidate_score",
+        "delta",
+        "benchmark",
+        "baseline_model",
+        "candidate_model",
+        "fixed",
+        "regressed",
+        "subsets"
+      ],
+      "type": "object"
+    },
     "SampleDiagnosesResponse": {
       "additionalProperties": false,
       "description": "Filtered sample observations, paged after matching.",
@@ -4335,6 +4518,26 @@
       ],
       "type": "object"
     },
+    "SampleMatch": {
+      "description": "Locations of the same question in the two original review files.",
+      "properties": {
+        "baseline_index": {
+          "type": "integer"
+        },
+        "candidate_index": {
+          "type": "integer"
+        },
+        "subset": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subset",
+        "baseline_index",
+        "candidate_index"
+      ],
+      "type": "object"
+    },
     "SamplePerfMetrics": {
       "additionalProperties": false,
       "properties": {
@@ -4374,6 +4577,34 @@
         "latency",
         "input_tokens",
         "output_tokens"
+      ],
+      "type": "object"
+    },
+    "ScoreChange": {
+      "description": "Pass rates and signed change on the same observations, in fractions.",
+      "properties": {
+        "baseline_score": {
+          "type": "number"
+        },
+        "candidate_score": {
+          "type": "number"
+        },
+        "common": {
+          "type": "integer"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "excluded": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "common",
+        "excluded",
+        "baseline_score",
+        "candidate_score",
+        "delta"
       ],
       "type": "object"
     },
@@ -4772,6 +5003,143 @@
       ],
       "type": "object"
     },
+    "TraceDetailResponse": {
+      "additionalProperties": false,
+      "description": "Selected record with its original parent relationships.",
+      "properties": {
+        "agent_trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTrace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "messages": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ChatMessage"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "nodes": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "TraceListResponse": {
+      "additionalProperties": false,
+      "description": "Available records in this service's trace store.",
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/TraceSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "records"
+      ],
+      "type": "object"
+    },
+    "TraceScoreResponse": {
+      "additionalProperties": false,
+      "description": "Frozen evidence ID and independent recorded evaluation results.",
+      "properties": {
+        "reports": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "snapshot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot",
+        "reports"
+      ],
+      "type": "object"
+    },
+    "TraceSummary": {
+      "additionalProperties": false,
+      "description": "One source record available for review.",
+      "properties": {
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "spans": {
+          "type": "integer"
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "trace_id",
+        "attempt",
+        "spans"
+      ],
+      "type": "object"
+    },
     "TraceUsage": {
       "additionalProperties": false,
       "description": "Mirrors `evalscope.api.model.model_output.ModelUsage`'s shape for the response contract.",
@@ -4911,6 +5279,12 @@
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
     },
+    "comparison_request": {
+      "$ref": "#/$defs/ComparisonRequest"
+    },
+    "comparison_response": {
+      "$ref": "#/$defs/ComparisonResponse"
+    },
     "config_response": {
       "$ref": "#/$defs/ConfigResponse"
     },
@@ -5040,12 +5414,26 @@
     "tool_call": {
       "$ref": "#/$defs/PredictionToolCall"
     },
+    "trace_detail_response": {
+      "$ref": "#/$defs/TraceDetailResponse"
+    },
+    "trace_list_response": {
+      "$ref": "#/$defs/TraceListResponse"
+    },
+    "trace_score_response": {
+      "$ref": "#/$defs/TraceScoreResponse"
+    },
     "value_range": {
       "$ref": "#/$defs/ValueRange"
     }
   },
   "required": [
+    "trace_list_response",
+    "trace_detail_response",
+    "trace_score_response",
     "config_response",
+    "comparison_request",
+    "comparison_response",
     "diagnosis_response",
     "diagnosis_run_request",
     "sample_diagnoses_response",

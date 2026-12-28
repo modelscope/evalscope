@@ -9,6 +9,7 @@ import pytest
 
 from evalscope.analysis import compare_replicates, compare_runs, validate_model_selection
 from evalscope.api.evaluator.cache import ReviewResult
+from evalscope.api.metric import JudgeSummary
 from evalscope.cli.analyze import AnalyzeCMD
 from evalscope.constants import ScoreStatus
 from tests.analysis.helpers import review
@@ -66,6 +67,18 @@ def test_ambiguous_or_changed_evidence_is_rejected(saved: Callable) -> None:
         f.write('{bad row}\n')
     with pytest.raises(ValueError, match='unreadable'):
         compare_runs(a, other)
+
+
+def test_comparisons_check_observed_judges_but_allow_shared_judges(saved: Callable) -> None:
+    def run(name: str, judge: str) -> Path:
+        row = _row(1, 'question', 1)
+        row.sample_score.score.judge_summary = JudgeSummary(judge_models=[judge], valid_observations=1)
+        return saved(name, [_row(0, 'rule shortcut', 1), row])
+
+    first = run('first', 'judge-a')
+    assert compare_runs(first, run('same', 'judge-a')).common == 2
+    with pytest.raises(ValueError, match='judge'):
+        compare_runs(first, run('other', 'judge-b'))
 
 
 def test_repeat_positions_are_not_compacted(saved: Callable) -> None:
@@ -234,3 +247,90 @@ def test_extra_rows_in_an_active_subset_cannot_hide_a_missing_subset(saved: Call
     report.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match='subset'):
         compare_runs(root, root)
+
+
+def test_regression_issues_only_count_each_candidate_once_per_issue(saved: Callable) -> None:
+    from evalscope.api.analysis import SampleDiagnosis
+
+    baseline = saved('a', [_row(0, 'A', 1), _row(1, 'B', 1)])
+    candidate = saved('b', [_row(9, 'A', 0), _row(8, 'B', 0)])
+    comparison = compare_runs(baseline, candidate)
+    samples = [
+        SampleDiagnosis(
+            key={'subset': subset, 'index': index}, task_success=False, score_status='success', observed_types=issues
+        )
+        for subset, index, issues in [
+            ('default', 9, ['tool_error', 'tool_error', 'bad_arguments']),
+            ('other', 9, ['bad_arguments']),
+            ('default', 0, ['tool_error']),
+            ('default', 8, []),
+        ]
+    ]
+    assert comparison.regression_samples(samples) == {'tool_error': [1], 'bad_arguments': [1], 'unexplained': [0]}
+
+
+def test_web_changes_and_diagnosis_use_candidate_locations(saved: Callable, monkeypatch: pytest.MonkeyPatch) -> None:
+    from evalscope.analysis import diagnose_benchmark
+    from evalscope.service.app import create_app
+    from evalscope.service.blueprints import diagnosis as routes
+
+    a = saved('a', [_row(0, 'A', 1), _row(1, 'B', 0), _row(2, 'C', 1), _row(3, 'D', 0), _row(4, 'E', None)])
+    b = saved('b', [_row(7, 'B', 1), _row(8, 'C', 1), _row(9, 'A', 0), _row(10, 'D', 0), _row(11, 'E', 0)])
+    client = create_app(outputs=str(a.parent)).test_client()
+    url = '/api/v1/reports/compare'
+    options = {'baseline': 'a/m', 'candidate': 'b/m', 'dataset': 'demo'}
+    first = client.post(url, json=options)
+    assert first.status_code == 200, first.data
+    assert first.json['diagnosis_status'] == 'missing'
+    assert not (b / 'analysis').exists()
+    result = first.json['details']
+    change = result['comparison']
+    assert (change['common'], change['excluded']) == (4, 1)
+    assert change['fixed'] == [{'subset': 'default', 'baseline_index': 1, 'candidate_index': 7}]
+    assert change['regressed'] == [{'subset': 'default', 'baseline_index': 0, 'candidate_index': 9}]
+    assert [m['candidate_index'] for m in result['both_passed']] == [8]
+    assert [m['candidate_index'] for m in result['both_failed']] == [10]
+    predictions = '/api/v1/reports/runs/b/models/m/predictions?dataset_name=demo&subset_name=default'
+    located = client.get(f'{predictions}&index=9').json['predictions']
+    assert [(row['Index'], row['GenerationIndex']) for row in located] == [('9', 0)]
+    assert len(client.get(predictions).json['predictions']) == 5
+    diagnose_benchmark(str(b), 'm', 'demo')
+    result = client.post(url, json=options).json
+    assert result['diagnosis_status'] == 'ready'
+    assert result['regression_samples'] == {'unexplained': [0]}
+
+    selected = []
+    monkeypatch.setattr(routes, 'run_in_subprocess', lambda *args: selected.append(args[-1].samples))
+    diagnosis = '/api/v1/reports/runs/b/models/m/diagnosis?dataset_name=demo'
+    config = {'level': 'diagnose', 'model_id': 'analyst', 'api_url': 'http://localhost/v1', 'regression_baseline': 'a/m'}
+    assert client.post(diagnosis, json=config).status_code == 200
+    assert client.post(diagnosis, json={**config, 'regression_baseline': 'b/m'}).status_code == 409
+    assert [[key.index for key in keys] for keys in selected] == [[9]]
+    assert client.post(url, json={**options, 'dataset': '../demo'}).status_code == 400
+    assert client.post(url, json={**options, 'baseline': '../m'}).status_code == 400
+    assert client.post(url, json={**options, 'subset_weights': {'default': 0}}).status_code == 409
+    saved('old', [_row(0, 'A', 0)], version='v2.0')
+    incompatible = client.post(url, json={**options, 'baseline': 'old/m'})
+    assert incompatible.status_code == 409 and 'evaluation_version' in incompatible.json['error']
+
+
+@pytest.mark.parametrize('malformed', [False, True])
+def test_web_browsing_without_verifiable_settings(saved: Callable, malformed: bool) -> None:
+    from evalscope.service.app import create_app
+
+    root = saved('a', [_row(0, 'A', 1)])
+    config = root / 'configs/task_config.yaml'
+    if malformed:
+        config.write_text('invalid: [', encoding='utf-8')
+    else:
+        config.unlink()
+    saved('b', [_row(9, 'A', 0)])
+    client = create_app(outputs=str(root.parent)).test_client()
+    url = '/api/v1/reports/runs/a/models/m'
+    report = client.get(url)
+    assert report.status_code == 200
+    assert report.json['datasets'] == ['demo'] and report.json['task_config'] == {}
+    rows = client.get(f'{url}/predictions?dataset_name=demo&subset_name=default').json['predictions']
+    assert [row['Index'] for row in rows] == ['0']
+    options = {'baseline': 'a/m', 'candidate': 'b/m', 'dataset': 'demo'}
+    assert client.post('/api/v1/reports/compare', json=options).status_code == 409

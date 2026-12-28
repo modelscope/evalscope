@@ -1,6 +1,6 @@
 # 沙箱环境使用
 
-代码评测需要运行模型生成的程序，Agent 评测则可能需要执行命令、修改文件或运行测试。沙箱为这些操作提供独立的运行环境。EvalScope 通过 [ms-enclave](https://github.com/modelscope/ms-enclave) 管理沙箱，自动完成创建、执行和资源释放。
+[运行 Agent](agent/execution.md) 时，设置 `sandbox='e2b'` 即可在远端执行命令，本机无需安装 Docker。使用本地 Docker 时设为 `sandbox='docker'`。普通任务由 [ms-enclave](https://github.com/modelscope/ms-enclave) 管理环境，Terminal-Bench 由 Harbor 准备题目环境。下文介绍如何为普通任务指定镜像、模板和资源。
 
 ## 选择使用方式
 

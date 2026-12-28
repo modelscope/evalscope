@@ -5,13 +5,16 @@ The trace is persisted as part of ``ReviewResult.agent_trace`` (no separate
 file) and is ``None`` for non-agent benchmarks.
 """
 
+import re
 import time
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool
 from evalscope.api.model import ModelUsage
+from evalscope.api.tool import ToolCall, ToolFunction
 
 
 class EventType(str, Enum):
@@ -147,3 +150,97 @@ class AgentTrace(BaseModel):
 
 
 __all__ = ['AgentTrace', 'AgentTraceEvent', 'EventType']
+
+
+def failed_trace(
+    framework: str,
+    engine: str | None,
+    error: str,
+    *,
+    strategy: str = 'execution',
+    partial: tuple[AgentTraceEvent, ...] = (),
+) -> AgentTrace:
+    """Preserve a failed attempt without recording exception bodies or credentials."""
+    trace = AgentTrace(framework=framework, environment=engine, strategy=strategy)
+    trace.add_event(step=0, type=EventType.RUN_START, payload={'framework': framework})
+    if partial:
+        trace.events[0].timestamp = min(event.timestamp for event in partial)
+        trace.events.extend(partial)
+    last = max(event.step for event in trace.events)
+    trace.add_event(step=last + 1, type=EventType.ERROR, payload={'error': error})
+    trace.add_event(step=last + 2, type=EventType.RUN_END, payload={'status': 'failed'})
+    return trace
+
+
+_SENSITIVE = re.compile(
+    r'(?i)(api[._-]?key|authorization|access[._-]?token|cookie|password|secret|credential|auth_token)'
+)
+_TOKEN = re.compile(r'(?i)\b(?:bearer\s+[\w.~/+-]+=*|sk-[\w-]{8,}|e2b_[\w-]{8,})')
+
+
+_ASSIGNMENT = re.compile(
+    r"""(?i)\b([\w.-]*(?:api[_-]?key|access[_-]?token|password|secret|auth_token)\s*=\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s;]+)"""
+)
+
+
+def redact(value: Any, *, secret: str | None = None) -> Any:
+    """Strip known credentials from nested attributes before persistence."""
+    if isinstance(value, dict):
+        if isinstance(value.get('key'), str) and _SENSITIVE.search(value['key']):
+            return {'key': value['key'], 'value': {'stringValue': '[REDACTED]'}}
+        return {k: '[REDACTED]' if _SENSITIVE.search(k) else redact(v, secret=secret) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v, secret=secret) for v in value]
+    if isinstance(value, str):
+        if secret:
+            value = value.replace(secret, '[REDACTED]')
+        return _ASSIGNMENT.sub(r'\1[REDACTED]', _TOKEN.sub('[REDACTED]', value))
+    return value
+
+
+def link_messages(trace: AgentTrace, model: str | None = None) -> list[ChatMessage]:
+    """Link observed CLI turns and tool responses to the same messages used by AgentLoop."""
+    messages: list[ChatMessage] = []
+    turns: dict[int, ChatMessageAssistant] = {}
+    calls: dict[str, int] = {}
+    for event in trace.events:
+        payload = event.payload
+        uid = payload.get('tool_call_id') or payload.get('id')
+        if not isinstance(uid, str):
+            uid = None
+        if event.type == EventType.TOOL_RESULT:
+            if uid in calls:
+                event.step = calls[uid]
+            text = payload.get('output', payload.get('stdout'))
+            if isinstance(text, str):
+                msg = ChatMessageTool(content=text, tool_call_id=uid, function=payload.get('name'))
+                event.message_id = msg.id
+                messages.append(msg)
+            continue
+        if event.type not in (EventType.MODEL_GENERATE, EventType.TOOL_CALL):
+            continue
+        if (
+            event.type == EventType.MODEL_GENERATE
+            and not payload.get('text')
+            and not event.token_usage
+            and not payload.get('model')
+        ):
+            continue
+        turn = turns.get(event.step)
+        if turn is None:
+            turn = ChatMessageAssistant(content='', model=payload.get('model') or model)
+            turns[event.step] = turn
+            messages.append(turn)
+        event.message_id = turn.id
+        if event.type == EventType.MODEL_GENERATE and payload.get('text'):
+            turn.content = payload['text']
+        if event.type == EventType.TOOL_CALL and uid:
+            calls[uid] = event.step
+            args = {'command': payload['command']} if 'command' in payload else payload.get('arguments', {})
+            if not isinstance(args, dict):
+                args = {'input': args}
+            tool = ToolCall(id=uid, function=ToolFunction(name=payload.get('name') or 'tool', arguments=args))
+            if turn.tool_calls is None:
+                turn.tool_calls = []
+            turn.tool_calls.append(tool)
+    return messages

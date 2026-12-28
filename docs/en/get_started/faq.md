@@ -155,7 +155,7 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 
 **Q: `Connection error` when evaluating `alpaca_eval`?**
 
-**A:** `alpaca_eval` needs a judge. If the error mentions missing `judge.models`, follow the [judge configuration guide](parameters.md#judge-parameters) to set the judge model ID, API URL and key in `--judge`. If requests have already started, check the logs to identify which model failed. Verify the URL, connectivity and credentials for that service. The judge and the model under test can use different endpoints.
+**A:** `alpaca_eval` uses the evaluated model for scoring by default. To choose another judge, set [judge.models](parameters.md#judge-parameters). If a request fails, check the logs to identify which model failed, then verify its endpoint and credentials.
 
 **Q: How to continue from checkpoint after evaluation interruption?**
 

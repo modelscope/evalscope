@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, ArrowLeftRight } from 'lucide-react'
 import { useLocale } from '@/contexts/LocaleContext'
 import { useReportCache, useScan } from '@/contexts/ReportsContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { useScopedState } from '@/hooks/useScopedState'
 import { useQueryParams } from '@/hooks/useQueryParams'
-import { getPredictions } from '@/api/reports'
+import SegmentedControl from '@/components/ui/SegmentedControl'
+import Select from '@/components/ui/Select'
+import OutcomePanel from '@/components/compare/OutcomePanel'
+import { isDomainError } from '@/api/errors'
+import { compareReports, getPredictions } from '@/api/reports'
 import type { ReportData } from '@/api/types'
 import {
   buildDisplayLabels,
@@ -29,7 +33,7 @@ import EmptyStateSystem from '@/components/common/EmptyStateSystem'
 import CompareReportRail from '@/components/compare/CompareReportRail'
 import ScoreMatrixTab from '@/components/compare/ScoreMatrixTab'
 import PredictionCompareTab from '@/components/compare/PredictionCompareTab'
-import { matchesPrediction, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
+import { mergePredictions, matchesPrediction, metricsForDataset, reportSubsets, type MergedPrediction, type PredictionFilter } from '@/components/compare/compareSlots'
 
 // ------------------------------------------------------------------ //
 // Types                                                               //
@@ -69,6 +73,8 @@ export default function ComparePage() {
   const [activeTab, setActiveTab] = useState<'score' | 'prediction'>('score')
   const [addInput, setAddInput] = useState('')
   const [showAddInput, setShowAddInput] = useState(false)
+  const [pickedBaseline, setBaseline] = useState('')
+  const scoreBaseline = reportNames.includes(pickedBaseline) ? pickedBaseline : reportNames[0]
   const [reportSearch, setReportSearch] = useState('')
 
   // Prediction tab state
@@ -80,6 +86,7 @@ export default function ComparePage() {
     [predictionSelection, reportNames],
   )
   const [predictionVisited, setPredictionVisited] = useState(false)
+  const [view, setView] = useState<'outcomes' | 'scores'>(reportNames.length === 2 ? 'outcomes' : 'scores')
   const [pickedDs, setSelectedDs] = useState('')
   const [pickedSubset, setSelectedSubset] = useState('')
   const [perModelFilter, setPerModelFilter] = useState<PredictionFilter>({})
@@ -205,24 +212,45 @@ export default function ComparePage() {
 
   // Resolve both selectors before fetching. A newly added report may lack the previous dataset or subset.
   const selectedDs = predCommonDatasets.includes(pickedDs) ? pickedDs : predCommonDatasets[0] ?? ''
-  const predictionMetricsByReport = useMemo(() => Object.fromEntries(
-    reports.filter(r => r.dataset_name === selectedDs).map(r => [
-      (r as ReportData & { _reportRef?: string })._reportRef ?? r.model_name, r.metrics,
-    ]),
-  ), [reports, selectedDs])
-  const subsets = useMemo(() => commonNames(predictionReportNames.map(name => {
-    const names = new Set<string>()
-    for (const metric of predictionMetricsByReport[name] ?? []) {
-      for (const category of metric.categories) {
-        if (category.name.join('/') === '-') continue
-        for (const subset of category.subsets) {
-          if (!subset.is_aggregate && subset.name !== 'overall_score') names.add(subset.name)
-        }
-      }
-    }
-    return names
-  })), [predictionMetricsByReport, predictionReportNames])
+  const predictionMetricsByReport = useMemo(() => metricsForDataset(reports, selectedDs), [reports, selectedDs])
+  const subsets = useMemo(() => commonNames(predictionReportNames.map(name =>
+    reportSubsets(predictionMetricsByReport[name] ?? []),
+  )), [predictionMetricsByReport, predictionReportNames])
   const selectedSubset = subsets.includes(pickedSubset) ? pickedSubset : subsets[0] ?? ''
+
+  const [baseline, candidate] = predictionReportNames
+  const canCompare = predictionReportNames.length === 2 && Boolean(selectedDs)
+  const requested = activeTab === 'prediction' && canCompare && view === 'outcomes'
+  const pairScope = JSON.stringify([scanToken, rootPath, baseline, candidate, selectedDs])
+  const outcomes = useAsyncResource(async signal => {
+    try {
+      const result = await compareReports(rootPath, { baseline, candidate, dataset: selectedDs }, signal)
+      return { pairScope, result }
+    } catch (error) {
+      if (!isDomainError(error) || error.kind !== 'http-4xx') throw error
+      return { pairScope, reason: error.message }
+    }
+  }, [pairScope], { enabled: requested })
+  const current = outcomes.data?.pairScope === pairScope ? outcomes.data : undefined
+  const fallback = requested && !outcomes.loading && current?.reason
+  const byOutcome = requested && !fallback
+
+  function changeBaseline(from: string) {
+    setBaseline(from)
+    if (predictionReportNames.length !== 2) return
+    if (from === candidate) setPredictionSelection([candidate, baseline])
+    else if (activeTab === 'prediction') setPredictionSelection([from, candidate])
+  }
+
+  function inspectPair(from: string, to: string, dataset: string) {
+    setPredictionSelection([from, to])
+    setSelectedDs(dataset)
+    setSelectedSubset('')
+    setView('outcomes')
+    setPredictionVisited(true)
+    setActiveTab('prediction')
+    document.querySelector<HTMLElement>('[aria-controls="compare-prediction-panel"]')?.focus()
+  }
 
   const pageScope = `${scanToken}\0${rootPath}\0${selectedDs}\0${selectedSubset}\0${predictionReportNames.join(';')}`
   const predictionsResource = useAsyncResource(
@@ -232,26 +260,12 @@ export default function ComparePage() {
           (name) => getPredictions(rootPath, name, selectedDs, selectedSubset, signal),
         ),
       )
-      // Align the reports sample by sample; only samples every report answered
-      // can be shown side by side.
-      const indexMap = new Map<string, MergedPrediction>()
-      results.forEach((res, i) => {
-        const modelName = predictionReportNames[i]
-        for (const p of res.predictions) {
-          if (!indexMap.has(p.Index)) {
-            indexMap.set(p.Index, { Index: p.Index, Input: p.Input, Gold: p.Gold, models: {} })
-          }
-          indexMap.get(p.Index)!.models[modelName] = p
-        }
-      })
-      const rows = [...indexMap.values()].filter((row) =>
-        predictionReportNames.every((m) => row.models[m]),
-      )
-      return { pageScope, rows }
+      const rows = mergePredictions(predictionReportNames, results.map(res => res.predictions))
+      return { pageScope, rows, partial: results.some(res => res.predictions.length !== rows.length) }
     },
     [pageScope],
     {
-      enabled: predictionVisited && Boolean(selectedDs && selectedSubset),
+      enabled: predictionVisited && (!canCompare || view === 'scores' || !!fallback) && Boolean(selectedDs && selectedSubset),
       fallbackMessage: t('common.loadError'),
     },
   )
@@ -264,7 +278,7 @@ export default function ComparePage() {
 
   // Filtered predictions using per-model constraints
   const filtered = useMemo(() => {
-    return mergedPredictions.filter(row => matchesPrediction(row.models, predictionReportNames, perModelFilter, threshold))
+    return mergedPredictions.filter(row => matchesPrediction(row, predictionReportNames, perModelFilter, threshold))
   }, [mergedPredictions, perModelFilter, threshold, predictionReportNames])
 
   // Fraction of samples per model that sit above the view filter (full set).
@@ -272,9 +286,9 @@ export default function ComparePage() {
     if (!mergedPredictions.length) return {} as Record<string, number>
     const rates: Record<string, number> = {}
     for (const name of predictionReportNames) {
-      const scored = mergedPredictions.filter((r) => r.models[name]?.NScore != null)
+      const scored = mergedPredictions.filter((r) => r[name]?.NScore != null)
       if (!scored.length) continue
-      const above = scored.filter((r) => (r.models[name]!.NScore as number) >= threshold).length
+      const above = scored.filter((r) => (r[name]!.NScore as number) >= threshold).length
       rates[name] = above / scored.length
     }
     return rates
@@ -399,16 +413,17 @@ export default function ComparePage() {
           )}
 
           <Tabs
+            keepMounted={['score']}
             className="w-fit max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:items-stretch max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs"
             tabs={[
               {
                 key: 'score',
-                label: `${t('compare.scoreComparison')} · ${t('compare.reportCount', { n: reportNames.length })}`,
+                labelKey: 'compare.scoreComparison',
                 panelId: 'compare-score-panel',
               },
               {
                 key: 'prediction',
-                label: `${t('compare.predictionComparison')} · ${t('compare.chooseUpToThree')}`,
+                labelKey: 'compare.predictionComparison',
                 panelId: 'compare-prediction-panel',
               },
             ]}
@@ -425,6 +440,11 @@ export default function ComparePage() {
                 </div>
               ) : (
                 <ScoreMatrixTab
+                  scope={JSON.stringify([scanToken, rootPath, reportKey])}
+                  reports={reports}
+                  baselineReport={scoreBaseline}
+                  onBaselineChange={changeBaseline}
+                  onInspect={inspectPair}
                   rootPath={rootPath}
                   reportNames={reportNames}
                   scoreTableColumns={scoreTableColumns}
@@ -449,34 +469,93 @@ export default function ComparePage() {
                   />
                 </Card>
               ) : (
-                <PredictionCompareTab
-                  reportNames={predictionReportNames}
-                  metricsByReport={predictionMetricsByReport}
-                  displayNames={displayNames}
-                  displayLabels={displayLabels}
-                  predCommonDatasets={predCommonDatasets}
-                  datasetLabels={predictionDatasetLabels}
-                  selectedDs={selectedDs}
-                  setSelectedDs={setSelectedDs}
-                  subsets={subsets}
-                  selectedSubset={selectedSubset}
-                  setSelectedSubset={setSelectedSubset}
-                  perModelFilter={perModelFilter}
-                  setPerModelFilter={setPerModelFilter}
-                  threshold={threshold}
-                  setThreshold={setThreshold}
-                  aboveRates={aboveRates}
-                  mergedPredictions={mergedPredictions}
-                  filtered={filtered}
-                  currentRow={currentRow}
-                  page={page}
-                  setPage={setPage}
-                  totalPages={totalPages}
-                  predictionsLoading={predictionsLoading}
-                  predictionsError={predictionsError}
-                  onRetryPredictions={predictionsResource.reload}
-                  t={t}
-                />
+                <div className="flex min-w-0 flex-col gap-3">
+                  {predictionReportNames.length === 3 && (
+                    <p className="text-xs text-[var(--text-muted)]">{t('compare.threeReports')}</p>
+                  )}
+                  {canCompare && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <SegmentedControl<'outcomes' | 'scores'>
+                        ariaLabel={t('compare.view')}
+                        value={byOutcome ? 'outcomes' : 'scores'}
+                        options={[
+                          { value: 'outcomes', label: t('compare.byOutcome') },
+                          { value: 'scores', label: t('compare.byScore') },
+                        ]}
+                        onChange={next => {
+                          if (next === 'outcomes' && fallback) outcomes.reload()
+                          setView(next)
+                        }}
+                      />
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {t(byOutcome ? 'compare.outcomeHint' : 'compare.scoreHint')}
+                      </span>
+                    </div>
+                  )}
+                  {fallback && (
+                    <Callout variant="warning">
+                      <details>
+                        <summary className="cursor-pointer">{t('compare.unavailable')}</summary>
+                        <p className="mt-1 break-words text-xs">{fallback}</p>
+                      </details>
+                    </Callout>
+                  )}
+                  {byOutcome ? (
+                    <>
+                      <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-end gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-card)] p-3 sm:grid-cols-[1fr_auto_1fr_1fr] [&>div]:min-w-0">
+                        <Select label={t('compare.baseline')} value={baseline}
+                          options={reportNames.filter(key => key !== candidate).map(key => ({ value: key, label: displayNames[key] }))}
+                          onChange={changeBaseline} />
+                        <Button size="sm" variant="outline" aria-label={t('compare.swap')} title={t('compare.swap')}
+                          onClick={() => changeBaseline(candidate)}><ArrowLeftRight size={15} /></Button>
+                        <Select label={t('compare.candidate')} value={candidate}
+                          options={reportNames.filter(key => key !== baseline).map(key => ({ value: key, label: displayNames[key] }))}
+                          onChange={key => setPredictionSelection([baseline, key])} />
+                        <div className="max-sm:col-span-3">
+                          <Select label={t('compare.selectDataset')} value={selectedDs}
+                            options={predCommonDatasets.map(ds => ({ value: ds, label: predictionDatasetLabels[ds] || ds }))}
+                            onChange={ds => { setSelectedDs(ds); setSelectedSubset('') }} />
+                        </div>
+                      </div>
+                      {outcomes.error ? (
+                        <ErrorAlert>{outcomes.error} <Button size="sm" onClick={outcomes.reload}>{t('common.retry')}</Button></ErrorAlert>
+                      ) : current?.result ? (
+                        <OutcomePanel key={pairScope} data={current.result} reload={outcomes.reload} rootPath={rootPath}
+                          baseline={baseline} candidate={candidate} dataset={selectedDs} displayNames={displayNames} reports={reports} />
+                      ) : <Skeleton height={200} />}
+                    </>
+                  ) : (
+                    <PredictionCompareTab
+                      partial={!predictionsError && data?.pageScope === pageScope && data.partial}
+                      reportNames={predictionReportNames}
+                      metricsByReport={predictionMetricsByReport}
+                      displayNames={displayNames}
+                      displayLabels={displayLabels}
+                      predCommonDatasets={predCommonDatasets}
+                      datasetLabels={predictionDatasetLabels}
+                      selectedDs={selectedDs}
+                      setSelectedDs={setSelectedDs}
+                      subsets={subsets}
+                      selectedSubset={selectedSubset}
+                      setSelectedSubset={setSelectedSubset}
+                      perModelFilter={perModelFilter}
+                      setPerModelFilter={setPerModelFilter}
+                      threshold={threshold}
+                      setThreshold={setThreshold}
+                      aboveRates={aboveRates}
+                      mergedPredictions={mergedPredictions}
+                      filtered={filtered}
+                      currentRow={currentRow}
+                      page={page}
+                      setPage={setPage}
+                      totalPages={totalPages}
+                      predictionsLoading={predictionsLoading}
+                      predictionsError={predictionsError}
+                      onRetryPredictions={predictionsResource.reload}
+                      t={t}
+                    />
+                  )}
+                </div>
               ),
             }}
           />

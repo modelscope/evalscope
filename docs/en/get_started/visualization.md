@@ -16,11 +16,11 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 1. Open the URL printed in the terminal. In **Evaluations**, select `qwen-plus` and `qwen3-max` and click **Compare**.
 2. In **Score Comparison**, choose **Vs Baseline** and set `qwen-plus` as the baseline. The IFEval scores are 90% and 80%, respectively.
-3. In **Prediction Comparison**, select **IFEval** and the `default` subset. Keep the threshold at 0.99 and click **Split**. On versions without **Split**, select **Above** for `qwen-plus` and **Below** for `qwen3-max`.
+3. Click **-10 pp** for IFEval. **Answer Comparison** opens on **Newly incorrect**. On older versions, open **Prediction Comparison**, choose IFEval and `default`, set the threshold to 0.99 and select **Above** for `qwen-plus` and **Below** for `qwen3-max`.
 
 Only one of the ten samples has different scores. Sample **#8** asks for a letter entirely in lowercase. The `qwen3-max` response scores zero because its signature, `[Your Name]`, contains two capital letters. The `qwen-plus` response earns full credit.
 
-You can also [compare these reports on the command line](../user_guides/compare.md) to list regressions.
+You can also [compare these reports on the command line](../user_guides/compare.md#compare-in-the-cli-and-python) to list regressions.
 
 If the list is empty, check that `examples/viz/qwen-plus/reports` exists under the current directory. The screenshots below show other runs.
 
@@ -57,51 +57,27 @@ Change the language or theme at the top right. See the [FAQ](faq.md) for missing
 
 ### Evaluation Report List
 
-In **Evaluations**, filter by model or dataset, or group runs by model. Click a row for details. Select one report to open the HTML version or several to compare scores. Check that the runs use the same samples and scoring method.
-
-![Select three reports from the same round and click Compare at the bottom right](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/reports-en.webp)
+In **Evaluations**, select one report to [inspect scores, usage and individual answers](../user_guides/reports.md).
 
 ### Multi-Model Comparison
 
-#### Score Comparison
+<span id="score-comparison"></span><span id="model-management"></span>
 
-**Absolute** shows raw scores. Choose **Vs Baseline** and select a reference report to see differences in percentage points (pp).
+Select several reports and click **Compare**. [Find fixes and regressions](../user_guides/compare.md) or recalculate pass rates for your workload.
 
-![Scores by benchmark, differences from model-A and a radar chart for all three models](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/scores-en.webp)
+<span id="prediction-comparison"></span>
 
-#### Prediction Comparison
+#### Answer Comparison
 
-Select a dataset and subset shared by two or three reports. **Split** shows samples where at least one model meets the threshold and another falls below it. To find regressions, select **Above** for the baseline and **Below** for the new model.
-
-![52 of 100 FormatQA samples have split scores. Only model-C passes on this order](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/predictions-en.webp)
-
-This task requires JSON. Both `"168"` and `"true"` are strings. Only model-C returns the amount as a number (`168`) and the shipping status as a boolean (`true`).
-
-The filters show each model’s pass rate across scored samples. The percentage above each answer is its score on the current sample. Missing scores are ignored. Changing the threshold leaves the scores intact.
-
-#### Model Management
-
-Add reports under **Selected Reports**. Score comparison includes all selected reports. Choose two or three at a time for prediction comparison.
+To inspect two or three answers side by side, [filter by score](../user_guides/compare.md#filter-by-score).
 
 ### Single Model Evaluation Details
 
-#### Results tab
+<span id="results-tab"></span><span id="diagnosis-tab"></span><span id="samples-tab"></span><span id="dataset-navigation"></span>
 
-Choose a dataset on the left to see overall and per-subset scores. When available, the report also shows time to first token (TTFT), average latency and token counts.
+Open **Diagnosis** in a report to [investigate failures](../user_guides/diagnosis.md).
 
-![Eight MMLU subset scores for model-C with latency and token usage](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/webui/20261221-b9926e99/results-en.webp)
-
-#### Diagnosis tab
-
-Select an issue to inspect the affected samples and tool calls. Basic analysis uses saved results. Before running model analysis, check what data will be sent and the request limit. See [Evaluation diagnosis](../user_guides/diagnosis.md).
-
-#### Samples tab
-
-Choose a subset to inspect prompts, responses, references and scores. Click an image to enlarge it. For tool arguments and results, open the [agent trace](../user_guides/agent/index.md#trace-visualization).
-
-#### Dataset Navigation
-
-The selected dataset stays active across Results, Diagnosis and Samples.
+[Agent Trace](../user_guides/agent/index.md#trace-visualization) shows each tool call and its result together. For longer traces, use the sidebar to jump to a step. Direct shows what the CLI recorded. Bridge also shows forwarded model requests. Return to Reports to [import or score traces](../advanced_guides/custom_dataset/recorded_agent.md).
 
 ### Dashboard
 

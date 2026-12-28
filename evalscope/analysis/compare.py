@@ -3,13 +3,14 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from math import fsum, isclose, isfinite
 from pathlib import Path
 from statistics import mean
 
 from pydantic import BaseModel
 
+from evalscope.api.analysis import SampleDiagnosis
 from evalscope.api.analysis.config import TraceAnalysisConfig
 from evalscope.evaluation_versioning import ComparisonIdentity
 from evalscope.report.diagnosis import iter_review_files
@@ -48,6 +49,17 @@ class RunComparison(ScoreChange):
     fixed: list[SampleMatch]
     regressed: list[SampleMatch]
     subsets: dict[str, ScoreChange | None]
+
+    def regression_samples(self, samples: Iterable[SampleDiagnosis]) -> dict[str, list[int]]:
+        """Group positions in regressed by observed issue using the candidate's original sample keys."""
+        positions = {(m.subset, m.candidate_index): i for i, m in enumerate(self.regressed)}
+        issues: dict[str, list[int]] = {}
+        for sample in samples:
+            position = positions.get((sample.key.subset, sample.key.index))
+            if position is not None:
+                for issue in dict.fromkeys(sample.issue_types):
+                    issues.setdefault(issue, []).append(position)
+        return issues
 
 
 class ReplicateComparison(BaseModel):
@@ -120,10 +132,12 @@ def _identity(sample: SampleInput, repeats: int) -> tuple[_Key, str]:
     return (sample.key.subset, question, repeat or 0), expected
 
 
-def _load(path: _Path, benchmark: str | None) -> _Run:
+def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
     root = Path(path)
     choices = {
-        (f.model, f.benchmark) for f in iter_review_files(str(root)) if benchmark is None or f.benchmark == benchmark
+        (f.model, f.benchmark)
+        for f in iter_review_files(str(root))
+        if (benchmark is None or f.benchmark == benchmark) and (model is None or f.model == model)
     }
     if len(choices) != 1:
         raise ValueError(f'Expected one model and benchmark in {root}. Check the run directory and benchmark name.')
@@ -140,7 +154,11 @@ def _load(path: _Path, benchmark: str | None) -> _Run:
             raise ValueError(f'Review counts by subset differ from the report in {root}')
     rows = {}
     sources = set()
+    judges = set()
     for sample in inputs.samples:
+        summary = sample.record.sample_score.score.judge_summary
+        if summary:
+            judges.update(summary.judge_models)
         key, expected = _identity(sample, inputs.repeats)
         if key in rows:
             raise ValueError(f'Ambiguous duplicate question in {root} at {sample.key}')
@@ -149,6 +167,9 @@ def _load(path: _Path, benchmark: str | None) -> _Run:
         lineage = (sample.record.sample_score.sample_metadata or {}).get('lineage_id')
         if lineage is not None and lineage != '':
             sources.add(_digest(['lineage', lineage]))
+    # An implicit judge is absent from the task snapshot. Keep the observed judges when comparing models.
+    if judges:
+        identity.settings['judge_models'] = _digest(sorted(judges))
     return _Run(identity=identity, model=model, rows=rows, sources=sources)
 
 
@@ -213,18 +234,49 @@ def compare_runs(
     baseline: _Path, candidate: _Path, *, benchmark: str | None = None, subset_weights: _Weights = None
 ) -> RunComparison:
     """Compare two saved runs on the same questions. Optional subset weights change rates, never the sample lists."""
-    a, b = _load(baseline, benchmark), _load(candidate, benchmark)
+    return compare_outcomes(
+        baseline, candidate, benchmark=benchmark, subset_weights=subset_weights, include_unchanged=False
+    ).comparison
+
+
+class ComparisonDetails(BaseModel):
+    """Additional locations for interactive browsing, with the observed mix for reference."""
+
+    comparison: RunComparison
+    observed: ScoreChange
+    both_passed: list[SampleMatch]
+    both_failed: list[SampleMatch]
+
+
+def compare_outcomes(
+    baseline: _Path,
+    candidate: _Path,
+    *,
+    benchmark: str | None = None,
+    subset_weights: _Weights = None,
+    baseline_model: str | None = None,
+    candidate_model: str | None = None,
+    include_unchanged: bool = True,
+) -> ComparisonDetails:
+    """Collect transitions once, using the original sample locations for each model."""
+    a = _load(baseline, benchmark, baseline_model)
+    b = _load(candidate, benchmark, candidate_model)
     matched = _match([a, b], subset_weights)
-    fixed, regressed = [], []
+    fixed, regressed, both_passed, both_failed = [], [], [], []
     groups = {s: [] for s in sorted(matched.totals)}
     for k in sorted(matched.common, key=lambda k: (k[0], b.rows[k].index)):
         groups[k[0]].append(k)
         left, right = a.rows[k], b.rows[k]
-        if left.passed != right.passed:
-            change = SampleMatch(subset=k[0], baseline_index=left.index, candidate_index=right.index)
-            (fixed if right.passed else regressed).append(change)
-    return RunComparison(
-        **matched.change(a, b).model_dump(),
+        if left.passed == right.passed:
+            if not include_unchanged:
+                continue
+            bucket = both_passed if right.passed else both_failed
+        else:
+            bucket = fixed if right.passed else regressed
+        bucket.append(SampleMatch(subset=k[0], baseline_index=left.index, candidate_index=right.index))
+    change = matched.change(a, b)
+    comparison = RunComparison(
+        **change.model_dump(),
         benchmark=a.identity.benchmark,
         baseline_model=a.model,
         candidate_model=b.model,
@@ -234,6 +286,12 @@ def compare_runs(
             s: _Matched(common=keys, totals={s: matched.totals[s]}, weights={}).change(a, b) if keys else None
             for s, keys in groups.items()
         },
+    )
+    return ComparisonDetails(
+        comparison=comparison,
+        observed=matched.model_copy(update={'weights': {}}).change(a, b) if matched.weights else change,
+        both_passed=both_passed,
+        both_failed=both_failed,
     )
 
 

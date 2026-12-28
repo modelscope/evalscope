@@ -4,7 +4,7 @@
 
   const preview = dialog.querySelector('img');
   const label = dialog.getAttribute('aria-label');
-  for (const image of document.querySelectorAll('#content img[src*="/doc/webui/"]')) {
+  for (const image of document.querySelectorAll('#content img[src*="/doc/webui/"], #content img.evalscope-zoomable')) {
     if (image.closest('a, button')) continue;
     const button = document.createElement('button');
     button.type = 'button';

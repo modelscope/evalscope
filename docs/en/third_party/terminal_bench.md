@@ -115,7 +115,7 @@ modal token new
 
 Then set `'environment_type': 'modal'` in `extra_params`. Harbor selects the task's GPU and manages separate verifier environments and Compose services. The account must have access to the requested resources.
 
-External CLI agents can be selected with `agent_name`, for example `'claude-code'` or `'codex'`. Their inference and authentication are handled by those tools, using their own credentials; the EvalScope model API bridge is used only by `terminus-2`.
+To switch agents on the same model, follow the [single-task example](../user_guides/agent/execution.md). Set `agent_config` to `'codex'`, `'claude-code'`, `'dsh'` or `'terminus-2'` and select Docker or E2B with `sandbox`. Harbor prepares the task environment and runs the official tests. By default, EvalScope runs the first three CLIs in that environment.
 Use `eval_type='mock_llm'` to avoid creating an unused EvalScope API client, set `model` to a model supported by the selected CLI, and configure its credentials before starting EvalScope. The model name is still forwarded to Harbor; `api_url` and `api_key` do not configure the external CLI.
 
 ### Terminal-Bench 2.0 / 2.1
@@ -228,7 +228,7 @@ dataset_args = {
 To change the environment or timeouts, set `extra_params` for the selected version under `dataset_args`. For example, add `dataset_args={'terminal_bench_v2_1': {'extra_params': {'max_turns': 100}}}` to the `TaskConfig` above to allow up to 100 turns per task in version 2.1.
 
 - `environment_type` (str): The environment type for running the benchmark. Default is `docker`. Supports `docker`, `daytona`, `e2b`, `modal`.
-- `agent_name` (str): The agent type used in Harbor. Default is `terminus-2`. Only `terminus-2` uses the evalscope model for inference; other agents (claude-code, codex, opencode, etc.) are standalone CLI tools with their own API keys.
+- `agent_name` (legacy) selects a Harbor agent and defaults to `terminus-2`. Harbor’s own CLIs use their respective credentials. For new runs, select the Harbor implementation with `agent_config='harbor:codex'` and omit `agent_name`.
 - `timeout_multiplier` (float): Timeout multiplier. Default is 1.0.
 - `agent_timeout_sec` / `verifier_timeout_sec` (float): Final phase timeout in seconds. An absolute timeout is not
   multiplied again by `timeout_multiplier`.

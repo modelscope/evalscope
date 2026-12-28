@@ -26,7 +26,7 @@ PerceptionBench 是由 Moonshot AI 提出的一项基准测试，用于评估多
 - 主要指标：**准确率（Accuracy）**，报告整体及各能力维度的结果
 - 评分遵循官方协议：使用 LLM 评判器根据教师评分提示（teacher-grading prompt）将自由格式答案与参考答案对比，并对每个样本返回严格的 0/1 判定（`[reason]` / `[judge] True|False`）；论文中使用 GPT-oss-120B 作为评判器，在 300 个样本的审计中与人类判断的一致性达 99.7%
 - 空输出或生成失败的答案直接记为 0 分，不调用评判器
-- 需通过 `judge.models` 配置 LLM 评判器
+- 默认由被测模型评分。设置 `judge.models` 可使用独立的裁判模型
 - 数据集中图像以 base64 data URI 形式嵌入（首次使用时下载约 1.6 GB）
 
 ## 属性

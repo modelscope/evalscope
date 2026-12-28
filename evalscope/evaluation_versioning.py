@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from evalscope.config import TaskConfig
 
 EVALUATION_IDENTITY_SCHEMA_VERSION = 1
-SHARED_SCORING_VERSION = 'v1.3'
-"""Version of shared judge rendering, metric failure and answer-marker parsing semantics used in cache identities."""
+SHARED_SCORING_VERSION = 'v1.4'
+"""Version of shared judge rendering, rule fallback, metric failure and answer parsing used in cache identities."""
 _VERSION_RE = re.compile(r'^v\d+\.\d+$')
 _SECRET_KEYS = {
     'api-key',
@@ -67,6 +67,7 @@ class ResolvedBenchmarkSpec(BaseModel):
     max_image_bytes: Optional[Union[int, str]] = None
     extra_params: Dict[str, Any] = Field(default_factory=dict)
     sandbox_config: Optional[Dict[str, Any]] = None
+    resolved_route: Optional[str] = None
     dependencies: Dict[str, ResolvedBenchmarkDependency] = Field(default_factory=dict)
 
     @classmethod
@@ -92,6 +93,11 @@ class ResolvedBenchmarkSpec(BaseModel):
         dataset_source = meta.dataset_source
         return cls(
             name=meta.name,
+            resolved_route=(
+                task_config.execution_route(meta.name).route
+                if getattr(task_config.agent_config, 'route', None) == 'auto'
+                else None
+            ),
             dataset_id=dataset_source.resolve_dataset_id(task_config.dataset_hub),
             dataset_hub=task_config.dataset_hub,
             dataset_revision=dataset_source.resolve_revision(task_config.dataset_hub),
@@ -269,6 +275,47 @@ def build_generated_evaluation_metadata(
     }
 
 
+def validate_prediction_agent(snapshot: dict, spec: ResolvedBenchmarkSpec, task: 'TaskConfig') -> None:
+    """Keep review-only overrides from relabeling predictions or mixing agents on resume."""
+    saved = (snapshot.get('resolved_benchmarks') or {}).get(spec.name)
+    if saved is None and spec.name not in (snapshot.get('datasets') or []):
+        return
+    previous = snapshot.get('agent_config') or {}
+    saved = saved or (snapshot.get('dataset_args') or {}).get(spec.name) or {}
+    extra = saved.get('extra_params') or {}
+    framework = previous.get('framework')
+    current = getattr(task.agent_config, 'framework', None)
+    # Legacy trial configurations select the agent and environment through benchmark options.
+    if not framework and extra.get('agent_name'):
+        framework = f'harbor:{extra["agent_name"]}'
+    if not framework and not current and not spec.extra_params.get('agent_name'):
+        return
+    if current:
+        route = task.execution_route(spec.name)
+        access, engine = route.route, route.engine
+    else:
+        current = f'harbor:{spec.extra_params["agent_name"]}' if spec.extra_params.get('agent_name') else None
+        access = 'harbor'
+        engine = task.sandbox.engine if task.sandbox.enabled else spec.extra_params.get('environment_type')
+    if framework != current:
+        raise ValueError(f'{spec.name}: Agent framework changed. Start a new run without use_cache.')
+
+    prior_access = (
+        'harbor' if framework.startswith('harbor:') else saved.get('resolved_route') or previous.get('route', 'bridge')
+    )
+    sandbox = snapshot.get('sandbox') or {}
+    prior_engine = previous.get('environment')
+    if prior_engine in (None, 'enclave'):
+        prior_engine = (
+            (sandbox.get('engine') if sandbox.get('enabled') else None)
+            or (previous.get('environment_extra') or {}).get('engine')
+            or extra.get('environment_type')
+        )
+    # Older auto snapshots did not persist their resolved route.
+    if prior_access not in ('auto', access) or prior_engine not in (None, engine):
+        raise ValueError(f'{spec.name}: Agent route or environment changed. Start a new run without use_cache.')
+
+
 def validate_cached_evaluation_identity(
     previous_config: Optional[Dict[str, Any]],
     current_identity: EvaluationIdentity,
@@ -388,8 +435,9 @@ def _fingerprint_benchmark_spec(spec: ResolvedBenchmarkSpec) -> Dict[str, Any]:
     if spec.filters and len(spec.filters) > 1:
         # Filter pipelines run in insertion order, which canonical JSON would discard for mappings.
         payload['filters'] = [[name, args] for name, args in payload['filters'].items()]
-    if payload['answer_parser_version'] is None:
-        del payload['answer_parser_version']
+    for field in ('answer_parser_version', 'resolved_route'):
+        if payload[field] is None:
+            del payload[field]
     if spec.dependencies:
         payload['dependencies'] = {
             name: {
@@ -544,6 +592,10 @@ class ComparisonIdentity(BaseModel):
             raise ValueError(f'Cannot compare different benchmarks: {self.benchmark}, {other.benchmark}')
         a, b = self.settings, other.settings
         changed = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+        if 'judge_models' in changed:
+            raise ValueError(
+                'The runs used different judges. Rescore both runs with the same judge.models before comparing.'
+            )
         if changed:
             raise ValueError(f'Evaluation settings differ: {", ".join(changed)}')
 

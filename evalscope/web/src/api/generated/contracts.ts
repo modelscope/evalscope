@@ -66,6 +66,8 @@ export interface WebApiContracts {
   benchmark_entry: BenchmarkEntry;
   benchmarks_response: BenchmarksResponse;
   chat_message: ChatMessage;
+  comparison_request: ComparisonRequest;
+  comparison_response: ComparisonResponse;
   config_response: ConfigResponse;
   content_block: ContentBlock;
   data_frame_response: DataFrameResponse;
@@ -109,6 +111,9 @@ export interface WebApiContracts {
   sample_diagnoses_response: SampleDiagnosesResponse;
   task_status_response: TaskStatusResponse;
   tool_call: PredictionToolCall;
+  trace_detail_response: TraceDetailResponse;
+  trace_list_response: TraceListResponse;
+  trace_score_response: TraceScoreResponse;
   value_range: ValueRange;
   [k: string]: any;
 }
@@ -243,6 +248,79 @@ export interface PredictionToolCall {
   };
   function: string;
   id: string;
+}
+/**
+ * Two saved report references and the dataset to inspect.
+ */
+export interface ComparisonRequest {
+  baseline: string;
+  candidate: string;
+  dataset: string;
+  subset_weights?: {
+    [k: string]: number;
+  } | null;
+}
+/**
+ * Same-question transitions and available observations for newly failed questions.
+ */
+export interface ComparisonResponse {
+  details: ComparisonDetails;
+  diagnosis_status: "ready" | "missing" | "stale" | "error";
+  /**
+   * Positions in comparison.regressed, grouped by observed issue.
+   */
+  regression_samples: {
+    [k: string]: number[];
+  };
+}
+/**
+ * Additional locations for interactive browsing, with the observed mix for reference.
+ */
+export interface ComparisonDetails {
+  both_failed: SampleMatch[];
+  both_passed: SampleMatch[];
+  comparison: RunComparison;
+  observed: ScoreChange;
+  [k: string]: any;
+}
+/**
+ * Locations of the same question in the two original review files.
+ */
+export interface SampleMatch {
+  baseline_index: number;
+  candidate_index: number;
+  subset: string;
+  [k: string]: any;
+}
+/**
+ * Per-question transitions and per-subset results for a pair of runs.
+ */
+export interface RunComparison {
+  baseline_model: string;
+  baseline_score: number;
+  benchmark: string;
+  candidate_model: string;
+  candidate_score: number;
+  common: number;
+  delta: number;
+  excluded: number;
+  fixed: SampleMatch[];
+  regressed: SampleMatch[];
+  subsets: {
+    [k: string]: ScoreChange | null;
+  };
+  [k: string]: any;
+}
+/**
+ * Pass rates and signed change on the same observations, in fractions.
+ */
+export interface ScoreChange {
+  baseline_score: number;
+  candidate_score: number;
+  common: number;
+  delta: number;
+  excluded: number;
+  [k: string]: any;
 }
 export interface ConfigResponse {
   outputs_root: string;
@@ -437,6 +515,7 @@ export interface DiagnosisRunRequest {
   level?: "facts" | "diagnose";
   max_diagnosed_samples?: number;
   model_id?: string | null;
+  regression_baseline?: string | null;
   scope?: "failed" | "unscored" | "risk" | "all";
 }
 export interface EvalInvokeResponse {
@@ -887,6 +966,7 @@ export interface PerfRunsListResponse {
 export interface PredictionRow {
   AgentTrace?: AgentTrace | null;
   Generated: string;
+  GenerationIndex?: number;
   Gold: string | string[];
   Index: string;
   Input: string;
@@ -1291,4 +1371,43 @@ export interface DiagnosticSource {
 export interface TaskStatusResponse {
   status: string;
   task_id: string;
+}
+/**
+ * Selected record with its original parent relationships.
+ */
+export interface TraceDetailResponse {
+  agent_trace?: AgentTrace | null;
+  messages?: ChatMessage[] | null;
+  nodes: {
+    [k: string]: any;
+  }[];
+  version: string;
+}
+/**
+ * Available records in this service's trace store.
+ */
+export interface TraceListResponse {
+  records: TraceSummary[];
+}
+/**
+ * One source record available for review.
+ */
+export interface TraceSummary {
+  attempt: string | null;
+  execution?: {
+    [k: string]: string | null;
+  } | null;
+  key: string;
+  source: string;
+  spans: number;
+  trace_id: string;
+}
+/**
+ * Frozen evidence ID and independent recorded evaluation results.
+ */
+export interface TraceScoreResponse {
+  reports: {
+    [k: string]: any;
+  };
+  snapshot: string;
 }

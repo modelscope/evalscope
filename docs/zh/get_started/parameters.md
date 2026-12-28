@@ -159,6 +159,8 @@
 
 ## Judge参数
 
+一般可以省略 `judge`。需要模型评分时，EvalScope 默认复用被测模型及其接口，评分会额外调用模型。若要用同一个裁判比较多个模型，请在 `judge.models` 中指定裁判。仅使用规则或官方测试的任务不会因此调用裁判。
+
 Native LLM Judge 通过一个 typed `judge` 对象配置：Python/YAML 使用 `judge={...}`，CLI 使用
 `--judge '<JSON object>'`。
 
@@ -188,7 +190,7 @@ TaskConfig(
 | 字段 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
 | `strategy` | `auto\|rule\|llm\|llm_recall` | `auto` 遵循 benchmark 策略；`llm_recall` 仅复核规则漏判，并取 `max(rule, judge)`。 | `auto` |
-| `models` | `object\|list[object]` | 一个或多个 Judge 模型配置；为保证 review cache 可复现，必须给出 `model_id`。 | `[]` |
+| `models` | `object\|list[object]` | 省略时复用被测模型。单独指定裁判时，每个条目需填写 `model_id`。 | `[]` |
 | `repeats` | `int >= 1` | 每个 Judge 的独立判分观测次数，不等同于 transport retry。 | `1` |
 | `position_swap` | `auto\|on\|off` | `auto` 保持 benchmark 官方的位置交换策略。 | `auto` |
 | `aggregation` | `mean\|median\|majority_vote` | 普通指标的跨观测聚合方式。 | `mean` |
@@ -226,7 +228,9 @@ Judge 短路直接判定样本时，得分 metadata 会记录 `judge_skipped=tru
 
 ## Sandbox参数
 
-EvalScope 使用嵌套的 `--sandbox` 配置（对应 `SandboxTaskConfig`）统一管理沙箱设置。
+用 `sandbox='docker'` 或 `sandbox='e2b'` 启用沙箱，命令行对应 `--sandbox docker` 或 `--sandbox e2b`。需要指定镜像时，使用 `sandbox={'enabled': True, 'engine': 'docker', 'default_config': {'image': 'my-image'}}`。
+
+E2B 默认读取 `E2B_API_KEY`。私有连接可在 `sandbox.manager_config` 中一次配置 `api_key`、`domain` 和 `api_url`。使用自定义连接运行 Harbor 任务时，将 `run_task` 放入 `if __name__ == '__main__':` 保护的入口。避免同时设置 `sandbox`、`agent_config.environment` 和基准的 `environment_type`。
 
 ### --sandbox 配置项
 
@@ -242,13 +246,15 @@ EvalScope 使用嵌套的 `--sandbox` 配置（对应 `SandboxTaskConfig`）统�
 
 ## Agent 参数
 
-通过 `--agent-config`（命令行）或 `TaskConfig.agent_config`（Python）选择[内置 AgentLoop](../user_guides/agent/native.md) 或[外部 Agent Bridge](../user_guides/agent/bridge.md)。例如，给 GSM8K 增加工具调用时使用内置模式，评测 Codex 等 CLI 时使用外部模式。
+[运行外部 CLI](../user_guides/agent/execution.md) 时，`agent_config='codex'` 与 `agent_config={'framework': 'codex'}` 等价。需要额外选项时才用字典。`route` 可选 `auto`（优先直连）、`direct`（只直连）或 [`bridge`](../user_guides/agent/bridge.md)（转发）。`eval_type` 可省略。
+
+已有脚本显式指定 `mode='external'` 或使用 `ExternalAgentConfig` 时，省略 `route` 仍走 Bridge。新任务用 `sandbox` 选择环境。字典中指定 `engine` 即可启用沙箱，显式设置 `enabled=False` 可关闭。
 
 SWE-bench Agentic 等自带工具的基准支持调整 `strategy` 和 `max_steps`。内置模式下，`tools` 可添加工具，遇到同名工具时优先使用基准提供的实现。
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `--agent-config` | JSON | `mode` 默认为 `native`。选择 `external` 时还需指定 `framework`。 | `None`（沿用基准默认行为） |
+| `--agent-config` | 字符串或 JSON | 例如 `codex` 或 `{"framework":"codex","timeout":600}` | 沿用基准默认流程 |
 
 ### agent-config 配置项
 

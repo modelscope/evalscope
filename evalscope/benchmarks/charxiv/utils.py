@@ -5,10 +5,10 @@ Based on the official CharXiv evaluation:
 https://github.com/princeton-nlp/CharXiv
 """
 
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple, Union
 
 # Descriptive question response templates (indexed 1-19)
-# The {} placeholder is filled with a prefix like "For the current plot, " or "For {subplot_loc}, "
+# The {} placeholder is filled with a prefix like "For the subplot at row 1 and column 2, "
 DESCRIPTIVE_RESP_INST: Dict[int, str] = {
     1: (
         '{}what is its title?\n'
@@ -31,33 +31,51 @@ DESCRIPTIVE_RESP_INST: Dict[int, str] = {
     ),
     4: (
         '{}what is the leftmost labeled tick on the x-axis?\n'
-        '* Your final answer should be the tick value on the x-axis that is explicitly written. '
-        'Ignore units or scales that are written separately from the tick.'
+        '* Your final answer should be the tick value on the x-axis that is explicitly written, including the '
+        'case when x-axis is shared across multiple subplots. When the x-axis is present on both the top and '
+        'bottom of the plot, answer based on the axis at the bottom. Ignore units or scales that are written '
+        'separately from the tick, such as units and scales from the axis label or the corner of the plot.'
     ),
     5: (
         '{}what is the rightmost labeled tick on the x-axis?\n'
-        '* Your final answer should be the tick value on the x-axis that is explicitly written. '
-        'Ignore units or scales that are written separately from the tick.'
+        '* Your final answer should be the tick value on the x-axis that is explicitly written, including the '
+        'case when x-axis is shared across multiple subplots. When the x-axis is present on both the top and '
+        'bottom of the plot, answer based on the axis at the bottom. Ignore units or scales that are written '
+        'separately from the tick, such as units and scales from the axis label or the corner of the plot.'
     ),
     6: (
         '{}what is the spatially lowest labeled tick on the y-axis?\n'
-        '* Your final answer should be the tick value on the y-axis that is explicitly written. '
-        'Ignore units or scales that are written separately from the tick.'
+        '* Your final answer should be the tick value on the y-axis that is explicitly written, including the '
+        'case when y-axis is shared across multiple subplots. When the y-axis is present on both the left and '
+        'right of the plot, based on the axis at the left. Ignore units or scales that are written separately '
+        'from the tick, such as units and scales from the axis label or the corner of the plot.'
     ),
     7: (
         '{}what is the spatially highest labeled tick on the y-axis?\n'
-        '* Your final answer should be the tick value on the y-axis that is explicitly written. '
-        'Ignore units or scales that are written separately from the tick.'
+        '* Your final answer should be the tick value on the y-axis that is explicitly written, including the '
+        'case when y-axis is shared across multiple subplots. When the y-axis is present on both the left and '
+        'right of the plot, based on the axis at the left. Ignore units or scales that are written separately '
+        'from the tick, such as units and scales from the axis label or the corner of the plot.'
     ),
     8: (
         '{}what is difference between consecutive numerical tick values on the x-axis?\n'
-        '* If the plot does not have an explicit x-axis tick value, or if the tick values are not numerical, '
-        'or if the difference is not constant between all consecutive tick values, answer "Not Applicable".'
+        '* Your final answer should be the difference between consecutive numerical tick values of the x-axis, '
+        'including the case when x-axis is shared across multiple subplots. When the x-axis is present on both '
+        'the top and bottom of the plot, answer based on the axis at the bottom. Ignore units or scales that are '
+        'written separately from the tick, such as units and scales from the axis label or the corner of the '
+        'plot.\n'
+        '* If the plot does not have an explicit x-axis tick value, or if the tick values are not numerical, or '
+        'if the difference is not constant between all consecutive tick values, answer "Not Applicable".'
     ),
     9: (
         '{}what is difference between consecutive numerical tick values on the y-axis?\n'
-        '* If the plot does not have an explicit y-axis tick value, or if the tick values are not numerical, '
-        'or if the difference is not constant between all consecutive tick values, answer "Not Applicable".'
+        '* Your final answer should be the difference between consecutive numerical tick values of the y-axis, '
+        'including the case when y-axis is shared across multiple subplots. When the y-axis is present on both '
+        'the left and right of the plot, answer based on the axis at the left. Ignore units or scales that are '
+        'written separately from the tick, such as units and scales from the axis label or the corner of the '
+        'plot.\n'
+        '* If the plot does not have an explicit y-axis tick value, or if the tick values are not numerical, or '
+        'if the difference is not constant between all consecutive tick values, answer "Not Applicable".'
     ),
     10: (
         '{}how many lines are there?\n'
@@ -67,30 +85,37 @@ DESCRIPTIVE_RESP_INST: Dict[int, str] = {
     ),
     11: (
         '{}do any lines intersect?\n'
-        '* Your final answer should be "Yes" if any lines intersect, and "No" otherwise.\n'
+        '* Your final answer should be "Yes" if any lines intersect, and "No" otherwise. Ignore grid lines, tick '
+        'marks, and any vertical or horizontal auxiliary lines.\n'
         '* If the plot does not contain any lines or is not considered a line plot, answer "Not Applicable".'
     ),
     12: (
         '{}how many discrete labels are there in the legend?\n'
-        '* Your final answer should account for only labels relevant to the plot in the legend.\n'
-        '* If the plot does not have a legend, answer "Not Applicable".'
+        '* Your final answer should account for only labels relevant to the plot in the legend, even if the '
+        'legend is located outside the plot.\n'
+        '* If the plot does not have a legend or no legend is not considered relevant to this plot, answer "Not '
+        'Applicable".'
     ),
     13: (
         '{}what are the names of the labels in the legend?\n'
-        '* You should write down the labels from top to bottom, then from left to right and separate '
-        'the labels with commas.\n'
-        '* If the plot does not have a legend, answer "Not Applicable".'
+        '* You should write down the labels from top to bottom, then from left to right and separate the labels '
+        'with commas. Your final answer should account for only labels relevant to the plot in the legend, even '
+        'if the legend is located outside the plot.\n'
+        '* If the plot does not have a legend or no legend is not considered relevant to this plot, answer "Not '
+        'Applicable".'
     ),
     14: (
-        '{}what is the difference between the maximum and minimum values of the tick labels on the '
-        'continuous legend (i.e., colorbar)?\n'
+        '{}what is the difference between the maximum and minimum values of the tick labels on the continuous '
+        'legend (i.e., colorbar)?\n'
         '* You should remove the percentage sign (if any) in your answer.\n'
-        '* If the plot does not have an explicit colorbar-based continuous legend, answer "Not Applicable".'
+        '* If the plot does not have an explicit colorbar-based continuous legend or the legend is not '
+        'considered relevant to this subplot, answer "Not Applicable".'
     ),
     15: (
         '{}what is the maximum value of the tick labels on the continuous legend (i.e., colorbar)?\n'
         '* You should remove the percentage sign (if any) in your answer.\n'
-        '* If the plot does not have an explicit colorbar-based continuous legend, answer "Not Applicable".'
+        '* If the plot does not have an explicit colorbar-based continuous legend or the legend is not '
+        'considered relevant to this subplot, answer "Not Applicable".'
     ),
     16: (
         '{}what is the general trend of data from left to right?\n'
@@ -98,7 +123,8 @@ DESCRIPTIVE_RESP_INST: Dict[int, str] = {
     ),
     17: (
         '{}What is the total number of explicitly labeled ticks across all axes?\n'
-        '* Your final answer should be the total number of explicitly labeled ticks across all axes.'
+        '* Your final answer should be the total number of explicitly labeled ticks across all axes, including '
+        'the case when any axis is shared across multiple subplots.'
     ),
     18: (
         'What is the layout of the subplots?\n'
@@ -140,17 +166,20 @@ REASONING_RESP_INST: Dict[int, str] = {
 }
 
 
-def get_descriptive_question_text(q_id: int, subplot_loc: Optional[str] = None) -> str:
+def get_descriptive_question_text(
+    q_id: int, subplot_loc: Union[str, Tuple[Optional[int], Optional[int]], None] = None
+) -> str:
     """Generate the full descriptive question text from a template ID.
 
     Follows the official CharXiv prompt construction:
     - qid 18/19: no prefix (about overall layout)
-    - subplot_loc is a string: "For {subplot_loc}, "
-    - subplot_loc is None: "For the current plot, "
+    - subplot_loc is a string (subplots that do not form a grid): "For {subplot_loc}, "
+    - subplot_loc is a (row, column) pair: "For the subplot at row {row} and column {column}, "
+    - no location, or row 0 (a figure with a single plot): "For the current plot, "
 
     Args:
         q_id: Question template ID (1-19)
-        subplot_loc: Subplot location string or None
+        subplot_loc: Subplot location, as a text or as a (row, column) pair counted from 1
 
     Returns:
         The complete question text string
@@ -166,6 +195,8 @@ def get_descriptive_question_text(q_id: int, subplot_loc: Optional[str] = None) 
     # Construct prefix following official logic
     if subplot_loc and isinstance(subplot_loc, str):
         prefix = f'For {subplot_loc}, '
+    elif subplot_loc and subplot_loc[0]:
+        prefix = f'For the subplot at row {subplot_loc[0]} and column {subplot_loc[1]}, '
     else:
         prefix = 'For the current plot, '
 

@@ -131,6 +131,8 @@ class GDPvalAdapter(AgentLoopAdapter):
     provides_agent_environment = True
     max_steps_default = 250
 
+    supports_external_agent = True
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         check_import(

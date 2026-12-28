@@ -334,6 +334,7 @@ export default function TasksPage() {
             actions={actions}
             beforePanels={
               <ModelConnectionEditor
+                allowAuto={tab === 'eval'}
                 trace={tab === 'perf' && perfSelection.option?.trace}
                 connection={workspace.connection}
                 entries={workspace.connections}

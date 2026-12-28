@@ -2,7 +2,7 @@
 
 Turn a regular benchmark (GSM8K, AIME, IFEval, SWE-bench, …) into a **multi-turn tool-use** task to evaluate the model's own tool-use and multi-step reasoning. EvalScope runs **generate → parse → call tool → observe → generate** on each iteration until the model submits a final answer or hits the step cap. The full trajectory is recorded as an `AgentTrace` for [replay in the UI](index.md#trace-visualization).
 
-> To evaluate an off-the-shelf agent CLI such as Claude Code / Codex, see [External Agent Bridge Mode](bridge.md).
+> To run Codex or Claude Code, see [Run an agent](execution.md).
 
 ## When to use
 
@@ -33,15 +33,10 @@ task_config = TaskConfig(
     datasets=['gsm8k'],
     limit=5,
     generation_config={'parallel_tool_calls': True},
+    sandbox={'engine': 'docker', 'default_config': {'image': 'python:3.11-slim'}},
     agent_config=NativeAgentConfig(
         strategy='function_calling',
         tools=['python_exec'],
-        environment='docker',
-        environment_extra={
-            'sandbox_config': {
-                'image': 'python:3.11-slim',
-            },
-        },
         max_steps=5,
         kwargs={'system_prompt': 'Use python_exec to verify your calculations.'},
     ),
@@ -59,8 +54,6 @@ Most-used `NativeAgentConfig` fields:
 |-------|-------------|-------------|
 | `strategy` | Interaction protocol | `function_calling` (default); use `react` or `swe_bench_backticks` if the model lacks function-calling |
 | `tools` | Tool whitelist | On demand, e.g. `['python_exec']` / `['bash']` |
-| `environment` | Where tools or an external agent run | `local` (dev) / `docker` (production) |
-| `environment_extra` | Agent environment constructor options | Docker image, timeout, mounts, and other environment-specific settings |
 | `max_steps` | Max iterations per sample | Math/QA `5-10`, code fixes `100+` |
 | `skills_dir` | Optional host Agent Skills directory | EvalScope makes the skills available before the agent loop starts |
 | `validate_tool_arguments` | Reject tool calls whose arguments violate the JSON schema advertised to the model; the model sees the violation as a `parsing` tool error and can retry | `False` (default); enable when the run should measure whether the model produces schema-valid calls |
@@ -84,6 +77,7 @@ Available tools (`tools`):
 | `submit` | Submit the final answer (auto-injected; do not configure manually) |
 
 ```{tip}
+- Set `sandbox` once to run tools in Docker or E2B. An explicit `environment='local'` runs tools on the host even when the benchmark uses a grading sandbox.
 - `local` has no filesystem isolation; use `docker` in production.
 - `agent_config` also accepts a plain dict; `TaskConfig` converts it to `NativeAgentConfig` automatically.
 ```

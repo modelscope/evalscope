@@ -121,6 +121,7 @@ export interface MessageRowProps {
   role: Role
   content: string | ContentBlock[]
   msgId?: string | null
+  hideId?: boolean
   model?: string | null
   highlightId?: string
   /** extra right-side header content (e.g. perf chip). */
@@ -141,6 +142,7 @@ export function MessageRow({
   role,
   content,
   msgId,
+  hideId,
   model,
   highlightId,
   headerExtra,
@@ -186,7 +188,7 @@ export function MessageRow({
             {model && <span className={CHIP_CLASS}>{model}</span>}
             {headerExtra}
             <span className="flex-1" />
-            {msgId && <MsgIdChip msgId={msgId} />}
+            {msgId && !hideId && <MsgIdChip msgId={msgId} />}
             {copyText && <CopyIconButton text={copyText} />}
           </div>
         )}

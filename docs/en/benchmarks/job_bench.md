@@ -18,7 +18,7 @@ deliverables, and reconciling multi-source information. This adapter uses the Mo
 ## Evaluation Notes
 
 - The default evaluation split is `main`.
-- Configure `judge.models` for rubric scoring.
+- The evaluated model grades the deliverables by default. Set `judge.models` to use a separate judge.
 - `normalized_score` is the primary weighted score (raw total / max score); `pass_rate` is the unweighted
   proportion of fully passed rubrics; `judge_score` is the raw sum of passed rubric weights, reported as a diagnostic.
 - Docker runs use `python:3.11-slim-bookworm` by default. For formal evaluation, provide an image with the Office,

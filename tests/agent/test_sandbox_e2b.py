@@ -461,7 +461,11 @@ def test_structural_engine_boundary() -> None:
             if isinstance(node, ast.Import):
                 assert all(alias.name != 'e2b' and not alias.name.startswith('e2b.') for alias in node.names), path
             if isinstance(node, ast.ImportFrom) and node.level == 0:
-                assert node.module != 'e2b' and not (node.module or '').startswith('e2b.'), path
+                # Only the SDK adapter may handle desktop creation and effective connection defaults.
+                if node.module == 'e2b':
+                    assert path == ROOT / 'evalscope/api/sandbox/e2b.py', path
+                    assert {name.name for name in node.names} <= {'ConnectionConfig','Sandbox'}, path
+                assert not (node.module or '').startswith('e2b.'), path
             if 'benchmarks' in path.parts and isinstance(node, ast.Compare):
                 assert not any(isinstance(n, ast.Attribute) and n.attr == 'E2B' for n in ast.walk(node)), path
                 assert not any(isinstance(n, ast.Constant) and n.value == 'e2b' for n in ast.walk(node)), path
