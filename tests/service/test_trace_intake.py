@@ -279,19 +279,46 @@ def test_atif_trial_and_replay_keep_numeric_order_and_shared_observation(tmp_pat
     from evalscope.agent.harbor.runtime import load_harbor_trace
     from evalscope.trace.convert import timeline
 
-    path = tmp_path/'agent'/'trajectory.json'
+    path = tmp_path / 'agent' / 'trajectory.json'
     path.parent.mkdir()
-    steps=[{'source':'agent','message':str(i),'step_id':i} for i in range(13)]
-    steps[-1].update(tool_calls=[{'function_name':'shell','tool_call_id':uid} for uid in ('a','b')],
-                     observation={'results':[{'content':'combined'}]})
-    path.write_text(json.dumps({'agent':{'name':'parent'},'steps':steps,
-                                 'subagent_trajectories':[{'agent':{'name':'child'},'steps':steps}]}))
-    store=TraceStore(tmp_path)
-    key,=store.put(read_file(path))
-    record=store.read(key)
-    live=load_harbor_trace('docker',{'trial_uri':tmp_path.as_uri()})
-    for trace,messages in (live,timeline(record)):
-        assert [m.content for m in messages if m.role=='assistant']==[str(i) for i in range(13)]*2
-        assert messages[-1].tool_call_id==messages[-2].tool_calls[-1].id
-        assert messages[-1].content=='combined' and trace.events[-1].payload['shared']
-    assert [m.content for m in timeline(record.select('root/a0'))[1]][:13]==[str(i) for i in range(13)]
+    steps = [{'source': 'agent', 'message': str(i), 'step_id': i} for i in range(13)]
+    steps[-1].update(
+        tool_calls=[{'function_name': 'shell', 'tool_call_id': uid} for uid in ('a', 'b')],
+        observation={'results': [{'content': 'combined'}]},
+    )
+    path.write_text(
+        json.dumps(
+            {
+                'agent': {'name': 'parent'},
+                'steps': steps,
+                'subagent_trajectories': [{'agent': {'name': 'child'}, 'steps': steps}],
+            }
+        )
+    )
+    store = TraceStore(tmp_path)
+    (key,) = store.put(read_file(path))
+    record = store.read(key)
+    live = load_harbor_trace('docker', {'trial_uri': tmp_path.as_uri()})
+    for trace, messages in (live, timeline(record)):
+        assert [m.content for m in messages if m.role == 'assistant'] == [str(i) for i in range(13)] * 2
+        assert messages[-1].tool_call_id == messages[-2].tool_calls[-1].id
+        assert messages[-1].content == 'combined' and trace.events[-1].payload['shared']
+    assert [m.content for m in timeline(record.select('root/a0'))[1]][:13] == [str(i) for i in range(13)]
+
+
+def test_atif_reused_call_id_is_scoped_to_the_original_turn(tmp_path: Path) -> None:
+    from evalscope.trace.convert import timeline
+
+    path = tmp_path / 'trajectory.json'
+    steps = [
+        {
+            'source': 'agent',
+            'tool_calls': [{'tool_call_id': 'call_0', 'function_name': 'shell'}],
+            'observation': {'results': [{'source_call_id': 'call_0', 'content': result}]},
+        }
+        for result in ('first', 'second')
+    ]
+    path.write_text(json.dumps({'steps': steps}))
+    _, messages = timeline(read_file(path)[0])
+    results = {m.tool_call_id: m.content for m in messages if m.role == 'tool'}
+    assert [results[m.tool_calls[0].id] for m in messages if m.role == 'assistant'] == ['first', 'second']

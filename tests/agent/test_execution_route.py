@@ -741,41 +741,52 @@ def test_forwarded_port_parallelism(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize('agent', ['dsh', {'framework': 'dsh'}])
 def test_partial_switch_preserves_credential_policy(agent: str | dict) -> None:
-    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox='docker',
-                      agent_config={'framework':'codex', 'timeout':601, 'allow_sandbox_credentials':False,
-                                    'kwargs':{'extra_args':['--old-flag']}})
-    task.update({'agent_config':agent})
+    task = TaskConfig(
+        **BASE,
+        datasets=['gsm8k'],
+        sandbox='docker',
+        agent_config={
+            'framework': 'codex',
+            'timeout': 601,
+            'allow_sandbox_credentials': False,
+            'kwargs': {'extra_args': ['--old-flag']},
+        },
+    )
+    task.update({'agent_config': agent})
     assert task.execution_route('gsm8k').route == 'bridge'
     assert not task.agent_config.allow_sandbox_credentials
     assert task.agent_config.timeout == 601 and not task.agent_config.kwargs
 
 
-@pytest.mark.parametrize('engine', ['docker','local'])
+@pytest.mark.parametrize('engine', ['docker', 'local'])
 def test_job_bench_actual_workspace(engine: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from evalscope.agent.environments.enclave import EnclaveAgentEnvironment
     from evalscope.agent.environments.local import TemporaryLocalAgentEnvironment
     from evalscope.api.registry import get_benchmark
     from evalscope.benchmarks.job_bench.utils import JobBenchArtifactEnvironment
 
-    args = (dict(agent_config='codex',sandbox='docker') if engine == 'docker' else
-            dict(agent_config={'mode':'external','framework':'codex','environment':'local'}))
-    task = TaskConfig(**BASE,datasets=['job_bench'],judge='same',**args)
-    bench = get_benchmark('job_bench',task)
+    args = (
+        dict(agent_config='codex', sandbox='docker')
+        if engine == 'docker'
+        else dict(agent_config={'mode': 'external', 'framework': 'codex', 'environment': 'local'})
+    )
+    task = TaskConfig(**BASE, datasets=['job_bench'], judge='same', **args)
+    bench = get_benchmark('job_bench', task)
     runner = get_runner('codex')
-    run = AsyncMock(return_value=AgentRunResult(output='done',final_answer='done'))
-    monkeypatch.setattr(runner,'setup',AsyncMock())
-    monkeypatch.setattr(runner,'run',run)
-    monkeypatch.setattr(JobBenchArtifactEnvironment,'prepare',AsyncMock())
-    sample = Sample(id=1,input='question',metadata={'artifact_dir':str(tmp_path)})
-    result = bench._maybe_run_external_agent(task.agent_config,SimpleNamespace(name='mock'),sample)
-    workspace=run.await_args.kwargs['env']
+    run = AsyncMock(return_value=AgentRunResult(output='done', final_answer='done'))
+    monkeypatch.setattr(runner, 'setup', AsyncMock())
+    monkeypatch.setattr(runner, 'run', run)
+    monkeypatch.setattr(JobBenchArtifactEnvironment, 'prepare', AsyncMock())
+    sample = Sample(id=1, input='question', metadata={'artifact_dir': str(tmp_path)})
+    result = bench._maybe_run_external_agent(task.agent_config, SimpleNamespace(name='mock'), sample)
+    workspace = run.await_args.kwargs['env']
     assert workspace.engine == result.trace.environment == engine
-    assert isinstance(workspace._env, EnclaveAgentEnvironment if engine=='docker' else TemporaryLocalAgentEnvironment)
+    assert isinstance(workspace._env, EnclaveAgentEnvironment if engine == 'docker' else TemporaryLocalAgentEnvironment)
 
 
 def test_job_bench_rejects_unavailable_workspace() -> None:
-    task = TaskConfig(**BASE,datasets=['job_bench'],agent_config='dsh',sandbox=E2B)
-    with pytest.raises(ValueError,match='job_bench does not support e2b'):
+    task = TaskConfig(**BASE, datasets=['job_bench'], agent_config='dsh', sandbox=E2B)
+    with pytest.raises(ValueError, match='job_bench does not support e2b'):
         task.execution_route('job_bench')
 
 
@@ -784,18 +795,24 @@ def test_auto_route_in_saved_benchmark_identity(tmp_path: Path) -> None:
     from evalscope.evaluation_versioning import ComparisonIdentity, ResolvedBenchmarkSpec, build_benchmark_identity
     from evalscope.utils.io_utils import dict_to_yaml
 
-    task = TaskConfig(**BASE,datasets=['gsm8k'],agent_config='dsh',sandbox='docker')
-    spec=ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k',task),task)
-    assert spec.resolved_route=='direct'
-    saved=[]
-    for route in ('bridge','direct'):
-        current=spec.model_copy(update={'resolved_route':route})
-        identity=build_benchmark_identity(current,'v1.0',task)
-        path=tmp_path/f'{route}.yaml'
-        dict_to_yaml({**task.to_dict(),'resolved_benchmarks':{'gsm8k':current.model_dump(mode='json')},
-                      'evaluation_identity':{'benchmarks':{'gsm8k':identity.model_dump()}}},str(path))
-        saved.append((identity.fingerprint, ComparisonIdentity.from_snapshot(path,'gsm8k').settings))
-    assert saved[0][0]!=saved[1][0] and saved[0][1]!=saved[1][1]
+    task = TaskConfig(**BASE, datasets=['gsm8k'], agent_config='dsh', sandbox='docker')
+    spec = ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k', task), task)
+    assert spec.resolved_route == 'direct'
+    saved = []
+    for route in ('bridge', 'direct'):
+        current = spec.model_copy(update={'resolved_route': route})
+        identity = build_benchmark_identity(current, 'v1.0', task)
+        path = tmp_path / f'{route}.yaml'
+        dict_to_yaml(
+            {
+                **task.to_dict(),
+                'resolved_benchmarks': {'gsm8k': current.model_dump(mode='json')},
+                'evaluation_identity': {'benchmarks': {'gsm8k': identity.model_dump()}},
+            },
+            str(path),
+        )
+        saved.append((identity.fingerprint, ComparisonIdentity.from_snapshot(path, 'gsm8k').settings))
+    assert saved[0][0] != saved[1][0] and saved[0][1] != saved[1][1]
 
 
 def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None:
@@ -803,8 +820,8 @@ def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None
 
     output = tmp_path / 'output'
     output.mkdir()
-    (output/'answer.txt').write_text('answer')
-    other = tmp_path/'other.txt'
+    (output / 'answer.txt').write_text('answer')
+    other = tmp_path / 'other.txt'
     other.write_text('outside')
     for name in ('link.txt', 'link.png'):
         (output / name).symlink_to(other)

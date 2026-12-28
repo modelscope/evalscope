@@ -142,6 +142,7 @@ def project_atif(
     messages: list[ChatMessage] = []
     agents = {node.id: node.data['header'] for node in record.nodes if node.kind == 'agent'}
     turns = [node for node in record.nodes if 'step' in node.data]
+    seen_ids: set[str] = set()
     perf_index = 0
     for index, node in enumerate(turns):
         step = node.data['step']
@@ -171,8 +172,11 @@ def project_atif(
         by_id = {}
         for i, call in enumerate(step.get('tool_calls') or []):
             raw_id = call.get('tool_call_id')
-            # Stored traces can contain duplicate provider IDs across different sessions.
-            uid = raw_id if len(agents) == 1 and raw_id else f'{node.id}/t{i}'
+            # The UI indexes calls across the whole trace. Some providers restart IDs every turn.
+            uid = raw_id or f'{node.id}/t{i}'
+            if uid in seen_ids:
+                uid = f'{node.id}/t{i}'
+            seen_ids.add(uid)
             tool = ToolCall(
                 id=uid,
                 function=ToolFunction(
