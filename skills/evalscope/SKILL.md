@@ -66,6 +66,9 @@ Check the common and excluded counts before interpreting the change in pass rate
 evalscope analyze --baseline-dir "$BASELINE_DIR" --run-dir "$RUN_DIR" --benchmark "$BENCHMARK"
 ```
 
+For machine-readable feedback, checks on saved answers, grouping labels or task-level agent comparisons,
+see [Saved evaluation feedback](analysis-reference.md).
+
 For subset weights, paired seeds or development-set selection, see
 [Compare evaluation runs](https://evalscope.readthedocs.io/en/latest/user_guides/compare.html).
 

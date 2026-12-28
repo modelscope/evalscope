@@ -2,6 +2,8 @@
 
 Open an [evaluation report](reports.md), select a dataset and open **Diagnosis**. Choose an issue to inspect the answers, scores and tool calls. Basic analysis reads saved records without calling a model.
 
+For additional checks or new grouping labels, see [Check saved answers](compare.md#check-saved-answers-against-a-new-requirement).
+
 ## Investigate new failures
 
 When [comparing runs](compare.md), click a score difference and select **Newly incorrect → View diagnosis**. Click an issue to filter the answers and click it again to clear the filter. A question can have several issues, so counts may overlap.
