@@ -11,6 +11,7 @@ logger = get_logger()
 @register_benchmark(
     BenchmarkMeta(
         name='tifa160',
+        evaluation_version='v1.1',
         pretty_name='TIFA-160',
         dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
