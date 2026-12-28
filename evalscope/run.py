@@ -216,6 +216,7 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
             previous_snapshot,
             evaluation_identity,
             task_config.rerun_review,
+            task_config=task_config,
         )
         for benchmark_name, source in cache_sources.items():
             evaluation_identity.benchmarks[benchmark_name].cache_source = source

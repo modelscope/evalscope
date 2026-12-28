@@ -358,3 +358,12 @@ def test_harness_options_respect_benchmark_selection(client: FlaskClient) -> Non
     assert 'terminus-2' not in runners('terminal_bench_v2,gsm8k')
     assert 'codex' in runners('gsm8k')
     assert not runners('multi_if')
+
+
+@pytest.mark.parametrize('sandbox,engine', [({'enabled': False}, 'local'), ('docker', 'docker')])
+def test_job_bench_environment_selection(client: FlaskClient, sandbox: dict | str, engine: str) -> None:
+    config = {**BASE, 'datasets': ['job_bench'], 'sandbox': sandbox, 'agent_config': 'dsh', 'judge': 'same'}
+    res = client.post('/api/v1/eval/preview', json=config)
+    assert res.status_code == 200
+    assert res.json['environment'] == ('host' if engine == 'local' else engine)
+    assert res.json['settings']['job_bench.agent_environment'] == engine

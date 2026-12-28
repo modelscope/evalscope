@@ -828,3 +828,43 @@ def test_job_bench_judge_ignores_links_outside_workspace(tmp_path: Path) -> None
     contents = extract_all_file_contents(output)
     assert 'answer' in contents and 'outside' not in contents
     assert not collect_image_attachments(output)
+
+
+@pytest.mark.parametrize('framework', ['dsh', 'deepseek-harness', 'codex'])
+def test_external_update_preserves_explicit_restrictions(framework: str) -> None:
+    task = TaskConfig(**BASE, datasets=['gsm8k'], sandbox='docker', agent_config={
+        'framework': 'dsh', 'allow_sandbox_credentials': False, 'timeout': 601, 'kwargs': {'auto_install': False}
+    })
+    task.update({'agent_config': {'mode': 'external', 'framework': framework, 'route': 'auto'}})
+    assert task.execution_route('gsm8k').route == 'bridge'
+    if framework != 'codex':
+        assert task.agent_config.timeout == 601
+        assert task.agent_config.kwargs == {'auto_install': False}
+    task.update({'agent_config': {'allow_sandbox_credentials': True}})
+    assert task.execution_route('gsm8k').route == 'direct'
+
+
+def test_rescore_preserves_prediction_agent() -> None:
+    from evalscope.api.registry import get_benchmark
+    from evalscope.evaluation_versioning import (
+        EvaluationIdentity,
+        ResolvedBenchmarkSpec,
+        build_evaluation_identity,
+        build_generated_evaluation_metadata,
+        validate_cached_evaluation_identity,
+    )
+
+    def identity(task: TaskConfig) -> EvaluationIdentity:
+        spec = ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k', task), task)
+        return build_evaluation_identity({'gsm8k': spec}, {'gsm8k': 'v1.0'}, task)
+
+    args = dict(**BASE, datasets=['gsm8k'], agent_config='dsh', sandbox='docker')
+    task = TaskConfig(**args)
+    spec = ResolvedBenchmarkSpec.from_adapter(get_benchmark('gsm8k', task), task)
+    snapshot = {**task.to_dict(), **build_generated_evaluation_metadata({'gsm8k': spec}, identity(task))}
+    for change in [{'agent_config': 'claude-code'}, {'api_key': None}, {'sandbox': E2B}, {'agent_config': None}]:
+        other = TaskConfig(**{**args, **change})
+        with pytest.raises(ValueError, match='without use_cache'):
+            validate_cached_evaluation_identity(snapshot, identity(other), True, task_config=other)
+    judge = TaskConfig(**args, judge='same')
+    assert 'gsm8k' in validate_cached_evaluation_identity(snapshot, identity(judge), True, task_config=judge)

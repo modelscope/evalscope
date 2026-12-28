@@ -415,6 +415,11 @@ def _validate_web_fields(data: dict, selection: BenchmarkSelection) -> None:
             raise RequestValidationError(
                 f'Select an execution environment for {name} ({", ".join(choices)})', field='sandbox'
             )
+    agent = data.get('agent_config')
+    if selected == 'host' and any(engines.values()) and isinstance(agent, dict) and agent.get('mode') == 'external':
+        if agent.get('environment') not in (None, 'local'):
+            raise RequestValidationError('Conflicting environment selections', field='sandbox')
+        data['agent_config'] = {**agent, 'environment': 'local'}
     # TaskConfig wraps missing manager credentials in a model-level validation error.
     if selected == 'e2b' and 'sandbox' in data and not os.getenv('E2B_API_KEY'):
         manager = sandbox.get('manager_config', {})

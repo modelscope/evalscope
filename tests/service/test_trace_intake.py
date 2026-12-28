@@ -322,3 +322,11 @@ def test_atif_reused_call_id_is_scoped_to_the_original_turn(tmp_path: Path) -> N
     _, messages = timeline(read_file(path)[0])
     results = {m.tool_call_id: m.content for m in messages if m.role == 'tool'}
     assert [results[m.tool_calls[0].id] for m in messages if m.role == 'assistant'] == ['first', 'second']
+
+
+@pytest.mark.parametrize('parent,expected', [(1, 30), (2, None), (3, None)])
+def test_nested_model_usage(parent: int, expected: int | None) -> None:
+    usage = {'gen_ai.usage.input_tokens': 12, 'gen_ai.usage.output_tokens': 3}
+    data = batch(span(1, 0, 'AGENT'), span(2, 1, 'LLM', **usage), span(3, 2, 'CHAIN'), span(4, parent, 'LLM', **usage))
+    record, = otlp(data)
+    assert facts(record.select())['historical_tokens'] == expected

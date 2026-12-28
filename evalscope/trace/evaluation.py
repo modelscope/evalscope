@@ -70,6 +70,7 @@ def facts(record: TraceRecord) -> dict[str, Any]:
             tools = [*results.values(), *anonymous]
     known = [n for n in tools if n.success is not None and (n.end_ns or record.source != 'otlp')]
     usage = []
+    parents = {n.id: n.parent for n in record.nodes}
     model_ids = {n.id for n in record.nodes if n.kind in ('model', 'model_generate')}
     # Some CLIs expose per-request boundaries but usage only at turn/session scope.
     aggregate = [
@@ -78,8 +79,13 @@ def facts(record: TraceRecord) -> dict[str, Any]:
     for node in aggregate or record.nodes:
         if node.kind not in ('model', 'model_generate') and node.data.get('payload', {}).get('source') != 'turn_usage':
             continue
-        if node.parent in model_ids:
-            usage.append(None)
+        # Framework and SDK spans can report the same usage through intermediate wrappers.
+        parent = node.parent
+        while parent:
+            if parent in model_ids:
+                usage.append(None)
+                break
+            parent = parents.get(parent)
         attrs = node.data.get('attributes', {})
         raw = node.data.get('token_usage') or {}
         values = [attrs.get(f'gen_ai.usage.{key}_tokens', raw.get(key)) for key in ('input', 'output')]

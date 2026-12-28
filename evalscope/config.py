@@ -842,13 +842,21 @@ class TaskConfig(BaseArgument):
         if isinstance(incoming_agent_config, dict) and isinstance(current_agent_config, dict):
             mode = incoming_agent_config.get('mode')
             framework = incoming_agent_config.get('framework')
+            if isinstance(framework, str):
+                framework = ExternalAgentConfig.canonical_framework(framework)
             if mode and mode != current_agent_config.get('mode'):
                 current['agent_config'] = {}
             elif framework and framework != current_agent_config.get('framework'):
-                if mode or current_agent_config.get('mode') != 'external':
+                if current_agent_config.get('mode') != 'external':
                     current['agent_config'] = {}
+                elif mode:
+                    # A complete legacy config replaces the workspace, but never relaxes an explicit restriction.
+                    current['agent_config'] = (
+                        {'allow_sandbox_credentials': False}
+                        if current_agent_config.get('allow_sandbox_credentials') is False
+                        else {}
+                    )
                 else:
-                    # A partial switch keeps the workspace and credential policy, but drops CLI-specific flags.
                     current_agent_config.pop('kwargs', None)
         merged = self._deep_merge(current, other)
         if other.keys() & {

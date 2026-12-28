@@ -442,3 +442,20 @@ def test_partial_subset_commit_failure_requires_explicit_recovery(
     _assert_resume_blocked(local_run, subsets=subsets, pattern='A')
     assert run_task(local_run.config(subsets=subsets, pattern='A', resume=True, rerun_review=True))[BENCHMARK].score == 0
     assert local_run.identities()[BENCHMARK]['review_pending'] is False
+
+
+def test_rerun_cannot_relabel_cached_agent_predictions(local_run: LocalRun) -> None:
+    agent = {'mode': 'external', 'framework': 'mock', 'environment': 'local'}
+    run_task(local_run.config(agent_config=agent))
+    prediction = local_run.cache_path('predictions')
+    before = local_run.snapshot_path.read_bytes()
+    with pytest.raises(ValueError, match='Agent framework changed'):
+        run_task(local_run.config(agent_config={**agent, 'framework': 'codex'}, resume=True, rerun_review=True))
+    assert local_run.snapshot_path.read_bytes() == before
+
+    # Simulate a snapshot overwritten by an older rerun.
+    row = json.loads(prediction.read_text())
+    row['agent_trace']['framework'] = 'codex'
+    prediction.write_text(json.dumps(row) + '\n')
+    with pytest.raises(ValueError, match='another agent'):
+        run_task(local_run.config(agent_config=agent, resume=True))

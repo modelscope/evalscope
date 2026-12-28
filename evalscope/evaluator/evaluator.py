@@ -280,6 +280,18 @@ class DefaultEvaluator(Evaluator):
                 self.cache_manager.filter_prediction_cache(subset, dataset) if self.use_cache else ([], dataset)
             )
 
+            # Older forced reviews could overwrite the snapshot while retaining another CLI's predictions.
+            framework = getattr(self.task_config.agent_config, 'framework', None)
+            if (
+                framework
+                and not framework.startswith('harbor:')
+                and any(
+                    state.agent_trace and state.agent_trace.framework and state.agent_trace.framework != framework
+                    for state in cached_pred_states
+                )
+            ):
+                raise ValueError('Cached predictions belong to another agent. Start a new run without use_cache.')
+
             if self.benchmark.use_batch_scoring:
                 # Prediction runs in the pool; review is deferred until all
                 # task_states for this subset are available (after pool).

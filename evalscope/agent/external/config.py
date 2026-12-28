@@ -88,15 +88,17 @@ class ExternalAgentConfig(BaseAgentConfig):
     timeout: Optional[float] = Field(default=600.0)
     """Per-sample wall-clock budget passed to the runner."""
 
+    @staticmethod
+    def canonical_framework(name: str) -> str:
+        """Resolve CLI aliases before comparing or validating a framework."""
+        return {'terminus-2': 'harbor:terminus-2', 'dsh': 'deepseek-harness'}.get(name, name)
+
     @field_validator('framework')
     @classmethod
     def _validate_framework(cls, v: str) -> str:
         from evalscope.api.registry import get_runner
 
-        if v == 'terminus-2':
-            return 'harbor:terminus-2'
-        if v == 'dsh':
-            return 'deepseek-harness'
+        v = cls.canonical_framework(v)
         if v in {'harbor:terminus-2', 'harbor:codex', 'harbor:claude-code', 'harbor:oracle'}:
             return v
         get_runner(v)  # raises ValueError with available list on typo

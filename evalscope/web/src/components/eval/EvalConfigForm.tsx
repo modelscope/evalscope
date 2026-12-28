@@ -466,7 +466,7 @@ export default function EvalConfigForm({
             {judgeConflict.map(i => i.name).join(', ')} · {t('eval.judgeConflict')}{' '}
             <button type="button" className="underline" onClick={() => update('judge', patchField(judge, 'strategy', undefined))}>{t('eval.choice_auto')}</button>
           </p>}
-          {needsJudge && !models.length && <button type="button" className="text-[var(--accent)]"
+          {needsJudge && !active.reuseJudge && !models.length && <button type="button" className="text-[var(--accent)]"
             onClick={() => { setShowMore(true); requestAnimationFrame(() => focusField('eval-judgeModel')) }}>{t('eval.needJudge')} →</button>}
           {issue && <p role="alert" className="break-words text-[var(--danger)]">{issue}</p>}
           {preview && !issue && !result && t('eval.checking')}
