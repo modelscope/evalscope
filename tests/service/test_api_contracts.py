@@ -93,9 +93,11 @@ NON_JSON_ENDPOINTS = {
     ),
     'evalscope/service/blueprints/reports.py': (
         "@bp_reports.route('/media/file'",
+        "@bp_reports.route('/runs/<run_id>/html'",
+    ),
+    'evalscope/service/blueprints/charts.py': (
         "@bp_reports.route('/charts/<chart_type>'",
         "@bp_reports.route('/runs/<run_id>/models/<model_id>/charts/<chart_type>'",
-        "@bp_reports.route('/runs/<run_id>/html'",
     ),
 }
 
