@@ -4,12 +4,10 @@ from typing import Any, Dict, List
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
+from evalscope.api.metric import MetricUnavailableError
 from evalscope.api.metric.scorer import AggScore, SampleScore, Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
-from evalscope.utils.logger import get_logger
-
-logger = get_logger()
 
 # 定义提示模板
 PROMPT_TEMPLATE = """
@@ -106,7 +104,7 @@ ZebraLogicBench is a comprehensive evaluation framework for assessing LLM reason
         subset_list=['grid_mode'],
         few_shot_num=0,
         eval_split='test',
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         prompt_template=PROMPT_TEMPLATE,
         metric_list=[
             'puzzle_acc',
@@ -210,12 +208,12 @@ class ZebraLogicBenchAdapter(DefaultDataAdapter):
             score.value.update(results)
             score.main_score_name = 'puzzle_acc'
         except Exception as e:
-            logger.error(f'Error calculating zebralogicbench metrics: {e}')
-            score.value = {}
+            raise MetricUnavailableError(f'Error calculating zebralogicbench metrics: {e}') from e
         return score
 
     def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
         """Aggregate metrics across all samples."""
+        sample_scores = [ss for ss in sample_scores if ss.score.status.is_usable]
         total_puzzle_num = len(sample_scores)
         total_cell_num = sum(ss.score.value.get('Cell Num', 0.0) for ss in sample_scores)
         no_answer_num = sum(ss.score.value.get('No answer', 0.0) for ss in sample_scores)
