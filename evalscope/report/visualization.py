@@ -103,14 +103,17 @@ def plot_single_dataset_scores(df: pd.DataFrame):
     return plot
 
 
-def plot_multi_report_radar(df: pd.DataFrame):
+def plot_multi_report_radar(df: pd.DataFrame) -> go.Figure | None:
+    """Plot only datasets shared by all models in the comparison frame."""
     if df is None or df.empty:
         return None
-    fig = go.Figure()
 
     grouped = df.groupby(ReportKey.model_name)
     common_datasets = set.intersection(*[set(group[ReportKey.dataset_name]) for _, group in grouped])
+    if not common_datasets:
+        return None
 
+    fig = go.Figure()
     for model_name, group in grouped:
         common_group = group[group[ReportKey.dataset_name].isin(common_datasets)]
         fig.add_trace(

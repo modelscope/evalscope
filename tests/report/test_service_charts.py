@@ -212,6 +212,19 @@ def test_comparison_chart_omits_unbounded_metrics() -> None:
     assert plot_single_report_scores(quality_df) is None
 
 
+def test_only_radar_requires_a_shared_dataset() -> None:
+    first_ref = ReportRef(run_id='first', model_id='test-model')
+    second_ref = ReportRef(run_id='second', model_id='test-model')
+    quality_df = get_comparison_quality_report_df([
+        (first_ref, [_semantic_report('points', 75.0, 'quality.score.points_100')]),
+        (second_ref, [_semantic_report('error', 0.2, 'quality.error_rate.ratio')]),
+    ])
+
+    assert plot_multi_report_radar(quality_df) is None
+    bars = plot_multi_report_bars(quality_df)
+    assert {trace.name for trace in bars.data} == {'points', 'error'}
+
+
 def test_comparison_chart_keeps_separate_runs_of_the_same_model() -> None:
     first_ref = ReportRef(run_id='20260810_100000', model_id='test-model')
     second_ref = ReportRef(run_id='20260810_110000', model_id='test-model')

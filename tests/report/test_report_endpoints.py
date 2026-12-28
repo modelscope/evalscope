@@ -109,7 +109,7 @@ class TestReportEndpoints(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(len(res.get_json()['predictions']), 1)
 
-    def _write_prediction_sources(self, answer: str = 'answer') -> None:
+    def _write_prediction_sources(self, answer: str = 'answer') -> Path:
         from evalscope.api.evaluator import ReviewResult
         from evalscope.api.metric import SampleScore, Score
         from evalscope.report.data_frames import get_prediction_source_paths
@@ -125,6 +125,7 @@ class TestReportEndpoints(unittest.TestCase):
         path = Path(review_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(review.model_dump_json() + '\n', encoding='utf-8')
+        return path
 
     def _get_predictions(self, headers: dict[str, str] | None = None) -> flask.Response:
         return self.client.get(
@@ -134,14 +135,35 @@ class TestReportEndpoints(unittest.TestCase):
         )
 
     def test_histogram_uses_saved_predictions_and_requires_a_subset(self) -> None:
+        from evalscope.service.blueprints import charts
+
         self._write_prediction_sources()
         url = '/api/v1/reports/runs/20260101_120000/models/model-a/charts/histogram'
         params = {'root_path': self.tmp, 'dataset_name': 'gsm8k'}
         self.assertEqual(self.client.get(url, query_string=params).status_code, 400)
-        response = self.client.get(url, query_string={**params, 'subset_name': 'main'})
+        with mock.patch.object(charts, '_render_chart_html', wraps=charts._render_chart_html) as render:
+            response = self.client.get(url, query_string={**params, 'subset_name': 'main'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, 'text/html')
-        self.assertIn('histogram', response.get_data(as_text=True))
+        trace = render.call_args.args[0].data[0]
+        self.assertEqual(trace.type, 'histogram')
+        self.assertEqual(list(trace.x), [1.0])
+
+    def test_histogram_shows_empty_state_for_missing_or_empty_reviews(self) -> None:
+        path = self._write_prediction_sources()
+        url = '/api/v1/reports/runs/20260101_120000/models/model-a/charts/histogram'
+        params = {'root_path': self.tmp, 'dataset_name': 'gsm8k', 'subset_name': 'main'}
+        for state in ('missing', 'empty'):
+            with self.subTest(state=state):
+                if state == 'missing':
+                    path.unlink()
+                else:
+                    path.touch()
+                response = self.client.get(url, query_string=params)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, 'text/html')
+                self.assertIn(b'No data to plot', response.data)
+                self.assertNotIn(b'Plotly.newPlot', response.data)
 
     def test_predictions_conditional_get_skips_loading_and_serialization(self) -> None:
         self._write_prediction_sources()

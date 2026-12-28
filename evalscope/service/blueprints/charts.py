@@ -143,7 +143,10 @@ def get_chart(run_id: str, model_id: str, chart_type: str) -> ResponseReturnValu
             if not dataset_name or not subset_name:
                 return jsonify({'error': 'dataset_name and subset_name are required for histogram'}), 400
             work_dir = os.path.join(root, ref.run_id)
-            pred_df = get_model_prediction(work_dir, ref.model_id, dataset_name, subset_name)
+            try:
+                pred_df = get_model_prediction(work_dir, ref.model_id, dataset_name, subset_name)
+            except FileNotFoundError:
+                return _render_chart_html(None)
             fig = plot_score_histogram(pred_df)
         else:
             report_list, _, _ = load_report_bundle(root, ref)
