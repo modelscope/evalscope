@@ -352,3 +352,20 @@ it('uses a top step selector in the embedded reader while keeping the standalone
   expect(screen.queryByRole('combobox', { name: 'Locate step' })).not.toBeInTheDocument()
   expect(screen.getByRole('navigation', { name: 'Sample contents' }).querySelector('[aria-current="step"]')).toBeInTheDocument()
 })
+
+it('presents only the answer with native scoring details and no view threshold in a matched pair', () => {
+  const prediction: PredictionRow = {
+    ...tracedPrediction,
+    AgentTrace: null,
+    Messages: [{ role: 'user', content: 'Shared question' }, { role: 'assistant', content: 'Candidate response' }],
+    Gold: 'Reference value',
+    NScore: 1,
+  }
+  render(<LocaleProvider><ChatView navigation="answer" prediction={prediction} /></LocaleProvider>)
+  expect(screen.queryByText('Shared question')).toBeNull()
+  expect(screen.getByText('Candidate response')).toBeVisible()
+  expect(screen.getByText('Reference value')).not.toBeVisible()
+  fireEvent.click(screen.getByText('Reference and scoring details'))
+  expect(screen.getByText('Reference value')).toBeVisible()
+  expect(screen.queryByText(/Above filter/)).toBeNull()
+})

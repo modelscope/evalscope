@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom'
 
 import { loadFixture } from '@/test/loadFixture'
-import { getPredictions } from '@/api/reports'
+import { DomainError } from '@/api/errors'
+import { compareReports, getPredictions, getSampleDiagnoses, runDiagnosis } from '@/api/reports'
 import type { LoadReportResponse, PredictionsResponse, ReportData } from '@/api/types'
 import { LocaleProvider } from '@/contexts/LocaleContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
@@ -14,6 +15,9 @@ const useReportCacheMock = vi.hoisted(() => vi.fn())
 vi.mock('@/api/reports', async (original) => ({
   ...(await original<typeof import('@/api/reports')>()),
   getPredictions: vi.fn(),
+  compareReports: vi.fn(),
+  getSampleDiagnoses: vi.fn(),
+  runDiagnosis: vi.fn(),
 }))
 
 vi.mock('@/contexts/ReportsContext', () => ({
@@ -117,6 +121,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.mocked(getPredictions).mockReset()
+  vi.mocked(compareReports).mockReset()
+  vi.mocked(getSampleDiagnoses).mockReset()
+  vi.mocked(runDiagnosis).mockReset()
   vi.clearAllMocks()
   localStorage.clear()
 })
@@ -125,7 +132,7 @@ describe('ComparePage', () => {
   it('keeps every selected report in score comparison and always requests radar', async () => {
     await renderPage()
 
-    expect(screen.getByRole('tab', { name: 'Score Comparison · 4 reports' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Score Comparison' })).toBeInTheDocument()
     const chart = screen.getByTestId('comparison-chart')
     const chartUrl = new URL(chart.getAttribute('data-src')!, 'http://localhost')
     expect(chartUrl.pathname.endsWith('/charts/radar')).toBe(true)
@@ -135,7 +142,7 @@ describe('ComparePage', () => {
 
   it('lets users choose a separate maximum of three reports for prediction comparison', async () => {
     await renderPage()
-    fireEvent.click(screen.getByRole('tab', { name: 'Prediction Comparison · choose up to 3' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Answer Comparison' }))
 
     const controls = screen.getByTestId('prediction-controls')
     expect(controls).toContainElement(screen.getByLabelText('Select Dataset'))
@@ -154,8 +161,8 @@ describe('ComparePage', () => {
       expect(button).toHaveAttribute('aria-pressed', 'true')
     })
 
-    const first = screen.getByRole('checkbox', { name: /Prediction Comparison: Qwen3-Max-Instruct/ })
-    const fourth = screen.getByRole('checkbox', { name: /Prediction Comparison: Llama-3.1-70B-Instruct/ })
+    const first = screen.getByRole('checkbox', { name: /Answer Comparison: Qwen3-Max-Instruct/ })
+    const fourth = screen.getByRole('checkbox', { name: /Answer Comparison: Llama-3.1-70B-Instruct/ })
     const slotStyle = (checkbox: HTMLElement) => (
       checkbox.querySelector<HTMLElement>('span[aria-hidden="true"][style*="--compare-"]')?.getAttribute('style') ?? ''
     )
@@ -198,13 +205,13 @@ describe('ComparePage', () => {
     const read = vi.mocked(getPredictions)
     read.mockResolvedValue(loadFixture<PredictionsResponse>('predictions-tool-trace'))
     await renderPage()
-    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Answer Comparison/ })) })
     expect(screen.getAllByText('Prediction')).toHaveLength(3)
     expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
     fireEvent.click(screen.getByRole('tab', { name: /Score Comparison/ }))
-    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Prediction Comparison/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Answer Comparison/ })) })
     expect(read).toHaveBeenCalledTimes(3)
-    const third = screen.getByRole('checkbox', { name: /Prediction Comparison: DeepSeek/ })
+    const third = screen.getByRole('checkbox', { name: /Answer Comparison: DeepSeek/ })
     fireEvent.click(third)
     await act(async () => { fireEvent.change(screen.getByLabelText('Select Dataset'), { target: { value: 'gpqa' } }) })
     expect(screen.getAllByText('Prediction')).toHaveLength(2)
@@ -217,6 +224,112 @@ describe('ComparePage', () => {
     expect(screen.getByLabelText('Select Subset')).toHaveValue('main')
     expect(read.mock.calls.map(([, , ds, subset]) => ds + '/' + subset)).toEqual(Array(3).fill('gsm8k/main'))
     expect(screen.queryByText('Prediction')).toBeNull()
+  })
+
+  it('keeps a manually selected pair when a different report becomes the score baseline', async () => {
+    await renderPage()
+    const answers = screen.getByRole('tab', { name: 'Answer Comparison' })
+    fireEvent.click(answers)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Answer Comparison: DeepSeek/ }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Score Comparison' }))
+    fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[2] } })
+    fireEvent.click(answers)
+    expect(screen.getByRole('checkbox', { name: /Answer Comparison: Qwen3-Max/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Answer Comparison: DeepSeek/ })).not.toBeChecked()
+  })
+
+  it('loads native outcomes on demand, opens both original indices and clears them on baseline change', async () => {
+    const change = { common: 1, excluded: 2, baseline_score: 1, candidate_score: 0, delta: -1 }
+    const compare = vi.mocked(compareReports)
+    compare.mockResolvedValue({
+      diagnosis_status: 'missing', regression_samples: {},
+      details: {
+        observed: change, both_passed: [], both_failed: [],
+        comparison: {
+          ...change, benchmark: 'gsm8k', baseline_model: 'a', candidate_model: 'b', subsets: { main: change },
+          fixed: [], regressed: [{ subset: 'main', baseline_index: 8, candidate_index: 1 }],
+        },
+      },
+    })
+    const [row] = loadFixture<PredictionsResponse>('predictions-tool-trace').predictions
+    vi.mocked(getPredictions).mockImplementation(async (_root, _ref, _dataset, _subset, _signal, index) => ({
+      predictions: [{ ...row, Index: String(index) }],
+    }))
+    await renderPage(runNames.slice(0, 2))
+    expect(compare).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Question changes/ })) })
+    const regression = screen.getByRole('button', { name: /Newly incorrect/ })
+    expect(compare).toHaveBeenCalledWith('outputs', expect.objectContaining({
+      baseline: runNames[0], candidate: runNames[1], dataset: 'gsm8k',
+    }), expect.any(AbortSignal))
+    expect(regression).toHaveAttribute('aria-pressed', 'true')
+    expect(getPredictions).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Generate basic analysis' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'View diagnosis' }))
+    expect(screen.getByRole('link', { name: '#8' })).toHaveAttribute('href', expect.stringContaining('sample=8'))
+    expect(screen.getByRole('link', { name: '#1' })).toHaveAttribute('href', expect.stringContaining('sample=1'))
+    expect(screen.getByRole('button', { name: 'Generate basic analysis' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: /Score Comparison/ }))
+    fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[1] } })
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Answer Comparison' })) })
+    expect(compare).toHaveBeenLastCalledWith('outputs', expect.objectContaining({
+      baseline: runNames[1], candidate: runNames[0],
+    }), expect.any(AbortSignal))
+    expect(screen.queryByRole('button', { name: 'Generate basic analysis' })).toBeNull()
+  })
+
+  it('filters regressions by diagnostic evidence only after the user opens diagnosis', async () => {
+    const change = { common: 2, excluded: 0, baseline_score: 1, candidate_score: 0, delta: -1 }
+    vi.mocked(compareReports).mockResolvedValue({
+      diagnosis_status: 'ready', regression_samples: { truncated: [1] },
+      details: {
+        observed: change, both_passed: [], both_failed: [],
+        comparison: {
+          ...change, benchmark: 'gsm8k', baseline_model: 'a', candidate_model: 'b', subsets: { main: change },
+          fixed: [], regressed: [
+            { subset: 'main', baseline_index: 1, candidate_index: 2 },
+            { subset: 'main', baseline_index: 4, candidate_index: 9 },
+          ],
+        },
+      },
+    })
+    const [row] = loadFixture<PredictionsResponse>('predictions-tool-trace').predictions
+    vi.mocked(getPredictions).mockImplementation(async (_root, _ref, _dataset, _subset, _signal, index) => ({
+      predictions: [{ ...row, Index: String(index) }],
+    }))
+    vi.mocked(getSampleDiagnoses).mockResolvedValue({ status: 'ready', items: [], total: 0, page: 1, page_size: 200 })
+    await renderPage(runNames.slice(0, 2))
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Answer Comparison/ })) })
+    expect(getSampleDiagnoses).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'View diagnosis' })) })
+    expect(getSampleDiagnoses).toHaveBeenCalledTimes(1)
+    vi.mocked(runDiagnosis).mockResolvedValue({ status: 'ready' })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update basic analysis' })) })
+    expect(getSampleDiagnoses).toHaveBeenCalledTimes(2)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /· 1$/ })) })
+    expect(screen.getByRole('link', { name: '#9' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '#2' })).toBeNull()
+    expect(getSampleDiagnoses).toHaveBeenLastCalledWith('outputs', runNames[1], 'gsm8k',
+      { subset_name: 'main', index: 9 }, 1, expect.any(AbortSignal))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Hide diagnosis' })) })
+    expect(screen.getByRole('link', { name: '#2' })).toBeVisible()
+  })
+
+  it('falls back to the score filters when a pair lacks verifiable outcomes', async () => {
+    vi.mocked(compareReports).mockRejectedValue(new DomainError('http-4xx', 'Different scoring versions', 409))
+    vi.mocked(getPredictions).mockResolvedValue(loadFixture<PredictionsResponse>('predictions-tool-trace'))
+    const two = reports.slice(0, 2).map(report => ({
+      ...report, metrics: [{ ...report.metrics[0], categories: [{
+        name: ['default'], score: 1, num: 1, subsets: [{ name: 'main', score: 1, num: 1 }],
+      }] }],
+    }))
+    useReportCacheMock.mockReturnValue({ loadMultiReports: vi.fn(async () => two), loading: false, reportCache })
+    await renderPage(runNames.slice(0, 2))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Question changes/ })) })
+    expect(screen.getByRole('button', { name: 'Filter by score' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Different scoring versions')).toBeInTheDocument()
+    expect(screen.getAllByText('Prediction')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Newly incorrect' })).toBeNull()
   })
 
   it('shows full model labels and recomputes signed baseline deltas', async () => {

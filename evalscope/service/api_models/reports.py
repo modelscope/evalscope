@@ -308,6 +308,7 @@ class PredictionScore(ApiResponseModel):
 
 
 class PredictionRow(ApiResponseModel):
+    generation_index: int = Field(default=0, alias='GenerationIndex')
     index: str = Field(alias='Index')
     input: str = Field(alias='Input')
     metadata: Any = Field(alias='Metadata')

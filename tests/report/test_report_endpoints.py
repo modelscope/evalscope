@@ -55,7 +55,6 @@ class TestReportEndpoints(unittest.TestCase):
         self.assertIsNone(res.get_json()['report_list'][0]['judge_summary'])
 
     def test_load_report_missing_run_returns_404(self):
-        # No config yaml under the (absent) run directory: load_report_bundle raises FileNotFoundError.
         res = self.client.get(
             '/api/v1/reports/runs/20990101_000000/models/ghost',
             query_string={'root_path': self.tmp},
@@ -355,8 +354,6 @@ class TestReportEndpoints(unittest.TestCase):
         )
 
     def test_report_list_includes_report_without_config_yaml(self):
-        # Layer 0: the list reads only report JSONs, so a run with no
-        # configs/*.yaml (which load_report_bundle rejects) still appears.
         self._seed_report_dir()
         with mock.patch(
             'evalscope.service.blueprints.reports.get_report_list',

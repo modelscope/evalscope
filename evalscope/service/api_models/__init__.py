@@ -4,7 +4,13 @@ from evalscope.api.metric import JudgeSummary
 from evalscope.api.metric.semantics import MetricDisplayKind
 from evalscope.report.report import ExecutionSummary
 
-from .analysis import DiagnosisResponse, DiagnosisRunRequest, SampleDiagnosesResponse
+from .analysis import (
+    ComparisonRequest,
+    ComparisonResponse,
+    DiagnosisResponse,
+    DiagnosisRunRequest,
+    SampleDiagnosesResponse,
+)
 from .common import (
     ActiveTaskInfo,
     ApiResponseModel,
@@ -62,6 +68,8 @@ class WebApiContracts(BaseModel):
     trace_detail_response: TraceDetailResponse
     trace_score_response: TraceScoreResponse
     config_response: ConfigResponse
+    comparison_request: ComparisonRequest
+    comparison_response: ComparisonResponse
     diagnosis_response: DiagnosisResponse
     diagnosis_run_request: DiagnosisRunRequest
     sample_diagnoses_response: SampleDiagnosesResponse

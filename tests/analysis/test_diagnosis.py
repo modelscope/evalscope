@@ -773,6 +773,11 @@ def test_service_priorities_and_navigation_use_the_same_distinct_samples(make_ru
     assert first['total'] == second['total'] == 2
     assert first['items'][0]['key'] == {'subset': 'a', 'index': 1}
     assert second['items'][0]['key'] == {'subset': 'b', 'index': 2}
+    filtered = client.get(base + '/diagnosis/samples', query_string={
+        **params, 'subset_name': 'b', 'index': '2', 'finding_category': 'tool_failure', 'attribution': 'unknown',
+    }).get_json()
+    assert filtered['total'] == 1 and filtered['items'] == second['items']
+    assert client.get(base + '/diagnosis/samples', query_string={**params, 'index': 'bad'}).status_code == 400
     unknown = client.get(base + '/diagnosis/samples', query_string={'dataset_name': 'demo', 'failure_type': 'unexplained', 'outcome': 'failed'}).get_json()
     assert unknown['total'] == 1 and unknown['items'][0]['key']['index'] == 7
     unscored = client.get(base + '/diagnosis/samples', query_string={
@@ -847,7 +852,7 @@ def test_malformed_artifact_root_is_an_error_without_breaking_report_loading(mak
 
 def test_web_generates_analysis_for_an_existing_dataset(make_run: Callable, monkeypatch: pytest.MonkeyPatch) -> None:
     from evalscope.service.app import create_app
-    from evalscope.service.blueprints import reports
+    from evalscope.service.blueprints import diagnosis as routes
 
     root = make_run(rows=[review(0)])
     client = create_app(outputs=str(root.parent)).test_client()
@@ -857,7 +862,7 @@ def test_web_generates_analysis_for_an_existing_dataset(make_run: Callable, monk
     def inline(func: Callable, *args: object) -> object:
         return func(*args)
 
-    monkeypatch.setattr(reports, 'run_in_subprocess', inline)
+    monkeypatch.setattr(routes, 'run_in_subprocess', inline)
     assert client.get(url, query_string=query).get_json()['status'] == 'missing'
     assert client.post(url, query_string=query, json={'level': 'diagnose'}).status_code == 400
     assert client.post(url, query_string=query, json={}, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
@@ -876,7 +881,7 @@ def test_web_diagnosis_only_uses_the_credential_supplied_in_the_form(
     make_run: Callable, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from evalscope.service.app import create_app
-    from evalscope.service.blueprints import reports
+    from evalscope.service.blueprints import diagnosis as routes
 
     root = make_run()
     client = create_app(outputs=str(root.parent)).test_client()
@@ -887,7 +892,7 @@ def test_web_diagnosis_only_uses_the_credential_supplied_in_the_form(
     def collect(_func: Callable, _root: str, _model: str, _dataset: str, config: AnalysisReportConfig) -> None:
         supplied_keys.append(config.model.api_key.get_secret_value())
 
-    monkeypatch.setattr(reports, 'run_in_subprocess', collect)
+    monkeypatch.setattr(routes, 'run_in_subprocess', collect)
     payload = {'level': 'diagnose', 'model_id': 'analyst', 'api_url': 'http://localhost/v1'}
     assert client.post(url, json={**payload, 'api_key': 'env:EVALSCOPE_API_KEY'}).status_code == 400
     assert client.post(url, json=payload).status_code == 200
@@ -900,7 +905,7 @@ def test_web_upgrades_legacy_facts_only_if_original_settings_can_be_recovered(
     make_run: Callable, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     from evalscope.service.app import create_app
-    from evalscope.service.blueprints import reports
+    from evalscope.service.blueprints import diagnosis as routes
 
     root = make_run()
     options = AnalysisReportConfig(language='zh', warning_rate=0.3 if kind != 'default' else 0.1)
@@ -918,7 +923,7 @@ def test_web_upgrades_legacy_facts_only_if_original_settings_can_be_recovered(
     def inline(func: Callable, *args: object) -> object:
         return func(*args)
 
-    monkeypatch.setattr(reports, 'run_in_subprocess', inline)
+    monkeypatch.setattr(routes, 'run_in_subprocess', inline)
     client = create_app(outputs=str(root.parent)).test_client()
     url = '/api/v1/reports/runs/run/models/m/diagnosis?dataset_name=demo'
     response = client.post(url, json={})

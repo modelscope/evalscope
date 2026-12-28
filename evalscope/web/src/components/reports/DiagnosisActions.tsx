@@ -14,10 +14,11 @@ interface Props {
   reportName: string
   datasetName: string
   ready: boolean
+  regressionBaseline?: string
   onFinished: (response: DiagnosisResponse) => void
 }
 
-export default function DiagnosisActions({ rootPath, reportName, datasetName, ready, onFinished }: Props) {
+export default function DiagnosisActions({ rootPath, reportName, datasetName, ready, regressionBaseline, onFinished }: Props) {
   const { t } = useLocale()
   const [limit, setLimit] = useState(50)
   const [running, setRunning] = useState(false)
@@ -42,6 +43,7 @@ export default function DiagnosisActions({ rootPath, reportName, datasetName, re
     const scope = field('scope')
     void analyze({
       level: 'diagnose',
+      ...(regressionBaseline && { regression_baseline: regressionBaseline }),
       model_id: field('model'), api_url: field('url'), api_key: field('key') || null,
       scope: scope === 'unscored' || scope === 'risk' || scope === 'all' ? scope : 'failed',
       max_diagnosed_samples: Number(field('limit')),
@@ -74,11 +76,11 @@ export default function DiagnosisActions({ rootPath, reportName, datasetName, re
             <Field id="diagnosis-limit" name="limit" labelKey="diagnosis.modelLimit" required>
               {(aria) => <input {...aria} type="number" required min={1} max={50} defaultValue={50} onChange={event => setLimit(event.currentTarget.valueAsNumber || 0)} className={FORM_INPUT_CLASS} />}
             </Field>
-            <Field id="diagnosis-scope" name="scope" labelKey="diagnosis.selectedScope">
+            {regressionBaseline ? <p className="text-sm">{t('compare.regressionsOnly')}</p> : <Field id="diagnosis-scope" name="scope" labelKey="diagnosis.selectedScope">
               {(aria) => <select {...aria} className={FORM_INPUT_CLASS}>
                 {(['failed', 'unscored', 'risk', 'all'] as const).map(scope => <option key={scope} value={scope}>{t(`diagnosis.reviewScope.${scope}`)}</option>)}
               </select>}
-            </Field>
+            </Field>}
             <label className="flex items-center gap-2 self-end py-2 text-sm">
               <input type="checkbox" name="trace" defaultChecked />
               {t('diagnosis.includeTrace')}
