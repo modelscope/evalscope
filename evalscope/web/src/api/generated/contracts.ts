@@ -263,13 +263,10 @@ export interface ComparisonRequest {
 export interface ComparisonResponse {
   details: ComparisonDetails;
   diagnosis_status: "ready" | "missing" | "stale" | "error";
-  regression_issues: {
-    [k: string]: number;
-  };
   /**
    * Positions in comparison.regressed, grouped by observed issue.
    */
-  regression_samples?: {
+  regression_samples: {
     [k: string]: number[];
   };
 }

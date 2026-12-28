@@ -10,7 +10,8 @@ The example shows **No recorded issue**. Reading the original answer reveals cap
 
 ![View diagnosis groups newly incorrect answers by recorded issue](images/compare-issues.webp)
 
-**Generate basic analysis** updates the entire candidate dataset. For model explanations, open **Set up model analysis**, review the inputs and request limit, then start analysis. From the comparison view the model reviews up to 50 newly failed questions. Calls may incur charges and update the candidate’s diagnosis report.
+- **Generate basic analysis** updates the diagnosis for the entire candidate dataset.
+- For model explanations, open **Set up model analysis**, review the inputs and request limit, then start analysis. From the comparison view the model reviews up to 50 newly failed questions. Calls may incur charges and update the candidate’s diagnosis report.
 
 ## Analyze with the CLI or Python
 
@@ -35,7 +36,7 @@ run_task(TaskConfig(
 ))
 ```
 
-Python `analysis_report=True` and CLI `--analysis-report` default to free `facts`, including future deliveries; analysis is otherwise off by default. Native evaluations launched from the Web enable facts automatically. `diagnose` requires an explicitly configured analysis model, as described below.
+Set `analysis_report=True` in Python or pass `--analysis-report` on the command line to enable basic analysis (`facts`). Native evaluations launched in the WebUI enable it by default.
 
 Offline configuration accepts JSON or a JSON file:
 
@@ -93,7 +94,7 @@ Cache identity includes reviews, corresponding predictions, report metadata and 
 
 ## Model analysis, evidence and statistical scope
 
-`analysis_report=True` still defaults to free `facts`. `diagnose` includes basic analysis, model analysis of selected samples, citation checks, and a referenced summary with suggested checks. It requires an explicit analysis model and remains experimental.
+`diagnose` includes basic analysis, model analysis of selected samples, citation checks, and a referenced summary with suggested checks. It requires an explicit analysis model and remains experimental.
 The evaluation or scoring model is never selected implicitly. Set `include_trace=False` to send only the task and final answer instead of intermediate messages and tool observations.
 
 ```python

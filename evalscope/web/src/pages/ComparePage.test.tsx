@@ -226,11 +226,23 @@ describe('ComparePage', () => {
     expect(screen.queryByText('Prediction')).toBeNull()
   })
 
+  it('keeps a manually selected pair when a different report becomes the score baseline', async () => {
+    await renderPage()
+    const answers = screen.getByRole('tab', { name: 'Answer Comparison' })
+    fireEvent.click(answers)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Answer Comparison: DeepSeek/ }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Score Comparison' }))
+    fireEvent.change(screen.getByLabelText('Baseline'), { target: { value: runNames[2] } })
+    fireEvent.click(answers)
+    expect(screen.getByRole('checkbox', { name: /Answer Comparison: Qwen3-Max/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Answer Comparison: DeepSeek/ })).not.toBeChecked()
+  })
+
   it('loads native outcomes on demand, opens both original indices and clears them on baseline change', async () => {
     const change = { common: 1, excluded: 2, baseline_score: 1, candidate_score: 0, delta: -1 }
     const compare = vi.mocked(compareReports)
     compare.mockResolvedValue({
-      diagnosis_status: 'missing', regression_issues: {},
+      diagnosis_status: 'missing', regression_samples: {},
       details: {
         observed: change, both_passed: [], both_failed: [],
         comparison: {
@@ -269,7 +281,7 @@ describe('ComparePage', () => {
   it('filters regressions by diagnostic evidence only after the user opens diagnosis', async () => {
     const change = { common: 2, excluded: 0, baseline_score: 1, candidate_score: 0, delta: -1 }
     vi.mocked(compareReports).mockResolvedValue({
-      diagnosis_status: 'ready', regression_issues: { truncated: 1 }, regression_samples: { truncated: [1] },
+      diagnosis_status: 'ready', regression_samples: { truncated: [1] },
       details: {
         observed: change, both_passed: [], both_failed: [],
         comparison: {

@@ -822,7 +822,6 @@ def compare_reports() -> ResponseReturnValue:
         {
             'details': details,
             'diagnosis_status': status,
-            'regression_issues': {issue: len(rows) for issue, rows in issues.items()},
             'regression_samples': issues,
         },
     )

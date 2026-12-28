@@ -43,7 +43,7 @@ export default function OutcomePanel({ data, reload, ...pair }: Pair & {
   const [issue, setIssue] = useState('')
   const kind = selected ?? (regressed.length ? 'regressed' : fixed.length ? 'fixed' : both_failed.length ? 'both_failed' : 'all')
   const showDiagnosis = diagnose && kind === 'regressed'
-  const positions = showDiagnosis && issue && data.regression_samples?.[issue]
+  const positions = showDiagnosis && issue && data.regression_samples[issue]
   const all = useMemo(() => kind === 'all'
     ? [...fixed, ...regressed, ...both_passed, ...both_failed]
       .sort((a, b) => a.subset.localeCompare(b.subset) || a.candidate_index - b.candidate_index)
@@ -90,12 +90,12 @@ export default function OutcomePanel({ data, reload, ...pair }: Pair & {
             {data.diagnosis_status === 'ready' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm">{t('compare.issues', { n: regressed.length })}</span>
-                {Object.entries(data.regression_issues).map(([key, count]) => {
+                {Object.entries(data.regression_samples).map(([key, samples]) => {
                   const label = key === 'unexplained' ? 'compare.noClue' : `diagnosis.issue.${key}`
                   return <Button key={key} size="sm" variant={key === issue ? 'primary' : 'outline'}
-                    aria-pressed={key === issue} disabled={!data.regression_samples?.[key]?.length}
+                    aria-pressed={key === issue}
                     onClick={() => { setIssue(issue === key ? '' : key); setPage(1) }}>
-                    {t(label) === label ? key : t(label)} · {count}
+                    {t(label) === label ? key : t(label)} · {samples.length}
                   </Button>
                 })}
               </div>
@@ -143,7 +143,7 @@ function QuestionPair({ rootPath, baseline, candidate, dataset, displayNames, re
     }
     const [match] = mergePredictions([baseline, candidate], [left.predictions, right.predictions])
     if (!match) throw new Error(t('compare.missingPair'))
-    return match.models
+    return match
   }, [rootPath, baseline, candidate, dataset, subset, baseline_index, candidate_index])
   const diagnosis = useAsyncResource(
     signal => getSampleDiagnoses(rootPath, candidate, dataset, { subset_name: subset, index: candidate_index }, 1, signal),

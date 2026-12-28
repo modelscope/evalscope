@@ -237,7 +237,9 @@ export default function ComparePage() {
 
   function changeBaseline(from: string) {
     setBaseline(from)
-    if (predictionReportNames.length === 2) setPredictionSelection([from, from === candidate ? baseline : candidate])
+    if (predictionReportNames.length !== 2) return
+    if (from === candidate) setPredictionSelection([candidate, baseline])
+    else if (activeTab === 'prediction') setPredictionSelection([from, candidate])
   }
 
   function inspectPair(from: string, to: string, dataset: string) {
@@ -276,7 +278,7 @@ export default function ComparePage() {
 
   // Filtered predictions using per-model constraints
   const filtered = useMemo(() => {
-    return mergedPredictions.filter(row => matchesPrediction(row.models, predictionReportNames, perModelFilter, threshold))
+    return mergedPredictions.filter(row => matchesPrediction(row, predictionReportNames, perModelFilter, threshold))
   }, [mergedPredictions, perModelFilter, threshold, predictionReportNames])
 
   // Fraction of samples per model that sit above the view filter (full set).
@@ -284,9 +286,9 @@ export default function ComparePage() {
     if (!mergedPredictions.length) return {} as Record<string, number>
     const rates: Record<string, number> = {}
     for (const name of predictionReportNames) {
-      const scored = mergedPredictions.filter((r) => r.models[name]?.NScore != null)
+      const scored = mergedPredictions.filter((r) => r[name]?.NScore != null)
       if (!scored.length) continue
-      const above = scored.filter((r) => (r.models[name]!.NScore as number) >= threshold).length
+      const above = scored.filter((r) => (r[name]!.NScore as number) >= threshold).length
       rates[name] = above / scored.length
     }
     return rates

@@ -11,6 +11,8 @@ Which answers improved after a model change? Which ones got worse? [Open the sam
 
 ## Score Comparison
 
+**Absolute** shows the original scores for all selected reports. For side-by-side answers, choose two or three reports in the left panel.
+
 Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column, `qwen-plus` scores 90% and `qwen3-max` scores 80%. Click **-10 pp** to see the answers behind that ten-percentage-point drop.
 
 ![The IFEval column shows a difference of -10 pp for qwen3-max](images/compare-scores.webp)
@@ -25,7 +27,7 @@ Choose **Vs Baseline** and set `qwen-plus` as the baseline. In the IFEval column
 - Expand **Reference and scoring details** to check the verdict. Click either sample number to open the original report. The numbers can differ.
 - To investigate a group of failures, choose **Newly incorrect → View diagnosis** and [filter by issue](diagnosis.md).
 
-The pass rate covers only shared questions with a verdict in both runs. The score table shows the original metric, which may cover different samples.
+**By outcome** requires two single-turn text evaluations with verifiable, compatible scoring settings. The pass rate covers only shared questions with a verdict in both runs. The score table shows the original metric, which may cover different samples.
 
 <span id="prediction-comparison"></span>
 
@@ -35,7 +37,29 @@ Choose a dataset and subset shared by two or three models. For IFEval, select `d
 
 ![One of ten IFEval questions has scores on opposite sides of the threshold](images/compare-scores-filter.webp)
 
-The threshold only filters the view. Select three models or open a pair without verifiable verdicts and the page automatically uses score filters. Ambiguous matches are skipped. Multi-turn conversations and agent traces retain their own context.
+The threshold only filters the view. Each model’s rate excludes unscored answers. Select three models or open a pair without verifiable verdicts and the page automatically uses score filters. Ambiguous matches are skipped. Multi-turn conversations and agent traces retain their own context.
+
+## Weight subsets by your workload
+
+In **Score Comparison → Vs Baseline**, expand **Weight scores by workload** and select IQuiz. Enter 80% for IQ and 20% for EQ, then click **Apply weights**. The original pass rates are 85% and 80%. With this workload mix they become 94% and 92%. Click **Reset** to restore the original shares.
+
+![The IQuiz gap falls from five percentage points to two after weighting](images/compare-mix.webp)
+
+Each subset needs shared questions with known verdicts and a positive share. The shares must add up to 100%. The calculation leaves the original reports intact.
+
+```python
+from evalscope.analysis import compare_runs
+
+result = compare_runs(
+    'examples/viz/qwen-plus',
+    'examples/viz/qwen3-max',
+    benchmark='iquiz',
+    subset_weights={'IQ': 80, 'EQ': 20},
+)
+print(f'{result.delta * 100:+.2f} pp')
+```
+
+Both models have the same IQ pass rate. The candidate trails by ten percentage points on EQ, so reducing the share of EQ narrows the overall gap.
 
 ## Compare in the CLI and Python
 
@@ -56,7 +80,7 @@ Fixed: 0  Regressed: 1
 Regressed examples: default/8
 ```
 
-Of these 10 questions, none went from incorrect to correct (`Fixed`) and one went from correct to incorrect (`Regressed`). Open [Answer Comparison](#find-new-failures) and check sample 8 in the `default` subset. The question requires all lowercase letters, but `qwen3-max` signed the letter with `[Your Name]`.
+The candidate fixed no questions (`Fixed`) and missed one previously correct question (`Regressed`). The entry `default/8` identifies sample 8 in the new report’s `default` subset.
 
 The command lists up to five examples of each change using indices from the new run. Use Python to see all changes and the corresponding indices in both reports.
 
@@ -80,28 +104,6 @@ Set `--baseline-dir` to the earlier run directory and `--run-dir` to the new one
 You can compare different revisions of a model on single-turn text questions. Question order can differ, but the subset and question text must match. If the comparison stops, check the reference answers, evaluation versions, generation and scoring settings, and versions of the plugins used in the evaluation.
 
 If EvalScope reports a different or unverifiable scoring version, rescore each run with the same EvalScope version using `--use-cache <run-dir> --rerun-review` before comparing them.
-
-## Weight subsets by your workload
-
-In **Score Comparison**, expand **Weight scores by workload** and select IQuiz. Enter 80% for IQ and 20% for EQ, then click **Apply weights**. The original pass rates are 85% and 80%. With this workload mix they become 94% and 92%. Click **Reset** to restore the original shares.
-
-![The IQuiz gap falls from five percentage points to two after weighting](images/compare-mix.webp)
-
-Each subset needs shared questions with known verdicts and a positive share. The shares must add up to 100%. The calculation leaves the original reports intact. You can reproduce it in Python.
-
-```python
-from evalscope.analysis import compare_runs
-
-result = compare_runs(
-    'examples/viz/qwen-plus',
-    'examples/viz/qwen3-max',
-    benchmark='iquiz',
-    subset_weights={'IQ': 80, 'EQ': 20},
-)
-print(f'{result.delta * 100:+.2f} pp')
-```
-
-Both models have the same IQ pass rate. The candidate trails by ten percentage points on EQ, so reducing the share of EQ narrows the overall gap.
 
 ## Check gains across seeds
 

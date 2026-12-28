@@ -58,7 +58,6 @@ class ComparisonResponse(ApiResponseModel):
 
     details: ComparisonDetails
     diagnosis_status: Literal['ready', 'missing', 'stale', 'error']
-    regression_issues: dict[str, int]
     regression_samples: dict[str, list[int]] = Field(
-        default_factory=dict, description='Positions in comparison.regressed, grouped by observed issue.'
+        description='Positions in comparison.regressed, grouped by observed issue.'
     )

@@ -821,12 +821,6 @@
           ],
           "type": "string"
         },
-        "regression_issues": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
         "regression_samples": {
           "additionalProperties": {
             "items": {
@@ -841,7 +835,7 @@
       "required": [
         "details",
         "diagnosis_status",
-        "regression_issues"
+        "regression_samples"
       ],
       "type": "object"
     },

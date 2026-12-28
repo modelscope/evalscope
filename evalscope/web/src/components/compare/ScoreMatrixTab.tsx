@@ -230,11 +230,11 @@ export default function ScoreMatrixTab({
         )}
       </div>
       {comparisonMode === 'baseline' && !isMatrixEmpty && (
-        <p className="text-xs text-[var(--text-muted)]">{t('compare.changeHint')}</p>
-      )}
-      {comparisonMode === 'baseline' && !isMatrixEmpty && (
-        <SubsetWeights key={scope + baselineReport} rootPath={rootPath} baseline={baselineReport}
-          reports={reports} displayNames={displayNames} reportKeys={reportKeys} />
+        <>
+          <p className="text-xs text-[var(--text-muted)]">{t('compare.changeHint')}</p>
+          <SubsetWeights key={scope + baselineReport} rootPath={rootPath} baseline={baselineReport}
+            reports={reports} displayNames={displayNames} reportKeys={reportKeys} />
+        </>
       )}
       <PlotlyChart
         src={getCompareChartUrl(rootPath, reportNames, 'radar')}

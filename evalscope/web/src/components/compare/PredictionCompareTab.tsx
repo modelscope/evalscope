@@ -272,7 +272,7 @@ export default function PredictionCompareTab({
       {!predictionsLoading && currentRow && (
         <PredictionColumns reportNames={reportNames} metricsByReport={metricsByReport} displayNames={displayNames}
           displayLabels={displayLabels} selectedDs={selectedDs} selectedSubset={selectedSubset}
-          models={currentRow.models} threshold={threshold} t={t} />
+          models={currentRow} threshold={threshold} t={t} />
       )}
 
       {/* ── Empty state ── */}
@@ -301,7 +301,7 @@ export function PredictionColumns({
   displayLabels: Record<string, string>
   selectedDs: string
   selectedSubset: string
-  models: MergedPrediction['models']
+  models: MergedPrediction
   threshold?: number
   rootPath?: string
   diagnosis?: SampleDiagnosis

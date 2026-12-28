@@ -20,7 +20,7 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 Only one of the ten samples has different scores. Sample **#8** asks for a letter entirely in lowercase. The `qwen3-max` response scores zero because its signature, `[Your Name]`, contains two capital letters. The `qwen-plus` response earns full credit.
 
-You can also [compare these reports on the command line](../user_guides/compare.md) to list regressions.
+You can also [compare these reports on the command line](../user_guides/compare.md#compare-in-the-cli-and-python) to list regressions.
 
 If the list is empty, check that `examples/viz/qwen-plus/reports` exists under the current directory. The screenshots below show other runs.
 
@@ -61,6 +61,8 @@ In **Evaluations**, select one report to [inspect scores, usage and individual a
 
 ### Multi-Model Comparison
 
+<span id="score-comparison"></span><span id="model-management"></span>
+
 Select several reports and click **Compare**. [Find fixes and regressions](../user_guides/compare.md) or recalculate pass rates for your workload.
 
 <span id="prediction-comparison"></span>
@@ -70,6 +72,8 @@ Select several reports and click **Compare**. [Find fixes and regressions](../us
 To inspect two or three answers side by side, [filter by score](../user_guides/compare.md#filter-by-score).
 
 ### Single Model Evaluation Details
+
+<span id="results-tab"></span><span id="diagnosis-tab"></span><span id="samples-tab"></span><span id="dataset-navigation"></span>
 
 Open **Diagnosis** in a report to [investigate failures](../user_guides/diagnosis.md).
 

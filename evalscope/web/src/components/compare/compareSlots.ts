@@ -1,18 +1,7 @@
 import type { PredictionRow, ReportData } from '@/api/types'
 
-/**
- * One sample as answered by every report under comparison.
- *
- * `Input` and `Gold` come from whichever report was seen first: they describe the
- * sample, not the answer, so they are identical across reports by construction.
- */
-export interface MergedPrediction {
-  Index: string
-  Input: string
-  Gold: string | string[]
-  /** Keyed by report reference; a sample is only shown when every report answered it. */
-  models: Record<string, PredictionRow>
-}
+/** One shared question, with each report's own answer and original sample number. */
+export type MergedPrediction = Record<string, PredictionRow>
 
 export function reportSubsets(metrics: ReportData['metrics']) {
   const names = new Set<string>()
@@ -35,11 +24,14 @@ export function metricsForDataset(reports: ReportData[], dataset: string) {
 
 /** Compare the saved prompts, never a local row number or a model's generated answer. */
 function promptKey(row: PredictionRow): string | null {
-  const prompts = row.Messages?.filter(m => m.role === 'user' || m.role === 'system')
+  // A follow-up can refer to earlier replies. Agent tool trajectories are outputs, not shared context.
+  const lastUser = row.Messages?.findLastIndex(m => m.role === 'user') ?? -1
+  const prompts = row.Messages?.filter((m, i) =>
+    m.role === 'user' || m.role === 'system' || (i < lastUser && !row.AgentTrace))
   const usable = prompts?.some(m => m.role === 'user' && (
     typeof m.content === 'string' ? m.content.trim() : m.content.length
   ))
-  if (prompts?.length ? !usable : !row.Input?.trim()) return null
+  if (row.Messages?.length ? !usable : !row.Input?.trim()) return null
   const input = prompts?.length ? prompts.map(({ role, content }) => {
     const text = Array.isArray(content) && content.every(part => part.type === 'text')
       ? content.map(part => part.text).join('\n')
@@ -57,17 +49,17 @@ export function mergePredictions(names: string[], predictions: PredictionRow[][]
       const key = promptKey(row)
       if (!key) continue
       const match = byPrompt.get(key)
-      if (match?.models[name]) {
+      if (match?.[name]) {
         byPrompt.set(key, null) // Ambiguous within one report, even when the other side is unique.
       } else if (match) {
-        match.models[name] = row
+        match[name] = row
       } else if (!i && match === undefined) {
-        byPrompt.set(key, { Index: row.Index, Input: row.Input, Gold: row.Gold, models: { [name]: row } })
+        byPrompt.set(key, { [name]: row })
       }
     }
   })
   return [...byPrompt.values()].filter((row): row is MergedPrediction =>
-    row !== null && names.every(name => row.models[name]))
+    row !== null && names.every(name => row[name]))
 }
 
 /** Per-model view filter, relative to the score threshold. */

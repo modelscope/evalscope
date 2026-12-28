@@ -264,7 +264,6 @@ def test_web_changes_and_diagnosis_use_candidate_locations(saved: Callable, monk
     diagnose_benchmark(str(b), 'm', 'demo')
     result = client.post(url, json=options).json
     assert result['diagnosis_status'] == 'ready'
-    assert result['regression_issues'] == {'unexplained': 1}
     assert result['regression_samples'] == {'unexplained': [0]}
 
     selected = []

@@ -20,7 +20,7 @@ evalscope service --host 127.0.0.1 --outputs examples/viz
 
 10 道题里，两个模型只有第 8 题的评分不同。题目要求整封信都用小写。`qwen3-max` 在署名 `[Your Name]` 中用了两个大写字母，得分为 0。`qwen-plus` 得了满分。
 
-也可以[用命令行对比这两份报告](../user_guides/compare.md)，直接列出由对变错的题。
+也可以[用命令行对比这两份报告](../user_guides/compare.md#用命令行和-python-对比)，直接列出由对变错的题。
 
 如果列表为空，请确认当前目录下有 `examples/viz/qwen-plus/reports`。下文截图来自其他任务。
 
@@ -61,6 +61,8 @@ evalscope service --host 127.0.0.1 --outputs outputs
 (webui-comparison)=
 ### 多模型对比
 
+<span id="得分对比"></span><span id="模型管理"></span>
+
 勾选多份报告，点击**对比**。[查看哪些题进步或退步](../user_guides/compare.md)，也可以按业务占比重新计算通过率。
 
 (webui-predictions)=
@@ -71,6 +73,8 @@ evalscope service --host 127.0.0.1 --outputs outputs
 要并排查看两到三个模型的回答，见[按分数筛选回答](../user_guides/compare.md#按分数筛选)。
 
 ### 单模型评测详情
+
+<span id="评测结果"></span><span id="结果诊断"></span><span id="样本详情"></span><span id="数据集导航"></span>
 
 在报告的**结果诊断**中[排查失败样本](../user_guides/diagnosis.md)。
 
