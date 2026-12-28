@@ -297,6 +297,8 @@ def test_qwen_image_bench_contract(
 @pytest.mark.parametrize(('judge', 'expected'), [
     (ScriptedJudge(['{"explanation": "The condition is preserved.", "criteria_met": true}']), 1.0),
     (ScriptedJudge(['{"explanation": "The condition is omitted.", "criteria_met": false}']), 0.0),
+    (ScriptedJudge(['{"explanation": "The condition is omitted.", "criteria_met": 1}']), None),
+    (ScriptedJudge(['{"explanation": "The condition is omitted.", "criteria_met": "false"}']), None),
     (ScriptedJudge(['not JSON']), None),
     (ScriptedJudge(['[ERROR] judge transport unavailable']), None),
     (TransportFailingJudge(), None),

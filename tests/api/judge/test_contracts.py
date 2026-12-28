@@ -1,7 +1,7 @@
 """The judge output contract: accept one complete JSON object without recovering fragments."""
 import json
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
@@ -356,3 +356,37 @@ def test_reasoning_with_math_quotes_and_newlines_must_be_json_escaped() -> None:
 
 def test_rejects_prose_holding_two_objects():
     assert not GRADE.parse('First {"verdict": "A"} then {"verdict": "B"}').ok
+
+
+# ---------------------------------------------------------------------------
+# HealthBench rubric verdicts: the reference grader accepts JSON booleans only
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('criteria_met', [True, False])
+def test_healthbench_accepts_json_boolean_criteria_met(criteria_met: bool) -> None:
+    from evalscope.benchmarks.healthbench.rubric import HEALTHBENCH_RUBRIC_CONTRACT
+
+    result = HEALTHBENCH_RUBRIC_CONTRACT.parse(json.dumps({'criteria_met': criteria_met}))
+
+    assert result.ok
+    assert result.value.criteria_met is criteria_met
+
+
+@pytest.mark.parametrize('criteria_met', [1, 0, 1.0, 'true', 'false', 'True', 'False'])
+def test_healthbench_rejects_non_boolean_criteria_met(criteria_met: Any) -> None:
+    from evalscope.benchmarks.healthbench.rubric import HEALTHBENCH_RUBRIC_CONTRACT
+
+    result = HEALTHBENCH_RUBRIC_CONTRACT.parse(json.dumps({'criteria_met': criteria_met}))
+
+    assert not result.ok
+    assert 'criteria_met' in result.error
+
+
+def test_healthbench_evaluation_version_bumped() -> None:
+    from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
+    from evalscope.config import TaskConfig
+
+    adapter = get_benchmark('health_bench', TaskConfig(datasets=['health_bench']))
+    assert adapter._benchmark_meta.evaluation_version == 'v1.3'
+    assert BENCHMARK_REGISTRY['health_bench'].evaluation_version == 'v1.3'

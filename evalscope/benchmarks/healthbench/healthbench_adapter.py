@@ -99,7 +99,7 @@ HealthBench is a comprehensive benchmark designed to measure AI capabilities for
             'completeness',
         ],
         primary_metric='overall_score',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         aggregation='clipped_mean',
         few_shot_num=0,
         train_split=None,

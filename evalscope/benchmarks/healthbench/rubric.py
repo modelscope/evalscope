@@ -23,7 +23,9 @@ class RubricGrade(BaseModel):
     """The HealthBench judge's reply for one criterion."""
 
     explanation: str = ''
-    criteria_met: bool
+    # The reference grader accepts only JSON booleans (``label is True/False``);
+    # lax coercion would turn ``1`` or ``"false"`` into a verdict.
+    criteria_met: StrictBool
 
 
 class ProfessionalRubricGrade(RubricGrade):
