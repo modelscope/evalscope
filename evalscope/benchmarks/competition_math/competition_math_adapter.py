@@ -100,4 +100,4 @@ class CompetitionMathAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)

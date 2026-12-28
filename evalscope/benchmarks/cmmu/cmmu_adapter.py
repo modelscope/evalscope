@@ -146,7 +146,7 @@ class CMMUAdapter(VisionLanguageAdapter):
         else:
             from evalscope.metrics.math.parser import extract_answer
 
-            return extract_answer(prediction)
+            return extract_answer(prediction, strip_empty_boxes=True)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

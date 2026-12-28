@@ -84,4 +84,4 @@ class CMathAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction or '')
+        return extract_answer(prediction or '', strip_empty_boxes=True)

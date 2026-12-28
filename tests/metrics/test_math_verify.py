@@ -66,14 +66,14 @@ def test_cmmu_fill_answer_extracts_the_complete_output() -> None:
     r'\boxed{23} \boxed{}',
 ])
 def test_empty_boxed_prompt_echo_is_stripped(prediction: str) -> None:
-    assert extract_answer(prediction) == '23'
+    assert extract_answer(prediction, strip_empty_boxes=True) == '23'
     assert compare_answers(prediction, '23').matched is True
     assert compare_answers(prediction, '23', prediction_mode='output').matched is True
 
 
 def test_empty_boxed_is_stripped_for_fbox_and_cmath() -> None:
     assert strip_answer_string(r'Put the answer in \fbox{}: \boxed{23}') == '23'
-    assert extract_answer(r'\boxed{23} \fbox{}') == '23'
+    assert extract_answer(r'\boxed{23} \fbox{}', strip_empty_boxes=True) == '23'
     # A reply that echoes the CMATH prompt template must score its real boxed answer.
     prediction = r'因此，另一班种了23棵树。将答案放在\boxed{}中，我们得到：\boxed{23}'
     score = adapter('cmath').calculate_metrics(state(prediction, '23')).score
@@ -102,6 +102,30 @@ def test_empty_boxes_do_not_make_a_reference_valid(reference: str) -> None:
     # The cleanup is prediction-only; a gold answer with an empty box stays an invalid reference.
     with pytest.raises(InvalidMathReference):
         compare_answers('23', reference)
+
+
+def test_extract_answer_cleanup_is_opt_in() -> None:
+    # The public extractor keeps main's parse unless a prediction caller opts in.
+    assert extract_answer(r'\boxed{} \boxed{23}') == ',23'
+    assert extract_answer(r'\boxed{} \boxed{23}', strip_empty_boxes=True) == '23'
+
+
+def test_competition_math_reference_and_fewshot_keep_legacy_extraction() -> None:
+    benchmark = adapter('competition_math')
+    sample = benchmark.record_to_sample({
+        'problem': 'What is 23?',
+        'solution': r'\boxed{} \boxed{23}',
+        'level': 'Level 1',
+        'type': 'Algebra',
+    })
+
+    assert sample.target == ',23'
+    assert benchmark.sample_to_fewshot(sample) == 'Problem:\nWhat is 23?\nSolution:\n,23'
+    rendered = benchmark.format_fewshot_template(benchmark.sample_to_fewshot(sample), Sample(
+        input='Question?', target='23'))
+    assert 'Solution:\n,23\nProblem:\nQuestion?' in rendered
+    # Prediction cleanup still applies on the prediction path.
+    assert benchmark.extract_answer(r'\boxed{} \boxed{23}', None) == '23'
 
 
 def test_fallback_text_cannot_establish_equality() -> None:

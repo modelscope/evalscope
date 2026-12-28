@@ -356,17 +356,19 @@ def compare_answers(
 
 
 @_math_call
-def extract_answer(pred_str: str, use_last_number: bool = True) -> str:
+def extract_answer(pred_str: str, use_last_number: bool = True, *, strip_empty_boxes: bool = False) -> str:
     """Extract display text from full output, preserving percent signs.
 
     ``use_last_number`` is deprecated: extraction follows Math-Verify's strategy.
+    ``strip_empty_boxes`` defaults to False so reference extraction keeps its previous parse;
+    callers that extract predictions pass True to drop empty boxes copied from the prompt template.
     Unparsed fallback text is display-only and cannot establish mathematical equality.
     """
     if not use_last_number:
         warnings.warn(
             'use_last_number is deprecated; Math-Verify controls extraction', DeprecationWarning, stacklevel=2
         )
-    return _parse(pred_str, 'output', strip_empty_boxes=True)[1]
+    return _parse(pred_str, 'output', strip_empty_boxes=strip_empty_boxes)[1]
 
 
 @_math_call

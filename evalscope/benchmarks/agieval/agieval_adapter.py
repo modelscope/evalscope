@@ -147,7 +147,7 @@ class AGIEvalAdapter(MultiChoiceAdapter):
         if is_cloze(subset):
             from evalscope.metrics.math.parser import extract_answer
 
-            return extract_answer(prediction)
+            return extract_answer(prediction, strip_empty_boxes=True)
 
         # MCQ: use evalscope's built-in parsers
         multiple = is_multi_choice(subset)

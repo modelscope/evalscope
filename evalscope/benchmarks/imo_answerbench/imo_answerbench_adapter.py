@@ -94,4 +94,4 @@ class IMOAnswerBenchAdapter(DefaultDataAdapter):
         """Extract final answer using math parser with fallback to boxed extraction."""
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction or '')
+        return extract_answer(prediction or '', strip_empty_boxes=True)

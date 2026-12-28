@@ -145,7 +145,7 @@ class MathVerseAdapter(VisionLanguageAdapter):
             # text rather than Sample.choices, so pass the letters the legacy cleanup accepts.
             # A reply without a single-choice answer line goes through the legacy cleanup as before.
             return parse_single_choice(prediction, CHOICE_LETTERS) or choice_answer_clean(prediction)
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
