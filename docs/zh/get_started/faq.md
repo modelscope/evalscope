@@ -62,6 +62,8 @@
 
 **A:** 在`TaskConfig`中设置`repeats=N`，并在`dataset_args`中设置`'<dataset_name>': {'aggregation': 'bayes_at_n'}`。每道题使用独立的均匀 Beta(1,1) 先验；报告中`bayes_at_n`为平均正确率的后验均值（作为分数展示），`bayes_at_n_sd`为后验标准差（诊断量），两者均带维度`n=N`。限制：仅支持二元`accuracy`/`exact_match`分数、恰好一个 subset、不支持数据集合集（collection），且每个计划采样都必须有可用分数——缺失或重复会导致运行报错。该 SD 只刻画固定题集上的采样不确定性，不包含换一批题目的不确定性。详见 [Bayes@N 论文](https://arxiv.org/abs/2510.04265)。
 
+在 `mm_bench` 和 `cc_bench` 中，Bayes@N 将每个选项轮换后的数据行视为一道独立的题，只报告逐行准确率的后验均值和标准差。`mm_bench` 需要单独选择 `cn` 或 `en` 子集。如需 CircularEval 分数和完整轮换组的覆盖率，请使用默认聚合方式。
+
 **Q: 如何移除模型输出中的“思考过程”（如 `<think>...</think>`）？**
 
 **A:** 对于`evalscope >= v1.0 `版本，会自动剥离**成对出现**的 `<think>...</think>`。

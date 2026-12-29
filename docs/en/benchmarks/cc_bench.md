@@ -25,7 +25,13 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
 - Default configuration uses **0-shot** evaluation
 - Uses Chain-of-Thought (CoT) prompting
 - Evaluates on test split
-- Simple accuracy metric for scoring
+- CircularEval checks each question against the rotations in the source split before applying `limit`.
+  A group is complete when every published rotation has a score, and correct when all are correct.
+- The primary score averages accuracy equally across attempts with complete groups.
+  When their group counts differ, the report omits the pooled correct count.
+- Row accuracy is reported separately. Coverage is the fraction of selected question-attempt pairs
+  with complete groups. Its denominator includes pairs with no successful reviews.
+- CircularEval cannot be combined with `shuffle_choices=True`. Bayes@N reports row posteriors only.
 - Requires both visual perception and cultural knowledge
 
 

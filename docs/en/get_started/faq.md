@@ -61,6 +61,8 @@ For details, please [refer to](https://github.com/modelscope/evalscope/pull/964)
 
 **A:** Set `repeats=N` in `TaskConfig` and `'<dataset_name>': {'aggregation': 'bayes_at_n'}` in `dataset_args`. Each question gets an independent uniform Beta(1,1) prior; the report shows the posterior mean of mean correctness as the score (`bayes_at_n`) and the posterior SD as a diagnostic (`bayes_at_n_sd`), both with dimension `n=N`. Constraints: binary `accuracy`/`exact_match` scores only, exactly one subset, no dataset collections, and every planned generation must have a usable score—missing or duplicate generations fail the run. The SD quantifies sampling uncertainty over the fixed question set; it does not cover drawing a new question set. See the [Bayes@N paper](https://arxiv.org/abs/2510.04265).
 
+For `mm_bench` and `cc_bench`, Bayes@N treats each rotated row as a separate question and reports only the posterior mean and standard deviation of row accuracy. Select a single subset (`cn` or `en`) for `mm_bench`. Keep the default aggregation to get CircularEval and rotation coverage.
+
 **Q: How to remove the "thinking process" (such as `<think>...</think>`) from model outputs?**
 
 **A:** For `evalscope >= v1.0` versions, **paired** `<think>...</think>` blocks are stripped automatically.
