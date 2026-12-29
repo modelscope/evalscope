@@ -46,6 +46,7 @@ class CacheManager:
         self.benchmark_name = benchmark_name
         self._writers: Dict[str, JsonlWriter] = {}
         self._review_reruns: Dict[str, str] = {}
+        self._pending_rerun_deletions: set[str] = set()
 
     def _get_writer(self, cache_file: str) -> JsonlWriter:
         """Return a persistent writer for *cache_file*, opening on first use.
@@ -60,7 +61,12 @@ class CacheManager:
         return self._writers[cache_file]
 
     def close(self) -> None:
-        """Close all open writers. Idempotent — safe to call multiple times."""
+        """Close all open writers and discard unfinished review reruns.
+
+        Safe to call multiple times. Removal of uncommitted ``.rerun-*`` files
+        is best-effort and is retried on subsequent calls.
+        """
+        self.discard_review_reruns()
         for writer in self._writers.values():
             writer.close()
         self._writers.clear()
@@ -242,10 +248,20 @@ class CacheManager:
         """Start a transactional review rerun without touching the previous review file."""
         file_path = self.get_review_cache_path(subset)
         temporary = f'{file_path}.rerun-{uuid.uuid4().hex}'
-        # A tolerated scoring failure must publish an empty cache, not retain old scores.
-        with open(temporary, 'x', encoding='utf-8'):
-            pass
+        previous = self._review_reruns.get(file_path)
+        # Track the path before creating the file so close() also cleans up an interrupted creation or close.
         self._review_reruns[file_path] = temporary
+        # A tolerated scoring failure must publish an empty cache, not retain old scores.
+        try:
+            with open(temporary, 'x', encoding='utf-8'):
+                pass
+        except FileExistsError:
+            # The existing file was not created by this call, so do not remove it on close.
+            if previous is None:
+                del self._review_reruns[file_path]
+            else:
+                self._review_reruns[file_path] = previous
+            raise
         logger.debug(f'Rescoring reviews into temporary cache: {temporary}')
 
     def commit_review_reruns(self) -> None:
@@ -259,13 +275,20 @@ class CacheManager:
 
     def discard_review_reruns(self) -> None:
         """Close and remove incomplete transactional review files after a failed rerun."""
-        for file_path, temporary in list(self._review_reruns.items()):
+        self._pending_rerun_deletions.update(self._review_reruns.values())
+        self._review_reruns.clear()
+        for temporary in list(self._pending_rerun_deletions):
             writer = self._writers.pop(temporary, None)
             if writer is not None:
                 writer.close()
-            if os.path.exists(temporary):
+            try:
                 os.unlink(temporary)
-            del self._review_reruns[file_path]
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning(f'Could not remove unfinished review rerun {temporary}: {e}')
+                continue
+            self._pending_rerun_deletions.remove(temporary)
 
     def save_review_cache(
         self,

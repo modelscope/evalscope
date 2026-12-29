@@ -220,7 +220,7 @@ class AsyncioLoopThread:
             raise
         try:
             return future.result(timeout=timeout)
-        except Exception:
+        except BaseException:
             future.cancel()
             raise
 

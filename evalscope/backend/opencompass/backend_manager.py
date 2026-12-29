@@ -215,19 +215,31 @@ class OpenCompassBackendManager(BackendManager):
                 models.append(asdict(model_config))
 
             # Load the initial task template and override configs
+            previous_config = self.args.config
             template_cfg = self.load_task_template()
             template_cfg.datasets = valid_datasets
             template_cfg.models = models
 
-            # Dump task config to a temporary file
-            tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w')
-            template_cfg.dump(tmp_file.name)
-            # logger.info(f'The task config is dumped to: {tmp_file.name}')
-            self.args.config = tmp_file.name
+            tmp_path: Optional[str] = None
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w') as tmp_file:
+                    tmp_path = tmp_file.name
+                    template_cfg.dump(tmp_path)
+                # logger.info(f'The task config is dumped to: {tmp_path}')
+                self.args.config = tmp_path
 
-            # Submit the task
-            logger.info(f'*** Run task with config: {self.args.config} \n')
-            run_task(self.args)
+                # Submit the task
+                logger.info(f'*** Run task with config: {self.args.config} \n')
+                run_task(self.args)
+            finally:
+                self.args.config = previous_config
+                if tmp_path is not None:
+                    try:
+                        os.unlink(tmp_path)
+                    except FileNotFoundError:
+                        pass
+                    except OSError as e:
+                        logger.warning(f'Could not remove OpenCompass task config {tmp_path}: {e}')
 
         # TODO: add more arguments for the command line
         elif run_mode == RunMode.CMD:
