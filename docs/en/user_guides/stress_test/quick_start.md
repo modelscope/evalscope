@@ -25,11 +25,27 @@ pip install -e '.[perf]'
 
 For high-concurrency runs, use Python 3.12 or later when possible. Record the Python and `aiohttp` versions for each run when comparing results. EvalScope measures time to first token (TTFT) on the client, so task scheduling and request upload can contribute to the reported time.
 
+## Check a hosted endpoint with one request
+
+By default, `evalscope perf` sends a connection probe before the measured requests. On a metered service, that probe can also incur a charge. To check the endpoint with one request, combine `--number 1` with `--no-test-connection` and leave warmup disabled.
+
+For example, set `SPICY_API_KEY` to your SpicyAPI key and `SPICY_MODEL` to the full ID of a text model. With `--api openai`, EvalScope appends `/chat/completions` to the base URL.
+
+```bash
+evalscope perf \
+  --api openai --url https://api.spicyapi.ai/v1 \
+  --api-key "$SPICY_API_KEY" --model "$SPICY_MODEL" \
+  --prompt "Reply with OK." --max-tokens 16 --no-stream \
+  --parallel 1 --number 1 --no-test-connection
+```
+
+`--prompt` supplies the input without downloading a dataset. When the response includes token counts in `usage`, EvalScope does not need a local tokenizer. Check that one request succeeded before increasing concurrency. A single sample is insufficient to estimate throughput.
+
 ## Basic Usage
 
 The example uses Qwen2.5-0.5B-Instruct served by vLLM on an A100, with 1,024 input and 1,024 output tokens. Start an OpenAI-compatible service and set the URL, model name and tokenizer path to match it. If the service requires authentication, set the API key as described in the [parameters guide](./parameters.md).
 
-Choose either the CLI or Python example. Both test five concurrency levels with 730 requests in total. To check connectivity first, use `--parallel 1 --number 2` or set `parallel=[1], number=[2]` in Python.
+Choose either the CLI or Python example. Both test five concurrency levels with 730 measured requests in total, excluding connection probes.
 
 ::::{tab-set}
 :::{tab-item} Command line startup
