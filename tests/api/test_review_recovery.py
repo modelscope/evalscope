@@ -231,6 +231,7 @@ def test_rerun_without_a_report_remains_pending(
     assert local_run.identities()[BENCHMARK]['review_pending'] is True
     assert local_run.cache_path('predictions').read_bytes() == prediction
     assert local_run.cache_path('reviews').read_bytes() == review
+    assert list(local_run.work_dir.rglob('*.rerun-*')) == []
     _assert_resume_blocked(local_run, pattern='A')
 
 

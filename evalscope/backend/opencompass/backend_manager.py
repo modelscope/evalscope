@@ -220,14 +220,23 @@ class OpenCompassBackendManager(BackendManager):
             template_cfg.models = models
 
             # Dump task config to a temporary file
-            tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w')
-            template_cfg.dump(tmp_file.name)
-            # logger.info(f'The task config is dumped to: {tmp_file.name}')
-            self.args.config = tmp_file.name
+            tmp_path: Optional[str] = None
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w') as tmp_file:
+                    tmp_path = tmp_file.name
+                    template_cfg.dump(tmp_path)
+                # logger.info(f'The task config is dumped to: {tmp_path}')
+                self.args.config = tmp_path
 
-            # Submit the task
-            logger.info(f'*** Run task with config: {self.args.config} \n')
-            run_task(self.args)
+                # Submit the task
+                logger.info(f'*** Run task with config: {self.args.config} \n')
+                run_task(self.args)
+            finally:
+                if tmp_path is not None:
+                    try:
+                        os.unlink(tmp_path)
+                    except FileNotFoundError:
+                        pass
 
         # TODO: add more arguments for the command line
         elif run_mode == RunMode.CMD:

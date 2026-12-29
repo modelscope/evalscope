@@ -245,6 +245,23 @@ def test_home_relative_work_dir_names_one_directory(
     assert not (tmp_path / '~').exists()
 
 
+def test_close_discards_uncommitted_review_reruns(tmp_path: Path) -> None:
+    manager = _make_manager(tmp_path)
+    review_file = _write_review_cache(manager, 'default', [_review_row(0, 1.0)])
+    original = Path(review_file).read_bytes()
+
+    manager.delete_review_cache('default')
+    rerun_files = list(Path(review_file).parent.glob('*.rerun-*'))
+    assert len(rerun_files) == 1
+    assert rerun_files[0].exists()
+
+    manager.close()
+
+    assert manager._review_reruns == {}
+    assert not rerun_files[0].exists()
+    assert Path(review_file).read_bytes() == original
+
+
 def test_filter_prediction_cache_keeps_distinct_repeat_samples(tmp_path: Path) -> None:
     manager = _make_manager(tmp_path)
     states = [_make_task_state(i, group_id=0) for i in range(2)]

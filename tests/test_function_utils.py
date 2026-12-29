@@ -1,6 +1,6 @@
 import asyncio
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import AsyncGenerator
 
 import pytest
@@ -271,6 +271,32 @@ def test_asyncio_loop_thread_finalizes_async_generators() -> None:
 
     assert finalized.is_set()
     assert owner_loop.is_closed()
+
+
+def test_asyncio_loop_thread_run_sync_cancels_on_keyboard_interrupt(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = AsyncioLoopThread(name='TestLoop')
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    async def _hang() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    def _interrupt_after_start(self: Future, timeout: float | None = None) -> None:
+        assert started.wait(timeout=2)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Future, 'result', _interrupt_after_start)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            runtime.run_sync(_hang())
+        assert cancelled.wait(timeout=2)
+    finally:
+        runtime.stop()
 
 
 def test_asyncio_loop_thread_cancels_pending_tasks() -> None:

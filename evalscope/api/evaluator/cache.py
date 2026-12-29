@@ -60,7 +60,12 @@ class CacheManager:
         return self._writers[cache_file]
 
     def close(self) -> None:
-        """Close all open writers. Idempotent — safe to call multiple times."""
+        """Close all open writers and discard unfinished review reruns.
+
+        Idempotent — safe to call multiple times. Uncommitted ``.rerun-*`` files
+        are removed so a ``KeyboardInterrupt`` cannot leave them on disk.
+        """
+        self.discard_review_reruns()
         for writer in self._writers.values():
             writer.close()
         self._writers.clear()
