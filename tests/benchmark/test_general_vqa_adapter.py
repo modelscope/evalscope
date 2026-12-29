@@ -17,6 +17,7 @@ from evalscope.api.registry import BENCHMARK_REGISTRY
 from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS
 from evalscope.benchmarks.general_vqa.general_vqa_adapter import GeneralVQAAdapter
 from evalscope.config import TaskConfig
+from evalscope.models.utils.openai import openai_chat_messages
 
 ROUGE_KEYS = METRIC_SCORE_KEYS['Rouge']
 BLEU_KEYS = METRIC_SCORE_KEYS['BLEU']
@@ -94,6 +95,24 @@ class TestGeneralVQAAdapterMatchScore:
 
 
 class TestGeneralVQAAdapterRecordToSample:
+
+    @pytest.mark.parametrize('video_url', ['https://example.org/game.mp4', {'url': 'https://example.org/game.mp4'}])
+    def test_video_sampling_rate_survives_request_conversion(
+        self, adapter: GeneralVQAAdapter, video_url: str | dict[str, str]
+    ) -> None:
+        part = {'type': 'video_url', 'video_url': video_url, 'fps': 0.5}
+        sample = adapter.record_to_sample({'messages': [{'role': 'user', 'content': [part]}], 'answer': 'A'})
+
+        outgoing = openai_chat_messages(sample.input)[0]['content'][0]
+        assert outgoing == {'type': 'video_url', 'video_url': {'url': 'https://example.org/game.mp4'}, 'fps': 0.5}
+
+    def test_nested_video_sampling_rate_keeps_precedence(self, adapter: GeneralVQAAdapter) -> None:
+        video = {'url': 'https://example.org/game.mp4', 'fps': 2, 'start': 1, 'end': 3}
+        part = {'type': 'video_url', 'video_url': video, 'fps': 0.5}
+        sample = adapter.record_to_sample({'messages': [{'role': 'user', 'content': [part]}], 'answer': 'A'})
+
+        parsed = sample.input[0].content[0]
+        assert (parsed.fps, parsed.start, parsed.end) == (2, 1, 3)
 
     def test_tsv_json_string_messages(self, adapter: GeneralVQAAdapter, tmp_path: Path):
         """Messages as a JSON string (TSV format) with placeholders."""
