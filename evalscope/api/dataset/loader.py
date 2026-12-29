@@ -153,12 +153,15 @@ def _build_memory_dataset(
 ) -> MemoryDataset:
     """Build a MemoryDataset with the shared conversion, repetition, and indexing pipeline."""
     samples = data_to_samples(data=data, data_to_sample=data_to_sample, filter_func=filter_func, limit=limit)
-    memory_dataset = MemoryDataset(
-        samples=repeat_samples(samples, repeats), name=name, location=location, shuffled=shuffled
-    )
+    # For repeats, keep the shuffle's choices and target assignments off the original samples.
+    if repeats > 1 and shuffle_choices is not None and shuffle_choices is not False:
+        samples = [copy.copy(sample) for sample in samples]
+    memory_dataset = MemoryDataset(samples=samples, name=name, location=location, shuffled=shuffled)
+    # A vote compares answer labels, so all attempts at one question need the same permutation.
+    shuffle_choices_if_requested(memory_dataset, shuffle_choices, seed)
+    memory_dataset.samples = repeat_samples(memory_dataset.samples, repeats)
     if auto_id:
         memory_dataset.reindex(group_size=repeats)
-    shuffle_choices_if_requested(memory_dataset, shuffle_choices, seed)
     return memory_dataset
 
 

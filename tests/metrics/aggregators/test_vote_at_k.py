@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 import pytest
 
 from evalscope import TaskConfig, run_task
+from evalscope.api.dataset.loader import DictDataLoader
 from evalscope.api.metric import AggScore, SampleScore, Score
 from evalscope.api.metric.semantics import MetricSelector
 from evalscope.api.model.model import ModelCache
@@ -129,6 +130,30 @@ def test_one_aggregator_can_be_reused_concurrently() -> None:
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda i: _dump(aggregator(batches[i % 8])), range(64)))
     assert results == expected * 8
+
+
+def test_vote_tracks_the_answer_when_repeated_choices_are_shuffled(monkeypatch: pytest.MonkeyPatch) -> None:
+    # If attempts shuffle independently, B can mean 6, 6, then 5.
+    orders = iter([[0, 1], [0, 1], [1, 0]])
+
+    def shuffle(self: random.Random, positions: list[int]) -> None:
+        positions[:] = next(orders)
+
+    monkeypatch.setattr(random.Random, 'shuffle', shuffle)
+    samples = DictDataLoader(
+        dict_list=[{'input': '2 + 3?', 'choices': ['5', '6'], 'target': 'A'}],
+        repeats=3,
+        seed=None,
+        shuffle_choices=True,
+    ).load()
+    scores = []
+    for i, answer in enumerate(['6', '6', '5']):
+        letter = 'AB'[samples[i].choices.index(answer)]
+        scores.append(_sample(letter, float(letter == samples[i].target), i, samples[i].group_id))
+
+    result = MeanVoteAtK()(scores)
+    assert [m.score for m in result if m.aggregation == 'mean'] == [pytest.approx(1 / 3)]
+    assert [m.score for m in result if m.aggregation == 'vote_at_k'] == [0.0, 0.0, 0.0]
 
 
 def test_native_repeat_pipeline_and_cached_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
