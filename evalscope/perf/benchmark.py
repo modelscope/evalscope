@@ -9,7 +9,16 @@ from evalscope.perf.core.metrics_consumer import connect_test
 from evalscope.perf.core.pipeline import run_benchmark_pipeline
 from evalscope.perf.core.strategies import ClosedLoopStrategy, OpenLoopStrategy
 from evalscope.perf.core.trace_router import TraceRouter
+from evalscope.perf.multi_turn_args import _sample_int_or_range
 from evalscope.perf.plugin import ApiRegistry, DatasetRegistry, WorkloadTraceDatasetPlugin
+from evalscope.perf.plugin.api import (
+    AnthropicMessagesPlugin,
+    CustomPlugin,
+    OpenaiEmbeddingPlugin,
+    OpenaiPlugin,
+    OpenaiRerankPlugin,
+    OpenAIResponsesPlugin,
+)
 from evalscope.perf.utils.db_util import load_prompt, summary_result
 from evalscope.perf.utils.handler import exception_handler
 from evalscope.perf.utils.worker_util import resolve_dataset_generation_workers
@@ -24,6 +33,15 @@ if TYPE_CHECKING:
     from evalscope.perf.utils.workload_timeline import WorkloadThroughput
 
 logger = get_logger()
+
+# Only these concrete plugins vary a single top-level field for a repeated prompt.
+# Subclasses may use a different or nested request format.
+_PROMPT_TOKEN_FIELDS = {
+    OpenaiPlugin: 'max_tokens',
+    OpenAIResponsesPlugin: 'max_output_tokens',
+    AnthropicMessagesPlugin: 'max_tokens',
+    CustomPlugin: 'max_tokens',
+}
 
 
 def _load_dataset(args: Arguments) -> 'DatasetPluginBase':
@@ -58,8 +76,24 @@ async def get_requests(
         prompt = load_prompt(args.prompt)
         messages = [{'role': 'user', 'content': prompt}] if args.apply_chat_template else prompt
         request = api_plugin.build_request(messages)
+        plugin_type = type(api_plugin)
+        resample = (
+            isinstance(args.max_tokens, list)
+            and request is not None
+            and plugin_type not in (OpenaiEmbeddingPlugin, OpenaiRerankPlugin)
+        )
+        field = _PROMPT_TOKEN_FIELDS.get(plugin_type)
+        # Keep an unsent copy: the HTTP client pops metadata from the body it sends.
+        template = request.copy() if resample and field else None
         count = 0
         while count < total_count or (args.exclude_warmup_overlap and warmup_count > 0):
+            if resample and count > 0:
+                if template is None:
+                    request = api_plugin.build_request(messages)
+                else:
+                    request = template.copy()
+                    limit = _sample_int_or_range(args.max_tokens)
+                    request[field] = (args.extra_args or {}).get(field, limit)
             yield request, count < warmup_count
             count += 1
 
