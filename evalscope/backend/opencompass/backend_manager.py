@@ -220,7 +220,6 @@ class OpenCompassBackendManager(BackendManager):
             template_cfg.datasets = valid_datasets
             template_cfg.models = models
 
-            # Keep the generated config available for script commands after a successful run.
             tmp_path: Optional[str] = None
             try:
                 with tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w') as tmp_file:
@@ -232,14 +231,15 @@ class OpenCompassBackendManager(BackendManager):
                 # Submit the task
                 logger.info(f'*** Run task with config: {self.args.config} \n')
                 run_task(self.args)
-            except BaseException:
+            finally:
                 self.args.config = previous_config
                 if tmp_path is not None:
                     try:
                         os.unlink(tmp_path)
                     except FileNotFoundError:
                         pass
-                raise
+                    except OSError as e:
+                        logger.warning(f'Could not remove OpenCompass task config {tmp_path}: {e}')
 
         # TODO: add more arguments for the command line
         elif run_mode == RunMode.CMD:

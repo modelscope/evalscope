@@ -46,6 +46,7 @@ class CacheManager:
         self.benchmark_name = benchmark_name
         self._writers: Dict[str, JsonlWriter] = {}
         self._review_reruns: Dict[str, str] = {}
+        self._pending_rerun_deletions: set[str] = set()
 
     def _get_writer(self, cache_file: str) -> JsonlWriter:
         """Return a persistent writer for *cache_file*, opening on first use.
@@ -264,7 +265,9 @@ class CacheManager:
 
     def discard_review_reruns(self) -> None:
         """Close and remove incomplete transactional review files after a failed rerun."""
-        for file_path, temporary in list(self._review_reruns.items()):
+        self._pending_rerun_deletions.update(self._review_reruns.values())
+        self._review_reruns.clear()
+        for temporary in list(self._pending_rerun_deletions):
             writer = self._writers.pop(temporary, None)
             if writer is not None:
                 writer.close()
@@ -275,7 +278,7 @@ class CacheManager:
             except OSError as e:
                 logger.warning(f'Could not remove unfinished review rerun {temporary}: {e}')
                 continue
-            del self._review_reruns[file_path]
+            self._pending_rerun_deletions.remove(temporary)
 
     def save_review_cache(
         self,

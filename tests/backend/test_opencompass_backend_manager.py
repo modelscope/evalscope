@@ -75,17 +75,22 @@ def _track_temp_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> List[t
     return created
 
 
-@pytest.mark.parametrize('run_task_error', [None, RuntimeError('opencompass failed')])
-def test_opencompass_run_closes_config_and_keeps_script_command_usable(
+@pytest.mark.parametrize('run_task_error', [None, RuntimeError('opencompass failed'), KeyboardInterrupt()])
+@pytest.mark.parametrize('unlink_fails', [False, True])
+def test_opencompass_run_cleans_up_generated_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    run_task_error: Exception | None,
+    caplog: pytest.LogCaptureFixture,
+    run_task_error: BaseException | None,
+    unlink_fails: bool,
 ) -> None:
     seen_configs: List[str] = []
 
     def _run_task(args: Any) -> None:
         seen_configs.append(args.config)
-        assert Path(args.config).is_file()
+        assert len(created) == 1
+        assert created[0].closed
+        assert Path(args.config).read_text(encoding='utf-8') == '# dummy opencompass config\n'
         if run_task_error is not None:
             raise run_task_error
 
@@ -96,19 +101,26 @@ def test_opencompass_run_closes_config_and_keeps_script_command_usable(
     previous_config.touch()
     manager.args.config = str(previous_config)
 
-    if run_task_error is None:
-        manager.run(run_mode=RunMode.FUNCTION)
-    else:
-        with pytest.raises(RuntimeError, match='opencompass failed'):
-            manager.run(run_mode=RunMode.FUNCTION)
+    unlink = backend_manager.os.unlink
 
-    assert len(created) == 1
-    assert created[0].closed
+    def _unlink_with_lock(path: str) -> None:
+        if created and path == created[0].name:
+            raise PermissionError('config is locked')
+        unlink(path)
+
+    with monkeypatch.context() as patch:
+        if unlink_fails:
+            patch.setattr(backend_manager.os, 'unlink', _unlink_with_lock)
+            patch.setattr(backend_manager.logger, 'propagate', True)
+        if run_task_error is None:
+            manager.run(run_mode=RunMode.FUNCTION)
+        else:
+            with pytest.raises(type(run_task_error)) as error:
+                manager.run(run_mode=RunMode.FUNCTION)
+            assert error.value is run_task_error
+
     assert seen_configs == [created[0].name]
-    if run_task_error is None:
-        expected_config = Path(created[0].name)
-        assert expected_config.read_text(encoding='utf-8') == '# dummy opencompass config\n'
-    else:
-        assert not Path(created[0].name).exists()
-        expected_config = previous_config
-    assert manager.get_cmd(CmdMode.SCRIPT) == f'python -m run_oc {expected_config}'
+    assert Path(created[0].name).exists() == unlink_fails
+    assert manager.get_cmd(CmdMode.SCRIPT) == f'python -m run_oc {previous_config}'
+    if unlink_fails:
+        assert f'Could not remove OpenCompass task config {created[0].name}: config is locked' in caplog.text

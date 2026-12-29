@@ -267,6 +267,8 @@ def test_close_preserves_interrupt_when_rerun_unlink_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manager = _make_manager(tmp_path)
+    review_file = Path(_write_review_cache(manager, 'blocked', [_review_row(0, 1.0)]))
+    original = review_file.read_bytes()
     for subset in ('blocked', 'other'):
         manager.delete_review_cache(subset)
     blocked, other = manager._review_reruns.values()
@@ -293,6 +295,9 @@ def test_close_preserves_interrupt_when_rerun_unlink_fails(
     assert all(writer._file is None for writer in writers)
     assert Path(blocked).exists()
     assert not Path(other).exists()
+    manager.commit_review_reruns()
+    assert review_file.read_bytes() == original
+    assert Path(blocked).exists()
     manager.close()
     assert not Path(blocked).exists()
 
