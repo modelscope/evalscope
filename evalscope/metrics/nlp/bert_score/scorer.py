@@ -174,11 +174,12 @@ class BERTScorer:
 
         self._idf_dict = get_idf_dict(sents, self._tokenizer, nthreads=self.nthreads)
 
-    def score(self, cands, refs, verbose=False, batch_size=64, return_hash=False):
+    def score(self, cands, refs, verbose=False, batch_size=None, return_hash=False):
         """
         Args:
             - :param: `cands` (list of str): candidate sentences
             - :param: `refs` (list of str or list of list of str): reference sentences
+            - :param: `batch_size` (int): override the configured batch size for this call only
 
         Return:
             - :param: `(P, R, F)`: each is of shape (N); N = number of input
@@ -220,7 +221,7 @@ class BERTScorer:
             idf_dict,
             verbose=verbose,
             device=self.device,
-            batch_size=batch_size,
+            batch_size=self.batch_size if batch_size is None else batch_size,
             all_layers=self.all_layers,
         ).cpu()
 
