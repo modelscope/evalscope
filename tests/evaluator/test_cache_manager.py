@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -260,6 +261,40 @@ def test_close_discards_uncommitted_review_reruns(tmp_path: Path) -> None:
     assert manager._review_reruns == {}
     assert not rerun_files[0].exists()
     assert Path(review_file).read_bytes() == original
+
+
+def test_close_preserves_interrupt_when_rerun_unlink_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = _make_manager(tmp_path)
+    for subset in ('blocked', 'other'):
+        manager.delete_review_cache(subset)
+    blocked, other = manager._review_reruns.values()
+    writers = [manager._get_writer(path) for path in (blocked, other, manager.get_prediction_cache_path('blocked'))]
+    for writer in writers:
+        writer.write({'value': 1})
+
+    unlink = os.unlink
+
+    def unlink_blocked(path: str) -> None:
+        if path == blocked:
+            raise PermissionError(path)
+        unlink(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'unlink', unlink_blocked)
+        with pytest.raises(KeyboardInterrupt, match='evaluation interrupted'):
+            try:
+                raise KeyboardInterrupt('evaluation interrupted')
+            finally:
+                manager.close()
+
+    assert not manager._writers
+    assert all(writer._file is None for writer in writers)
+    assert Path(blocked).exists()
+    assert not Path(other).exists()
+    manager.close()
+    assert not Path(blocked).exists()
 
 
 def test_filter_prediction_cache_keeps_distinct_repeat_samples(tmp_path: Path) -> None:

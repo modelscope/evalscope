@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List
 import pytest
 
 from evalscope.backend.opencompass import backend_manager
-from evalscope.backend.opencompass.backend_manager import OpenCompassBackendManager, RunMode
+from evalscope.backend.opencompass.backend_manager import CmdMode, OpenCompassBackendManager, RunMode
 
 
 @dataclass
@@ -62,12 +62,12 @@ def _make_manager() -> OpenCompassBackendManager:
     return manager
 
 
-def _track_temp_files(monkeypatch: pytest.MonkeyPatch) -> List[tempfile._TemporaryFileWrapper]:
+def _track_temp_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> List[tempfile._TemporaryFileWrapper]:
     created: List[tempfile._TemporaryFileWrapper] = []
     real_named_temporary_file = tempfile.NamedTemporaryFile
 
     def _named_temporary_file(*args: Any, **kwargs: Any) -> tempfile._TemporaryFileWrapper:
-        handle = real_named_temporary_file(*args, **kwargs)
+        handle = real_named_temporary_file(*args, dir=tmp_path, **kwargs)
         created.append(handle)
         return handle
 
@@ -76,8 +76,9 @@ def _track_temp_files(monkeypatch: pytest.MonkeyPatch) -> List[tempfile._Tempora
 
 
 @pytest.mark.parametrize('run_task_error', [None, RuntimeError('opencompass failed')])
-def test_opencompass_run_closes_and_unlinks_temp_config(
+def test_opencompass_run_closes_config_and_keeps_script_command_usable(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     run_task_error: Exception | None,
 ) -> None:
     seen_configs: List[str] = []
@@ -89,8 +90,11 @@ def test_opencompass_run_closes_and_unlinks_temp_config(
             raise run_task_error
 
     _install_fake_opencompass(monkeypatch, _run_task)
-    created = _track_temp_files(monkeypatch)
+    created = _track_temp_files(monkeypatch, tmp_path)
     manager = _make_manager()
+    previous_config = tmp_path / 'previous.py'
+    previous_config.touch()
+    manager.args.config = str(previous_config)
 
     if run_task_error is None:
         manager.run(run_mode=RunMode.FUNCTION)
@@ -101,4 +105,10 @@ def test_opencompass_run_closes_and_unlinks_temp_config(
     assert len(created) == 1
     assert created[0].closed
     assert seen_configs == [created[0].name]
-    assert not Path(created[0].name).exists()
+    if run_task_error is None:
+        expected_config = Path(created[0].name)
+        assert expected_config.read_text(encoding='utf-8') == '# dummy opencompass config\n'
+    else:
+        assert not Path(created[0].name).exists()
+        expected_config = previous_config
+    assert manager.get_cmd(CmdMode.SCRIPT) == f'python -m run_oc {expected_config}'

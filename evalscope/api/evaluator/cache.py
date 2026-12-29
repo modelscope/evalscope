@@ -62,8 +62,8 @@ class CacheManager:
     def close(self) -> None:
         """Close all open writers and discard unfinished review reruns.
 
-        Idempotent — safe to call multiple times. Uncommitted ``.rerun-*`` files
-        are removed so a ``KeyboardInterrupt`` cannot leave them on disk.
+        Safe to call multiple times. Removal of uncommitted ``.rerun-*`` files
+        is best-effort and is retried on subsequent calls.
         """
         self.discard_review_reruns()
         for writer in self._writers.values():
@@ -268,8 +268,13 @@ class CacheManager:
             writer = self._writers.pop(temporary, None)
             if writer is not None:
                 writer.close()
-            if os.path.exists(temporary):
+            try:
                 os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning(f'Could not remove unfinished review rerun {temporary}: {e}')
+                continue
             del self._review_reruns[file_path]
 
     def save_review_cache(

@@ -215,11 +215,12 @@ class OpenCompassBackendManager(BackendManager):
                 models.append(asdict(model_config))
 
             # Load the initial task template and override configs
+            previous_config = self.args.config
             template_cfg = self.load_task_template()
             template_cfg.datasets = valid_datasets
             template_cfg.models = models
 
-            # Dump task config to a temporary file
+            # Keep the generated config available for script commands after a successful run.
             tmp_path: Optional[str] = None
             try:
                 with tempfile.NamedTemporaryFile(delete=False, suffix='.py', mode='w') as tmp_file:
@@ -231,12 +232,14 @@ class OpenCompassBackendManager(BackendManager):
                 # Submit the task
                 logger.info(f'*** Run task with config: {self.args.config} \n')
                 run_task(self.args)
-            finally:
+            except BaseException:
+                self.args.config = previous_config
                 if tmp_path is not None:
                     try:
                         os.unlink(tmp_path)
                     except FileNotFoundError:
                         pass
+                raise
 
         # TODO: add more arguments for the command line
         elif run_mode == RunMode.CMD:
