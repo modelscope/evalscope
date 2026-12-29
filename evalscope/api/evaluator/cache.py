@@ -248,10 +248,20 @@ class CacheManager:
         """Start a transactional review rerun without touching the previous review file."""
         file_path = self.get_review_cache_path(subset)
         temporary = f'{file_path}.rerun-{uuid.uuid4().hex}'
-        # A tolerated scoring failure must publish an empty cache, not retain old scores.
-        with open(temporary, 'x', encoding='utf-8'):
-            pass
+        previous = self._review_reruns.get(file_path)
+        # Track the path before creating the file so close() also cleans up an interrupted creation or close.
         self._review_reruns[file_path] = temporary
+        # A tolerated scoring failure must publish an empty cache, not retain old scores.
+        try:
+            with open(temporary, 'x', encoding='utf-8'):
+                pass
+        except FileExistsError:
+            # The existing file was not created by this call, so do not remove it on close.
+            if previous is None:
+                del self._review_reruns[file_path]
+            else:
+                self._review_reruns[file_path] = previous
+            raise
         logger.debug(f'Rescoring reviews into temporary cache: {temporary}')
 
     def commit_review_reruns(self) -> None:

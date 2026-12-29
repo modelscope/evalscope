@@ -263,6 +263,73 @@ def test_close_discards_uncommitted_review_reruns(tmp_path: Path) -> None:
     assert Path(review_file).read_bytes() == original
 
 
+@pytest.mark.parametrize('stage', ['create', 'close'])
+def test_close_discards_rerun_interrupted_during_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    manager = _make_manager(tmp_path)
+    review_file = Path(_write_review_cache(manager, 'default', [_review_row(0, 1.0)]))
+    original = review_file.read_bytes()
+    created = []
+    real_open = open
+
+    class InterruptedClose:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self.handle
+
+        def __exit__(self, *args):
+            self.handle.close()
+            raise KeyboardInterrupt('interrupted while closing rerun file')
+
+    def interrupting_open(path, mode='r', *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if mode == 'x' and '.rerun-' in os.fspath(path):
+            created.append(Path(path))
+            if stage == 'create':
+                handle.close()
+                raise KeyboardInterrupt('interrupted while creating rerun file')
+            return InterruptedClose(handle)
+        return handle
+
+    with monkeypatch.context() as patch:
+        patch.setattr('builtins.open', interrupting_open)
+        with pytest.raises(KeyboardInterrupt, match='interrupted while'):
+            manager.delete_review_cache('default')
+
+    assert len(created) == 1
+    assert created[0].exists()
+    assert manager._review_reruns == {str(review_file): str(created[0])}
+
+    manager.close()
+
+    assert not created[0].exists()
+    assert manager._review_reruns == {}
+    assert review_file.read_bytes() == original
+
+
+def test_close_preserves_existing_file_when_rerun_creation_collides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = _make_manager(tmp_path)
+    review_file = Path(_write_review_cache(manager, 'default', [_review_row(0, 1.0)]))
+
+    class FixedUUID:
+        hex = 'fixed'
+
+    monkeypatch.setattr('evalscope.api.evaluator.cache.uuid.uuid4', lambda: FixedUUID())
+    existing = Path(f'{review_file}.rerun-fixed')
+    existing.write_text('existing content', encoding='utf-8')
+
+    with pytest.raises(FileExistsError):
+        manager.delete_review_cache('default')
+    manager.close()
+
+    assert existing.read_text(encoding='utf-8') == 'existing content'
+
+
 def test_close_preserves_interrupt_when_rerun_unlink_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
