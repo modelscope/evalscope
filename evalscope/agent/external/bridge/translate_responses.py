@@ -310,8 +310,8 @@ def _flatten_responses_content(content: Any) -> str:
     """Flatten a Responses ``message.content`` (list of content-parts) to text.
 
     Recognised part types: ``input_text`` (user input), ``output_text``
-    (assistant reply replayed back), plain ``text``. Image / audio parts
-    are dropped — bridge doesn't yet surface multi-modal on this path.
+    and ``refusal`` (replayed assistant reply), plain ``text``. Image / audio
+    parts are dropped — bridge doesn't yet surface multi-modal on this path.
     """
     if isinstance(content, str):
         return content
@@ -323,6 +323,8 @@ def _flatten_responses_content(content: Any) -> str:
             continue
         if block.get('type') in ('input_text', 'output_text', 'text'):
             parts.append(block.get('text', '') or '')
+        elif block.get('type') == 'refusal':
+            parts.append(block.get('refusal', '') or '')
     return '\n'.join(p for p in parts if p)
 
 
