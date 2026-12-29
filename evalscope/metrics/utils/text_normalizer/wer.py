@@ -33,7 +33,7 @@ def remove_sp(text, language):
     gt = re.sub(r'\s+', r' ', gt)  # Replace consecutive spaces in the text with a single space.
     gt = re.sub(f' ?([{PUNCS}])', r'\1', gt)
     gt = gt.lstrip(' ')
-    if language == 'cmn_hans':
+    if language in ['cmn_hans', 'yue_hant']:
         gt = re.sub(r'\s+', r'', gt)
     return gt
 
@@ -118,7 +118,9 @@ def normalize_text(text: str, language: str) -> str:
         text = zhconv.convert(text, 'zh-cn')
     if language in ['en']:
         return english_normalizer(text)
-    if language in ['cmn_hans']:
+    # Cantonese is converted to simplified Chinese above, and word_errors scores both Chinese
+    # language codes over characters, so both read numbers through the Chinese normalizer.
+    if language in ['cmn_hans', 'yue_hant']:
         return chinese_normalizer(text)
     return basic_normalizer(text)
 
