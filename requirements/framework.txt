@@ -5,6 +5,7 @@ dotenv
 editdistance
 filelock
 filetype
+httpx
 jieba
 jinja2
 jsonlines
