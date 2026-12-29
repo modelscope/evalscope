@@ -122,3 +122,32 @@ def test_string_input_translates_to_user_message() -> None:
     assert [m.role for m in messages] == ['system', 'user']
     assert messages[0].text == 'Be concise.'
     assert messages[1].text == 'What is 2 + 2?'
+
+
+def test_replayed_refusal_keeps_the_assistant_reply() -> None:
+    messages = responses_request_to_messages(
+        {
+            'input': [
+                {'role': 'user', 'content': 'Can you do that?'},
+                {'type': 'message', 'role': 'assistant', 'content': [{'type': 'refusal', 'refusal': 'I cannot.'}]},
+                {'role': 'user', 'content': 'Why?'},
+            ]
+        }
+    )
+
+    assert [(message.role, message.text) for message in messages] == [
+        ('user', 'Can you do that?'),
+        ('assistant', 'I cannot.'),
+        ('user', 'Why?'),
+    ]
+
+
+def test_replayed_refusal_preserves_content_order() -> None:
+    content = [
+        {'type': 'output_text', 'text': 'First part.'},
+        {'type': 'refusal', 'refusal': 'I cannot answer the second part.'},
+        {'type': 'output_text', 'text': 'Last part.'},
+    ]
+    messages = responses_request_to_messages({'input': [{'type': 'message', 'role': 'assistant', 'content': content}]})
+
+    assert messages[0].text == 'First part.\nI cannot answer the second part.\nLast part.'
