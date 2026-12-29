@@ -91,6 +91,30 @@ def _parse_perf_args(argv: List[str]) -> Arguments:
     return Arguments.from_args(parser.parse_args(argv))
 
 
+@pytest.mark.parametrize(('api', 'endpoint'), [
+    ('openai', 'chat/completions'),
+    ('responses', 'responses'),
+    ('openai_embedding', 'embeddings'),
+    ('embedding', 'embeddings'),
+    ('openai_rerank', 'reranks'),
+    ('rerank', 'reranks'),
+    ('systemone', 'systemone'),
+    ('autotrust', 'decide'),
+])
+def test_default_url_follows_api_in_cli_and_python(api: str, endpoint: str) -> None:
+    cli = _parse_perf_args(['--model', 'test-model', '--api', api])
+    python = Arguments(model='test-model', api=api)
+    assert cli.url == python.url == f'http://127.0.0.1:8877/v1/{endpoint}'
+    assert cli.apply_chat_template == python.apply_chat_template == (endpoint == 'chat/completions')
+
+
+@pytest.mark.parametrize('endpoint', ['rerank', 'chat/completions'])
+def test_rerank_keeps_an_explicit_endpoint(endpoint: str) -> None:
+    url = f'http://127.0.0.1:8877/v1/{endpoint}'
+    args = _parse_perf_args(['--model', 'test-model', '--api', 'rerank', '--url', url])
+    assert args.url == Arguments(model='test-model', api='rerank', url=url).url == url
+
+
 def test_overlap_exclusion_cli_flag_is_opt_in() -> None:
     argv = ['--model', 'test-model']
     assert not _parse_perf_args(argv).exclude_warmup_overlap

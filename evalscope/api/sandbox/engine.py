@@ -15,7 +15,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, Type, Union
 
 if TYPE_CHECKING:
-    from evalscope.config import TaskConfig
+    from evalscope.config import SandboxTaskConfig, TaskConfig
 
 
 class SandboxConfigError(ValueError):
@@ -95,6 +95,11 @@ def get_enclave_types(
 
 
 IMAGE_SANDBOX_ENGINES = frozenset({SandboxEngine.DOCKER, SandboxEngine.E2B})
+
+
+def uses_e2b(sandbox: SandboxTaskConfig | None) -> bool:
+    """Identify an enabled E2B connection without loading an engine or changing defaults."""
+    return bool(sandbox and sandbox.enabled and sandbox.engine == SandboxEngine.E2B)
 
 
 def resolve_task_engine(task_config: Optional['TaskConfig']) -> SandboxEngine:

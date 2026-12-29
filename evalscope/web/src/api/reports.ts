@@ -10,7 +10,7 @@ import type {
   DiagnosisResponse,
   SampleDiagnosesResponse,
 } from './types'
-import type { DiagnosisRunRequest } from './generated/contracts'
+import type { ComparisonRequest, ComparisonResponse, DiagnosisRunRequest } from './generated/contracts'
 import { parseReportRef } from '@/domain/report/reportRef'
 
 const BASE = '/api/v1/reports'
@@ -110,6 +110,10 @@ export async function getDataFrame(
     },
     signal,
   })
+}
+
+export function compareReports(rootPath: string, options: ComparisonRequest, signal: AbortSignal) {
+  return apiPostValidated<ComparisonResponse>(`${BASE}/compare`, options, { params: { root_path: rootPath }, signal })
 }
 
 export async function getPredictions(

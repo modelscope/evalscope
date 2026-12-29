@@ -49,3 +49,17 @@ def make_run(tmp_path: Path) -> Callable:
         return root
 
     return write
+
+
+@pytest.fixture
+def saved(make_run: Callable) -> Callable:
+    def write(name: str, rows: list[ReviewResult], *, repeats: int = 1, version: str = 'v1.0') -> Path:
+        root = make_run(name, rows=rows, repeats=repeats)
+        with (root / 'configs/task_config.yaml').open('a', encoding='utf-8') as f:
+            f.write(
+                'resolved_benchmarks:\n  demo: {name: demo, dataset_id: local}\n'
+                'evaluation_identity:\n  benchmarks:\n'
+                f'    demo: {{evaluation_version: {version}, shared_scoring_version: v1.3, fingerprint: {name}}}\n'
+            )
+        return root
+    return write

@@ -98,7 +98,7 @@ deliverables, and reconciling multi-source information. This adapter uses the Mo
 ## Evaluation Notes
 
 - The default evaluation split is `main`.
-- Configure `judge.models` for rubric scoring.
+- The evaluated model grades the deliverables by default. Set `judge.models` to use a separate judge.
 - `normalized_score` is the primary weighted score (raw total / max score); `pass_rate` is the unweighted
   proportion of fully passed rubrics; `judge_score` is the raw sum of passed rubric weights, reported as a diagnostic.
 - Docker runs use `python:3.11-slim-bookworm` by default. For formal evaluation, provide an image with the Office,
@@ -119,7 +119,7 @@ Your final message may summarize what you produced, but files requested by the t
 @register_benchmark(
     BenchmarkMeta(
         name='job_bench',
-        execution_environments=('docker',),
+        execution_environments=('docker', 'host'),
         pretty_name='JobBench',
         tags=[Tags.AGENT, Tags.KNOWLEDGE, Tags.MULTI_TURN],
         description=_DESCRIPTION,
@@ -140,6 +140,8 @@ class JobBenchAdapter(AgentLoopAdapter):
     strategy_name = 'function_calling'
     provides_agent_environment = True
     max_steps_default = 250
+
+    supports_external_agent = True
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -193,9 +195,17 @@ class JobBenchAdapter(AgentLoopAdapter):
         }
 
     def build_environment(self, sample: Sample) -> Optional[AgentEnvironment]:
+        from evalscope.agent.external.config import ExternalAgentConfig
+
         require_docker_engine(self._task_config)
         agent_config = self._task_config.agent_config if self._task_config is not None else None
-        if agent_config is not None and agent_config.environment == 'docker':
+        if isinstance(agent_config, ExternalAgentConfig):
+            engine = self._task_config.execution_route(self.name).engine
+        else:
+            engine = agent_config.environment if agent_config is not None else None
+            if not engine and self._task_config and self._task_config.sandbox.enabled:
+                engine = self._task_config.sandbox.engine
+        if engine == 'docker':
             return self._build_docker_environment(sample)
 
         from evalscope.agent.environments.local import TemporaryLocalAgentEnvironment
@@ -263,7 +273,7 @@ class JobBenchAdapter(AgentLoopAdapter):
     def _build_cases(self, context: JudgeContext) -> List[JudgeCase]:
         output_dir = Path(context.task_state.metadata['artifact_dir']) / SANDBOX_OUTPUT_DIR
         rubrics = parse_rubrics(context.task_state.metadata.get('rubric_json'))
-        if not rubrics or not output_dir.exists() or not any(path.is_file() for path in output_dir.rglob('*')):
+        if not rubrics:
             return []
         contents = extract_all_file_contents(output_dir)
         if not contents.strip():

@@ -224,7 +224,7 @@ def test_mock_end_to_end(snapshot: Path, tmp_path: Path, unavailable: bool) -> N
 
 def test_dashboard_counts_all_configurations(snapshot: Path, tmp_path: Path) -> None:
     pytest.importorskip('flask')
-    from evalscope.service.blueprints.reports import _build_report_meta
+    from evalscope.service.report_catalog import _build_report_meta
 
     adapter = make_adapter(snapshot)
     datasets = adapter.load_dataset()

@@ -346,6 +346,25 @@ function RescanHarness() {
 }
 
 describe('PerfReportsPage', () => {
+  it.each([false, true])('shows Delete according to the service setting (%s)', async (allowDeletion) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ outputs_root: './outputs', version: '1.16', allow_result_deletion: allowDeletion }),
+    )
+    try {
+      await renderReports()
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select performance run: test-model-a' }))
+
+      const deleteButton = screen.queryByRole('button', { name: 'Delete' })
+      if (allowDeletion) {
+        expect(deleteButton).toBeEnabled()
+      } else {
+        expect(deleteButton).not.toBeInTheDocument()
+      }
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   it('lists a run by its model alias, not the raw path', async () => {
     await renderReports()
 

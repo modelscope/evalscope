@@ -145,17 +145,20 @@ def loaded_plugin_records() -> List[Dict[str, Any]]:
     return [info.model_dump(mode='json') for info in loaded_plugins()]
 
 
-def plugin_identities_used_by(references: Mapping[str, Iterable[str]]) -> List[Dict[str, Optional[str]]]:
-    """Return the loaded plugins that provide any of ``references``, for a run's cache identity.
+def plugin_identities_used_by(
+    references: Mapping[str, Iterable[str]], *, plugins: Optional[Iterable[PluginInfo]] = None
+) -> List[Dict[str, Optional[str]]]:
+    """Identify plugins used by a run from its saved records or, by default, the loaded plugins.
 
     ``references`` maps a registry kind (a key of :attr:`PluginInfo.registrations`) to the names a
     run looks up in that registry. A name matches only within its own kind, so an agent tool called
     ``model`` does not match a run that uses no such tool. The result is sorted by plugin name, so
     the order in which plugins were enabled does not matter.
     """
+    candidates = loaded_plugins() if plugins is None else plugins
     used = [
         info
-        for info in loaded_plugins()
+        for info in candidates
         if any(not set(names).isdisjoint(info.registrations.get(kind, ())) for kind, names in references.items())
     ]
     return [

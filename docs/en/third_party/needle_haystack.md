@@ -65,10 +65,10 @@ Look for `needle_haystack_heatmap_english.png` under `outputs/<timestamp>/report
 
 The charts below illustrate a larger bilingual run. Set `subset_list` to `['chinese', 'english']` and adjust the length and depth ranges to expand the test. Two languages, 20 lengths and 10 depths produce 400 samples. Leave room for the prompt, question and answer in the model’s context window.
 
-![needle_haystack_report](./images/needle_haystack_heatmap_chinese.png)
+![Chinese retrieval scores by context length and insertion depth](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/needle-haystack/heatmap-chinese.webp)
 *Chinese Test*
 
-![needle_haystack_report](./images/needle_haystack_heatmap_english.png)
+![English retrieval scores by context length and insertion depth](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/needle-haystack/heatmap-english.webp)
 *English Test*
 
 ### Multi-Needle Task

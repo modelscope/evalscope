@@ -34,6 +34,8 @@ Bind to loopback for a local trial. The default `evalscope service` listens on `
 evalscope service --host 127.0.0.1 --port 9000
 ```
 
+Deletion of saved evaluation and performance results is disabled by default. To allow it, for example on a local service, start with `evalscope service --allow-result-deletion`, or pass `allow_result_deletion=True` to `run_service`.
+
 ### Python Code Launch
 
 Alternatively, start the same service from Python. Use only one launch method.

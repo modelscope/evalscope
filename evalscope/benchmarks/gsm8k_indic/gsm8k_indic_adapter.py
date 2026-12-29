@@ -35,7 +35,7 @@ LANGUAGE_NAMES = {
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='gsm8k_indic',
         pretty_name='GSM8K-Indic',
         tags=[Tags.MATH, Tags.REASONING, Tags.MULTI_LINGUAL],
@@ -88,4 +88,4 @@ class GSM8KIndicAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)

@@ -3,20 +3,25 @@
 import copy
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from evalscope import evaluation_versioning
+from evalscope.analysis import compare_replicates, compare_runs, diagnose_benchmark, validate_model_selection
 from evalscope.api.evaluator.cache import CacheManager
+from evalscope.api.mixin.llm_judge_mixin import LLMJudgeMixin
 from evalscope.api.registry import BENCHMARK_REGISTRY
 from evalscope.benchmarks.general_mcq.general_mcq_adapter import GeneralMCQAdapter
 from evalscope.config import TaskConfig
 from evalscope.evaluator.evaluator import DefaultEvaluator
 from evalscope.models.mockllm import MockLLM
 from evalscope.run import run_task
-from evalscope.utils.io_utils import yaml_to_dict
+from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
+from tests.api.judge.helpers import ScriptedJudge
 
 BENCHMARK = 'general_mcq'
 SECOND_BENCHMARK = 'review_recovery_mcq'
@@ -94,6 +99,54 @@ def _assert_resume_blocked(local_run: LocalRun, **kwargs: Any) -> None:
     assert kwargs.get('datasets', (BENCHMARK,))[0] in str(error.value)
     assert 'rerun_review=True' in str(error.value)
     assert local_run.snapshot_path.read_bytes() == snapshot
+
+
+def test_resuming_split_fallback_metric_cache_requires_review_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / 'data'
+    data.mkdir()
+    row = {'problem': 'Compute 3 + 4.', 'solution': r'\boxed{7}', 'type': 'test', 'idx': 0}
+    (data / 'train.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
+    work_dir = str(tmp_path / 'run')
+    config = {
+        'model': MODEL,
+        'eval_type': 'mock_llm',
+        'datasets': ['minerva_math'],
+        'dataset_args': {'minerva_math': {'local_path': str(data), 'aggregation': 'mean_and_pass_at_k'}},
+        'judge': {'models': [{'model_id': 'scripted'}]},
+        'eval_batch_size': 1,
+        'repeats': 2,
+        'no_timestamp': True,
+        'work_dir': work_dir,
+    }
+    # The first repeat gets a verdict from the judge, the second falls back to the rule score.
+    judge = ScriptedJudge(['{"verdict":"B"}', 'not JSON'] * 2)
+    monkeypatch.setattr(LLMJudgeMixin, 'init_llm_judges', lambda self: [judge])
+    monkeypatch.setattr(MockLLM, 'default_output', r'\boxed{7}')
+    monkeypatch.setattr('evalscope.report.gen_html_report_file', lambda *args, **kwargs: '')
+
+    # Scoring v1.3 kept the fallback under the rule metric name, which split the report in two.
+    with monkeypatch.context() as old:
+        old.setattr('evalscope.evaluation_versioning.SHARED_SCORING_VERSION', 'v1.3')
+        old.setattr(LLMJudgeMixin, '_align_fallback_rule_metric', lambda self, rule, judged: rule.model_copy(deep=True))
+        stale = run_task(TaskConfig(**config))['minerva_math']
+    assert len(stale.metrics[0].categories[0].subsets) == 2
+
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    with pytest.raises(ValueError, match='rerun_review=True'):
+        run_task(TaskConfig(**config, use_cache=work_dir))
+    assert len(judge.calls) == 2
+
+    report = run_task(TaskConfig(**config, use_cache=work_dir, rerun_review=True))['minerva_math']
+    assert len(judge.calls) == 4
+    assert len(report.metrics[0].categories[0].subsets) == 1
+    pass_at_k = {m.identity.dimensions['k']: m.score for m in report.metrics if m.identity.aggregation == 'pass_at_k'}
+    assert pass_at_k == {1: 0.5, 2: 1.0}
+
+    resumed = run_task(TaskConfig(**config, use_cache=work_dir))['minerva_math']
+    assert resumed.metrics == report.metrics
+    assert len(judge.calls) == 4
 
 
 @pytest.mark.parametrize('pattern', ['B', 'A'])
@@ -330,6 +383,60 @@ def test_failed_completion_snapshot_keeps_rerun_pending(
     assert local_run.cache_path('predictions').read_bytes() == prediction
 
 
+def test_shared_scoring_version_is_checked_across_saved_runs(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_task(local_run.config())
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+    monkeypatch.setattr(evaluation_versioning, 'SHARED_SCORING_VERSION', 'v99.0')
+    run_task(local_run.config(resume=True, rerun_review=True))
+    pair = (baseline, local_run.work_dir)
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_runs(*pair)
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_replicates({'seed': pair})
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        validate_model_selection({'base': pair, 'new': pair}, reference='base')
+
+
+def test_old_snapshot_requires_a_verifiable_scoring_version(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_task(local_run.config())
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+    snapshot = yaml_to_dict(str(local_run.snapshot_path))
+    entry = snapshot['evaluation_identity']['benchmarks'][BENCHMARK]
+    assert entry.pop('shared_scoring_version') == evaluation_versioning.SHARED_SCORING_VERSION
+    dict_to_yaml(snapshot, str(local_run.snapshot_path))
+    assert compare_runs(baseline, local_run.work_dir).common == 1
+
+    # Never assume the current scorer produced old reviews when the fingerprint disagrees.
+    monkeypatch.setattr(evaluation_versioning, 'SHARED_SCORING_VERSION', 'v99.0')
+    with pytest.raises(ValueError, match='shared_scoring_version'):
+        compare_runs(local_run.work_dir, local_run.work_dir)
+    assert compare_runs(baseline, baseline).common == 1
+
+
+def test_analysis_uses_only_the_subsets_in_the_rescored_report(
+    local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.copyfile(local_run.dataset_dir / 'default_val.jsonl', local_run.dataset_dir / 'second_val.jsonl')
+    run_task(local_run.config(subsets=('default', 'second')))
+    baseline = shutil.copytree(local_run.work_dir, local_run.work_dir.parent / 'baseline')
+
+    monkeypatch.setattr(MockLLM, 'generate', _forbid_prediction)
+    run_task(local_run.config(subsets=('default',), resume=True, rerun_review=True))
+    comparison = compare_runs(baseline, local_run.work_dir)
+    assert (comparison.common, comparison.excluded) == (1, 1)
+    assert comparison.subsets['default'].common == 1 and comparison.subsets['second'] is None
+    assert diagnose_benchmark(str(local_run.work_dir), MODEL, BENCHMARK).coverage.samples == 1
+
+    # A stale file must not replace a missing active subset, even if the total row count matches.
+    local_run.cache_path('reviews').write_bytes(b'')
+    with pytest.raises(ValueError, match='Incomplete'):
+        compare_runs(baseline, local_run.work_dir)
+
+
 def test_empty_subset_during_rerun_does_not_keep_stale_reviews(
     local_run: LocalRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -385,3 +492,20 @@ def test_partial_subset_commit_failure_requires_explicit_recovery(
     _assert_resume_blocked(local_run, subsets=subsets, pattern='A')
     assert run_task(local_run.config(subsets=subsets, pattern='A', resume=True, rerun_review=True))[BENCHMARK].score == 0
     assert local_run.identities()[BENCHMARK]['review_pending'] is False
+
+
+def test_rerun_cannot_relabel_cached_agent_predictions(local_run: LocalRun) -> None:
+    agent = {'mode': 'external', 'framework': 'mock', 'environment': 'local'}
+    run_task(local_run.config(agent_config=agent))
+    prediction = local_run.cache_path('predictions')
+    before = local_run.snapshot_path.read_bytes()
+    with pytest.raises(ValueError, match='Agent framework changed'):
+        run_task(local_run.config(agent_config={**agent, 'framework': 'codex'}, resume=True, rerun_review=True))
+    assert local_run.snapshot_path.read_bytes() == before
+
+    # Simulate a snapshot overwritten by an older rerun.
+    row = json.loads(prediction.read_text())
+    row['agent_trace']['framework'] = 'codex'
+    prediction.write_text(json.dumps(row) + '\n')
+    with pytest.raises(ValueError, match='another agent'):
+        run_task(local_run.config(agent_config=agent, resume=True))

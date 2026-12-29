@@ -24,7 +24,7 @@ MIA-Bench is a multimodal instruction-following benchmark designed to evaluate v
 
 - Default evaluation uses the **test** split (400 samples)
 - Primary metric: **judge_score** (mean of per-sample normalized 0–1 total scores)
-- Requires a capable LLM judge (e.g., GPT-4o, Qwen-Max) configured through `judge.models`
+- The evaluated model grades responses by default. For a separate judge, set `judge.models` to a capable model such as GPT-4o or Qwen-Max.
 - Judge strategy should be set to `judge.strategy='llm'`
 
 

@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="906" viewBox="0 0 1280 906" role="img" aria-labelledby="title desc">
+<title id="title">EvalScope Agent 评测架构</title>
+<desc id="desc">从 TaskConfig 选择基准、Agent 和环境。EvalScope 或 Harbor 准备工作区。模型可直连或通过 Bridge 访问。任务评分与轨迹采集分别进行，外部 Agent 也可上报轨迹。</desc>
+<defs>
+  <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#fbfdff"/><stop offset="1" stop-color="#eef3f9"/></linearGradient>
+  <filter id="shadow" x="-10%" y="-15%" width="120%" height="135%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#1d3557" flood-opacity=".10"/></filter>
+  <marker id="blue" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#3b6fd8"/></marker>
+  <marker id="green" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#1f9d74"/></marker>
+  <marker id="gray" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8Z" fill="#6b7f99"/></marker>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#1e2f47}
+    .title{font-size:29px;font-weight:700}.sub{font-size:16px;fill:#526782}.head{font-size:19px;fill:white;font-weight:650}
+    .label{font-size:17px;font-weight:650}.body{font-size:15px;fill:#485e79}.small{font-size:14px;fill:#526782}
+    .code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.7px;fill:#2c529d}
+    .zone{fill:white;stroke:#d7e0ea;stroke-width:1.5;filter:url(#shadow)}.card{fill:#f4f7fb;stroke:#dfe7f0;stroke-width:1.2}
+    .soft{fill:#f7f6fd;stroke:#e1ddf5;stroke-width:1.2}.mint{fill:#f2faf7;stroke:#cfe8df;stroke-width:1.2}
+    .blue,.green,.gray{fill:none;stroke-width:2.2;stroke-linejoin:round}
+    .blue{stroke:#3b6fd8;marker-end:url(#blue)}.green{stroke:#1f9d74;marker-end:url(#green)}
+    .gray{stroke:#6b7f99;stroke-width:2;stroke-dasharray:6 5;marker-end:url(#gray)}
+  </style>
+</defs>
+<rect width="1280" height="906" rx="18" fill="url(#bg)"/>
+<text class="title" x="41" y="47">EvalScope Agent 评测架构</text>
+<text class="sub" x="42" y="78">用 TaskConfig 选择评测任务、Agent 和运行环境，在同一份报告里查看得分与执行轨迹。</text>
+<rect class="zone" x="40" y="106" width="302" height="486" rx="17"/>
+<path fill="#3b6fd8" d="M40 154V123q0-17 17-17h268q17 0 17 17v31Z"/>
+<text class="head" x="60" y="137">评测任务</text>
+<rect class="zone" x="424" y="106" width="342" height="486" rx="17"/>
+<path fill="#6d5bd0" d="M424 154V123q0-17 17-17h308q17 0 17 17v31Z"/>
+<text class="head" x="444" y="137">Agent 执行</text>
+<rect class="zone" x="848" y="106" width="392" height="486" rx="17"/>
+<path fill="#1f9d74" d="M848 154V123q0-17 17-17h358q17 0 17 17v31Z"/>
+<text class="head" x="868" y="137">运行环境与模型</text>
+<rect class="card" x="58" y="172" width="266" height="79" rx="11"/>
+<text class="label" x="74" y="201">任务入口</text>
+<text class="body" x="74" y="228">Python  /  CLI  /  WebUI</text>
+<rect class="card" x="58" y="265" width="266" height="139" rx="11"/>
+<text class="label" x="74" y="294">选择基准</text>
+<text class="body" x="74" y="321">普通任务 · AIME、BBH</text>
+<text class="body" x="74" y="349">Agent 任务 · GAIA</text>
+<text class="body" x="74" y="377">Harbor 任务 · Terminal-Bench</text>
+<rect class="card" x="58" y="418" width="266" height="156" rx="11"/>
+<text class="label" x="74" y="447">TaskConfig 示例</text>
+<text class="code" x="74" y="475">datasets=['terminal_bench_v2']</text>
+<text class="code" x="74" y="501">agent_config='codex'</text>
+<text class="code" x="74" y="527">sandbox='e2b'</text>
+<text class="code" x="74" y="553">model='qwen3.8-flash'</text>
+<rect class="soft" x="442" y="172" width="306" height="117" rx="11"/>
+<text class="label" x="458" y="201">内置 AgentLoop</text>
+<text class="body" x="458" y="228">EvalScope 调用模型和工具</text>
+<text class="body" x="458" y="253">模型根据工具结果继续推理</text>
+<rect class="soft" x="442" y="303" width="306" height="140" rx="11"/>
+<text class="label" x="458" y="332">外部 CLI · EvalScope Runner</text>
+<text class="body" x="458" y="359">Codex  /  Claude Code  /  DSH</text>
+<text class="body" x="458" y="386">Runner 在工作区启动 CLI</text>
+<text class="body" x="458" y="413">CLI 选择工具并执行任务</text>
+<rect class="soft" x="442" y="457" width="306" height="117" rx="11"/>
+<text class="label" x="458" y="486">Harbor 原生 Agent</text>
+<text class="body" x="458" y="513">Terminus-2 在控制端调用模型</text>
+<text class="body" x="458" y="538">命令在题目工作区执行</text>
+<rect class="mint" x="866" y="172" width="356" height="202" rx="11"/>
+<text class="label" x="882" y="202">工作区 · 本地 / Docker / E2B</text>
+<text class="body" x="882" y="231">ms-enclave 管理普通任务的沙箱</text>
+<text class="body" x="882" y="257">部分基准提供自己的工作区</text>
+<path d="M882 274H1206" stroke="#c9e2d9"/>
+<text class="label" x="882" y="302">Harbor Trial · Terminal-Bench</text>
+<text class="body" x="882" y="330">为选定的 Agent 准备题目环境</text>
+<text class="body" x="882" y="354">运行官方测试，随后回收环境</text>
+<rect class="mint" x="866" y="388" width="356" height="186" rx="11"/>
+<text class="label" x="882" y="418">CLI 访问模型的两种方式</text>
+<rect class="zone" x="882" y="434" width="148" height="57" rx="9"/>
+<text class="label" x="894" y="457">Direct</text>
+<text class="small" x="894" y="478">优先直连</text>
+<path class="blue" d="M1031 462H1062"/>
+<rect class="zone" x="882" y="499" width="148" height="57" rx="9"/>
+<text class="label" x="894" y="522">Agent Bridge</text>
+<text class="small" x="894" y="543">转发与协议转换</text>
+<path class="blue" d="M1031 527H1062"/>
+<rect class="zone" x="1065" y="434" width="141" height="122" rx="9"/>
+<text class="label" x="1135" y="463" text-anchor="middle">模型 API</text>
+<text class="small" x="1135" y="489" text-anchor="middle">Responses</text>
+<text class="small" x="1135" y="512" text-anchor="middle">Messages</text>
+<text class="small" x="1135" y="535" text-anchor="middle">Chat Completions</text>
+<text class="small" x="383" y="249" text-anchor="middle">分派任务</text>
+<path class="blue" d="M342 261H424"/>
+<text class="small" x="383" y="438" text-anchor="middle">返回结果</text>
+<path class="green" d="M424 450H342"/>
+<text class="small" x="807" y="241" text-anchor="middle">执行工具</text>
+<path class="blue" d="M766 253H848"/>
+<text class="small" x="807" y="320" text-anchor="middle">返回输出</text>
+<path class="green" d="M848 332H766"/>
+<text class="small" x="807" y="414" text-anchor="middle">模型请求</text>
+<path class="blue" d="M766 426H848"/>
+<path class="green" d="M191 593V652"/>
+<text class="small" x="203" y="628">任务结果</text>
+<path class="gray" d="M595 593V652"/>
+<text class="small" x="607" y="628">采集执行轨迹</text>
+<rect class="zone" x="40" y="655" width="1200" height="165" rx="17"/>
+<rect class="card" x="58" y="672" width="297" height="130" rx="11"/>
+<text class="label" x="74" y="701">评测报告 · WebUI</text>
+<text class="body" x="74" y="728">评分依据由基准决定</text>
+<text class="body" x="74" y="756">在样本详情中查看 Agent Trace</text>
+<rect class="soft" x="424" y="672" width="342" height="130" rx="11"/>
+<text class="label" x="440" y="701">统一轨迹 · Agent Trace</text>
+<text class="body" x="440" y="728">AgentLoop、CLI、Bridge、Harbor ATIF</text>
+<text class="body" x="440" y="753">在同一张卡片里查看调用与返回</text>
+<text class="body" x="440" y="778">独立保存，按任务或子 Agent 评分</text>
+<rect class="mint" x="848" y="672" width="374" height="130" rx="11"/>
+<text class="label" x="864" y="701">独立运行的外部 Agent</text>
+<text class="body" x="864" y="728">导入轨迹文件，或通过 OTLP/HTTP 上报</text>
+<text class="body" x="864" y="756">按需评分，无需重新运行 Agent</text>
+<path class="green" d="M423 740H357"/>
+<text class="small" x="389" y="728" text-anchor="middle">查看</text>
+<path class="gray" d="M847 740H768"/>
+<text class="small" x="807" y="728" text-anchor="middle">导入</text>
+<rect class="card" x="40" y="838" width="1200" height="49" rx="12"/>
+<path class="blue" d="M62 863h45"/>
+<text class="small" x="119" y="868">任务与请求</text>
+<path class="green" d="M302 863h45"/>
+<text class="small" x="359" y="868">结果与输出</text>
+<path class="gray" d="M550 863h45"/>
+<text class="small" x="607" y="868">轨迹采集</text>
+<text class="small" x="818" y="868">可选的 Agent 和运行环境取决于基准。</text>
+</svg>

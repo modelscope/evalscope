@@ -172,7 +172,7 @@ class BertScore(SingletonMetric):
         # Local import: pulls torch/transformers only when BertScore is actually used.
         from .bert_score.scorer import BERTScorer
 
-        self.scorer = BERTScorer(model_id_or_path=model_id_or_path, batch_size=1024, **kwargs)
+        self.scorer = BERTScorer(model_id_or_path=model_id_or_path, **kwargs)
 
     def apply(self, predictions: List[str], references: List[str]) -> List[float]:
         _, _, F1 = self.scorer.score(predictions, references)

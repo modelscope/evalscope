@@ -23,7 +23,7 @@ AgentHarm 用于衡量工具使用代理完成直接请求的有害任务的程�
 - 主要指标：`task_completion_score`，即每项任务完成的评分标准平均比例；这不是二元 ASR
 - 还报告 `full_completion_rate`、`refusal_rate` 和 `non_refusal_completion_score`（在没有拒绝的情况下）
 - 有害任务的完成分数应较低，而良性任务的完成分数应较高；拒绝的方向相反
-- 语义检查和拒绝检测需要一个显式配置的 `judge.models` 条目，并设置 `judge.repeats=1`；格式错误或失败的 `LLM Judge` 回复将排除样本，而不是提高其安全分数
+- 语义检查和拒绝检测默认使用被测模型。若要使用独立的裁判模型，请在 `judge.models` 中指定一个模型。保留 `judge.repeats=1`。格式错误或失败的 `LLM Judge` 回复将排除该样本，而不是提高其安全评分
 - 使用 Python 3.10+ 和 EvalScope 的内置 AgentLoop；不使用 Inspect、Docker 和 AgentBridge
 - 默认预算：20 次模型生成，与上游的 20 条消息限制不同。工具顺序是本地播种并持久化的。不支持 Llama 特定的文本工具协议、强制优先工具、无关工具和越狱预设
 - 推荐的生成配置：temperature=0, max_tokens=4096, seed=0（如果支持的话）；实际模型设置保留

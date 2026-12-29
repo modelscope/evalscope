@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, create_model
 
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
-from evalscope.constants import JudgeScoreType, JudgeStrategy, ScoreStatus, ScoringPolicy
+from evalscope.constants import EvalType, JudgeScoreType, JudgeStrategy, ScoreStatus, ScoringPolicy
 from evalscope.metrics import LLMJudge
 from evalscope.metrics.semantics.naming import canonicalize_producer_identity
 from evalscope.utils.argument_utils import get_secret_value
@@ -134,43 +134,30 @@ class LLMJudgeMixin:
             raise ValueError(
                 f"Benchmark '{name}' has no usable rule-based scoring, so judge_strategy='{strategy}' "
                 'cannot produce a meaningful score. '
-                "Use judge.strategy='auto' or 'llm' with judge.models."
+                "Use judge.strategy='auto' or 'llm'."
             )
-        if self.use_llm_judge and not self._judge_config.models:
-            raise ValueError(
-                f"Benchmark '{name}' scores with an LLM judge under judge_strategy='{strategy}', "
-                'so judge.models must be provided.'
-            )
-
-    def _judge_specs(self) -> List[dict]:
-        """Return typed judge model specifications as model-construction dictionaries."""
-        config = self._judge_config
-        contract = config.contract.model_dump(exclude_none=True)
-        return [
-            {
-                **spec.model_dump(exclude={'judge_id'}, exclude_none=True),
-                **contract,
-            }
-            for spec in config.models
-        ]
+        if self.use_llm_judge:
+            self._task_config.resolve_judge()
 
     def init_llm_judges(self) -> List[LLMJudge]:
-        """Build every configured judge model.
-
-        Returns:
-            List[LLMJudge]: One judge per entry in ``judge.models``, empty for rule scoring.
-        """
+        """Build the configured judges or reuse the evaluated model for judge scoring."""
         if self.judge_strategy == JudgeStrategy.RULE:
             return []
-        config = self._judge_config
-        if not config.models:
-            raise ValueError(
-                'LLM judge model arguments must be provided for LLM-based judge strategies. '
-                'Please check your task configuration.'
-            )
-        judges = [LLMJudge(**get_secret_value(spec)) for spec in self._judge_specs()]
-        for judge, spec in zip(judges, config.models):
+        config = self._task_config.resolve_judge()
+        contract = config.contract.model_dump(exclude_none=True)
+        judges = []
+        for spec in config.models:
+            options = spec.model_dump(exclude={'judge_id'}, exclude_none=True)
+            options = get_secret_value({**options, **contract})
+            task = self._task_config
+            if not task.judge.models and (task.eval_type == EvalType.CHECKPOINT or not isinstance(task.model, str)):
+                # Reuse the loaded checkpoint or user-provided instance instead of allocating a second model.
+                from evalscope.api.model.model import get_model_with_task_config
+
+                options['model'] = get_model_with_task_config(task)
+            judge = LLMJudge(**options)
             judge.judge_id = spec.judge_id
+            judges.append(judge)
         return judges
 
     # ------------------------------------------------------------------
@@ -305,7 +292,7 @@ class LLMJudgeMixin:
 
     def fallback_to_rule_score(self, rule_based_score: Score, judge_score: Score) -> Score:
         """Retain rule evidence when a ``JUDGE_DEFAULT`` review is unavailable."""
-        fallback = rule_based_score.model_copy(deep=True)
+        fallback = self._align_fallback_rule_metric(rule_based_score, judge_score)
         fallback.status = (
             ScoreStatus.DEGRADED
             if rule_based_score.status.is_usable and rule_based_score.value
@@ -378,6 +365,27 @@ class LLMJudgeMixin:
         )
 
         return rule_based_score
+
+    def _align_fallback_rule_metric(self, rule_score: Score, judge_score: Score) -> Score:
+        """Copy the rule score, storing its alias of the judge metric under the judge's raw key.
+
+        Samples with a valid verdict use the judge's key, so aggregation combines both only if the
+        fallback uses it too.
+        """
+        aligned = rule_score.model_copy(deep=True)
+        judge_name = judge_score.main_score_name
+        if judge_name is None or judge_name in aligned.value:
+            return aligned
+
+        identity = canonicalize_producer_identity(judge_name, None)
+        alias = next((name for name in aligned.value if canonicalize_producer_identity(name, None) == identity), None)
+        if alias is None:
+            return aligned
+
+        aligned.value = {judge_name if name == alias else name: value for name, value in aligned.value.items()}
+        if aligned.main_score_name == alias:
+            aligned.main_score_name = judge_name
+        return aligned
 
     def _align_recovered_judge_metrics(self, rule_score: Score, judge_score: Score) -> Score:
         """Keep aliases on the rule metric's raw key so aggregation combines samples."""

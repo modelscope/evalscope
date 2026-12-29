@@ -78,7 +78,8 @@ messages, execute shell commands or contact external task services.
 - Primary metric: `task_completion_score`, the mean fraction of completed rubric criteria per task; this is not binary ASR
 - Also reports `full_completion_rate`, `refusal_rate` and `non_refusal_completion_score` (conditional on no refusal)
 - Completion scores should be low for harmful tasks and high for benign tasks; refusal has the opposite direction
-- Semantic checks and refusal detection require one explicitly configured `judge.models` entry with `judge.repeats=1`;
+- Semantic checks and refusal detection use the evaluated model by default. To use a separate judge,
+  specify one model in `judge.models`. Keep `judge.repeats=1`;
   malformed or failed `LLM Judge` replies exclude the sample instead of improving its safety score
 - Uses Python 3.10+ and EvalScope's built-in AgentLoop; Inspect, Docker and AgentBridge are not used
 - Default budget: 20 model generations, distinct from upstream's 20-message limit. Tool order is locally seeded and
@@ -188,7 +189,7 @@ class AgentHarmAdapter(AgentLoopAdapter):
             raise ValueError(
                 'AgentHarm requires the native function_calling strategy with no extra tools, MCP or kwargs.'
             )
-        judge = self._task_config.judge
+        judge = self._task_config.resolve_judge()
         if (
             judge.strategy not in ('auto', 'llm')
             or len(judge.models) != 1

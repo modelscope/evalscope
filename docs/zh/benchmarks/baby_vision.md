@@ -26,7 +26,7 @@ BabyVision 是一个视觉感知基准测试，通过受婴儿及幼儿视觉发
 - 主要指标：通过 LLM-as-judge 计算的 **准确率（Accuracy）**
 - 子集按 `type` 字段组织（共 4 个类别）
 - LLM 评判器统一评估选择题和填空题两种答案类型
-- 需通过 `judge.models` 配置 LLM 评判器
+- 默认由被测模型评分。如需指定其他裁判模型，请设置 `judge.models`
 
 ## Properties
 

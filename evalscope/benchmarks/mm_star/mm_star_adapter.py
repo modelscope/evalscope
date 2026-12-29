@@ -9,6 +9,7 @@ from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
 from evalscope.utils.io_utils import bytes_to_base64
 from evalscope.utils.logger import get_logger
+from evalscope.utils.multi_choices import prompt_with_inline_choices
 
 logger = get_logger()
 
@@ -70,6 +71,7 @@ MMStar is an elite vision-indispensable multimodal benchmark designed to ensure 
         default_subset='val',
         eval_split='val',
         prompt_template=MULT_CHOICE_PROMPT,
+        evaluation_version='v1.1',
     )
 )
 class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -79,7 +81,9 @@ class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
-        input_text = MULT_CHOICE_PROMPT.format(question=record['question'])
+        template = self.prompt_template if self.prompt_template is not None else MULT_CHOICE_PROMPT
+        choices = ['A', 'B', 'C', 'D']
+        input_text = prompt_with_inline_choices(question=record['question'], choices=choices, template=template)
         content_list: List[Content] = [ContentText(text=input_text)]
         image = record.get('image')
         if image:
@@ -88,7 +92,7 @@ class MMStarAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
         label_answer = record.get('answer')
         return Sample(
             input=[ChatMessageUser(content=content_list)],
-            choices=['A', 'B', 'C', 'D'],
+            choices=choices,
             target=label_answer,
             subset_key=record.get('category'),
             metadata={

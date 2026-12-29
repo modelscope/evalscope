@@ -300,6 +300,14 @@ class ModelProxyServer:
         async def _healthz(_request: web.Request) -> web.Response:
             return web.json_response({'ok': True})
 
+        async def _trial_probe(request: web.Request) -> web.Response:
+            try:
+                await self._lookup_session(request)
+            except _BridgeAuthError:
+                return web.Response(status=401)
+            return web.Response(text='evalscope-trial-ready', headers={'Cache-Control': 'no-store'})
+
+        app.router.add_get('/trial-ready', _trial_probe)
         app.router.add_get('/healthz', _healthz)
 
         async def _head_probe(_request: web.Request) -> web.Response:
@@ -453,14 +461,10 @@ class ModelProxyServer:
     # ---- routes -------------------------------------------------------
 
     async def _handle_anthropic_messages(self, request: web.Request) -> web.StreamResponse:
-        logger.debug(
-            f'bridge: POST /anthropic/v1/messages from {request.remote} '
-            f'auth={request.headers.get("Authorization") or request.headers.get("x-api-key")!r}'
-        )
         try:
             session = await self._lookup_session(request)
         except _BridgeAuthError as exc:
-            logger.debug(f'bridge: auth failed — {exc}')
+            logger.debug('Bridge authentication failed.')
             return web.json_response(
                 {
                     'type': 'error',
@@ -485,10 +489,6 @@ class ModelProxyServer:
         return await self._respond_json(session, body, chat_messages, tool_infos, gen_config, tool_choice=tool_choice)
 
     async def _handle_openai_chat_completions(self, request: web.Request) -> web.StreamResponse:
-        logger.debug(
-            f'bridge: POST /openai/v1/chat/completions from {request.remote} '
-            f'auth={request.headers.get("Authorization") or request.headers.get("x-api-key")!r}'
-        )
         session = await self._auth_check_openai(request)
         if isinstance(session, web.Response):
             return session
@@ -595,10 +595,6 @@ class ModelProxyServer:
         return response
 
     async def _handle_openai_responses(self, request: web.Request) -> web.StreamResponse:
-        logger.debug(
-            f'bridge: POST /openai/v1/responses from {request.remote} '
-            f'auth={request.headers.get("Authorization") or request.headers.get("x-api-key")!r}'
-        )
         session = await self._auth_check_openai(request)
         if isinstance(session, web.Response):
             return session
@@ -719,10 +715,6 @@ class ModelProxyServer:
             POST /gemini/models/{model}:generateContent
             POST /gemini/models/{model}:streamGenerateContent
         """
-        logger.debug(
-            f'bridge: POST {request.path} from {request.remote} '
-            f'auth={request.headers.get("Authorization") or request.headers.get("x-api-key") or request.headers.get("x-goog-api-key")!r}'
-        )
         session = await self._auth_check_openai(request)
         if isinstance(session, web.Response):
             return session
@@ -926,7 +918,7 @@ class ModelProxyServer:
         try:
             return await self._lookup_session(request)
         except _BridgeAuthError as exc:
-            logger.debug(f'bridge: auth failed — {exc}')
+            logger.debug('Bridge authentication failed.')
             return web.json_response(
                 {
                     'error': {
@@ -961,7 +953,7 @@ class ModelProxyServer:
         async with self._sessions_lock:
             session = self._sessions.get(trial_id)
         if session is None:
-            raise _BridgeAuthError(f'unknown trial_id {trial_id!r}')
+            raise _BridgeAuthError('Unknown or expired trial token.')
         return session
 
 

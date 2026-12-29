@@ -24,14 +24,14 @@ class PerfBenchCMD(CLICommand):
 
     def execute(self):
         try:
-            from evalscope.perf.main import PerfBenchmarkInterrupted, run_perf_benchmark
+            from evalscope.perf.main import PerfBenchmarkInterrupted, run_perf_benchmark_in_own_process
         except ImportError as e:
             raise ImportError(
-                f'Failed to import run_perf_benchmark from evalscope.perf.main, due to {e}. '
+                f'Failed to import run_perf_benchmark_in_own_process from evalscope.perf.main, due to {e}. '
                 "Please run `pip install 'evalscope[perf]'`."
             )
 
         try:
-            run_perf_benchmark(self.args)
+            run_perf_benchmark_in_own_process(self.args)
         except PerfBenchmarkInterrupted as e:
             raise SystemExit(e.exit_code) from None

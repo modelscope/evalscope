@@ -103,9 +103,13 @@ def load_inputs(run_dir: str, model: str, benchmark: str, config: TraceAnalysisC
                 for metric in means
             ):
                 correctness_metrics.add(name)
+    execution = result.report.execution_summary if result.report else None
     seen = set()
     for file in iter_review_files(run_dir):
         if file.model != model or file.benchmark != benchmark:
+            continue
+        # A partial review rerun leaves files from previously selected subsets in the cache.
+        if execution and execution.subsets and file.subset not in execution.subsets:
             continue
         records, bad = load_review_rows(file)
         result.unreadable += bad

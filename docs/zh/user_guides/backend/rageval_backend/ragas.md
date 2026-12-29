@@ -101,7 +101,8 @@ run_task(task_cfg=eval_task_cfg)
 
 > 适用于：没有现成的评测数据，想从已有文档自动生成 question/answer/context 测试集。
 
-```{figure} images/generation_process.png
+```{figure} https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/qa-generation.webp
+:alt: RAGAS 从文档生成问题并验证问答对的流程
 
 RAGAS 采用进化生成范式，受 [Evol-Instruct](https://arxiv.org/abs/2304.12244) 启发，从文档中系统性地构建不同特征的问题（推理、条件、多上下文等），确保评测覆盖全面。
 ```

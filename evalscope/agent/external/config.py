@@ -6,9 +6,10 @@ The ``mode`` literal serves as the Pydantic discriminator on the
 :attr:`TaskConfig.agent_config` union.
 """
 
+from inspect import signature
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from evalscope.api.agent.types import BaseAgentConfig
 
@@ -49,12 +50,14 @@ class BridgeConfig(BaseModel):
     agent CLI and EvalScope's model layer.
     """
 
-    proxy_host: str = Field(default='127.0.0.1')
+    model_config = ConfigDict(extra='forbid')
+
+    proxy_host: str = Field(default='127.0.0.1', min_length=1)
     """Host the proxy binds to.  ``0.0.0.0`` is required when the agent
     runs in a container that needs to dial back via ``host.docker.internal``;
     ``127.0.0.1`` is fine for ``LocalAgentEnvironment``."""
 
-    proxy_port: Optional[int] = Field(default=None)
+    proxy_port: Optional[int] = Field(default=None, ge=0, le=65535)
     """Port the proxy binds to.  ``None`` lets the OS pick a free port —
     recommended unless you need a stable URL."""
 
@@ -76,16 +79,39 @@ class ExternalAgentConfig(BaseAgentConfig):
     :data:`evalscope.api.registry.RUNNER_REGISTRY` — unknown names fail
     fast with an "Available: [...]" hint."""
 
+    route: Literal['auto', 'direct', 'bridge'] = 'bridge'
+    """Legacy object configs use the bridge unless explicitly opted in."""
+
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     """Bridge-level options."""
 
-    timeout: Optional[float] = Field(default=600.0)
+    timeout: Optional[float] = Field(default=600.0, gt=0, allow_inf_nan=False)
     """Per-sample wall-clock budget passed to the runner."""
+
+    @staticmethod
+    def canonical_framework(name: str) -> str:
+        """Resolve CLI aliases before comparing or validating a framework."""
+        return {'terminus-2': 'harbor:terminus-2', 'dsh': 'deepseek-harness'}.get(name, name)
 
     @field_validator('framework')
     @classmethod
     def _validate_framework(cls, v: str) -> str:
+        return cls.canonical_framework(v)
+
+    @model_validator(mode='after')
+    def _validate_options(self) -> 'ExternalAgentConfig':
         from evalscope.api.registry import get_runner
 
-        get_runner(v)  # raises ValueError with available list on typo
-        return v
+        if self.framework in {'harbor:terminus-2', 'harbor:codex', 'harbor:claude-code', 'harbor:oracle'}:
+            unused = self.model_fields_set & {'timeout', 'kwargs', 'bridge', 'skills_dir', 'skill_prompt_nudge'}
+            if unused:
+                raise ValueError(
+                    f'{self.framework} does not use {sorted(unused)}. Set the trial budget in extra_params.agent_timeout_sec.'
+                )
+            return self
+        runner = get_runner(self.framework)
+        if self.kwargs and runner.__module__.startswith('evalscope.agent.external.runners.'):
+            unknown = self.kwargs.keys() - signature(runner).parameters.keys()
+            if unknown:
+                raise ValueError(f'Unknown {self.framework} runner options: {sorted(unknown)}')
+        return self

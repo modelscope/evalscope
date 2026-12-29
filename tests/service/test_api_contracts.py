@@ -19,6 +19,7 @@ from evalscope.service.api_models import (
     ActiveTaskInfo,
     AnalysisResponse,
     BenchmarksResponse,
+    ComparisonResponse,
     ConfigResponse,
     DataFrameResponse,
     DeletePerfRunResponse,
@@ -67,8 +68,9 @@ CONTRACT_REGISTRY = (
     ('DataFrameResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
     ('PredictionsResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
     ('AnalysisResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
-    ('DiagnosisResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
-    ('SampleDiagnosesResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/reports.py'),
+    ('ComparisonResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/diagnosis.py'),
+    ('DiagnosisResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/diagnosis.py'),
+    ('SampleDiagnosesResponse', 'evalscope/web/src/api/reports.ts', 'evalscope/service/blueprints/diagnosis.py'),
     ('ListPerfRunsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('DeletePerfRunResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
     ('PerfOptionsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
@@ -91,9 +93,11 @@ NON_JSON_ENDPOINTS = {
     ),
     'evalscope/service/blueprints/reports.py': (
         "@bp_reports.route('/media/file'",
+        "@bp_reports.route('/runs/<run_id>/html'",
+    ),
+    'evalscope/service/blueprints/charts.py': (
         "@bp_reports.route('/charts/<chart_type>'",
         "@bp_reports.route('/runs/<run_id>/models/<model_id>/charts/<chart_type>'",
-        "@bp_reports.route('/runs/<run_id>/html'",
     ),
 }
 
@@ -111,6 +115,7 @@ RESPONSE_MODELS = (
     DataFrameResponse,
     PredictionsResponse,
     AnalysisResponse,
+    ComparisonResponse,
     DiagnosisResponse,
     SampleDiagnosesResponse,
     ListPerfRunsResponse,
@@ -136,7 +141,7 @@ def client(tmp_path):
 def test_config_and_idle_task_endpoints_use_response_contracts(client, tmp_path) -> None:
     config = client.get('/api/v1/config')
     assert config.status_code == 200
-    assert config.get_json() == {'outputs_root': str(tmp_path), 'version': __version__}
+    assert config.get_json() == {'outputs_root': str(tmp_path), 'version': __version__, 'allow_result_deletion': False}
 
     for scope in ('eval', 'perf'):
         progress = client.get(f'/api/v1/{scope}/progress', query_string={'task_id': 'missing-task'})

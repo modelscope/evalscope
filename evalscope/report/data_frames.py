@@ -12,8 +12,10 @@ from typing import Any, Dict, List
 
 import pandas as pd
 from pydantic import ValidationError
+from yaml import YAMLError
 
 from evalscope.api.evaluator import CacheManager, ReviewResult
+from evalscope.api.messages import ChatMessage
 from evalscope.constants import DataCollection
 from evalscope.metrics.semantics import format_metric_value
 from evalscope.metrics.semantics.ranking import bounded_quality_ratio
@@ -76,10 +78,13 @@ def load_report_bundle(root_path: str, ref: ReportRef) -> tuple[List[Report], Li
 
     configs_dir = os.path.join(root_path, ref.run_id, OutputsStructure.CONFIGS_DIR)
     config_files = glob.glob(os.path.join(configs_dir, '*.yaml'))
-    if not config_files:
-        raise FileNotFoundError(f'No configuration files found in {configs_dir}')
-    task_cfg = yaml_to_dict(config_files[0])
-    return report_list, datasets, task_cfg
+    # A config is optional for browsing. Outcome comparisons verify the original snapshot separately.
+    try:
+        task_cfg = yaml_to_dict(config_files[0]) if config_files else {}
+    except (OSError, UnicodeError, YAMLError):
+        logger.warning(f'Could not load task settings for {ref.key}')
+        task_cfg = {}
+    return report_list, datasets, task_cfg if isinstance(task_cfg, dict) else {}
 
 
 def load_multi_report_groups(root_path: str, refs: List[ReportRef]) -> List[tuple[ReportRef, List[Report]]]:
@@ -284,7 +289,11 @@ def _absolutize_media_path(block: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _serialize_messages(review_result: ReviewResult) -> List[Dict[str, Any]]:
-    """Serialize a ReviewResult's message list into frontend-compatible dicts.
+    return serialize_messages(review_result.messages)
+
+
+def serialize_messages(messages: list[ChatMessage]) -> List[Dict[str, Any]]:
+    """Serialize messages into frontend-compatible dicts.
 
     Each entry follows the ChatMessage wire format expected by ``types.ts``:
 
@@ -306,7 +315,7 @@ def _serialize_messages(review_result: ReviewResult) -> List[Dict[str, Any]]:
     """
     messages_data = []
     try:
-        for m in review_result.messages:
+        for m in messages:
             if isinstance(m.content, list):
                 # Multimodal path – preserve all block types (image, audio,
                 # reasoning, text, …).  model_dump() mirrors the Python
@@ -430,6 +439,7 @@ def _build_prediction_row(
 
     return {
         'Index': str(review_result.index),
+        'GenerationIndex': sample_score.generation_index or 0,
         'Input': review_result.messages_markdown.replace('\n', '\n\n'),  # for markdown
         'Metadata': sample_score.sample_metadata,
         'Generated': prediction or '',  # Ensure no None value
@@ -457,8 +467,10 @@ def get_prediction_source_paths(work_dir: str, model_name: str, dataset_name: st
     return review_cache_path, prediction_cache_path
 
 
-def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subset_name: str):
-    """Load all prediction / review rows for a given model + dataset subset.
+def get_model_prediction(
+    work_dir: str, model_name: str, dataset_name: str, subset_name: str, *, index: str | None = None
+) -> pd.DataFrame:
+    """Load a subset or one original sample from its prediction and review caches.
 
     Returns a :class:`pandas.DataFrame` where every row corresponds to one
     evaluated sample.  Columns match the keys produced by
@@ -476,6 +488,8 @@ def get_model_prediction(work_dir: str, model_name: str, dataset_name: str, subs
 
     ds = []
     for cache in review_caches:
+        if index is not None and str(cache.get('index')) != index:
+            continue
         review_result = ReviewResult.from_cache_item(cache)
         sample_score = review_result.sample_score
 

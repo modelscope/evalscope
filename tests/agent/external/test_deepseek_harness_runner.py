@@ -122,6 +122,7 @@ def test_run_writes_isolated_openai_provider_settings() -> None:
     assert 'maxTokensField' in settings_text
     assert 'agent-default-model' in settings_text
     assert 'trial-secret' not in settings_text
+    assert 'cordis.patch.yml' not in settings_text
     assert settings_env == {
         'OPENAI_API_KEY': 'trial-secret',
         'DSH_PERMISSION_MODE': 'danger-full-access',
@@ -299,3 +300,10 @@ def test_dsh_docker_through_real_qwen_bridge() -> None:
     assert trace.total_usage.total_tokens > 0
     assert any(event.type == EventType.MODEL_GENERATE for event in trace.events)
     print(f'DSH real API result={text!r} usage={trace.total_usage.model_dump()} steps={trace.step_count}')
+
+
+def test_temporary_profile_disables_session_title_requests() -> None:
+    env = FakeEnvironment([ExecResult(), ExecResult(stdout='42')])
+    _run(DeepSeekHarnessRunner().run(_task(), env, _bridge()))
+    settings = ' '.join(env.calls[0][0])
+    assert 'session-title-llm' in settings and 'disabled: true' in settings

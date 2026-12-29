@@ -1,9 +1,8 @@
 """Runner protocol shared by every external-agent integration.
 
 A runner's only job is to (1) install / set up the agent CLI inside the
-sandbox and (2) launch one run that talks to the bridge.  The bridge
-captures the trajectory; the runner returns the raw stdout the CLI
-emitted.
+sandbox and (2) launch one run with the resolved endpoint. Direct
+runners return terminal evidence. A bridge can also record model calls.
 """
 
 from abc import ABC, abstractmethod
@@ -12,15 +11,17 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 from evalscope.api.agent import AgentEnvironment
+from evalscope.api.agent.trace import AgentTraceEvent
 
 
 class BridgeEndpoint(BaseModel):
-    """Bridge connection info handed to the runner for env-var injection."""
+    """A direct model endpoint or a trial-scoped Bridge connection."""
 
     base_url: str
     """HTTP base URL reachable from inside the sandbox (no trailing slash)."""
 
-    trial_token: str
+    direct: bool = False
+    trial_token: str = Field(repr=False, exclude=True)
     """Bearer token the bridge uses to route requests back to the trial's
     :class:`TrialSession` (format: ``trial-<hex>``)."""
 
@@ -31,6 +32,8 @@ class RunnerTimeoutError(RuntimeError):
     bridge ``RUN_END`` event can record ``timed_out=True`` instead of
     masking it as a generic runtime failure.
     """
+
+    trace_events: tuple[AgentTraceEvent, ...] = ()
 
 
 class ExternalAgentTask(BaseModel):
@@ -57,7 +60,10 @@ class AgentRunResult(BaseModel):
     """Raw agent CLI stdout."""
 
     final_answer: str = ''
-    """Last assistant text captured by the bridge, populated before post-run hooks."""
+    """Explicit CLI answer or legacy Bridge fallback, available before post-run hooks."""
+
+    events: list[AgentTraceEvent] = Field(default_factory=list)
+    """Optional native CLI evidence in execution order."""
 
     metrics: Dict[str, Any] = Field(default_factory=dict)
     """Wall-time, exit code, runner-specific counters."""
@@ -66,6 +72,7 @@ class AgentRunResult(BaseModel):
 class AgentRunner(ABC):
     """Drive one external-agent run inside an :class:`AgentEnvironment`."""
 
+    direct_protocol: str | None = None
     framework: str = 'base'
     """Registered runner name (used by ``ExternalAgentConfig.framework``)."""
 

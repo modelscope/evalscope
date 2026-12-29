@@ -9,6 +9,12 @@ from evalscope.plugins import add_plugin_argument
 from evalscope.utils.argument_utils import parse_dataset_limit
 
 
+def _parse_selection(value: str) -> str | dict | None:
+    if value.strip() == 'null' or value.lstrip().startswith(('{', '"')):
+        return json.loads(value)
+    return value.strip()
+
+
 class ParseStrArgsAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         assert isinstance(values, str), 'args should be a string.'
@@ -115,7 +121,7 @@ def add_argument(parser: argparse.ArgumentParser):
     parser.add_argument('--rerun-review', action='store_true', default=False, help='When --use-cache is set, force re-running the review/scoring step (deletes existing reviews cache) while still reusing prediction cache.')  # noqa: E501
     parser.add_argument('--work-dir', type=str, help='The root cache dir.')
     parser.add_argument('--no-timestamp', action='store_true', default=False, help='Do not add timestamp to work_dir to avoid overwriting previous results.')  # noqa: E501
-    parser.add_argument('--enable-progress-tracker', action='store_true', default=False, help='Enable progress tracker.')
+    parser.add_argument('--enable-progress-tracker', action='store_true', default=False, help=argparse.SUPPRESS)
 
     # Debug and runtime mode arguments
     parser.add_argument('--ignore-errors', action='store_true', default=False, help='Ignore errors during evaluation.')
@@ -124,29 +130,24 @@ def add_argument(parser: argparse.ArgumentParser):
     parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility.')
     parser.add_argument('--api-key', type=str, default='EMPTY', help='The API key for the remote API model.')
     parser.add_argument('--api-url', type=str, default=None, help='The API url for the remote API model.')
-    parser.add_argument('--timeout', type=float, default=None, help='[Deprecated] Use --generation-config timeout=... instead. Will be removed in v2.0.0.')  # noqa: E501
-    parser.add_argument('--stream', action='store_true', default=None, help='[Deprecated] Use --generation-config stream=True instead. Will be removed in v2.0.0.')  # noqa: E501
+    parser.add_argument('--timeout', type=float, default=None, help=argparse.SUPPRESS)
+    parser.add_argument('--stream', action='store_true', default=None, help=argparse.SUPPRESS)
 
     # Native judge arguments
-    parser.add_argument('--judge', type=json.loads, default=None, help='The typed judge configuration as a JSON object.')
-    parser.add_argument('--judge-strategy', type=str, default=None, help='[Deprecated] Use --judge JSON instead.')
-    parser.add_argument('--judge-model-args', type=json.loads, default=None, help='[Deprecated] Use --judge JSON instead.')
+    parser.add_argument('--judge', type=json.loads, default=None, help='Optional judge JSON. Required judging defaults to the evaluated model.')
+    parser.add_argument('--judge-strategy', type=str, default=None, help=argparse.SUPPRESS)
+    parser.add_argument('--judge-model-args', type=json.loads, default=None, help=argparse.SUPPRESS)
     parser.add_argument('--analysis-report', action='store_true', default=False, help='Generate deterministic facts without model calls.')
     parser.add_argument('--analysis-config', default=None, help='Analysis configuration as JSON or a JSON file path.')
     parser.add_argument('--collect-perf', action=argparse.BooleanOptionalAction, default=True, help='Collect per-request performance metrics (latency, TTFT, token usage) during evaluation. TTFT requires streaming (--generation-config stream=True). Use --no-collect-perf to disable.')  # noqa: E501
 
-    # Agent-config (native AgentLoop or external-agent bridge, distinguished
-    # by ``mode``).  Native example:
-    #   --agent-config '{"mode":"native","strategy":"react","max_steps":5}'
-    # External example:
-    #   --agent-config '{"mode":"external","framework":"claude-code","kwargs":{"model_name":"claude-opus-4-6"},"environment":"docker"}'
-    parser.add_argument('--agent-config', type=json.loads, default=None, help='Agent configuration as a JSON object. Mode discriminated: {"mode":"native", ...} for AgentLoop, {"mode":"external","framework":"claude-code", ...} for external CLI bridge.')  # noqa: E501
+    parser.add_argument('--agent-config', type=_parse_selection, default=None, help='Harness name (codex, claude-code, dsh, terminus-2) or JSON with framework and options. Omit to use the benchmark default.')
 
     # Sandbox-related arguments
-    parser.add_argument('--sandbox', type=json.loads, default=None, help='Unified sandbox configuration as a JSON string, e.g. \'{"enabled": true, "engine": "docker"}\'. Maps to TaskConfig.sandbox / SandboxTaskConfig.')  # noqa: E501
-    parser.add_argument('--use-sandbox', action='store_true', default=False, help='[Deprecated] Use --sandbox instead. Whether to use sandbox for model evaluation.')  # noqa: E501
-    parser.add_argument('--sandbox-type', type=str, default='docker', help='[Deprecated] Use --sandbox instead. The sandbox type to use (e.g., docker, volcengine).')  # noqa: E501
-    parser.add_argument('--sandbox-manager-config', type=json.loads, default='{}', help='[Deprecated] Use --sandbox instead. The sandbox manager config, should be a json string.')  # noqa: E501
+    parser.add_argument('--sandbox', type=_parse_selection, default=None, help='Engine name (docker, e2b, volcengine) or JSON with engine and options.')
+    parser.add_argument('--use-sandbox', action='store_true', default=False, help=argparse.SUPPRESS)
+    parser.add_argument('--sandbox-type', type=str, default='docker', help=argparse.SUPPRESS)
+    parser.add_argument('--sandbox-manager-config', type=json.loads, default='{}', help=argparse.SUPPRESS)
 
     # yapf: enable
 

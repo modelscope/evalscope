@@ -31,7 +31,7 @@ OPEN_TYPE = 'free_form'
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.4',
+        evaluation_version='v1.5',
         name='math_vista',
         pretty_name='MathVista',
         dataset_id='evalscope/MathVista',
@@ -157,7 +157,7 @@ class MathVistaAdapter(ImageChoiceAdapter):
             from evalscope.utils.multi_choices import parse_answers
 
             return ''.join(sorted(parse_answers(task_state, completion=prediction)))
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

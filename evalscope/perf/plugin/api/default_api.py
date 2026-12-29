@@ -9,7 +9,7 @@ import aiohttp
 
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.plugin.api.base import ApiPluginBase
-from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
+from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body, is_token_count
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -74,6 +74,28 @@ def _malformed_choices_error(choices: Any) -> str:
     """Build the in-band error message for a malformed ``choices`` value."""
     detail = json.dumps(choices, ensure_ascii=False)
     return f'Malformed choices in response: {detail[:200]}'
+
+
+def _record_usage(output: BenchmarkData, usage: Any) -> None:
+    """Keep invalid counts out of the shared metrics consumer while allowing partial usage."""
+    if not isinstance(usage, dict):
+        output.error = output.error or 'Expected a JSON object for usage.'
+        return
+
+    prompt = usage.get('prompt_tokens')
+    completion = usage.get('completion_tokens')
+    for field, count in (('prompt_tokens', prompt), ('completion_tokens', completion)):
+        if count is not None and not is_token_count(count):
+            output.error = output.error or f'Invalid usage.{field}: expected a non-negative signed 64-bit integer.'
+            return
+
+    output.prompt_tokens = prompt
+    output.completion_tokens = completion
+    # Cache reporting is optional and must not invalidate the main counts.
+    details = usage.get('prompt_tokens_details')
+    cached = details.get('cached_tokens') if isinstance(details, dict) else None
+    if cached is not None:
+        output.real_cached_tokens = cached if is_token_count(cached) else None
 
 
 def _select_primary_choice(choices: list[Dict[str, Any]]) -> Dict[str, Any] | None:
@@ -281,16 +303,10 @@ class DefaultApiPlugin(ApiPluginBase):
                                         generated_text += primary_content
                                         output.response_messages.append(data)
                                         appended = True
-                                if usage := data.get('usage'):
+                                usage = data.get('usage')
+                                if usage is not None and usage != {}:
                                     has_response_event = True
-                                    output.prompt_tokens = usage.get('prompt_tokens')
-                                    output.completion_tokens = usage.get('completion_tokens')
-                                    # Extract real cached tokens from prompt_tokens_details
-                                    _details = usage.get('prompt_tokens_details')
-                                    if _details and isinstance(_details, dict):
-                                        _cached = _details.get('cached_tokens')
-                                        if _cached is not None:
-                                            output.real_cached_tokens = _cached
+                                    _record_usage(output, usage)
                                     if not appended:
                                         output.response_messages.append(data)
 
@@ -347,15 +363,9 @@ class DefaultApiPlugin(ApiPluginBase):
                             generated_text = text
 
                             # Extract usage if provided
-                            if usage := payload.get('usage'):
-                                output.prompt_tokens = usage.get('prompt_tokens')
-                                output.completion_tokens = usage.get('completion_tokens')
-                                # Extract real cached tokens from prompt_tokens_details
-                                _details = usage.get('prompt_tokens_details')
-                                if _details and isinstance(_details, dict):
-                                    _cached = _details.get('cached_tokens')
-                                    if _cached is not None:
-                                        output.real_cached_tokens = _cached
+                            usage = payload.get('usage')
+                            if usage is not None and usage != {}:
+                                _record_usage(output, usage)
 
                             output.response_messages.append(payload)
                         else:

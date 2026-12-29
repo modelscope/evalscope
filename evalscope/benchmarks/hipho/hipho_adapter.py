@@ -98,8 +98,7 @@ range from text-only problems to diagram-based problems.
 
 ## Evaluation Notes
 
-- Requires an LLM judge: set `judge.strategy='llm'` (or `'auto'`, which enables the judge for this benchmark)
-  and provide `judge.models`. `judge.strategy='rule'` is not supported.
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge. `judge.strategy='rule'` is not supported.
 - Primary metric: `accuracy`, the per-problem awarded/attainable point ratio in `[0, 1]`, aggregated by mean per subset.
   For step-level problems the attainable maximum is the sum of the marking criteria; for problems with several
   official schemes (EuPhO, NBPhO) the highest-scoring scheme is used, matching the paper.
@@ -117,7 +116,7 @@ range from text-only problems to diagram-based problems.
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='hipho',
         pretty_name='HiPhO',
         dataset_id='evalscope/HiPhO',

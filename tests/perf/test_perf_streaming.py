@@ -5,7 +5,9 @@ Covers SSE streaming against both the OpenAI-compatible chat/completions
 endpoint and the local model backend.
 """
 import json
+import sqlite3
 import unittest
+from contextlib import closing
 from typing import AsyncIterator
 from unittest.mock import MagicMock, patch
 
@@ -14,6 +16,8 @@ from evalscope.perf.main import run_perf_benchmark
 from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
 from evalscope.perf.plugin.api.openai_api import OpenaiPlugin
 from evalscope.perf.plugin.api.openai_responses_api import OpenAIResponsesPlugin, _extract_sse_data
+from evalscope.perf.utils.benchmark_util import MetricsAccumulator
+from evalscope.perf.utils.db_util import create_result_table, insert_benchmark_data
 from tests.perf.perf_test_base import LOCAL_CHAT_URL, PerfTestBase
 
 
@@ -635,6 +639,106 @@ class TestDefaultApiPluginMetrics(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(output.success)
         self.assertEqual(output.generated_text, '')
         self.assertEqual((output.prompt_tokens, output.completion_tokens), (7, 2))
+
+    async def test_invalid_usage_counts_fail_only_the_affected_request(self) -> None:
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        valid = {'prompt_tokens': 7, 'completion_tokens': 2}
+        for usage in (
+            {**valid, 'prompt_tokens': -1},
+            {**valid, 'completion_tokens': '2'},
+            {**valid, 'completion_tokens': True},
+            {**valid, 'completion_tokens': 1.5},
+            {**valid, 'prompt_tokens': 2**63},
+            [],
+        ):
+            with self.subTest(usage=usage):
+                stream = await self._run_stream(
+                    [{'choices': [{'delta': {'content': 'hi'}}]}, {'choices': [], 'usage': usage}],
+                    [1.0, 1.1, 1.2],
+                )
+                non_stream = await self._run_non_stream({'choices': [{'message': {'content': 'hi'}}], 'usage': usage})
+                accumulator = MetricsAccumulator()
+                for output in (stream, non_stream):
+                    self.assertFalse(output.success)
+                    self.assertIn('usage', output.error or '')
+                    accumulator.update(output, plugin)
+                good = await self._run_non_stream({'choices': [{'message': {'content': 'ok'}}], 'usage': valid})
+                accumulator.update(good, plugin)
+                self.assertEqual((accumulator.n_failed, accumulator.n_success), (2, 1))
+                self.assertEqual((accumulator.total_prompt_tokens, accumulator.total_completion_tokens), (7, 2))
+
+    async def test_invalid_cached_tokens_preserve_chat_counts(self) -> None:
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        for cached in ('4', True, -1, 1.5, 2**63):
+            with self.subTest(cached=cached):
+                usage = {'prompt_tokens': 7, 'completion_tokens': 2, 'prompt_tokens_details': {'cached_tokens': cached}}
+                stream = await self._run_stream([{'choices': [], 'usage': usage}], [1.0, 1.1])
+                non_stream = await self._run_non_stream({'usage': usage})
+                for output in (stream, non_stream):
+                    self.assertTrue(output.success, output.error)
+                    output.finalize(plugin)
+                    self.assertEqual((output.prompt_tokens, output.completion_tokens), (7, 2))
+                    self.assertIsNone(output.real_cached_tokens)
+                    self.assertIsNone(output.cached_tokens)
+
+    async def test_mixed_chat_usage_reaches_metrics_and_sqlite(self) -> None:
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        counts = {'prompt_tokens': 7, 'completion_tokens': 2}
+        cases = [
+            {'usage': {**counts, 'prompt_tokens_details': {'cached_tokens': '4'}}},
+            {},
+            {'usage': {}},
+            {'usage': None},
+            {'usage': {'prompt_tokens': None, 'completion_tokens': None}},
+            {'usage': {**counts, 'completion_tokens': 2**63}},
+            {'usage': {'prompt_tokens': 3, 'completion_tokens': 0, 'prompt_tokens_details': {'cached_tokens': 0}}},
+        ]
+        for stream in (False, True):
+            with self.subTest(stream=stream), closing(sqlite3.connect(':memory:')) as db:
+                cursor = db.cursor()
+                create_result_table(cursor)
+                accumulator = MetricsAccumulator()
+                for case in cases:
+                    choice = {'index': 0, 'delta' if stream else 'message': {'content': 'hi'}}
+                    payload = {'choices': [choice], **case}
+                    if stream:
+                        output = await self._run_stream([payload], [1.0, 1.1])
+                    else:
+                        output = await self._run_non_stream(payload)
+                    accumulator.update(output, plugin)
+                    insert_benchmark_data(cursor, output)
+
+                self.assertEqual((accumulator.n_success, accumulator.n_failed), (2, 5))
+                self.assertEqual((accumulator.total_prompt_tokens, accumulator.total_completion_tokens), (10, 2))
+                self.assertEqual((accumulator.n_cache_turns, accumulator.total_prompt_tokens_for_cache), (1, 3))
+                rows = cursor.execute(
+                    'SELECT success, prompt_tokens, completion_tokens, cached_tokens FROM result ORDER BY rowid'
+                ).fetchall()
+                self.assertEqual(rows, [(1, 7, 2, None)] + [(0, None, None, None)] * 5 + [(1, 3, 0, 0)])
+
+    async def test_trailing_stop_chunk_does_not_hide_partial_usage(self) -> None:
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        events = [
+            {'choices': [{'index': 0, 'delta': {'content': 'hi'}}], 'usage': {'prompt_tokens': 7, 'total_tokens': 9}},
+            {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': None},
+        ]
+        output = await self._run_stream(events, [1.0, 1.1, 1.2])
+        output.finalize(plugin)
+        self.assertTrue(output.success, output.error)
+        self.assertEqual((output.prompt_tokens, output.completion_tokens), (7, 2))
+
+    async def test_partial_usage_ignores_an_oversized_total_before_deriving_counts(self) -> None:
+        plugin = OpenaiPlugin(Arguments(model='test-model'))
+        usage = {
+            'prompt_tokens': 7,
+            'completion_tokens': None,
+            'total_tokens': 2**64,
+            'completion_tokens_details': {'reasoning_tokens': 3},
+        }
+        output = await self._run_stream([{'choices': [], 'usage': usage}], [1.0, 1.1])
+        self.assertTrue(output.success)
+        output.finalize(plugin)
+        self.assertEqual((output.prompt_tokens, output.completion_tokens), (7, 3))
 
     async def test_unindexed_and_duplicate_candidates_are_not_concatenated(self) -> None:
         cases = {

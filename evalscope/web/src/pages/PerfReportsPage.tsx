@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Copy, Check } from 'lucide-react'
 import { useCopy } from '@/hooks/useCopy'
 import { useLocale, type Translate } from '@/contexts/LocaleContext'
-import { useScan } from '@/contexts/ReportsContext'
+import { useAppConfig, useScan } from '@/contexts/ReportsContext'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
 import { useBatchDelete } from '@/hooks/useBatchDelete'
 import { useScopedState } from '@/hooks/useScopedState'
@@ -121,6 +121,8 @@ export default function PerfReportsPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { rootPath, scanToken, setRootPath } = useScan()
+  const { config } = useAppConfig()
+  const allowResultDeletion = config?.allow_result_deletion === true
 
   // Sync root_path from URL on mount (e.g. when navigating back from a detail
   // or compare page, which carry the active root in their breadcrumbs).
@@ -321,7 +323,7 @@ export default function PerfReportsPage() {
             onViewHtml={viewSelectedHtml}
             onCompare={compareSelected}
             onClear={() => setSelected([])}
-            onDelete={deletion.request}
+            onDelete={allowResultDeletion ? deletion.request : undefined}
             deleting={deletion.deleting}
           />
 

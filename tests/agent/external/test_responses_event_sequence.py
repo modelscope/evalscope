@@ -73,16 +73,20 @@ def _assert_sequence_numbers_strictly_monotonic(frames):
 
 
 @pytest.mark.parametrize('text', ['Partial answer', ''])
-def test_output_token_limit_is_preserved_in_payload_and_final_event(text):
+@pytest.mark.parametrize(
+    'stop_reason,expected_reason',
+    [('max_tokens', 'max_output_tokens'), ('content_filter', 'content_filter')],
+)
+def test_incomplete_reason_is_preserved_in_payload_and_final_event(text, stop_reason, expected_reason):
     output = ModelOutput(
         model='mock-responses',
-        choices=[ChatCompletionChoice(message=ChatMessageAssistant(content=text), stop_reason='max_tokens')],
+        choices=[ChatCompletionChoice(message=ChatMessageAssistant(content=text), stop_reason=stop_reason)],
         usage=ModelUsage(input_tokens=7, output_tokens=11, total_tokens=18),
     )
 
     payload = model_output_to_responses_payload(output)
     assert payload['status'] == 'incomplete'
-    assert payload['incomplete_details'] == {'reason': 'max_output_tokens'}
+    assert payload['incomplete_details'] == {'reason': expected_reason}
     assert payload['usage']['output_tokens'] == 11
     if text:
         assert payload['output'][0]['status'] == 'incomplete'

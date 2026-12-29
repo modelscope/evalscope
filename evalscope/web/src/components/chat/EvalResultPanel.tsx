@@ -70,7 +70,7 @@ export interface EvalResultPanelProps {
   status?: string
   score: Record<string, unknown>
   metadata: unknown
-  threshold: number
+  threshold?: number
   showPred: boolean
   metrics?: ReportMetric[]
   recordedError?: string | null
@@ -210,9 +210,11 @@ export function EvalResultPanel({
                     <ScoreBadge score={mainMetric ? mainValue ?? nScore : nScore} semantics={mainMetric?.semantics ?? RATIO_PERCENT_SEMANTICS} className="self-start" />
                   </>
                 )}
-                <span className="type-body-xs text-[var(--text-muted)]">
-                  {nScore >= threshold ? t('prediction.aboveFilter') : t('prediction.belowFilter')} · {threshold}
-                </span>
+                {threshold !== undefined && (
+                  <span className="type-body-xs text-[var(--text-muted)]">
+                    {nScore >= threshold ? t('prediction.aboveFilter') : t('prediction.belowFilter')} · {threshold}
+                  </span>
+                )}
               </>
             )}
           </div>

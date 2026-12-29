@@ -202,10 +202,10 @@ def test_recall_preserves_secondary_metric_failures(
         assert score.judge_summary.status is ScoreStatus.DEGRADED
 
 
-@pytest.mark.parametrize('strategy', ['llm_recall', 'auto'])
+@pytest.mark.parametrize(('strategy', 'metric_name'), [('llm_recall', 'accuracy'), ('auto', 'acc')])
 @pytest.mark.parametrize('metrics', [['broken_init', 'accuracy'], ['accuracy', 'broken_init']])
 def test_failed_judge_preserves_partial_rule_evidence(
-    monkeypatch: pytest.MonkeyPatch, strategy: str, metrics: List[str]
+    monkeypatch: pytest.MonkeyPatch, strategy: str, metric_name: str, metrics: List[str]
 ) -> None:
     adapter = make_adapter(monkeypatch, metrics, strategy=strategy)
     adapter.scoring_policy = ScoringPolicy.JUDGE_DEFAULT
@@ -215,7 +215,7 @@ def test_failed_judge_preserves_partial_rule_evidence(
     score = calculate(adapter, 'wrong').score
 
     assert judge.calls == 1
-    assert score.value == {'accuracy': 0.0}
+    assert score.value == {metric_name: 0.0}
     assert score.status is ScoreStatus.DEGRADED
     assert score.judge_summary.status is ScoreStatus.DEGRADED
     assert score.metadata['broken_init'] == 'error: initialization failed'
@@ -262,6 +262,44 @@ def test_recovered_judge_alias_keeps_one_cross_sample_denominator(
         exact_match = next(result for result in results if result.metric_name == 'exact_match')
         assert exact_match.score == 0.5
         assert exact_match.num == 2
+
+
+@pytest.mark.parametrize(('rule_name', 'judge_name'), [('accuracy', 'acc'), ('acc', 'accuracy')])
+def test_judge_fallback_keeps_one_cross_sample_denominator(
+    monkeypatch: pytest.MonkeyPatch, rule_name: str, judge_name: str
+) -> None:
+    """A rule score that replaces a failed judge belongs to the same metric as the judged samples."""
+    adapter = make_adapter(monkeypatch, ['accuracy', 'exact_match'])
+    adapter.scoring_policy = ScoringPolicy.JUDGE_DEFAULT
+    adapter.judge_metric_name = judge_name
+    rule = Score(value={rule_name: 0.0, 'exact_match': 0.0}, main_score_name=rule_name)
+    monkeypatch.setattr(adapter, 'match_score', lambda **kwargs: rule)
+
+    adapter.llm_judge = ScriptedJudge('{"verdict":"A"}')
+    judged = calculate(adapter, 'answer', 0)
+    adapter.llm_judge = ScriptedJudge('not JSON')
+    fallback = calculate(adapter, 'wrong', 1)
+    accuracy = [result for result in adapter.aggregate_scores([judged, fallback]) if result.metric_name == 'accuracy']
+
+    assert fallback.score.value == {judge_name: 0.0, 'exact_match': 0.0}
+    assert fallback.score.main_score_name == judge_name
+    assert rule.value == {rule_name: 0.0, 'exact_match': 0.0}
+    assert len(accuracy) == 1
+    assert accuracy[0].score == 0.5
+    assert accuracy[0].num == 2
+    assert accuracy[0].ids == [0, 1]
+
+
+def test_judge_fallback_keeps_an_unrelated_rule_metric_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only an alias of the judge metric is renamed."""
+    adapter = make_adapter(monkeypatch, ['exact_match'])
+    adapter.scoring_policy = ScoringPolicy.JUDGE_DEFAULT
+    adapter.llm_judge = ScriptedJudge('not JSON')
+
+    score = calculate(adapter, 'answer').score
+
+    assert score.value == {'exact_match': 1.0}
+    assert score.status is ScoreStatus.DEGRADED
 
 
 def test_recovered_judge_retains_a_surviving_rule_alias(monkeypatch: pytest.MonkeyPatch) -> None:

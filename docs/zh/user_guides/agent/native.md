@@ -2,7 +2,7 @@
 
 让常规基准（GSM8K、AIME、IFEval、SWE-bench 等）变成**多轮工具调用**任务，评测模型自身的工具使用与多步推理能力。EvalScope 在每一轮执行 **生成 → 解析 → 调用工具 → 观察 → 再生成**，直到模型提交最终答案或达到步数上限，整个轨迹记录到 `AgentTrace` 用于 [可视化回放](index.md#trace-可视化)。
 
-> 想直接评测 Claude Code / Codex 等成品 Agent CLI，请参见 [外部 Agent Bridge 模式](bridge.md)。
+> 想用 Codex 或 Claude Code 跑题？请看[运行 Agent](execution.md)。
 
 ## 何时使用
 
@@ -33,15 +33,10 @@ task_config = TaskConfig(
     datasets=['gsm8k'],
     limit=5,
     generation_config={'parallel_tool_calls': True},
+    sandbox={'engine': 'docker', 'default_config': {'image': 'python:3.11-slim'}},
     agent_config=NativeAgentConfig(
         strategy='function_calling',
         tools=['python_exec'],
-        environment='docker',
-        environment_extra={
-            'sandbox_config': {
-                'image': 'python:3.11-slim',
-            },
-        },
         max_steps=5,
         kwargs={'system_prompt': 'Use python_exec to verify your calculations.'},
     ),
@@ -59,8 +54,6 @@ run_task(task_config)
 |------|------|--------|
 | `strategy` | 交互协议 | `function_calling`（默认）；模型不支持时用 `react` 或 `swe_bench_backticks` |
 | `tools` | 工具白名单 | 按需，如 `['python_exec']` / `['bash']` |
-| `environment` | 工具或外部 Agent 的执行环境 | `local`（开发）/ `docker`（生产） |
-| `environment_extra` | Agent 环境构造参数 | Docker 镜像、超时、挂载等环境专属设置 |
 | `max_steps` | 单样本最大轮数 | 数学/QA `5-10`，代码修复 `100+` |
 | `skills_dir` | 可选的本机 Agent Skills 目录 | EvalScope 会在 agent loop 开始前让 skills 可用 |
 | `validate_tool_arguments` | 拒绝参数不符合下发 JSON schema 的工具调用；模型会收到 `parsing` 类型的工具错误并可重试 | `False`（默认）；需要衡量模型能否产出合规参数时开启 |
@@ -84,6 +77,7 @@ run_task(task_config)
 | `submit` | 提交最终答案（自动注入，无需手动配置） |
 
 ```{tip}
+- 工具在 Docker 或 E2B 中运行时，只需设置 `sandbox`。若显式指定 `environment='local'`，工具仍在宿主机执行，即使基准使用沙箱判分。
 - `local` 环境无文件系统隔离，生产请改用 `docker`。
 - `agent_config` 也接受字典形式，`TaskConfig` 会自动转成 `NativeAgentConfig`。
 ```

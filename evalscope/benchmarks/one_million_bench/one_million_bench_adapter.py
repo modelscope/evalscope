@@ -132,7 +132,7 @@ experts across finance, healthcare, industry, law, and natural science.
 
 ## Evaluation Notes
 
-- An LLM judge is required. Configure `judge.strategy='llm'` (or `'auto'`) and `judge.models`; the official harness
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge; the official harness
   currently recommends Gemini 3.1 Pro Preview, but judge identity affects absolute scores and is not hard-coded here
 - All rubrics for one response are judged together in one request using the official binary hit/miss instructions
 - `expert_score` is the weighted sum of hit rubrics divided by the sum of positive weights, clipped to `[0, 1]`;

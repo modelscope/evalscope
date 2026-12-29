@@ -28,7 +28,6 @@ const REPORT_CACHE_LIMIT = 32 // bound the in-memory cache so long sessions don'
 interface AppConfigCtx {
   config: ConfigResponse | null
 }
-
 const AppConfigContext = createContext<AppConfigCtx>({ config: null })
 
 function AppConfigProvider({ children }: { children: ReactNode }) {

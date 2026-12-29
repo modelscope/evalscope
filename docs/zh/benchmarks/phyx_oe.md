@@ -25,7 +25,7 @@ PhyX 是首个面向现实、视觉接地场景中物理推理的大规模基准
 
 - 主要指标：`acc`，即各问题得分的平均值，整体及按领域分别报告。
 - 最终答案从 `\boxed{...}` 中提取；若无，则从 'final answer:' / 'correct answer:' 语句中提取；否则将整个回复内容用于比对。若回复在给出答案前被截断，则得分为 0（此情况与模型物理能力无关）；请为模型设置足够大的 `generation_config.max_tokens`。
-- 答案为带单位的自由格式数值，因此默认使用 LLM 评判器（官方推荐）：设置 `judge.strategy='auto'` 或 `'llm'` 并提供 `judge.models`。仅当答案字符串不完全匹配时才调用评判器。
+- 答案是带单位的自由格式数值，因此默认使用 LLM 裁判模型（官方推荐）。被测模型即为默认裁判模型。设置 `judge.models` 以使用单独的裁判模型。仅当答案不能通过字符串匹配时才会咨询裁判模型。
 - 若设置 `judge.strategy='rule'`，则回退到官方的字符串级匹配模式，但由于等效写法（如 `0.5 m` 与 `50 cm`）无法字面匹配，会低估准确率。
 - 图像以内联 base64 形式发送，最大约 5 MB；若所用模型服务对单张图像有更小限制，请在 `dataset_args` 中设置 `max_image_bytes`。
 - 资源链接：[论文](https://arxiv.org/abs/2505.15929) | [GitHub](https://github.com/NastyMarcus/PhyX) | [项目主页](https://killthefullmoon.github.io/projects/PhyX/index.html)

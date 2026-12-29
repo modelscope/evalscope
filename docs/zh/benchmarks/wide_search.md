@@ -21,7 +21,7 @@ WideSearch 评估搜索智能体在广泛网络信息检索任务中的表现。
 
 - 通过 `TaskConfig.sandbox.engine='e2b'` 支持官方 E2B 和阿里云 Agent Sandbox，避免使用本地 Docker 和本地镜像下载。请参阅 [沙箱指南](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/sandbox.html#e2b)。
 - 采用官方 Markdown 表格对齐方式以及规则/LLM 混合评分语义。
-- 需要包含至少一个 ``judge.models`` 条目的 ``judge.strategy='auto'`` 或 ``'llm'``；不支持仅基于规则的评分。
+- 默认由被测模型评分。设置 `judge.models` 可使用独立的裁判模型。不支持仅基于规则的评分。
 - 有关运行时示例和论文风格的重复设置，请参阅 [WideSearch 使用指南](https://evalscope.readthedocs.io/zh-cn/latest/third_party/wide_search.html)。
 
 ## 属性

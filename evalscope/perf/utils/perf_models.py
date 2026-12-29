@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from tabulate import tabulate
 
 from evalscope.metrics.semantics import format_perf_value
+from evalscope.perf.utils.benchmark_util import is_token_count
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 
 # ---------------------------------------------------------------------------
@@ -515,7 +516,7 @@ def response_details(messages: object) -> dict[str, str | int]:
             if isinstance(tokens, dict):
                 for key in ('reasoning_tokens', 'text_tokens'):
                     count = tokens.get(key)
-                    if type(count) is int and 0 <= count < 2**63:
+                    if is_token_count(count):
                         details[key] = count
         incomplete = response.get('incomplete_details')
         reason = incomplete.get('reason') if isinstance(incomplete, dict) else response.get('stop_reason')

@@ -34,8 +34,7 @@ rubric rather than against a single reference answer.
 
 ## Evaluation Notes
 
-- Requires an LLM judge: set `judge.strategy='llm'` (or `'auto'`, which enables the judge for this benchmark)
-  and provide `judge.models`. `judge.strategy='rule'` is not supported.
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge. `judge.strategy='rule'` is not supported.
 - Metrics are point ratios in `[0, 1]`. `acc` is reported for every subset; `case_analysis` additionally reports
   `conclusion_acc`, `fact_acc`, `reasoning_acc`, and `law_acc`. These map one-to-one onto the official leaderboard
   columns: `legal_consultation` is Task1, `case_analysis` is Task2-Avg with its four dimensions, and the two

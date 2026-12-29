@@ -3,7 +3,7 @@
 # RAG Evaluation Survey: Framework, Metrics, and Methods
 
 ## RAG (Retrieval-Augmented Generation) Process
-![RAG Pipeline](images/RAG_Pipeline_1.png)
+![How RAG retrieves documents and generates an answer](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/retrieval-and-generation.webp)
 
 ## Framework
 ### 1. **LlamaIndex**
@@ -17,7 +17,7 @@
 * [Semi-structured (Image-Text-Table) Multimodal RAG Tutorial](https://github.com/langchain-ai/langchain/blob/v0.3/cookbook/Semi_structured_and_multi_modal_RAG.ipynb) 
 
 * Multi-modal RAG
-![Multi-modal RAG](images/MM_RAG_LangChain_1.png)
+![Three approaches to retrieving text and images in multimodal RAG](https://sail-moe.oss-cn-hangzhou.aliyuncs.com/yunlin/images/evalscope/doc/guides/20261225-578f5df9/rag/multimodal-langchain.webp)
 
 ### 3. **Ragas**
 * [GitHub](https://github.com/explodinggradients/ragas) 

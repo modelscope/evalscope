@@ -176,6 +176,8 @@ class AgentLoopAdapter(AgentAdapter):
         messages = self.build_initial_messages(sample)
         instruction = '\n\n'.join(m.text for m in messages if getattr(m, 'text', ''))
         return run_external_agent(
+            benchmark=getattr(self, 'name', None),
+            task_config=self._task_config,
             config=ac,
             model=model,
             sample=sample,
@@ -267,6 +269,10 @@ class AgentLoopAdapter(AgentAdapter):
             raise ValueError('AgentLoop max_steps must be greater than 0.')
         initial_messages = self.build_initial_messages(sample)
         environment = self.build_environment(sample)
+        if environment is None and isinstance(ac, NativeAgentConfig) and (ac.environment or ac.tools):
+            from evalscope.agent.runner import build_native_environment
+
+            environment = build_native_environment(self._task_config, sample, self.build_sandbox_config)
         prepare_environment(environment, sample_id=sample.id)
 
         result: AgentLoopResult = run_agent_loop(
@@ -279,7 +285,7 @@ class AgentLoopAdapter(AgentAdapter):
             max_steps=max_steps,
             sample_id=sample.id,
             trace_strategy_name=getattr(strategy, 'name', None),
-            trace_env_name=environment.name if environment else None,
+            trace_env_name=getattr(environment, 'engine', None) or (environment.name if environment else None),
             mcp_configs=mcp_configs,
             validate_tool_arguments=self._resolve_validate_tool_arguments(ac),
         )

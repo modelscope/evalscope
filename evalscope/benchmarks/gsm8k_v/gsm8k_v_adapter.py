@@ -25,7 +25,7 @@ Please think step by step. After your reasoning, put your final answer within \\
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='gsm8k_v',
         pretty_name='GSM8K-V',
         dataset_id='evalscope/GSM8K-V',
@@ -95,4 +95,4 @@ class GSM8KVAdapter(VisionLanguageAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)

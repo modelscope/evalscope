@@ -1,21 +1,18 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
-from typing import Optional, Union
-
 from evalscope.api.benchmark import BenchmarkMeta, Text2ImageAdapter
+from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import MetricSelector
 from evalscope.api.metric.scorer import Score
 from evalscope.api.registry import get_metric, register_benchmark
-from evalscope.constants import Tags
+from evalscope.constants import ScoreStatus, Tags
 from evalscope.utils.function_utils import thread_safe
-from evalscope.utils.logger import get_logger
-
-logger = get_logger()
 
 
 @register_benchmark(
     BenchmarkMeta(
         name='evalmuse',
         pretty_name='EvalMuse',
+        evaluation_version='v1.1',
         dataset_id='evalscope/T2V-Eval-Prompts',
         description="""
 ## Overview
@@ -63,7 +60,9 @@ class EvalMuseAdapter(Text2ImageAdapter):
         )
 
     @thread_safe
-    def match_score(self, original_prediction, filtered_prediction, reference, task_state):
+    def match_score(
+        self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState
+    ) -> Score:
         # Get prediction and prompt from task state
         image_path = task_state.metadata.get('image_path', original_prediction)
 
@@ -73,18 +72,17 @@ class EvalMuseAdapter(Text2ImageAdapter):
             prediction=image_path,
         )
 
-        # Calculate scores for each configured metric
+        metric_entry = self.metric_list[0]
+        metric_name = next(iter(metric_entry)) if isinstance(metric_entry, dict) else metric_entry
         try:
-            metric_entry = self.metric_list[0]
-            metric_name = list(metric_entry.keys())[0] if isinstance(metric_entry, dict) else metric_entry
             metric_args = self.get_metric_args(metric_name)
             metric_cls = get_metric(metric_name)
             metric_func = metric_cls(**metric_args)
             metric_score = metric_func(image_path, task_state.metadata)[0]
             self._record_metric_result(score, metric_name, metric_score)
-        except Exception as e:
-            logger.error(f'Error calculating metric {metric_name}: {e}')
-            self._record_metric_result(score, metric_name, 0)
-            score.metadata[metric_name] = f'error: {str(e)}'
+        except Exception as error:
+            self._record_metric_result(score, metric_name, Score(status=ScoreStatus.EXCLUDED, explanation=str(error)))
 
+        if score.metadata.get('metric_errors'):
+            score.status = ScoreStatus.EXCLUDED
         return score

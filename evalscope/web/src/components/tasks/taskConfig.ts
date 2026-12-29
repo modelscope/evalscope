@@ -11,6 +11,7 @@ import type { Translate } from '@/contexts/LocaleContext'
 import type { PerfDatasetOption } from '@/api/types'
 
 export const CONNECTION_APIS = {
+  auto: 'Automatic',
   openai: 'OpenAI-compatible',
   openai_responses: 'OpenAI Responses',
   anthropic: 'Anthropic Messages',
@@ -18,6 +19,11 @@ export const CONNECTION_APIS = {
 } as const
 
 export type ConnectionApi = keyof typeof CONNECTION_APIS
+
+// Performance tasks have no agent to infer a protocol from.
+export function perfApi(api: ConnectionApi) {
+  return api === 'auto' ? 'openai' : api
+}
 
 export function isConnectionApi(api: string): api is ConnectionApi {
   return Object.hasOwn(CONNECTION_APIS, api)
@@ -124,7 +130,7 @@ function parseOption(key: string, value: string, option: PerfDatasetOption) {
   return Number(value)
 }
 
-export const DEFAULT_CONNECTION: ModelConnection = { model: '', url: '', apiKey: '', alias: '', api: 'openai' }
+export const DEFAULT_CONNECTION: ModelConnection = { model: '', url: '', apiKey: '', alias: '', api: 'auto' }
 export const DEFAULT_PERF: PerfDraft = {
   extra: {},
   parallel: '1',
@@ -231,7 +237,7 @@ const EVAL_TYPE_BY_API: Partial<Record<ConnectionApi, string>> = {
 /** Only explicit connection fields can become transport parameters. */
 export function connectionPayload(connection: ModelConnection, kind: 'eval' | 'perf'): Record<string, unknown> {
   const payload: Record<string, unknown> = { model: connection.model.trim() }
-  if (kind === 'perf') payload.api = connection.api
+  if (kind === 'perf') payload.api = perfApi(connection.api)
   if (kind === 'eval' && connection.api in EVAL_TYPE_BY_API) {
     payload.eval_type = EVAL_TYPE_BY_API[connection.api]
   }

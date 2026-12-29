@@ -30,7 +30,7 @@ recognition, and visual tracking.
 - Primary metric: **Accuracy** via LLM-as-judge
 - Subsets organized by `type` field (4 categories)
 - LLM judge evaluates both choice and blank answer types uniformly
-- Requires an LLM judge configured through `judge.models`
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge
 
 
 ## Properties

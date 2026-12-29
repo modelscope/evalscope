@@ -42,6 +42,9 @@ BFCL_V3_TO_V4_SUBJECT_MAPPING = {
     'javascript': 'simple_javascript',
 }
 
+# Separates the function list from a question's own system message in the dataset's system prompt
+FUNCTION_LIST_END = ']\n\n\n'
+
 
 @register_benchmark(
     BenchmarkMeta(
@@ -80,7 +83,7 @@ BFCL (Berkeley Function Calling Leaderboard) v3 is the first comprehensive and e
         dataset_id='evalscope/bfcl_v3',
         subset_list=list(SUBJECT_MAPPING.keys()),
         metric_list=['acc'],
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         eval_split='train',
         extra_params={
             'underscore_to_dot': {
@@ -130,14 +133,18 @@ class BFCLV3Adapter(AgentAdapter):
         """Convert a data record to a Sample object."""
         self.preprocess_row(record)
 
-        # If the model is a function calling model, we need to remove the system prompt
+        # Function calling models get the functions as tools, so remove the prompt that lists them. The dataset appends
+        # a question's own system message to that prompt. Keep it, as the official function calling handlers do.
         if self.is_fc_model:
             turns = record['turns']
             new_turns = []
             for turn_idx, messages in enumerate(turns):
                 current_messages = messages.copy()
                 if len(current_messages) > 0 and current_messages[0]['role'] == 'system':
+                    own_message = current_messages[0]['content'].partition(FUNCTION_LIST_END)[2]
                     current_messages = current_messages[1:]
+                    if own_message:
+                        current_messages.insert(0, {'role': 'system', 'content': own_message})
                 new_turns.append(current_messages)
             record['turns'] = new_turns
 

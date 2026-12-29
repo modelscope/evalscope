@@ -2,6 +2,7 @@
 
 import json
 import logging
+import random
 from pathlib import Path
 from typing import Any
 
@@ -62,11 +63,16 @@ def _adapter(
     tmp_path: Path,
     candidate: list[dict[str, Any]],
     baseline: list[dict[str, Any]],
+    *,
+    challenger: list[dict[str, Any]] | None = None,
 ) -> GeneralArenaAdapter:
     pytest.importorskip('sklearn')
     models = []
     identity = MetricIdentity(name='accuracy', aggregation='mean')
-    for name, rows in [('candidate', candidate), ('baseline', baseline)]:
+    reviews = [('candidate', candidate), ('baseline', baseline)]
+    if challenger is not None:
+        reviews.append(('challenger', challenger))
+    for name, rows in reviews:
         report_path = tmp_path / 'reports' / name
         review_path = tmp_path / 'reviews' / name / 'general_qa_example.jsonl'
         review_path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +104,31 @@ def _pairs(adapter: GeneralArenaAdapter) -> list[dict[str, Any]]:
     adapter._check_reports()
     adapter._check_datasets()
     return adapter._build_pair_wise_data(adapter._load_common_datasets())[PAIR_SUBSET]
+
+
+@pytest.mark.parametrize('seed', [0, 42, None])
+def test_shuffle_and_limit_select_same_questions_for_every_candidate(tmp_path: Path, seed: int | None) -> None:
+    indices = list(range(20))
+    adapter = _adapter(
+        tmp_path,
+        _reviews(indices, 'candidate'),
+        _reviews(indices, 'baseline'),
+        challenger=_reviews(indices[::-1], 'challenger'),
+    )
+    adapter.shuffle = True
+    adapter._task_config.seed = seed
+    adapter._task_config.limit = 5
+    adapter._task_config.repeats = 2
+
+    datasets, _ = adapter.load()
+    selected = [[sample.target for sample in dataset] for dataset in datasets.values()]
+    assert len(selected) == 2
+    assert selected[0] == selected[1]
+    assert len(set(selected[0])) == 5
+    assert selected[0][::2] == selected[0][1::2]
+    if seed is not None:
+        random.Random(seed).shuffle(indices)
+        assert selected[0][::2] == [f'baseline answer {i}' for i in indices[:5]]
 
 
 @pytest.mark.parametrize('candidate_order,baseline_order', [([0, 1, 2], [0, 1, 2]), ([2, 0, 1], [1, 2, 0])])

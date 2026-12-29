@@ -4,6 +4,7 @@ import os
 from typing import Literal, get_args, get_origin
 
 from flask import Blueprint, Response, current_app, jsonify, request, send_file
+from flask.typing import ResponseReturnValue
 from tabulate import tabulate
 
 from evalscope.metrics.semantics import resolve_perf_semantics
@@ -723,15 +724,18 @@ def get_perf_history_report():
 
 
 @bp_perf.route('/run', methods=['DELETE'])
-def delete_perf_run():
+def delete_perf_run() -> ResponseReturnValue:
     """Delete a historical perf-run directory under the output root.
 
     Query params:
         root_path (str): output root directory (optional; falls back to config)
         path      (str): run directory path relative to root
 
-    Returns 409 when the run belongs to a task that is still executing.
+    Returns 403 when result deletion is disabled, or 409 for an active run.
     """
+    if not current_app.config.get('ALLOW_RESULT_DELETION', False):
+        return jsonify({'error': 'Result deletion is disabled'}), 403
+
     rel_path = request.args.get('path')
     if not rel_path:
         return jsonify({'error': 'path is required'}), 400

@@ -54,7 +54,7 @@ diverse task categories requiring spatial, compositional, and multi-step visual 
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='tir_bench',
         pretty_name='TIR-Bench',
         dataset_id='evalscope/TIR-Bench',

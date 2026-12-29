@@ -68,7 +68,7 @@ chart element perception (descriptive) and high-level reasoning about chart data
 - Each chart yields 5 samples: 4 descriptive + 1 reasoning
 - Primary metric: **Accuracy** via LLM-as-judge
 - Subsets: `descriptive` and `reasoning` (also by category)
-- Requires an LLM judge configured through `judge.models`
+- The evaluated model grades responses by default. Set `judge.models` to use a separate judge
 - [Paper](https://arxiv.org/abs/2406.18521) | [GitHub](https://github.com/princeton-nlp/CharXiv)
 """
 
@@ -86,7 +86,7 @@ SUBSET_LIST = ['descriptive', 'reasoning']
         paper_url='https://arxiv.org/abs/2406.18521',
         subset_list=SUBSET_LIST,
         metric_list=['acc'],
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         eval_split='validation',
     )
 )
@@ -119,7 +119,8 @@ class CharXivAdapter(VisionLanguageAdapter):
 
         image_b64 = self._image_bytes_to_base64(image['bytes'], default_format='jpeg')
 
-        subplot_loc = record.get('subplot_loc', None)
+        # subplot_loc is only set when the subplots do not form a grid; otherwise row and column locate the subplot.
+        subplot_loc = record.get('subplot_loc') or (record.get('subplot_row'), record.get('subplot_col'))
         category = record.get('category', '')
 
         samples: List[Sample] = []

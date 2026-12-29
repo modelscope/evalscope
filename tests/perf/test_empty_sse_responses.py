@@ -125,12 +125,15 @@ def test_valid_streams_remain_successful(provider: str, model: str) -> None:
     assert accumulator.total_completion_tokens == (0 if model == 'zero_usage' else 2)
 
 
-def test_valid_response_without_usage_still_requires_tokenizer(provider: str) -> None:
+def test_missing_usage_without_tokenizer_fails_only_that_request(provider: str) -> None:
     plugin = OpenaiPlugin(Arguments(model='missing_usage'))
     output = _request(plugin, provider, 'missing_usage')
-    assert output.success is True
-    with pytest.raises(ValueError, match='tokenizer'):
-        MetricsAccumulator().update(output, plugin)
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+    assert output.success is False
+    assert 'tokenizer' in (output.error or '')
+    assert (accumulator.n_success, accumulator.n_failed) == (0, 1)
+    assert accumulator.wall_time == pytest.approx(output.query_latency)
 
 
 @pytest.mark.parametrize(('parallel', 'all_empty'), [(1, False), (8, False), (32, False), (8, True)])
