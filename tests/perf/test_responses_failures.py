@@ -35,12 +35,14 @@ def _response(status: str) -> dict:
 
 
 @pytest.fixture
-def provider() -> Iterator[str]:
+def provider(request: pytest.FixtureRequest) -> Iterator[str]:
+    overrides = getattr(request, 'param', {})
+
     class Provider(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             mode, status = request['model'].split(':')
-            response = _response(status)
+            response = {**_response(status), **overrides}
             if mode == 'raw':
                 response = {} if status == 'empty' else {**response, 'status': status}
                 if status == 'emptyoutput':
@@ -49,6 +51,8 @@ def provider() -> Iterator[str]:
                     response = {'output': []}
                 elif status == 'nulltokens':
                     response = {**_response('completed'), 'usage': {'input_tokens': 4, 'output_tokens': None}}
+                elif status == 'partialusage':
+                    response = {'status': 'completed', 'output_text': 'answer', 'usage': {'input_tokens': 4}}
                 elif status == 'zerooutput':
                     response = {**_response('completed'), 'output': [], 'usage': {'input_tokens': 4, 'output_tokens': 0}}
                 mode = 'json'
@@ -81,6 +85,11 @@ def provider() -> Iterator[str]:
                     events = [{'type': 'response.created', 'response': response, 'sequence_number': 0}]
                 elif status == 'truncated':
                     events = events[:1]
+                elif mode == 'snapshot':
+                    events.insert(0, {
+                        'type': 'response.created',
+                        'response': {'usage': {'input_tokens': 0, 'output_tokens': 0}},
+                    })
                 elif mode == 'terminal':
                     events = events[1:]
                 body = ''.join(f'event: {e["type"]}\ndata: {json.dumps(e)}\n\n' for e in events).encode()
@@ -176,7 +185,12 @@ def test_completed_response_with_empty_output_and_usage_is_success(provider: str
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+class _WordTokenizer:
+    def encode(self, text: str, add_special_tokens: bool = True) -> list:
+        return text.split()
+
+
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens', 'raw:partialusage'])
 def test_response_without_usable_token_counts_is_counted_as_failure(provider: str, model: str) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
 
@@ -189,14 +203,12 @@ def test_response_without_usable_token_counts_is_counted_as_failure(provider: st
     assert '--tokenizer-path' in output.error
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
-def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str) -> None:
-    class WordTokenizer:
-        def encode(self, text: str, add_special_tokens: bool = True) -> list:
-            return text.split()
-
+@pytest.mark.parametrize(
+    ('model', 'expected_tokens'), [('raw:nousage', 0), ('raw:nulltokens', 2), ('raw:partialusage', 1)]
+)
+def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str, expected_tokens: int) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
-    plugin.tokenizer = WordTokenizer()
+    plugin.tokenizer = _WordTokenizer()
 
     output = _request(plugin, provider, model)
 
@@ -205,7 +217,54 @@ def test_response_without_usable_token_counts_uses_tokenizer(provider: str, mode
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
     assert accumulator.total_prompt_tokens == 1
-    assert accumulator.total_completion_tokens == (0 if model == 'raw:nousage' else 2)
+    assert accumulator.total_completion_tokens == expected_tokens
+
+
+@pytest.mark.parametrize('model', ['json:completed', 'sse:completed', 'sse:incomplete'])
+@pytest.mark.parametrize(
+    'provider', [{'usage': None}, {'usage': {'input_tokens': 4, 'output_tokens': 2**63}}], indirect=True
+)
+def test_unusable_final_usage_fails_without_tokenizer(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+    output = _request(plugin, provider, model)
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+
+    assert (accumulator.n_success, accumulator.n_failed) == (0, 1)
+    assert '--tokenizer-path' in output.error
+
+
+@pytest.mark.parametrize(
+    ('provider', 'expected'),
+    [({'usage': {'input_tokens': 4}}, (1, 2)), ({'usage': {'input_tokens': 0, 'output_tokens': 0}}, (0, 0))],
+    indirect=['provider'],
+)
+def test_only_terminal_usage_can_override_tokenization(provider: str, expected: tuple[int, int]) -> None:
+    model = 'snapshot:completed'
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'), tokenizer=_WordTokenizer())
+    output = _request(plugin, provider, model)
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+
+    assert output.success
+    assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == expected
+
+
+@pytest.mark.parametrize('model', ['json:completed', 'sse:incomplete'])
+@pytest.mark.parametrize(
+    'provider',
+    [{'usage': {'input_tokens': 7, 'output_tokens': 3, 'input_tokens_details': {'cached_tokens': '2'}}}],
+    indirect=True,
+)
+def test_invalid_cache_count_keeps_valid_token_counts(provider: str, model: str) -> None:
+    plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
+    output = _request(plugin, provider, model)
+    accumulator = MetricsAccumulator()
+    accumulator.update(output, plugin)
+
+    assert output.success
+    assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (7, 3)
+    assert output.cached_tokens is None
 
 
 def test_response_with_zero_output_tokens_is_success(provider: str) -> None:

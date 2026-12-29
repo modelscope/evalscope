@@ -15,7 +15,7 @@ from evalscope.perf.multi_turn_args import _sample_int_or_range
 from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, StreamedResponseHandler
 from evalscope.perf.plugin.datasets.utils import load_tokenizer
 from evalscope.perf.plugin.registry import register_api
-from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
+from evalscope.perf.utils.benchmark_util import BenchmarkData, MissingTokenUsageError, is_stream_body, is_token_count
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -59,9 +59,13 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
             usage = _usable_usage(payload)
             if usage is not None:
                 return usage
+            # A response.created snapshot can report provisional zeros. Only the final
+            # response can override tokenization, even when it explicitly reports 0/0.
+            if response.get('type') in _TERMINAL_EVENTS:
+                break
 
         if self.tokenizer is None:
-            raise ValueError(
+            raise MissingTokenUsageError(
                 'Error: Unable to retrieve usage information from OpenAI Responses API response and no tokenizer was '
                 'specified. Please ensure the API returns usage or set --tokenizer-path.'
             )
@@ -105,7 +109,6 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 if 'text/event-stream' in content_type:
                     output.is_stream = True
                     handler = StreamedResponseHandler()
-                    stream_failed = False
                     stream_finished = False
                     async for chunk_bytes in response.content.iter_any():
                         if not chunk_bytes:
@@ -135,29 +138,24 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                                 last_output_timestamp = timestamp
                                 if event_type in _DELTA_EVENT_TYPES:
                                     generated_text += delta
-                            elif event_type in ('response.completed', 'response.incomplete'):
+                            elif event_type in _TERMINAL_EVENTS:
                                 stream_finished = True
                                 response_payload = payload.get('response', {})
-                                usage = response_usage_from_dict(response_payload)
-                                if usage is not None:
-                                    output.prompt_tokens, output.completion_tokens = usage
-                                    self._set_cached_tokens(output, response_payload.get('usage', {}))
+                                self._record_usage(output, response_payload)
                                 if not generated_text:
                                     generated_text = response_text_from_dict(response_payload)
                             elif event_type in ('response.failed', 'error'):
-                                stream_failed = True
                                 output.error = json.dumps(payload.get('response', payload), ensure_ascii=False)
 
                             output.response_messages.append(payload)
                             most_recent_timestamp = timestamp
 
-                    if not stream_failed and not stream_finished:
-                        stream_failed = True
+                    if output.error is None and not stream_finished:
                         output.error = 'Responses SSE stream ended without a terminal response event.'
                         most_recent_timestamp = time.perf_counter()
 
                     output.generated_text = generated_text
-                    output.success = not stream_failed
+                    output.success = output.error is None
                     output.completed_time = most_recent_timestamp
                     output.query_latency = most_recent_timestamp - st
                     return output
@@ -188,16 +186,8 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                     output.error = json.dumps(payload, ensure_ascii=False)
                 elif not self._is_usable_response(payload):
                     output.error = f'Unusable Responses API result: {json.dumps(payload, ensure_ascii=False)}'
-                usage = _usable_usage(payload)
-                if output.error is None and usage is None and self.tokenizer is None:
-                    output.error = (
-                        'Responses API result has no usable token counts in usage and no tokenizer was specified. '
-                        'Please ensure the API returns usage or set --tokenizer-path.'
-                    )
+                self._record_usage(output, payload)
                 output.generated_text = response_text_from_dict(payload)
-                if usage is not None:
-                    output.prompt_tokens, output.completion_tokens = usage
-                    self._set_cached_tokens(output, payload.get('usage', {}))
                 output.response_messages.append(payload)
                 output.success = output.error is None
                 return output
@@ -219,7 +209,10 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         status = payload.get('status')
         if status is not None and status not in ('completed', 'incomplete'):
             return False
-        return isinstance(payload.get('output'), list) or response_usage_from_dict(payload) is not None
+        # Partial usage still identifies a response. Token counts are validated separately.
+        return isinstance(payload.get('output'), list) or (
+            isinstance(payload.get('usage'), dict) and response_usage_from_dict(payload) is not None
+        )
 
     @staticmethod
     def _load_query_template(query_template: str) -> Dict:
@@ -229,13 +222,21 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
                 return json.load(file)
         return json.loads(query_template)
 
-    @staticmethod
-    def _set_cached_tokens(output: Any, usage: Dict[str, Any]) -> None:
+    def _record_usage(self, output: BenchmarkData, payload: Dict[str, Any]) -> None:
+        counts = _usable_usage(payload)
+        if counts is None:
+            if self.tokenizer is None and output.error is None:
+                output.error = (
+                    'Responses API result has no usable token counts in usage and no tokenizer was specified. '
+                    'Please ensure the API returns usage or set --tokenizer-path.'
+                )
+            return
+
+        output.prompt_tokens, output.completion_tokens = counts
+        usage = payload['usage']
         details = usage.get('input_tokens_details') or usage.get('prompt_tokens_details')
-        if details and isinstance(details, dict):
-            cached = details.get('cached_tokens')
-            if cached is not None:
-                output.real_cached_tokens = cached
+        if isinstance(details, dict) and is_token_count(details.get('cached_tokens')):
+            output.real_cached_tokens = details['cached_tokens']
 
     def _compose_query_from_parameter(self, payload: Dict, param: Arguments, preserve_existing: bool = False) -> Dict:
         def _set(key: str, value: Any) -> None:
@@ -300,6 +301,7 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         return contents
 
 
+_TERMINAL_EVENTS = {'response.completed', 'response.incomplete'}
 _DELTA_EVENT_TYPES = {
     'response.output_text.delta',
     'response.refusal.delta',
@@ -317,7 +319,7 @@ def _usable_usage(payload: Dict[str, Any]) -> Tuple[int, int] | None:
         return None
     for keys in (('input_tokens', 'output_tokens'), ('prompt_tokens', 'completion_tokens')):
         counts = tuple(usage.get(key) for key in keys)
-        if all(type(count) is int and count >= 0 for count in counts):
+        if all(is_token_count(count) for count in counts):
             return counts
     return None
 
