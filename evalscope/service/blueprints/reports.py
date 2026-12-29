@@ -10,7 +10,7 @@ import mimetypes
 import os
 import shutil
 
-from flask import Blueprint, Response, jsonify, request, send_file
+from flask import Blueprint, Response, current_app, jsonify, request, send_file
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 
@@ -116,8 +116,6 @@ def serve_media_file() -> ResponseReturnValue:
 
 def _root_path() -> str:
     # Priority: URL query param > app config (from --outputs CLI arg) > default
-    from flask import current_app
-
     return request.args.get('root_path', current_app.config.get('OUTPUTS_ROOT') or _DEFAULT_ROOT)
 
 
@@ -239,8 +237,11 @@ def delete_report(run_id: str, model_id: str) -> ResponseReturnValue:
     Query params:
         root_path (str): output root directory (optional; falls back to config)
 
-    Returns 409 when the report belongs to a task that is still executing.
+    Returns 403 when result deletion is disabled, or 409 for an active run.
     """
+    if not current_app.config.get('ALLOW_RESULT_DELETION', False):
+        return jsonify({'error': 'Result deletion is disabled'}), 403
+
     try:
         ref = _parse_path_ref(run_id, model_id)
     except ValidationError as e:

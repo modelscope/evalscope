@@ -141,7 +141,7 @@ def client(tmp_path):
 def test_config_and_idle_task_endpoints_use_response_contracts(client, tmp_path) -> None:
     config = client.get('/api/v1/config')
     assert config.status_code == 200
-    assert config.get_json() == {'outputs_root': str(tmp_path), 'version': __version__}
+    assert config.get_json() == {'outputs_root': str(tmp_path), 'version': __version__, 'allow_result_deletion': False}
 
     for scope in ('eval', 'perf'):
         progress = client.get(f'/api/v1/{scope}/progress', query_string={'task_id': 'missing-task'})
