@@ -401,9 +401,9 @@ class ModelResult(BaseModel):
             logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
             return None
 
-        # update metadata if exists
+        # A duplicate or invalid row must not change the dataset or a previously restored state.
         if self.metadata:
-            sample.metadata.update(self.metadata)
+            sample = sample.model_copy(update={'metadata': {**sample.metadata, **self.metadata}})
 
         task_state = TaskState(
             model=self.model,
