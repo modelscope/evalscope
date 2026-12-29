@@ -2,6 +2,7 @@
 
 import math
 from collections import defaultdict
+from fractions import Fraction
 
 import numpy as np
 
@@ -16,6 +17,15 @@ from .aggregators import Mean
 @register_aggregation('decision')
 class DecisionAggregator(Aggregator):
     """按决策类型分组，聚合跨样本的概率与校准指标。"""
+
+    @staticmethod
+    def _has_distinct_score_expectations(rows: list[DecisionObservation]) -> bool:
+        # Rounding each product before summing can make a constant prediction
+        # appear to vary. Compare the stored scoring probabilities exactly,
+        # stopping at the first real difference instead of using a tolerance.
+        values = (sum(i * Fraction(p) for i, p in enumerate(row.probabilities)) for row in rows)
+        first = next(values)
+        return any(value != first for value in values)
 
     def __call__(self, scores: list[SampleScore]) -> list[AggScore]:
         groups = defaultdict(list)
@@ -163,7 +173,12 @@ class DecisionAggregator(Aggregator):
             if kind == 'score':
                 golds = [float(r.gold) for r in rows]
                 expected = [r.expected for r in rows]
-                if len(rows) >= 2 and len(set(golds)) > 1 and len(set(expected)) > 1:
+                if (
+                    len(rows) >= 2
+                    and len(set(golds)) > 1
+                    and len(set(expected)) > 1
+                    and self._has_distinct_score_expectations(rows)
+                ):
                     add('spearman', np.corrcoef(average_ranks(golds), average_ranks(expected))[0, 1])
                     add('pearson', np.corrcoef(golds, expected)[0, 1])
                 else:

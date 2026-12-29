@@ -17,7 +17,7 @@ from evalscope.constants import Tags
         hf_dataset_id='sentence-transformers/stsb',
         eval_split='test',
         train_split=None,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         subset_list=['default'],
         metric_list=['mae'],
         primary_metric=MetricSelector(name='mae', aggregation='mean'),
