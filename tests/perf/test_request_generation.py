@@ -1,8 +1,11 @@
 import argparse
 import asyncio
 import threading
+from contextlib import aclosing
 from itertools import islice
+from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -12,7 +15,8 @@ from evalscope.perf.arguments import Arguments, add_argument
 from evalscope.perf.benchmark import get_requests
 from evalscope.perf.plugin.datasets.base import DatasetPluginBase
 from evalscope.perf.plugin.datasets.random_dataset import RandomDatasetPlugin, _get_random_generation_context
-from evalscope.perf.plugin.registry import DatasetRegistry
+from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
+from evalscope.perf.utils.body_meta import BODY_META_HEADERS
 from evalscope.perf.utils.worker_util import resolve_dataset_generation_workers
 
 # ---------------------------------------------------------------------------
@@ -131,6 +135,71 @@ def test_sweep_scalar_strings_are_normalized_to_lists() -> None:
 
     assert args.number == [10]
     assert args.rate == [5.0]
+
+
+@pytest.mark.parametrize(('api', 'field'), [
+    ('openai', 'max_tokens'),
+    ('responses', 'max_output_tokens'),
+    ('anthropic', 'max_tokens'),
+])
+def test_prompt_samples_max_tokens_per_request(api: str, field: str) -> None:
+    args = Arguments(model='test-model', api=api, prompt='hi', number=2, warmup_num=1, max_tokens=[512, 2048])
+    plugin = ApiRegistry.get_class(api)(args)
+
+    async def collect() -> list[tuple[dict, bool]]:
+        return [item async for item in get_requests(args, plugin)]
+
+    with patch('evalscope.perf.multi_turn_args.random') as rng:
+        rng.randint.side_effect = [512, 1024, 2048]
+        requests = asyncio.run(collect())
+
+    assert [(request[field], warmup) for request, warmup in requests] == [(512, True), (1024, False), (2048, False)]
+
+
+def test_prompt_reuses_token_ids_for_warmup_replacements() -> None:
+    args = Arguments(
+        model='test-model', prompt='hi', number=1, warmup_num=1, exclude_warmup_overlap=True,
+        max_tokens=[10, 20], tokenize_prompt=True, tokenizer_path='unused', apply_chat_template=False,
+        extra_args={'ignore_eos': True, BODY_META_HEADERS: {'X-Test': 'value'}},
+    )
+    tokenizer = Mock()
+    tokenizer.encode.side_effect = lambda *args, **kwargs: [1, 2, 3]
+    plugin = ApiRegistry.get_class('openai')(args, tokenizer=tokenizer)
+
+    async def collect() -> list[dict]:
+        async with aclosing(get_requests(args, plugin)) as stream:
+            first, _ = await anext(stream)
+            plugin.extract_body_meta(first, {})
+            return [first, (await anext(stream))[0], (await anext(stream))[0]]
+
+    with patch('evalscope.perf.multi_turn_args.random') as rng:
+        rng.randint.side_effect = [10, 15, 20]
+        bodies = asyncio.run(collect())
+
+    tokenizer.encode.assert_called_once()
+    assert [body['max_tokens'] for body in bodies] == [10, 15, 20]
+    assert BODY_META_HEADERS not in bodies[0]
+    assert bodies[2][BODY_META_HEADERS] == {'X-Test': 'value'}
+    assert all(body['prompt'] is bodies[0]['prompt'] and body['ignore_eos'] for body in bodies)
+
+
+def test_prompt_keeps_extra_args_override_without_reloading_template(tmp_path: Path) -> None:
+    template = tmp_path / 'query.json'
+    template.write_text('{"instructions": "be brief"}', encoding='utf-8')
+    args = Arguments(
+        model='test-model', api='responses', prompt='hi', number=2, max_tokens=[10, 20],
+        query_template=f'@{template}', extra_args={'max_output_tokens': 42},
+    )
+    plugin = ApiRegistry.get_class('responses')(args)
+
+    async def collect() -> list[dict]:
+        return [body async for body, _ in get_requests(args, plugin)]
+
+    with patch.object(plugin, 'build_request', wraps=plugin.build_request) as build:
+        bodies = asyncio.run(collect())
+
+    build.assert_called_once()
+    assert all(body['max_output_tokens'] == 42 and body['instructions'] == 'be brief' for body in bodies)
 
 
 def test_parallel_dataset_generation_hook_preserves_order_and_warmup() -> None:
