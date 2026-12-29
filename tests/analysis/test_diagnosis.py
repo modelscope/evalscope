@@ -458,6 +458,104 @@ def test_no_reviews_retains_execution_errors_without_fabricating_zero_scores(mak
     assert 'Diagnostic facts' in (root / 'reports/report.html').read_text()
 
 
+@pytest.mark.parametrize(
+    'status,incomplete_meta,unrecorded_errors,expected_without_record,expected_excluded',
+    [
+        (ScoreStatus.EXCLUDED, False, 0, 0, 1),
+        (ScoreStatus.EXCLUDED, False, 1, 1, 1),
+        (ScoreStatus.SUCCESS, True, 0, 0, 0),
+        (ScoreStatus.SUCCESS, False, 1, 1, 0),
+    ],
+)
+def test_errored_without_record_excludes_persisted_execution_errors(
+    make_run: Callable,
+    status: ScoreStatus,
+    incomplete_meta: bool,
+    unrecorded_errors: int,
+    expected_without_record: int,
+    expected_excluded: int,
+) -> None:
+    from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
+    from evalscope.evaluator.execution_tracker import ExecutionTracker
+
+    row = review(0, 1 if status.is_usable else 0)
+    row.sample_score.score.status = status
+    if not status.is_usable:
+        row.sample_score.score.value = {}
+    if incomplete_meta:
+        row.sample_score.score.metadata = {EXECUTION_INCOMPLETE: True}
+
+    tracker = ExecutionTracker()
+    for _ in range(unrecorded_errors):
+        tracker.record_error('default')
+    summary = tracker.summarize(
+        {'default': [object()] * (1 + unrecorded_errors)},
+        {'default': [row.sample_score]},
+    )
+
+    root = make_run(rows=[row])
+    report_path = root / 'reports/m/demo.json'
+    data = json.loads(report_path.read_text(encoding='utf-8'))
+    data['execution_summary'] = summary.model_dump()
+    report_path.write_text(json.dumps(data), encoding='utf-8')
+
+    result = diagnose_benchmark(str(root), 'm', 'demo', config())
+    score_status_fact = next(f for f in result.facts if f.id == 'F-score-status')
+    assert result.coverage.excluded == expected_excluded
+    assert result.coverage.errored_without_record == expected_without_record
+    assert score_status_fact.data['errored_without_record'] == expected_without_record
+    assert ('execution-errors' in result.coverage.skipped_facts) == (expected_without_record > 0)
+
+
+def test_errored_without_record_handles_subsets_and_clamps_non_negative(make_run: Callable) -> None:
+    alpha_row = review(0)
+    alpha_row.sample_score.score.status = ScoreStatus.EXCLUDED
+    alpha_row.sample_score.score.value = {}
+    beta_row = review(0, 1)
+
+    root = make_run(rows=[])
+    (root / 'reviews/m/demo_default.jsonl').unlink()
+    (root / 'reviews/m/demo_alpha.jsonl').write_text(alpha_row.model_dump_json() + '\n', encoding='utf-8')
+    (root / 'reviews/m/demo_beta.jsonl').write_text(beta_row.model_dump_json() + '\n', encoding='utf-8')
+
+    report_path = root / 'reports/m/demo.json'
+    data = json.loads(report_path.read_text(encoding='utf-8'))
+    data['execution_summary'] = {
+        'requested': 3,
+        'succeeded': 1,
+        'errored': 2,
+        'incomplete': True,
+        'subsets': {
+            'alpha': {'requested': 1, 'succeeded': 0, 'errored': 1},
+            'beta': {'requested': 2, 'succeeded': 1, 'errored': 1},
+        },
+    }
+    report_path.write_text(json.dumps(data), encoding='utf-8')
+    assert diagnose_benchmark(str(root), 'm', 'demo', config()).coverage.errored_without_record == 1
+
+    # An extra excluded review in alpha must not cancel out an unrecorded error in beta.
+    data['execution_summary'] = {
+        'requested': 3,
+        'succeeded': 1,
+        'errored': 1,
+        'incomplete': True,
+        'subsets': {
+            'alpha': {'requested': 1, 'succeeded': 0, 'errored': 0},
+            'beta': {'requested': 2, 'succeeded': 1, 'errored': 1},
+        },
+    }
+    report_path.write_text(json.dumps(data), encoding='utf-8')
+
+    result = diagnose_benchmark(str(root), 'm', 'demo', config(), force=True)
+    assert result.coverage.errored_without_record == 1
+
+    # Flat execution_summary without subsets must never underflow below 0.
+    data['execution_summary'] = {'requested': 2, 'succeeded': 1, 'errored': 0, 'incomplete': False}
+    report_path.write_text(json.dumps(data), encoding='utf-8')
+    clamped = diagnose_benchmark(str(root), 'm', 'demo', config(), force=True)
+    assert clamped.coverage.errored_without_record == 0
+
+
 def test_web_evaluations_default_to_free_facts() -> None:
     from evalscope.service.blueprints.eval import _build_task_config
 
