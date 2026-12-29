@@ -27,7 +27,7 @@ OPEN_PROMPT = (
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         name='real_world_qa',
         pretty_name='RealWorldQA',
         tags=[Tags.MULTI_MODAL, Tags.KNOWLEDGE, Tags.QA],
@@ -72,7 +72,8 @@ class RealWorldQAAdapter(VisionLanguageAdapter):
         super().__init__(**kwargs)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
-        content_list: list[Content] = [ContentText(text=OPEN_PROMPT.format(question=record['question']))]
+        template = self.prompt_template if self.prompt_template is not None else OPEN_PROMPT
+        content_list: list[Content] = [ContentText(text=template.format(question=record['question']))]
         image = record.get('image')
         if image:
             image_base64 = bytes_to_base64(image['bytes'], format='webp', add_header=True)

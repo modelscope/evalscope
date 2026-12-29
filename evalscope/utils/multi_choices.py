@@ -1,5 +1,6 @@
 # flake8: noqa: E501
 import re
+from string import Formatter
 from typing import List, Optional, Union
 
 from evalscope.api.evaluator import Choices, Target, TaskState
@@ -133,6 +134,20 @@ def prompt(question: str, choices: Union[Choices, List[str]], template: str, few
             question=question,
             fewshot=fewshot,
         )
+
+
+def prompt_with_inline_choices(question: str, choices: Union[Choices, List[str]], template: str) -> str:
+    """Format a question whose text already lists its options.
+
+    Raises:
+        ValueError: If the template uses ``{choices}``, which would list the options a second time.
+    """
+    if any(field == 'choices' for _, field, _, _ in Formatter().parse(template)):
+        raise ValueError(
+            'prompt_template cannot use {choices} here: the question text of this benchmark already lists the options. '
+            'Use {question}, and {letters} for the option letters.'
+        )
+    return template.format(question=question, letters=format_letter_choices(choices))
 
 
 def format_example(

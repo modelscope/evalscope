@@ -5,7 +5,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
-from evalscope.utils.multi_choices import format_letter_choices
+from evalscope.utils.multi_choices import prompt_with_inline_choices
 
 MULT_CHOICE_PROMPT = r"""
 Answer the following multiple choice question. The last line of your response should be of the following format:
@@ -70,7 +70,7 @@ BLINK is a benchmark designed to evaluate the core visual perception abilities o
         metric_list=['acc'],
         eval_split='val',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class BLINKAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
@@ -81,7 +81,8 @@ class BLINKAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         choices = record.get('choices')
-        input_text = MULT_CHOICE_PROMPT.format(question=record['prompt'], letters=format_letter_choices(choices))
+        template = self.prompt_template if self.prompt_template is not None else MULT_CHOICE_PROMPT
+        input_text = prompt_with_inline_choices(question=record['prompt'], choices=choices, template=template)
         content_list: List[Content] = [ContentText(text=input_text)]
 
         for image in self._extract_media(record, 'image').values():
