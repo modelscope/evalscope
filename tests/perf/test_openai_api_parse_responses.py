@@ -349,3 +349,20 @@ def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin):
     with unittest.TestCase().assertLogs('evalscope', level='WARNING') as cm:
         assert plugin.parse_responses(responses) == (7180, 0)
     assert any('completion_tokens' in msg for msg in cm.output)
+
+
+def test_parse_responses_indexless_choices(plugin_with_tokenizer):
+    """A non-stream response whose choices omit ``index`` is still counted."""
+    responses = [{'choices': [{'message': {'role': 'assistant', 'content': 'Yes.'}}]}]
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (0, 4)
+
+
+def test_parse_responses_indexless_stream_chunk(plugin_with_tokenizer):
+    """A stream chunk whose choice omits ``index`` is not silently dropped."""
+    responses = [{'object': 'chat.completion.chunk', 'choices': [{'delta': {'content': 'ok'}}]}]
+    assert plugin_with_tokenizer.parse_responses(responses, request='{}') == (0, 2)
+
+
+def test_parse_responses_plain_text_body(plugin_with_tokenizer):
+    """A plain-text body stored as a string degrades to zero output tokens."""
+    assert plugin_with_tokenizer.parse_responses(['plain text'], request='{}') == (0, 0)
