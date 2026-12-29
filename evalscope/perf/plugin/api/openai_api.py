@@ -5,12 +5,14 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any, Dict, List, Union
 
+import aiohttp
+
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
 from evalscope.perf.plugin.api.default_api import DefaultApiPlugin, _parse_chat_delta
 from evalscope.perf.plugin.datasets.utils import load_tokenizer, tokenize_chat_messages
 from evalscope.perf.plugin.registry import register_api
-from evalscope.perf.utils.benchmark_util import MissingTokenUsageError, is_token_count
+from evalscope.perf.utils.benchmark_util import BenchmarkData
 from evalscope.utils.io_utils import base64_to_PIL
 from evalscope.utils.logger import get_logger
 
@@ -31,9 +33,16 @@ class OpenaiPlugin(DefaultApiPlugin):
             tokenizer: Optional tokenizer shared within a trace run.
         """
         super().__init__(param=param)
-        self.tokenizer = tokenizer
-        if tokenizer is None and param.tokenizer_path is not None:
-            self.tokenizer = load_tokenizer(param.tokenizer_path)
+        if getattr(param, '_audio_transcription', False):
+            from .openai_audio import OpenAIAudioRequest
+
+            self._audio = OpenAIAudioRequest(param)
+            self.tokenizer = self._audio.tokenizer
+        else:
+            self._audio = None
+            self.tokenizer = tokenizer
+            if tokenizer is None and param.tokenizer_path is not None:
+                self.tokenizer = load_tokenizer(param.tokenizer_path)
 
     def build_request(self, messages: Union[List[Dict], str, List[int], Dict], param: Arguments = None) -> Dict:
         """Build the openai format request based on prompt, dataset
@@ -53,6 +62,10 @@ class OpenaiPlugin(DefaultApiPlugin):
             Dict: The request body.
         """
         param = param or self.param
+        audio = getattr(self, '_audio', None)
+        if audio is not None:
+            return audio.build_request(messages, param)
+
         # Failures below are configuration errors (unusable tokenizer, malformed
         # --query-template) that are identical for every request, so they are left
         # to propagate and abort the run instead of degrading into a None request.
@@ -86,6 +99,15 @@ class OpenaiPlugin(DefaultApiPlugin):
         else:
             query = {'messages': messages}
         return self.__compose_query_from_parameter(query, param)
+
+    async def process_request(
+        self, client_session: aiohttp.ClientSession, url: str, headers: Dict, body: Dict
+    ) -> BenchmarkData:
+        """Route only on a plugin configured for multipart, keeping chat untouched."""
+        audio = getattr(self, '_audio', None)
+        if audio is not None:
+            return await audio.process_request(client_session, url, headers, body)
+        return await super().process_request(client_session, url, headers, body)
 
     def _render_query_template(
         self, query: Dict, messages: Union[List[Dict], str, List[int], Dict], model: str
@@ -227,7 +249,7 @@ class OpenaiPlugin(DefaultApiPlugin):
             payload.pop('stream_options', None)
         return payload
 
-    def parse_responses(self, responses: List[Dict], request: str = None, **kwargs) -> tuple[int, int]:
+    def _parse_chat_responses(self, responses: List[Dict], request: str = None, **kwargs) -> tuple[int, int]:
         """Parser responses and return number of request and response tokens.
         Only one response for non-stream, multiple responses for stream.
         """
@@ -244,11 +266,10 @@ class OpenaiPlugin(DefaultApiPlugin):
             return 0, 0
 
         try:
-            # A trailing SSE stop event can have empty usage after a recoverable partial block.
-            usage = next(
-                (item['usage'] for item in reversed(responses) if isinstance(item, dict) and item.get('usage')),
-                None,
-            )
+            # when stream, the last response is the full usage
+            # when non-stream, the last response is the first response
+            last_response_js = responses[-1]
+            usage = last_response_js.get('usage') if isinstance(last_response_js, dict) else None
             if isinstance(usage, dict) and ('prompt_tokens' in usage or 'completion_tokens' in usage):
                 # Some OpenAI-compatible endpoints (e.g. Vertex AI's Gemini 2.5
                 # reasoning mode) omit `completion_tokens` (or set it to null)
@@ -260,17 +281,28 @@ class OpenaiPlugin(DefaultApiPlugin):
                 output_tokens = usage.get('completion_tokens')
                 total_tokens = usage.get('total_tokens')
 
+                def _is_non_negative_int(value: Any) -> bool:
+                    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
                 if output_tokens is None:
-                    if is_token_count(total_tokens) and is_token_count(input_tokens) and total_tokens >= input_tokens:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(input_tokens)
+                        and (total_tokens >= input_tokens)
+                    ):
                         output_tokens = total_tokens - input_tokens
                     elif not self._has_visible_text(responses):
                         details = usage.get('completion_tokens_details')
                         reasoning_tokens = details.get('reasoning_tokens') if isinstance(details, dict) else None
-                        if is_token_count(reasoning_tokens):
+                        if _is_non_negative_int(reasoning_tokens):
                             output_tokens = reasoning_tokens
 
                 if input_tokens is None:
-                    if is_token_count(total_tokens) and is_token_count(output_tokens) and total_tokens >= output_tokens:
+                    if (
+                        _is_non_negative_int(total_tokens)
+                        and _is_non_negative_int(output_tokens)
+                        and (total_tokens >= output_tokens)
+                    ):
                         input_tokens = total_tokens - output_tokens
 
                 if input_tokens is None and self.tokenizer is not None and request is not None:
@@ -289,11 +321,7 @@ class OpenaiPlugin(DefaultApiPlugin):
                     except Exception as e:
                         logger.warning(f'Failed to count output tokens from content for partial usage: {e}')
 
-                if input_tokens is not None and output_tokens is not None:
-                    return input_tokens, output_tokens
-
-                # A partial count (including zero) is useful. An all-null block without a tokenizer is missing usage.
-                if input_tokens is not None or output_tokens is not None or self.tokenizer is not None:
+                if input_tokens is None or output_tokens is None:
                     missing = [
                         name
                         for name, value in (('prompt_tokens', input_tokens), ('completion_tokens', output_tokens))
@@ -304,12 +332,25 @@ class OpenaiPlugin(DefaultApiPlugin):
                         f'or counted; defaulting missing count(s) to 0 (TPOT/output throughput metrics '
                         f'may be omitted or understated). Configure --tokenizer-path to count tokens from content.'
                     )
-                    return input_tokens or 0, output_tokens or 0
+
+                return input_tokens or 0, output_tokens or 0
         except Exception as e:
             logger.error(f'Failed to parse usage from response: {e}. Response: {responses}')
             return 0, 0
 
-        return self.__calculate_tokens_from_content(request, responses)
+        # no usage information in the response, parse the response to get the tokens
+        delta_contents = self._collect_delta_contents(responses)
+        input_tokens, output_tokens = self.__calculate_tokens_from_content(request, delta_contents)
+        return input_tokens, output_tokens
+
+    def parse_responses(self, responses: List[Dict], request: str = None, **kwargs) -> tuple[int, int]:
+        """Use reported transcription usage when there is no tokenizer to count text."""
+        audio = getattr(self, '_audio', None)
+        if audio is not None and not any(
+            isinstance(response, dict) and 'choices' in response for response in responses
+        ):
+            return audio.parse_responses(responses, request=request, **kwargs)
+        return self._parse_chat_responses(responses, request=request, **kwargs)
 
     @staticmethod
     def _has_visible_text(responses: List[Dict]) -> bool:
@@ -366,9 +407,17 @@ class OpenaiPlugin(DefaultApiPlugin):
             else:
                 delta_contents[choice['index']] = [_parse_chat_delta(choice['message'])[0]]
 
-    def __calculate_tokens_from_content(self, request: str | None, responses: List[Dict]) -> tuple[int, int]:
-        if self.tokenizer is None:
-            raise MissingTokenUsageError(
+    def __calculate_tokens_from_content(self, request, content):
+        input_tokens = output_tokens = 0
+        if self.tokenizer is not None:
+            # Calculate input tokens
+            input_tokens += self._count_input_tokens(request)
+            for idx, choice_contents in content.items():
+                full_response_content = ''.join(choice_contents)
+                # Calculate output tokens
+                output_tokens += self._count_output_tokens(full_response_content)
+        else:
+            raise ValueError(
                 'Error: Unable to retrieve usage information\n\n'
                 'This error occurs when:\n'
                 '1. The API response does not contain usage data, AND\n'
@@ -379,10 +428,6 @@ class OpenaiPlugin(DefaultApiPlugin):
                 'If you continue to experience issues, '
                 'please open an issue on our GitHub repository https://github.com/modelscope/evalscope .'
             )
-        input_tokens = self._count_input_tokens(request)
-        output_tokens = sum(
-            self._count_output_tokens(''.join(parts)) for parts in self._collect_delta_contents(responses).values()
-        )
         return input_tokens, output_tokens
 
     def _count_input_tokens(self, request_str: str) -> int:
@@ -407,8 +452,8 @@ class OpenaiPlugin(DefaultApiPlugin):
             input_tokens += len(input_content)
             # handle image tokens if any
             for message in request['messages']:
-                content = message.get('content')
-                if content is None or isinstance(content, str):
+                content = message.get('content', '')
+                if isinstance(content, str):
                     continue
                 for cont in content:
                     if cont['type'] == 'image_url':
