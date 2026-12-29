@@ -24,7 +24,7 @@ The EvalScope framework supports a variety of evaluation metrics, allowing users
 | `ssim`            | Built-in | [-1, 1] (Higher is better) | Full-reference structural similarity. Requires a reference image |
 | `psnr`            | Built-in | [0, 100] (Higher is better) | Full-reference peak signal-to-noise ratio. Identical images are capped at 100. Requires a reference image |
 | `lpips`           | [Github](https://github.com/richzhang/PerceptualSimilarity) | [0, +∞) (Lower is better) | Learned perceptual similarity. Requires a reference image and `evalscope[aigc]` |
-| `CVTGWordAccuracy` / `CVTGNED` | [TextCrafter](https://github.com/NJU-PCALab/TextCrafter) | [0, 1] (Higher is better) | CVTG-2K text rendering: word membership accuracy and normalized edit similarity, weighted by ground-truth word count |
+| `CVTGWordAccuracy` / `CVTGNED` / `CLIPScore` | [TextCrafter](https://github.com/NJU-PCALab/TextCrafter) | OCR [0, 1]; CLIPScore [0, 2.5] (Higher is better) | CVTG-2K: word membership accuracy and normalized edit similarity weighted by ground-truth word count; CLIPScore follows the official OpenAI CLIP ViT-L/14 protocol |
 | `LongTextScore` | [X-Omni](https://github.com/X-Omni-Team/X-Omni) | [0, 1] (Higher is better) | LongText-Bench: matched English words or Chinese characters divided by the ground-truth token count |
 
 ### Choosing and Interpreting Metrics
@@ -63,7 +63,12 @@ Install the CVTG-2K scorer on Python 3.11 or 3.12 with a supported PaddlePaddle 
 pip install 'evalscope[cvtg_2k]'
 ```
 
-For local image generation, install `evalscope[aigc,cvtg_2k]`.
+For local image generation, install `evalscope[aigc,cvtg_2k]`, which also provides the optional
+dependencies for CLIPScore. CVTG-2K CLIPScore follows the official evaluator: OpenAI CLIP ViT-L/14,
+an `"A photo depicts "` prompt prefix, cosine similarity, and `2.5 * max(0, similarity)`, averaged
+across images. It downloads the CLIP weights on first use. If `evalscope[aigc]` is missing, CLIPScore
+samples are excluded with an installation hint while Word Accuracy and NED still run. To skip
+CLIPScore, configure `dataset_args={'cvtg_2k': {'metric_list': ['CVTGWordAccuracy', 'CVTGNED']}}`.
 
 LongText-Bench transcribes images through a vision API and does not require local VLM weights or
 an accelerator. Its default is `qwen3.8-flash` on DashScope with thinking disabled. Set
@@ -107,7 +112,8 @@ run_task(TaskConfig(
 ))
 ```
 
-CVTG scores combine all ground-truth words across both subsets. LongText-Bench aggregates words
+CVTG Word Accuracy and NED combine all ground-truth words across both subsets, while CLIPScore
+averages the per-image official scores. LongText-Bench aggregates words
 within English and characters within Chinese, then averages the two language scores for its overall
 result. When both languages are requested and one has no usable scores, the report shows the available
 language scores without an overall score. Use `repeats=4` for the official LongText sampling protocol.

@@ -130,6 +130,7 @@ class TestX2IFullPipeline:
 
         monkeypatch.setattr(metrics.LongTextScore, '_transcribe', lambda self, path: 'SOUND OF FREEDOM AUGUST 16 2026 出口A换乘2号线')
         monkeypatch.setattr(metrics, '_recognize_cvtg_words', lambda *args: 'hello world open 24h deep learning ian goodfellow'.split())
+        monkeypatch.setattr(metrics.CLIPScore, '_get_model', lambda self: (lambda images, texts: [[0.4]]))
         with _api_service() as api_url:
             task_cfg = TaskConfig(
                 model='test-image-model',
@@ -154,8 +155,10 @@ class TestX2IFullPipeline:
         # Scripted recognition contains all fixture words.
         word_acc_key = 'cvtg_word_accuracy' + json.dumps({'scope': 'overall'}, sort_keys=True)
         ned_key = 'cvtg_ned' + json.dumps({'scope': 'overall'}, sort_keys=True)
+        clip_key = 'clipscore' + json.dumps({'scope': 'overall'}, sort_keys=True)
         assert cvtg_scores[word_acc_key] == 1.0
         assert cvtg_scores[ned_key] == 1.0
+        assert cvtg_scores[clip_key] == 1.0
 
         lt_scores = _read_report_scores(tmp_path, 'longtext_bench')
         assert lt_scores['text_score' + json.dumps({'scope': 'overall'}, sort_keys=True)] == 1.0
@@ -268,7 +271,11 @@ def test_cvtg_report_retains_word_weighting_across_subsets_and_reload(monkeypatc
     import evalscope.metrics.vision.metrics as metrics
     from evalscope.report import Report
 
-    config = TaskConfig(model='test', datasets=['cvtg_2k'])
+    config = TaskConfig(
+        model='test',
+        datasets=['cvtg_2k'],
+        dataset_args={'cvtg_2k': {'metric_list': ['CVTGWordAccuracy', 'CVTGNED']}},
+    )
     adapter = get_benchmark('cvtg_2k', config)
     monkeypatch.setattr(metrics, '_recognize_cvtg_words', lambda path, lang: ['a'] if path == 'hit.png' else [])
     hit = _score_image(adapter, "sign 'a'", 'hit.png', 0)
@@ -291,7 +298,11 @@ def test_one_failed_metric_keeps_only_the_other_metric(monkeypatch):
 
     monkeypatch.setattr(metrics.CVTGNED, '_score_counts', fail)
     monkeypatch.setattr(metrics, '_recognize_cvtg_words', lambda path, lang: ['hello'])
-    config = TaskConfig(model='test', datasets=['cvtg_2k'])
+    config = TaskConfig(
+        model='test',
+        datasets=['cvtg_2k'],
+        dataset_args={'cvtg_2k': {'metric_list': ['CVTGWordAccuracy', 'CVTGNED']}},
+    )
     adapter = get_benchmark('cvtg_2k', config)
     sample = _score_image(adapter, "sign 'hello'", 'one.png', 0)
     assert sample.score.status is ScoreStatus.DEGRADED

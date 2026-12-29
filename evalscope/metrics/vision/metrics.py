@@ -1,6 +1,7 @@
 import base64
 import binascii
 import math
+import threading
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -339,14 +340,98 @@ class PickScore(T2IMetric):
 
 @register_metric(name='CLIPScore')
 class CLIPScore(T2IMetric):
-    def _init_once(self, model: str = 'openai:ViT-L-14-336', device=None, cache_dir=None, **kwargs):
-        device, cache_dir = self._resolve_defaults(device, cache_dir)
-        from .t2v_metrics.clipscore import CLIPScore
+    """CLIP image-text similarity, optionally configured for the official CLIPScore protocol."""
 
-        self.model = CLIPScore(model=model, device=device, cache_dir=cache_dir, **kwargs)
+    def _init_once(
+        self,
+        model: str = 'openai:ViT-L-14-336',
+        device: Optional[str] = None,
+        cache_dir: Optional[str] = None,
+        prompt_prefix: str = '',
+        score_scale: float = 1.0,
+        clip_negative: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        self.model_name = model
+        self.device = device
+        self.cache_dir = cache_dir
+        self.prompt_prefix = prompt_prefix
+        self.score_scale = score_scale
+        self.clip_negative = clip_negative
+        self.model_kwargs = kwargs
+        self.model = None
+        self._load_error = None
+        self._load_lock = threading.Lock()
 
-    def apply(self, images: List[str], texts: List[str], **kwargs) -> List[float]:
-        return self.model(images, texts, **kwargs)
+    def _get_model(self) -> Any:
+        if self.model is not None:
+            return self.model
+        if self._load_error is not None:
+            raise RuntimeError(self._load_error)
+        with self._load_lock:
+            if self.model is not None:
+                return self.model
+            if self._load_error is not None:
+                raise RuntimeError(self._load_error)
+            try:
+                check_import(
+                    ['torch', 'open_clip'],
+                    ['torch', 'open_clip_torch'],
+                    raise_error=True,
+                    feature_name='CLIPScore metric',
+                    extra='aigc',
+                )
+                self.model = self._load_model()
+            except ImportError as error:
+                # Missing imports are deterministic; do not retry them for every sample.
+                self._load_error = str(error)
+                raise
+            return self.model
+
+    def _load_model(self) -> Any:
+        device, cache_dir = self._resolve_defaults(self.device, self.cache_dir)
+        from .t2v_metrics.clipscore import CLIPScore as ClipScoreModel
+
+        return ClipScoreModel(model=self.model_name, device=device, cache_dir=cache_dir, **self.model_kwargs)
+
+    def apply(self, images: List[str], texts: List[str], **kwargs) -> List[Any]:
+        """Return one score per image-text pair, or an excluded Score for failures."""
+        if len(images) != len(texts):
+            raise ValueError(f'CLIPScore requires one text per image, got {len(images)} images and {len(texts)} texts.')
+        try:
+            model = self._get_model()
+        except Exception as error:
+            return [Score(status=ScoreStatus.EXCLUDED, explanation=str(error)) for _ in images]
+        results = []
+        for image, text in zip(images, texts):
+            if not isinstance(image, str) or not image.strip():
+                results.append(
+                    Score(status=ScoreStatus.EXCLUDED, explanation='CLIPScore requires a generated image path.')
+                )
+                continue
+            try:
+                output = model([image], [f'{self.prompt_prefix}{text}'], **kwargs)
+                similarity = self._to_float(output)
+                if not math.isfinite(similarity):
+                    raise ValueError(f'CLIPScore produced a non-finite similarity: {similarity}.')
+                if self.clip_negative:
+                    similarity = max(0.0, similarity)
+                value = similarity * self.score_scale
+                if not math.isfinite(value):
+                    raise ValueError(f'CLIPScore produced a non-finite score: {value}.')
+                results.append(value)
+            except Exception as error:
+                results.append(Score(status=ScoreStatus.EXCLUDED, explanation=str(error)))
+        return results
+
+    @staticmethod
+    def _to_float(output: Any) -> float:
+        """Read the first similarity from the score wrapper or its model output."""
+        while isinstance(output, (list, tuple)):
+            output = output[0]
+        if hasattr(output, 'reshape'):
+            output = output.reshape(-1)[0]
+        return float(output.item() if hasattr(output, 'item') else output)
 
 
 @register_metric(name='BLIPv2Score')
