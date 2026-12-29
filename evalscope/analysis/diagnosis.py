@@ -21,6 +21,7 @@ from evalscope.api.analysis import (
 )
 from evalscope.api.analysis.schema import AnalysisFactsConfig
 from evalscope.api.analysis.taxonomy import ISSUE_NAMES, TAXONOMY_VERSION, finding_type
+from evalscope.api.metric.scorer import EXECUTION_INCOMPLETE
 from evalscope.constants import DEFAULT_LANGUAGE
 from evalscope.report.diagnosis import (
     DiagnosisSnapshot,
@@ -33,11 +34,11 @@ from evalscope.report.diagnosis import (
 from evalscope.utils.io_utils import yaml_to_dict
 
 from .facts import collect_facts
-from .inputs import is_choice_letter, load_inputs
+from .inputs import BenchmarkInput, SampleInput, is_choice_letter, load_inputs
 from .trace.export import _env_secrets, export_findings, redact, redact_data
 from .trace.reader import discover_runs, has_nontext_output, iter_report_pairs
 
-ANALYZER_VERSION = '3.4.9'
+ANALYZER_VERSION = '3.4.10'
 _INFORMATIONAL = {FindingCategory.SIDE_EFFECT, FindingCategory.TAINTED_SIDE_EFFECT}
 
 
@@ -258,6 +259,24 @@ def _review_issues(samples: list[SampleDiagnosis], max_examples: int) -> list[Fa
     return sorted(issues.values(), key=lambda issue: (-issue.failed, -issue.unscored, issue.failure_type))
 
 
+def _counts_as_execution_error(item: SampleInput) -> bool:
+    """Match ExecutionTracker.summarize() for reviews already counted in execution_summary.errored."""
+    score = item.record.sample_score.score
+    return not score.status.is_usable or (score.metadata or {}).get(EXECUTION_INCOMPLETE) is True
+
+
+def _errored_without_record(inputs: BenchmarkInput) -> int:
+    """Count execution errors that did not leave a readable review record."""
+    execution = inputs.report.execution_summary if inputs.report else None
+    if execution is None:
+        return 0
+    if execution.subsets and sum(subset.errored for subset in execution.subsets.values()) == execution.errored:
+        recorded = Counter(item.key.subset for item in inputs.samples if _counts_as_execution_error(item))
+        return sum(max(0, subset.errored - recorded.get(name, 0)) for name, subset in execution.subsets.items())
+    recorded_total = sum(_counts_as_execution_error(item) for item in inputs.samples)
+    return max(0, execution.errored - recorded_total)
+
+
 def _diagnose_benchmark(
     run_dir: str, model: str, benchmark: str, config: AnalysisReportConfig, force: bool, target: Path
 ) -> DiagnosisReport:
@@ -292,8 +311,7 @@ def _diagnose_benchmark(
         coverage.skipped_facts['predictions'] = (
             f'{inputs.unreadable_predictions} unreadable or ambiguous prediction rows.'
         )
-    if inputs.report and inputs.report.execution_summary:
-        coverage.errored_without_record = inputs.report.execution_summary.errored
+    coverage.errored_without_record = _errored_without_record(inputs)
     secrets = _env_secrets()
     samples = []
     choice_task = inputs.is_multiple_choice
