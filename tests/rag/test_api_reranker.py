@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 
 torch = pytest.importorskip('torch')
@@ -6,7 +9,7 @@ pytest.importorskip('mteb')
 pytest.importorskip('sentence_transformers')
 
 from evalscope.backend.rag_eval.models import load_model
-from evalscope.backend.rag_eval.models.reranker import APIReranker
+from evalscope.backend.rag_eval.models.reranker import APIReranker, CrossEncoderReranker
 
 
 class MockResponse:
@@ -106,6 +109,35 @@ def test_api_reranker_applies_instruction(monkeypatch):
 
     assert torch.equal(scores, torch.tensor([0.8]))
     assert calls[0]['query'] == 'query instruction'
+
+
+@pytest.mark.parametrize(
+    ('prompt', 'task', 'expected'),
+    [(None, 'NFCorpus', 'medical: query'), (None, 'other', 'query'), ('global: ', 'NFCorpus', 'global: query')],
+)
+def test_api_reranker_task_prompt(monkeypatch, prompt, task, expected):
+    model = APIReranker('reranker', 'https://example.com/v1', prompt=prompt, prompts={'NFCorpus': 'medical: '})
+    post = Mock(return_value=MockResponse({'results': [{'index': 0, 'score': 0.8}]}))
+    monkeypatch.setattr(model.session, 'post', post)
+
+    model.predict([['query', 'document']], task_metadata=SimpleNamespace(name=task))
+
+    payload = post.call_args.kwargs['json']
+    assert payload['query'] == expected
+    assert payload['documents'] == ['document']
+
+
+def test_cross_encoder_task_prompt(monkeypatch, tmp_path):
+    encoder = Mock(config={})
+    encoder.predict.return_value = torch.tensor([0.8])
+    monkeypatch.setattr('sentence_transformers.cross_encoder.CrossEncoder', Mock(return_value=encoder))
+    model = CrossEncoderReranker(str(tmp_path), prompts={'NFCorpus': 'medical: '})
+    queries = torch.utils.data.DataLoader([{'text': 'query'}])
+    docs = torch.utils.data.DataLoader([{'text': 'document'}])
+
+    model.predict(queries, docs, task_metadata=SimpleNamespace(name='NFCorpus'))
+
+    encoder.predict.assert_called_once_with([('medical: query', 'document')], convert_to_tensor=True)
 
 
 def test_api_reranker_defaults_none_index(monkeypatch):
