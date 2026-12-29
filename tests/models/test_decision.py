@@ -150,6 +150,31 @@ def test_continuous_gold_is_not_discretized() -> None:
     assert s.metadata['decision']['gold'] == 2.7
 
 
+def test_score_correlations_preserve_ties() -> None:
+    request = question('score', levels=6)
+
+    def sample(index: int, probabilities: list[float]) -> SampleScore:
+        response = DecisionAnswer(
+            type='score', probabilities=dict(zip(request.labels, probabilities)), score=2.75,
+            legend=dict(zip(request.labels, request.criteria)),
+        )
+        score = decision_score(response, float(index + 1), request.labels, continuous=True)
+        return SampleScore(score=score, sample_id=index)
+
+    # Both expectations are exactly 2.75, but 3 * 0.74 rounds down before the sum.
+    first = sample(0, [0.13, 0.03, 0, 0.74, 0, 0.10])
+    second = sample(1, [0, 0, 0.25, 0.75, 0, 0])
+    constant = DecisionAggregator()([first, second])
+    assert not {'pearson', 'spearman'}.intersection(a.metric_name for a in constant)
+    assert any('correlations' in (a.metadata or {}).get('unavailable', {}) for a in constant)
+
+    # Moving a tiny amount of mass up one level is a real difference.
+    delta = 2**-51
+    third = sample(2, [0, 0, 0.25 - delta, 0.75 + delta, 0, 0])
+    varied = DecisionAggregator()([second, third])
+    assert {'pearson', 'spearman'} <= {a.metric_name for a in varied}
+
+
 def test_cross_sample_calibration_and_auc() -> None:
     samples = []
     for index, (p, gold) in enumerate([(0.1, 'no'), (0.4, 'yes'), (0.8, 'yes'), (0.9, 'no')]):
