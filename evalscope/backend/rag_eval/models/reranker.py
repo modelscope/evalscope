@@ -105,8 +105,9 @@ class CrossEncoderReranker(BaseReranker):
         """
         from torch.utils.data import DataLoader
 
-        # Pop MTEB metadata kwargs that we don't use
-        kwargs.pop('task_metadata', None)
+        # Resolve the query prompt before filtering MTEB metadata.
+        task_metadata = kwargs.pop('task_metadata', None)
+        prompt = self.prompt or self.prompts.get(getattr(task_metadata, 'name', ''), '')
         kwargs.pop('hf_split', None)
         kwargs.pop('hf_subset', None)
         kwargs.pop('prompt_type', None)
@@ -128,8 +129,8 @@ class CrossEncoderReranker(BaseReranker):
         predict_kwargs = {**self._encode_kwargs, **kwargs}
 
         # Prepend prompt to queries for retrieval tasks
-        if len(sentences) > 0 and len(sentences[0]) == 2 and self.prompt:
-            sentences = [(self.prompt + query, doc) for query, doc in sentences]
+        if len(sentences) > 0 and len(sentences[0]) == 2 and prompt:
+            sentences = [(prompt + query, doc) for query, doc in sentences]
 
         embeddings = self.model.predict(sentences, **predict_kwargs)
         assert isinstance(embeddings, Tensor)
@@ -224,7 +225,7 @@ class APIReranker(BaseReranker):
         from torch.utils.data import DataLoader
 
         # Pop MTEB metadata kwargs
-        kwargs.pop('task_metadata', None)
+        task_metadata = kwargs.pop('task_metadata', None)
         kwargs.pop('hf_split', None)
         kwargs.pop('hf_subset', None)
         kwargs.pop('prompt_type', None)
@@ -249,7 +250,7 @@ class APIReranker(BaseReranker):
 
         scores: List[float] = [0.0] * len(sentences)
         grouped_sentences: Dict[str, List] = {}
-        prompt = self.prompt
+        prompt = self.prompt or self.prompts.get(getattr(task_metadata, 'name', ''), '')
         self._truncated_count = 0
 
         # Group by query
