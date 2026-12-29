@@ -6,7 +6,7 @@ import pytest
 
 import evalscope  # noqa: F401  # imported for benchmark and metric registration side effects
 from evalscope.api.benchmark import DefaultDataAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import RemoteDataLoader, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
@@ -62,7 +62,8 @@ def test_answer_normalized_to_five_decimals() -> None:
 def test_load_from_local_directory(tmp_path: Path) -> None:
     records = [_record('subtract(5829, 5735)', 94.0, 'a-1'), _record('greater(5829, 5735)', 'yes', 'a-2')]
     (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
-    data = _adapter(dataset_id=str(tmp_path)).load_dataset()
+    adapter = _adapter(dataset_id=str(tmp_path))
+    data = adapter.load_dataset()
 
     assert len(data['default']) == 2
     sample = data['default'][0]
@@ -71,6 +72,98 @@ def test_load_from_local_directory(tmp_path: Path) -> None:
     assert 'Text:\nentergy corporation management discussion .\nresults of operations .' in content
     assert 'Table:\n | 2019 | 2018\nnet revenue | $ 5829 | $ 5735' in content
     assert content.endswith('Program: <program>')
+    assert [item.metadata['answer'] for item in data['default']] == [94.0, 'yes']
+    assert [type(item.metadata['answer']) for item in data['default']] == [float, str]
+    for item in data['default']:
+        assert _state_score(adapter, item, f'Program: {item.target}').value['execution_accuracy'] == 1.0
+
+
+def test_local_split_keeps_all_discovered_files(tmp_path: Path) -> None:
+    for filename, uid in [('test.json', 'a'), ('test-extra.json', 'b')]:
+        (tmp_path / filename).write_text(json.dumps([_record('subtract(5829, 5735)', 94.0, uid)]), encoding='utf-8')
+    adapter = _adapter(dataset_id=str(tmp_path))
+
+    standard = DefaultDataAdapter.load_subset(adapter, 'default', RemoteDataLoader)
+    assert {item.metadata['id'] for item in standard} == {'a', 'b'}
+    assert [item.metadata['id'] for item in adapter.load_dataset()['default']] == [
+        item.metadata['id'] for item in standard
+    ]
+
+
+def test_local_seeded_sampling_matches_standard_loader(tmp_path: Path) -> None:
+    records = [_record('subtract(5829, 5735)', 94.0, str(i)) for i in range(10)]
+    (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
+    config = TaskConfig(
+        datasets=['finqa'], seed=42, limit=3, dataset_args={'finqa': {'dataset_id': str(tmp_path), 'shuffle': True}}
+    )
+    adapter = get_benchmark('finqa', config)
+    standard = DefaultDataAdapter.load_subset(adapter, 'default', RemoteDataLoader)
+    assert [item.metadata['id'] for item in standard] == ['5', '6', '0']
+    assert [item.metadata['id'] for item in adapter.load_dataset()['default']] == ['5', '6', '0']
+
+
+def test_mixed_answer_sampling_preserves_hf_order_and_repeats(tmp_path: Path) -> None:
+    from datasets import Dataset
+
+    records = [
+        _record('greater(5829, 5735)', 'yes', str(i)) if i % 2 else _record('subtract(5829, 5735)', 94.0, str(i))
+        for i in range(10)
+    ]
+    (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
+    config = TaskConfig(
+        datasets=['finqa'],
+        seed=42,
+        limit=0.3,
+        repeats=2,
+        dataset_args={'finqa': {'dataset_id': str(tmp_path), 'shuffle': True}},
+    )
+    adapter = get_benchmark('finqa', config)
+    indices = Dataset.from_dict({'index': list(range(10))}).shuffle(seed=42)['index'][:3]
+    expected = [(records[i]['id'], records[i]['qa']['exe_ans']) for i in indices for _ in range(2)]
+
+    data = adapter.load_dataset()['default']
+    assert [(item.metadata['id'], item.metadata['answer']) for item in data] == expected
+
+
+def test_local_multi_file_failure_does_not_drop_records(tmp_path: Path) -> None:
+    from datasets.exceptions import DatasetGenerationError
+
+    records = [_record('subtract(5829, 5735)', 94.0, 'a'), _record('greater(5829, 5735)', 'yes', 'b')]
+    (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
+    (tmp_path / 'test-extra.json').write_text(json.dumps(records[:1]), encoding='utf-8')
+    adapter = _adapter(dataset_id=str(tmp_path))
+    try:
+        standard = DefaultDataAdapter.load_subset(adapter, 'default', RemoteDataLoader)
+    except DatasetGenerationError:
+        with pytest.raises(DatasetGenerationError):
+            adapter.load_dataset()
+    else:
+        assert [x.metadata for x in adapter.load_dataset()['default']] == [x.metadata for x in standard]
+
+
+def test_unrelated_invalid_json_propagates(tmp_path: Path) -> None:
+    from datasets.exceptions import DatasetGenerationError
+
+    (tmp_path / 'test.json').write_text('[{"qa":', encoding='utf-8')
+    with pytest.raises(DatasetGenerationError):
+        _adapter(dataset_id=str(tmp_path)).load_dataset()
+
+
+def test_unrelated_mixed_qa_field_preserves_standard_failure(tmp_path: Path) -> None:
+    from datasets.exceptions import DatasetGenerationError
+
+    records = [_record('subtract(5829, 5735)', 94.0, 'a'), _record('greater(5829, 5735)', 'yes', 'b')]
+    records[0]['qa']['other'] = 1.0
+    records[1]['qa']['other'] = 'yes'
+    (tmp_path / 'test.json').write_text(json.dumps(records), encoding='utf-8')
+    adapter = _adapter(dataset_id=str(tmp_path))
+    try:
+        standard = DefaultDataAdapter.load_subset(adapter, 'default', RemoteDataLoader)
+    except DatasetGenerationError:
+        with pytest.raises(DatasetGenerationError):
+            adapter.load_dataset()
+    else:
+        assert [item.metadata for item in adapter.load_dataset()['default']] == [item.metadata for item in standard]
 
 
 def test_tokenization() -> None:
