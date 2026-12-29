@@ -22,7 +22,7 @@ from typing import (
     is_typeddict,
 )
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from evalscope.utils.logger import get_logger
 
@@ -35,8 +35,8 @@ JSONType = Literal['string', 'integer', 'number', 'boolean', 'array', 'object', 
 class JSONSchema(BaseModel):
     """JSON Schema for type."""
 
-    type: Optional[JSONType] = Field(default=None)
-    """JSON type of tool parameter."""
+    type: Optional[Union[JSONType, List[JSONType]]] = Field(default=None)
+    """JSON type of tool parameter, or a list of allowed types such as ``['string', 'null']``."""
 
     format: Optional[str] = Field(default=None)
     """Format of the parameter (e.g. date-time)."""
@@ -82,7 +82,26 @@ class JSONSchema(BaseModel):
                 values['type'] = python_type_to_json_type(values['type'])
             except ValueError:
                 pass
+        # JSON Schema allows a list of types, e.g. ['string', 'null'] for a nullable field.
+        elif isinstance(values, dict) and isinstance(values.get('type'), list):
+            try:
+                values['type'] = [python_type_to_json_type(t) if isinstance(t, str) else t for t in values['type']]
+            except ValueError:
+                pass
         return values
+
+    @field_validator('type')
+    @classmethod
+    def check_type_list(cls, value: Any) -> Any:
+        # A type array must be nonempty with unique items (JSON Schema validation
+        # spec, section 6.1.1). Aliases such as 'str' are normalized before this
+        # runs, so ['str', 'string'] is caught as a duplicate.
+        if isinstance(value, list):
+            if not value:
+                raise ValueError('type list must not be empty')
+            if len(set(value)) != len(value):
+                raise ValueError(f'type list must not contain duplicate entries: {value}')
+        return value
 
 
 def resolve_type_hints(obj: Any) -> Dict[str, Any]:

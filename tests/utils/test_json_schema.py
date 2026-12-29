@@ -4,10 +4,10 @@ from typing import ClassVar, Dict, Literal, TypedDict
 from unittest import mock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from evalscope.api.tool import ToolCall, ToolFunction, validate_tool_arguments
-from evalscope.api.tool.tool_info import parse_tool_info
+from evalscope.api.tool.tool_info import ToolParams, parse_tool_info
 from evalscope.models.utils.openai import openai_chat_tool_param
 from evalscope.utils.json_schema import JSONSchema, json_schema
 
@@ -217,3 +217,89 @@ def test_tool_schema_preserves_pydantic_literal_constraints(field: str, invalid:
     for name in ['mode', 'count', 'enabled', 'empty']:
         assert properties[name]['enum'] == [valid[name]]
     assert properties['modes']['items']['enum'] == ['read']
+
+
+NULLABLE_TOOL_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'location': {'type': 'string'},
+        'units': {'type': ['string', 'null'], 'enum': ['celsius', 'fahrenheit', None]},
+    },
+    'required': ['location', 'units'],
+    'additionalProperties': False,
+}
+
+
+def test_schema_accepts_a_list_of_types() -> None:
+    schema = JSONSchema.model_validate({'type': ['array', 'null'], 'items': {'type': 'str'}})
+
+    assert schema.type == ['array', 'null']
+    assert schema.items.type == 'string'
+    assert schema.model_dump(exclude_none=True) == {'type': ['array', 'null'], 'items': {'type': 'string'}}
+
+
+def _bridge_tool_params(api: str):
+    from evalscope.agent.external.bridge.translate_anthropic import anthropic_tools_to_tool_infos
+    from evalscope.agent.external.bridge.translate_gemini import gemini_tools_to_tool_infos
+    from evalscope.agent.external.bridge.translate_openai import openai_tools_to_tool_infos
+    from evalscope.agent.external.bridge.translate_responses import responses_tools_to_tool_infos
+
+    schema = deepcopy(NULLABLE_TOOL_SCHEMA)
+    if api == 'chat':
+        infos = openai_tools_to_tool_infos([
+            {'type': 'function', 'function': {'name': 'get_weather', 'parameters': schema, 'strict': True}}
+        ])
+    elif api == 'responses':
+        infos = responses_tools_to_tool_infos([
+            {'type': 'function', 'name': 'get_weather', 'parameters': schema, 'strict': True}
+        ])
+    elif api == 'anthropic':
+        infos = anthropic_tools_to_tool_infos([{'name': 'get_weather', 'input_schema': schema}])
+    else:
+        infos = gemini_tools_to_tool_infos([
+            {'functionDeclarations': [{'name': 'get_weather', 'parametersJsonSchema': schema}]}
+        ])
+    return infos[0]
+
+
+@pytest.mark.parametrize('api', ['chat', 'responses', 'anthropic', 'gemini'])
+def test_bridge_keeps_tool_schema_with_nullable_property(api: str) -> None:
+    tool = _bridge_tool_params(api)
+
+    assert list(tool.parameters.properties) == ['location', 'units']
+    assert tool.parameters.required == ['location', 'units']
+    assert tool.parameters.model_dump(exclude_none=True)['properties']['units']['type'] == ['string', 'null']
+
+    def call(arguments: dict) -> ToolCall:
+        return ToolCall(id='call_1', function=ToolFunction(name='get_weather', arguments=arguments))
+
+    assert validate_tool_arguments(call({'location': 'Paris', 'units': None}), tool) is None
+    assert validate_tool_arguments(call({'location': 'Paris', 'units': 'celsius'}), tool) is None
+    assert validate_tool_arguments(call({'location': 'Paris', 'units': 5}), tool) is not None
+
+
+def test_schema_accepts_a_single_entry_type_list() -> None:
+    assert JSONSchema.model_validate({'type': ['str']}).type == ['string']
+
+
+@pytest.mark.parametrize('bad_type', [[], ['string', 'string'], ['str', 'string'], ['null', 'string', 'None']])
+def test_schema_rejects_empty_or_duplicate_type_list(bad_type: list) -> None:
+    with pytest.raises(ValidationError):
+        JSONSchema.model_validate({'type': bad_type})
+    with pytest.raises(ValidationError):
+        ToolParams.model_validate({'properties': {'opt': {'type': bad_type}}})
+
+
+@pytest.mark.parametrize('bad_type', [[], ['string', 'string'], ['str', 'string']])
+def test_chat_bridge_does_not_skip_validation_for_malformed_type_list(bad_type: list) -> None:
+    from evalscope.agent.external.bridge.translate_openai import openai_tools_to_tool_infos
+
+    schema = {
+        'type': 'object',
+        'properties': {'z': {'type': 'integer'}, 'opt': {'type': bad_type}},
+        'required': ['z'],
+    }
+    tool = openai_tools_to_tool_infos([{'type': 'function', 'function': {'name': 'f', 'parameters': schema}}])[0]
+    call = ToolCall(id='call_1', function=ToolFunction(name='f', arguments={'opt': 4}))
+
+    assert validate_tool_arguments(call, tool) is not None
