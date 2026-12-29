@@ -3,6 +3,8 @@
 import csv
 import json
 import math
+import random
+from itertools import cycle
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -290,6 +292,32 @@ def test_repeats_group_the_samples_of_a_multi_sample_record_by_question() -> Non
     for sample in dataset:
         groups.setdefault(sample.group_id, []).append(sample.metadata['question'])
     assert groups == {0: ['a', 'a'], 1: ['b', 'b']}
+
+
+def test_repeats_keep_choice_labels_aligned_without_a_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Alternate permutations so independent shuffles cannot agree by chance.
+    reverse = cycle([True, False])
+
+    def shuffle(self: random.Random, positions: list[int]) -> None:
+        if next(reverse):
+            positions.reverse()
+
+    monkeypatch.setattr(random.Random, 'shuffle', shuffle)
+    questions = [Sample(input=q, choices=['red', 'blue'], target='A') for q in ('first', 'second')]
+    dataset = DictDataLoader(
+        dict_list=[{'questions': questions}],
+        sample_fields=lambda record: record['questions'],
+        repeats=3,
+        shuffle_choices=True,
+        seed=None,
+    ).load()
+
+    assert [(s.group_id, s.choices, s.target) for s in dataset] == (
+        [(0, ['blue', 'red'], 'B')] * 3 + [(1, ['red', 'blue'], 'A')] * 3
+    )
+    assert questions[0].choices == ['red', 'blue']
+    assert questions[0].target == 'A'
+    assert dataset[0].choices is not dataset[1].choices
 
 
 @pytest.mark.parametrize('loader_kind', ['remote', 'local', 'dict'])
