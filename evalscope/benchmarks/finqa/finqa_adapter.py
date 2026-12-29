@@ -3,10 +3,13 @@
 # Paper: https://aclanthology.org/2021.emnlp-main.300/ (EMNLP 2021)
 # Code and data: https://github.com/czyssrs/FinQA (MIT License)
 
-from typing import Any, Dict
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, Optional, Type
 
 from evalscope.api.benchmark import BenchmarkMeta, DefaultDataAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import DataLoader, Dataset, RemoteDataLoader, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
@@ -72,6 +75,86 @@ def format_context(record: Dict[str, Any]) -> str:
     return f'Text:\n{pre}\n\nTable:\n{table}\n\nText:\n{post}'
 
 
+class _FinQALocalLoader(RemoteDataLoader):
+    """Use the standard loader unless JSON cannot represent mixed FinQA answers."""
+
+    def load(self) -> Dataset:
+        from datasets.exceptions import DatasetGenerationError
+
+        try:
+            return super().load()
+        except DatasetGenerationError as exc:
+            records = self._mixed_answer_records(exc)
+            if records is None:
+                raise
+
+        # Use an Arrow dataset of row indices so the standard shuffle, limit,
+        # filtering, repeats and reindexing operate on the original typed records.
+        from datasets import Dataset as HFDataset
+
+        sample_fields = self.sample_fields
+        self.sample_fields = lambda record: sample_fields(records[record['index']])
+        try:
+            return self._to_memory_dataset(HFDataset.from_dict({'index': list(range(len(records)))}))
+        finally:
+            self.sample_fields = sample_fields
+
+    def _mixed_answer_records(self, exc: Exception) -> Optional[list[dict]]:
+        import datasets
+        import pandas as pd
+        import pyarrow as pa
+
+        root = Path(self.data_id_or_path)
+        if not root.is_dir() or self.subset != 'default' or self.kwargs:
+            return None
+        # datasets 4.1.1 wraps the pandas-to-Arrow conversion failure in
+        # ValueError, retaining the underlying ArrowInvalid as its context.
+        cause = exc.__cause__
+        arrow_error = cause.__context__ if isinstance(cause, ValueError) else None
+        if (
+            not isinstance(arrow_error, pa.ArrowInvalid)
+            or len(arrow_error.args) != 2
+            or not isinstance(arrow_error.args[0], str)
+            or arrow_error.args[1] != 'Conversion failed for column qa with type object'
+            or not re.fullmatch(
+                r"Could not convert '(yes|no)' with type str: tried to convert to (double|int64)", arrow_error.args[0]
+            )
+        ):
+            return None
+
+        try:
+            # Reuse datasets' split discovery rather than assuming test.json
+            # is the complete split (e.g. test-extra.json is also discovered).
+            builder = datasets.load_dataset_builder(str(root), revision=self.version)
+            if builder.info.builder_name != 'json':
+                return None
+            files = (builder.config.data_files or {}).get(self.split, [])
+            if len(files) != 1:
+                return None
+            path = Path(files[0])
+            if path.suffix != '.json' or not path.is_file():
+                return None
+            with path.open(encoding='utf-8-sig') as f:
+                records = json.load(f)
+            if not isinstance(records, list) or not records:
+                return None
+            answers = [record['qa']['exe_ans'] for record in records]
+            if not (
+                all(type(answer) in (int, float) or answer in ('yes', 'no') for answer in answers)
+                and any(type(answer) in (int, float) for answer in answers)
+                and any(answer in ('yes', 'no') for answer in answers)
+            ):
+                return None
+
+            # Verify that removing only this field resolves the observed
+            # conversion failure; unrelated schema errors must still surface.
+            sanitized = [dict(record, qa=dict(record['qa'], exe_ans=None)) for record in records]
+            pa.Table.from_pandas(pd.DataFrame(sanitized), preserve_index=False)
+        except (OSError, ValueError, TypeError, KeyError, pa.ArrowException):
+            return None
+        return records
+
+
 @register_benchmark(
     BenchmarkMeta(
         name='finqa',
@@ -92,6 +175,11 @@ def format_context(record: Dict[str, Any]) -> str:
 )
 class FinQAAdapter(DefaultDataAdapter):
     """Data adapter for FinQA, scored with the official execution and program accuracy."""
+
+    def load_subset(self, subset: str, data_loader: Type[DataLoader]) -> Dataset:
+        if data_loader is RemoteDataLoader and Path(self.dataset_id).is_dir():
+            data_loader = _FinQALocalLoader
+        return super().load_subset(subset, data_loader)
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         qa = record['qa']
