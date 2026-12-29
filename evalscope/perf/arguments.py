@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 
 from evalscope.constants import DEFAULT_WORK_DIR, VisualizerType
+from evalscope.perf.monitoring.config import MonitorConfig, parse_monitor
 from evalscope.perf.multi_turn_args import IntOrRange, MultiTurnArgs
 from evalscope.utils import BaseArgument, get_secret_value, secretize_auth_headers
 from evalscope.utils.logger import get_logger
@@ -57,6 +58,15 @@ def _at_least_one(value: int) -> int:
 
 class Arguments(BaseArgument):
     _ignored_min_tokens: bool = PrivateAttr(default=False)
+
+    monitor: Optional[MonitorConfig] = None
+    """Optional external metrics endpoints and sample selectors."""
+
+    @model_validator(mode='after')
+    def validate_monitor_scenario(self) -> 'Arguments':
+        if self.monitor is not None and self.scenario is not None:
+            raise ValueError('--monitor is supported by the native perf pipeline, not external scenarios')
+        return self
 
     # Model and API
     model: Optional[str] = None
@@ -1122,6 +1132,10 @@ def _add_multi_turn_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        '--monitor', type=parse_monitor, default=None,
+        help='External metrics configuration: inline JSON, @file.json, or file.json',
+    )
     _add_model_api_arguments(parser)
     _add_connection_arguments(parser)
     _add_performance_arguments(parser)
