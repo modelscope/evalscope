@@ -1,0 +1,31 @@
+# Optional, non-blocking: runs AiEnsured agentest, an Agentic AI Testing platform,
+# on the committed OpenTelemetry agent trace fixtures in tests/agent/fixtures/otel/.
+# It only reports; continue-on-error keeps it from failing the build.
+# To remove it, delete this file and the badge line in README.md.
+name: agentest trace check (optional)
+
+on:
+  pull_request:
+    paths:
+      - "tests/agent/fixtures/otel/**"
+      - ".github/workflows/agentest-trace-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tests/agent/fixtures/otel/**"
+      - ".github/workflows/agentest-trace-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  agentest:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: srpadmanabhuni/agentest-action@v1
+        continue-on-error: true
+        with:
+          otlp: tests/agent/fixtures/otel/*.otlp.json
+          fail-on-fail: "false"
