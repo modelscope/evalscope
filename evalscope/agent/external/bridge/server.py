@@ -1050,8 +1050,12 @@ def _extract_bearer_token(request: web.Request) -> Optional[str]:
     # plus an ``x-api-key`` mirror for compatibility.  Accept either.
     # Gemini SDK sends the API key via ``x-goog-api-key`` header.
     auth = request.headers.get('Authorization') or request.headers.get('authorization')
-    if auth and auth.lower().startswith('bearer '):
-        return auth.split(None, 1)[1].strip()
+    if auth:
+        # split(None, 1) accepts any whitespace between the scheme and the token
+        # (e.g. "Bearer\t<token>") and yields only one part for an empty token.
+        parts = auth.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == 'bearer':
+            return parts[1].strip()
     xkey = request.headers.get('x-api-key') or request.headers.get('X-Api-Key')
     if xkey:
         return xkey.strip()
