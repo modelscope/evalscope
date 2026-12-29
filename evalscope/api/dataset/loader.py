@@ -148,10 +148,13 @@ def _build_memory_dataset(
     name: Optional[str] = None,
     location: Optional[str] = None,
     shuffled: bool = False,
+    on_source: Optional[Callable[[Iterable[dict]], None]] = None,
     shuffle_choices: Optional[Union[bool, int]] = None,
     seed: Optional[int] = None,
 ) -> MemoryDataset:
     """Build a MemoryDataset with the shared conversion, repetition, and indexing pipeline."""
+    if on_source is not None:
+        on_source(data)
     samples = data_to_samples(data=data, data_to_sample=data_to_sample, filter_func=filter_func, limit=limit)
     memory_dataset = MemoryDataset(
         samples=repeat_samples(samples, repeats), name=name, location=location, shuffled=shuffled
@@ -219,6 +222,7 @@ class DataLoader(ABC):
         trust_remote: bool = True,
         force_redownload: bool = False,
         dataset_dir: Optional[str] = None,
+        on_source: Optional[Callable[[Iterable[dict]], None]] = None,
         **kwargs,
     ):
         self.data_id_or_path = data_id_or_path
@@ -237,6 +241,8 @@ class DataLoader(ABC):
         self.trust_remote = trust_remote
         self.force_redownload = force_redownload
         self.dataset_dir = dataset_dir
+        # Inspect the full split before filtering or limiting, without converting unselected records to samples.
+        self.on_source = on_source
         self.kwargs = kwargs
 
     @abstractmethod
@@ -358,6 +364,7 @@ class RemoteDataLoader(DataLoader):
         resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
         return _build_memory_dataset(
             data=dataset,
+            on_source=self.on_source,
             data_to_sample=data_to_sample,
             filter_func=self.filter_func,
             limit=resolved_limit,
@@ -457,6 +464,7 @@ class LocalDataLoader(DataLoader):
         resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
         return _build_memory_dataset(
             data=dataset,
+            on_source=self.on_source,
             data_to_sample=data_to_sample,
             filter_func=self.filter_func,
             limit=resolved_limit,
@@ -487,6 +495,7 @@ class DictDataLoader(DataLoader):
         resolved_limit = resolve_dataset_limit(self.limit, len(dataset))
         return _build_memory_dataset(
             data=dataset,
+            on_source=self.on_source,
             data_to_sample=data_to_sample,
             filter_func=self.filter_func,
             limit=resolved_limit,

@@ -1,10 +1,12 @@
 from collections import Counter, defaultdict
+from collections.abc import Iterable
+from functools import partial
 from statistics import fmean
 from typing import Any, Dict, List
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
 from evalscope.api.benchmark.adapters.vision_language_adapter import ImageChoiceAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import DataLoader, Dataset, Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.metric import AggScore, MetricSelector, SampleScore
 from evalscope.api.registry import register_benchmark
@@ -18,12 +20,45 @@ logger = get_logger()
 MULT_CHOICE_PROMPT = MultipleChoiceTemplate.SINGLE_ANSWER_COT
 _CIRCULAR_EVAL = MetricSelector(name='accuracy', aggregation='mean', dimensions={'scope': 'circular_eval'})
 
+_CIRCULAR_NOTES = """\
+- CircularEval checks each question against the rotations in the source split before applying `limit`.
+  A group is complete when every published rotation has a score, and correct when all are correct.
+- The primary score averages accuracy equally across attempts with complete groups.
+  When their group counts differ, the report omits the pooled correct count.
+- Row accuracy is reported separately. Coverage is the fraction of selected question-attempt pairs
+  with complete groups. Its denominator includes pairs with no successful reviews.
+- CircularEval cannot be combined with `shuffle_choices=True`. Bayes@N reports row posteriors only."""
+
 
 def _valid_choices(choices: List[str]) -> List[str]:
     return [choice for choice in choices if choice.strip() and choice != 'nan']
 
 
+def _rotation_key(index: Any) -> tuple[int, int]:
+    try:
+        rotation, question = divmod(int(str(index)), 1_000_000)
+    except ValueError as exc:
+        raise ValueError(f'CircularEval requires an integer index, got {index!r}.') from exc
+    return question, rotation
+
+
+def _expected_rotations(rows: Iterable[dict]) -> dict[int, list[int]]:
+    expected = {}
+    for metadata in rows:
+        question, _ = _rotation_key(metadata.get('index'))
+        rotations = metadata.get('source_rotations')
+        if rotations is None:
+            # Standalone scores from outside load_subset can only certify a full choice cycle.
+            count = metadata.get('num_choices')
+            rotations = list(range(count)) if count in (2, 3, 4) else []
+        if expected.setdefault(question, rotations) != rotations:
+            expected[question] = []
+    return expected
+
+
 class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
+    aggregate_empty_scores = True
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         if not isinstance(self.shuffle_choices, bool):
@@ -39,37 +74,73 @@ class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
             return MetricSelector(name='accuracy', aggregation='bayes_at_n')
         return selector
 
-    def aggregate_scores(self, sample_scores: List[SampleScore]) -> List[AggScore]:
+    def load_subset(self, subset: str, data_loader: type[DataLoader]) -> Dataset:
+        """Record each question's published rotations before the loader applies the sample limit."""
+        if self.aggregation == 'bayes_at_n':
+            return super().load_subset(subset, data_loader)
+
+        rotations: dict[int, set[int]] = defaultdict(set)
+
+        def collect_rotations(records: Iterable[dict]) -> None:
+            from datasets import Dataset as HFDataset
+
+            # Read just the Arrow column on the hub path, avoiding a second pass over image bytes.
+            indices = records['index'] if isinstance(records, HFDataset) else (row.get('index') for row in records)
+            for index in indices:
+                question, rotation = _rotation_key(index)
+                rotations[question].add(rotation)
+
+        dataset = super().load_subset(subset, partial(data_loader, on_source=collect_rotations))
+        for sample in dataset:
+            question, _ = _rotation_key(sample.metadata['index'])
+            sample.metadata['source_rotations'] = sorted(rotations[question])
+        return dataset
+
+    def aggregate_subset(self, subset: str, sample_scores: List[SampleScore]) -> List[AggScore]:
+        """Include planned questions even when none of their reviews produced scores."""
+        if self.aggregation == 'bayes_at_n' or self.test_dataset is None:
+            return super().aggregate_subset(subset, sample_scores)
+        return self.aggregate_scores(sample_scores, dataset=self.test_dataset[subset])
+
+    def aggregate_scores(self, sample_scores: List[SampleScore], *, dataset: Dataset | None = None) -> List[AggScore]:
         """Report row posteriors for Bayes@N. Otherwise, average attempts with complete rotation groups equally."""
         row_scores = super().aggregate_scores(sample_scores)
         if self.aggregation == 'bayes_at_n':
             return row_scores
 
+        planned = (
+            (sample.metadata for sample in dataset)
+            if dataset is not None
+            else (score.sample_metadata or {} for score in sample_scores)
+        )
+        expected = _expected_rotations(planned)
         groups = defaultdict(list)
         for sample in sample_scores:
-            metadata = sample.sample_metadata or {}
             try:
-                rotation, question = divmod(int(metadata['index']), 1_000_000)
-            except (KeyError, TypeError, ValueError):
+                question, rotation = _rotation_key((sample.sample_metadata or {}).get('index'))
+            except ValueError:
+                # An unreadable review cannot complete its planned group.
                 continue
             attempt = sample.generation_index if sample.generation_index is not None else 0
             accuracy = sample.score.value.get('accuracy', sample.score.value.get('acc'))
-            groups[question, attempt].append((rotation, metadata.get('num_choices'), accuracy))
+            groups[question, attempt].append((rotation, accuracy))
 
         complete_by_attempt: Counter[int] = Counter()
         correct_by_attempt: Counter[int] = Counter()
-        for (_, attempt), rows in groups.items():
-            size = len(rows)
-            if size not in (2, 3, 4) or any(count != size or value is None for _, count, value in rows):
+        for (question, attempt), rows in groups.items():
+            required = expected.get(question, [])
+            if attempt not in range(self.repeats) or len(required) < 2:
                 continue
-            # A duplicate rotation cannot fill a gap left by a limit or a failed review.
-            if {rotation for rotation, _, _ in rows} != set(range(size)):
+            # A duplicate cannot replace a missing rotation.
+            if sorted(rotation for rotation, _ in rows) != required:
+                continue
+            if any(value is None for _, value in rows):
                 continue
             complete_by_attempt[attempt] += 1
-            correct_by_attempt[attempt] += all(value == 1 for _, _, value in rows)
+            correct_by_attempt[attempt] += all(value == 1 for _, value in rows)
 
         complete = complete_by_attempt.total()
-        total = len(groups)
+        total = len(expected) * self.repeats
         coverage = AggScore(
             metric_name='coverage_score',
             aggregation='mean',
@@ -87,7 +158,8 @@ class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
             dimensions=_CIRCULAR_EVAL.dimensions,
             score=fmean(correct_by_attempt[attempt] / count for attempt, count in complete_by_attempt.items()),
             num=complete,
-            num_correct=correct_by_attempt.total(),
+            # A pooled count represents the mean only when attempts have equal denominators.
+            num_correct=correct_by_attempt.total() if len(set(complete_by_attempt.values())) == 1 else None,
         )
         return [circular, *row_scores, coverage]
 
@@ -97,7 +169,7 @@ class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
         name='cc_bench',
         pretty_name='CCBench',
         tags=[Tags.MULTI_MODAL, Tags.KNOWLEDGE, Tags.MULTIPLE_CHOICE],
-        description="""
+        description=f"""
 ## Overview
 
 CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed to evaluate multimodal models' understanding of Chinese traditional culture. It covers various aspects of Chinese cultural heritage through visual question answering.
@@ -122,10 +194,7 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
 - Default configuration uses **0-shot** evaluation
 - Uses Chain-of-Thought (CoT) prompting
 - Evaluates on test split
-- CircularEval scores only complete rotation groups. A group is correct only if every rotation is answered correctly.
-  The primary score averages accuracy equally across attempts with complete groups.
-- Row accuracy and coverage (the fraction of groups that are complete) are also reported.
-- CircularEval cannot be combined with `shuffle_choices=True` because reshuffling can break the choice rotations.
+{_CIRCULAR_NOTES}
 - Requires both visual perception and cultural knowledge
 """,
         dataset_id='lmms-lab/MMBench',
@@ -135,7 +204,7 @@ CCBench (Chinese Culture Bench) is an extension of MMBench specifically designed
         primary_metric=_CIRCULAR_EVAL,
         eval_split='test',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
     )
 )
 class CCBenchAdapter(_CircularEvalAdapter):
@@ -167,7 +236,7 @@ class CCBenchAdapter(_CircularEvalAdapter):
         name='mm_bench',
         pretty_name='MMBench',
         tags=[Tags.MULTI_MODAL, Tags.KNOWLEDGE, Tags.QA],
-        description="""
+        description=f"""
 ## Overview
 
 MMBench is a systematically designed benchmark for evaluating vision-language models across 20 fine-grained ability dimensions. It uses a novel CircularEval strategy and provides both English and Chinese versions for cross-lingual evaluation.
@@ -194,6 +263,8 @@ MMBench is a systematically designed benchmark for evaluating vision-language mo
 - Evaluates on dev split
 - Two subsets: `cn` (Chinese) and `en` (English)
 - Results include category-level breakdown
+- Some four-choice questions have only three published rotations. All three count as a complete group.
+{_CIRCULAR_NOTES}
 """,
         dataset_id='lmms-lab/MMBench',
         hf_dataset_id='lmms-lab/MMBench',
@@ -202,7 +273,7 @@ MMBench is a systematically designed benchmark for evaluating vision-language mo
         primary_metric=_CIRCULAR_EVAL,
         eval_split='dev',
         prompt_template=MULT_CHOICE_PROMPT,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
     )
 )
 class MMBenchAdapter(_CircularEvalAdapter):

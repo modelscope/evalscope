@@ -1,18 +1,24 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 """Unit tests for MMBench prompts and CircularEval scoring."""
+
 import io
+from pathlib import Path
 
 import pytest
+from datasets import Dataset as HFDataset
 from PIL import Image
 
 from evalscope.api.benchmark import DataAdapter
-from evalscope.api.dataset import Sample
+from evalscope.api.dataset import Dataset, DatasetHub, Sample
 from evalscope.api.dataset.loader import DictDataLoader
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
+from evalscope.evaluator.evaluator import DefaultEvaluator
+from evalscope.metrics.semantics.primary import read_meta_primary_selector
+from evalscope.utils.io_utils import OutputsStructure
 
 
 def _adapter(name: str = 'mm_bench', repeats: int = 1) -> DataAdapter:
@@ -84,7 +90,7 @@ def test_circular_eval_rejects_choice_shuffle_before_evaluation() -> None:
     assert (circular.score, row.score, coverage.score) == (0.0, 0.5, 1.0)
 
 
-def _scores(adapter: DataAdapter, questions: list[tuple[int, int]]) -> list[SampleScore]:
+def _records(questions: list[tuple[int, int]]) -> list[dict]:
     records = []
     for index, size in questions:
         choices = list('abcd'[:size])
@@ -98,7 +104,16 @@ def _scores(adapter: DataAdapter, questions: list[tuple[int, int]]) -> list[Samp
                     'answer': 'ABCD'[options.index('a')],
                 }
             )
+    return records
+
+
+def _scores(adapter: DataAdapter, questions: list[tuple[int, int]]) -> list[SampleScore]:
+    records = _records(questions)
     dataset = DictDataLoader(records, sample_fields=adapter.record_to_sample, repeats=adapter.repeats).load()
+    return _correct_scores(adapter, dataset)
+
+
+def _correct_scores(adapter: DataAdapter, dataset: Dataset) -> list[SampleScore]:
     return [
         adapter.calculate_metrics(
             TaskState(
@@ -112,10 +127,11 @@ def _scores(adapter: DataAdapter, questions: list[tuple[int, int]]) -> list[Samp
     ]
 
 
-@pytest.mark.parametrize(('name', 'version'), [('mm_bench', 'v1.3'), ('cc_bench', 'v1.2')])
+@pytest.mark.parametrize(('name', 'version'), [('mm_bench', 'v1.4'), ('cc_bench', 'v1.3')])
 def test_circular_eval(name: str, version: str) -> None:
     adapter = _adapter(name)
     assert adapter.benchmark_meta.evaluation_version == version
+    assert read_meta_primary_selector(name) == adapter.primary_metric
     scores = _scores(adapter, [(42, 4), (73, 4)])
     scores[2].score.main_value = 0
     aggregates = adapter.aggregate_scores(scores[::-1])
@@ -129,15 +145,21 @@ def test_circular_eval(name: str, version: str) -> None:
 
 
 @pytest.mark.parametrize(('name', 'subset'), [('cc_bench', 'cc'), ('mm_bench', 'en')])
-def test_bayes_at_n_reports_row_accuracy(name: str, subset: str) -> None:
+def test_bayes_at_n_reports_row_accuracy(
+    name: str, subset: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    records = _records([(42, 4)])
+    monkeypatch.setattr(DatasetHub, 'load', lambda *args, **kwargs: HFDataset.from_list(records))
     config = TaskConfig(
         model='mock',
         datasets=[name],
         repeats=2,
-        dataset_args={name: {'aggregation': 'bayes_at_n', 'subset_list': [subset]}},
+        dataset_args={name: {'aggregation': 'bayes_at_n', 'subset_list': [subset], 'local_path': str(tmp_path)}},
     )
     adapter = get_benchmark(name, config)
-    scores = _scores(adapter, [(42, 4)])
+    scores = _correct_scores(adapter, adapter.load_dataset()[subset])
+    with pytest.raises(ValueError, match='every planned sample ID'):
+        adapter.aggregate_subset(subset, scores[:-1])
     scores[0].score.main_value = 0
     aggregates = adapter.aggregate_subset(subset, scores)
     assert [score.aggregation for score in aggregates] == ['bayes_at_n', 'bayes_at_n_sd']
@@ -170,11 +192,14 @@ def test_circular_eval_weights_attempts_equally(name: str) -> None:
     scores[1].score.main_value = 0
     aggregates = adapter.aggregate_scores(scores[:-1])
     circular, row, coverage = aggregates
-    assert (circular.score, circular.num_correct, circular.num) == (0.5, 2, 3)
+    assert (circular.score, circular.num_correct, circular.num) == (0.5, None, 3)
     assert (row.score, row.num) == (6 / 7, 7)
     assert (coverage.score, coverage.num) == (3 / 4, 4)
     report = adapter.generate_report({adapter.subset_list[0]: aggregates}, 'mock', '')
     assert report.score == 0.5
+    primary = next(metric for metric in report.metrics if metric.identity == report.primary_metric_identity)
+    assert primary.num_correct is None
+    assert row.num_correct == 6
 
 
 def test_attempt_without_complete_groups_is_excluded_from_mean() -> None:
@@ -223,3 +248,79 @@ def test_no_complete_group_withholds_primary(name: str) -> None:
     row, coverage = aggregates
     assert (row.score, row.num) == (1, 5)
     assert (coverage.score, coverage.num) == (0, 2)
+
+
+@pytest.mark.parametrize(('name', 'subset'), [('mm_bench', 'en'), ('mm_bench', 'cn'), ('cc_bench', 'cc')])
+@pytest.mark.parametrize('limit', [None, 6])
+def test_source_rotations_before_limit(
+    name: str, subset: str, limit: int | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Question 34 has four options but only three published rotations. Question 73 has all four.
+    records = _records([(34, 4)])[:3] + _records([(73, 4)])
+    monkeypatch.setattr(DatasetHub, 'load', lambda *args, **kwargs: HFDataset.from_list(records))
+    config = TaskConfig(
+        model='mock',
+        datasets=[name],
+        limit=limit,
+        dataset_args={name: {'local_path': str(tmp_path), 'subset_list': [subset]}},
+    )
+    adapter = get_benchmark(name, config)
+    dataset = adapter.load_dataset()[subset]
+    assert len(dataset) == (limit or 7)
+    scores = _correct_scores(adapter, dataset)
+    if limit is None:
+        circular, _, coverage = adapter.aggregate_subset(subset, scores)
+        assert (circular.score, circular.num, coverage.score) == (1, 2, 1)
+        scores.pop()  # Simulate a failed review of the fourth rotation.
+    scores[0].score.main_value = 0
+    circular, row, coverage = adapter.aggregate_subset(subset, scores)
+    assert (circular.score, circular.num) == (0, 1)
+    assert (row.score, row.num) == (5 / 6, 6)
+    assert (coverage.score, coverage.num) == (0.5, 2)
+
+
+@pytest.mark.parametrize('surviving_rows', [0, 4])
+def test_evaluator_counts_missing_questions_and_attempts(
+    surviving_rows: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    records = _records([(42, 2), (73, 2), (88, 2)])
+    monkeypatch.setattr(DatasetHub, 'load', lambda *args, **kwargs: HFDataset.from_list(records))
+    config = TaskConfig(
+        model='mock',
+        datasets=['mm_bench'],
+        repeats=2,
+        limit=4,
+        dataset_args={'mm_bench': {'local_path': str(tmp_path), 'subset_list': ['en']}},
+    )
+    adapter = get_benchmark('mm_bench', config)
+    dataset = adapter.load_dataset()['en']
+    scores = _correct_scores(adapter, dataset)
+    # Only question 42 has surviving scores, and its second attempt has unreadable indices.
+    scores[1].sample_metadata = {}
+    scores[3].sample_metadata = {'index': 'invalid'}
+    evaluator = DefaultEvaluator(adapter, None, OutputsStructure(str(tmp_path)), config)
+    context = evaluator._collect_work_items({'en': dataset})
+    results = [(None, score if i < surviving_rows else None) for i, score in enumerate(scores)]
+    aggregates = evaluator._aggregate_scores({'en': dataset}, context, {'en': results})['en']
+    coverage = aggregates[-1]
+    assert (coverage.metric_name, coverage.num) == ('coverage_score', 4)
+    assert coverage.score == (0.25 if surviving_rows else 0)
+    report = adapter.generate_report({'en': aggregates}, 'mock', '')
+    assert report.score == (1 if surviving_rows else None)
+
+
+def test_rotation_sets_are_subset_specific(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    records = _records([(34, 4)])
+
+    def load(hub: DatasetHub, split: str, subset: str, **kwargs: object) -> HFDataset:
+        return HFDataset.from_list(records[:3] if subset == 'cn' else records)
+
+    monkeypatch.setattr(DatasetHub, 'load', load)
+    config = TaskConfig(
+        model='mock', datasets=['mm_bench'], limit=3, dataset_args={'mm_bench': {'local_path': str(tmp_path)}}
+    )
+    adapter = get_benchmark('mm_bench', config)
+    datasets = adapter.load_dataset()
+    for subset, expected in [('cn', 1), ('en', 0)]:
+        scores = _correct_scores(adapter, datasets[subset])
+        assert adapter.aggregate_subset(subset, scores)[-1].score == expected
