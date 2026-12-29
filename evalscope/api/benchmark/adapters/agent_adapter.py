@@ -361,14 +361,12 @@ class AgentLoopAdapter(AgentAdapter):
         run_result: 'AgentRunResult',
         sample: Any,
     ) -> str:
-        """Recover the prediction text from the sandbox after the
-        external agent finishes.
+        """Use the final answer when available, since CLI stdout can include reasoning and tool events.
 
-        Default implementation forwards the runner's stdout. SWE-bench
-        adapters override this to call
+        SWE-bench adapters override this to call
         :func:`evalscope.agent.external.helpers.extract_patch`.
         """
-        return run_result.output
+        return run_result.final_answer or run_result.output
 
     def _extract_final_answer(self, result: Any, strategy: Any) -> str:
         """Override hook for adapters that need custom prediction extraction.

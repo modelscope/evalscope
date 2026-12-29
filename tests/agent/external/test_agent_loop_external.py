@@ -8,18 +8,22 @@ This pins the wiring SWE-bench Pro relies on: the adapter's
 can still query the sandbox before close).
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from evalscope.agent.environments.local import LocalAgentEnvironment
 from evalscope.agent.external import ExternalAgentConfig
+from evalscope.agent.external.runners import AgentRunResult
 from evalscope.agent.external.runners.mock import MockAgentRunner
 from evalscope.api.agent import AgentEnvironment, EventType
 from evalscope.api.benchmark.adapters import AgentLoopAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import InferenceResult
+from evalscope.api.messages import ChatMessageUser
 from evalscope.api.model import GenerateConfig, Model, ModelOutput
+from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig
 from evalscope.models.mockllm import MockLLM
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
@@ -27,6 +31,8 @@ from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 
 @pytest.fixture(autouse=True)
 def _release_bridge_loop():
+    # A preceding Docker route test may have bound this loop's proxy to 0.0.0.0.
+    AsyncioLoopRunner.shutdown_for_thread()
     yield
     AsyncioLoopRunner.shutdown_for_thread()
 
@@ -83,20 +89,61 @@ class _ProbingAdapter(AgentLoopAdapter):
         return f'PATCH<{run_result.output}>'
 
 
+def _set_runner_stdout(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
+    original_run = MockAgentRunner.run
+
+    async def run_with_stdout(self: MockAgentRunner, *args: Any, **kwargs: Any) -> AgentRunResult:
+        result = await original_run(self, *args, **kwargs)
+        result.output = stdout
+        return result
+
+    monkeypatch.setattr(MockAgentRunner, 'run', run_with_stdout)
+
+
+@pytest.mark.parametrize(
+    ('reply', 'stdout', 'prediction', 'f1'),
+    [
+        (
+            'Rome',
+            '{"type":"reasoning","part":{"text":"Consider Paris."}}\n{"type":"text","part":{"text":"Rome"}}',
+            'Rome',
+            0.0,
+        ),
+        ('', 'Paris', 'Paris', 1.0),
+    ],
+    ids=['reasoning_mentions_reference', 'stdout_fallback'],
+)
+def test_default_external_prediction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: str, stdout: str, prediction: str, f1: float
+) -> None:
+    _set_runner_stdout(monkeypatch, stdout)
+    task_cfg = TaskConfig(
+        model='mock_llm',
+        eval_type='mock_llm',
+        datasets=['deepsearchqa'],
+        agent_config=ExternalAgentConfig(framework='mock', environment='local'),
+        judge={'strategy': 'rule'},
+    )
+    adapter = get_benchmark('deepsearchqa', task_cfg)
+    sample = Sample(
+        id=1,
+        input=[ChatMessageUser(content='What is the capital of France?')],
+        target='Paris',
+        metadata={'answer_type': 'Single Answer'},
+    )
+    state = adapter.run_inference(_build_mock_model(reply), sample, str(tmp_path))
+    score = adapter.calculate_metrics(state).score
+    assert score.prediction == prediction
+    assert score.value['f1'] == f1
+
+
 def test_agent_loop_adapter_routes_external_config_through_bridge(monkeypatch):
     """When ``agent_config.mode == 'external'`` the AgentLoop branch is
     skipped and the bridge stack runs instead, with the adapter's env
     flowing through and the hook's return value becoming the final text."""
     expected = 'mocked-llm-response'
     raw_stdout = '{"response":"protocol noise"}'
-    original_run = MockAgentRunner.run
-
-    async def run_with_json_stdout(self, *args, **kwargs):
-        result = await original_run(self, *args, **kwargs)
-        result.output = raw_stdout
-        return result
-
-    monkeypatch.setattr(MockAgentRunner, 'run', run_with_json_stdout)
+    _set_runner_stdout(monkeypatch, raw_stdout)
     model = _build_mock_model(expected)
     sample = Sample(input='ignored — overridden by build_initial_messages', id=7)
     env = LocalAgentEnvironment()
