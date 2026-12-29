@@ -70,7 +70,7 @@ CVTG-2K evaluates whether text-to-image models accurately render multiple text r
         few_shot_num=0,
         train_split=None,
         eval_split='test',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class CVTG2KAdapter(CorpusAggregationMixin, Text2ImageAdapter):

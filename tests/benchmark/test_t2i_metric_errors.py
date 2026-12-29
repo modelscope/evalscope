@@ -86,6 +86,16 @@ def test_invalid_component_does_not_leave_a_partial_score(monkeypatch: pytest.Mo
     assert 'pick_score' in result.score.metadata['metric_errors']
 
 
-@pytest.mark.parametrize('name', ['general_t2i', 'genai_bench', 'hpdv2', 'tifa160', 'longtext_bench', 'cvtg_2k'])
-def test_shared_t2i_scoring_version(name: str) -> None:
-    assert get_benchmark(name).benchmark_meta.evaluation_version == 'v1.1'
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        ('general_t2i', 'v1.1'),
+        ('genai_bench', 'v1.1'),
+        ('hpdv2', 'v1.1'),
+        ('tifa160', 'v1.1'),
+        ('longtext_bench', 'v1.1'),
+        ('cvtg_2k', 'v1.2'),
+    ],
+)
+def test_shared_t2i_scoring_version(name: str, expected: str) -> None:
+    assert get_benchmark(name).benchmark_meta.evaluation_version == expected

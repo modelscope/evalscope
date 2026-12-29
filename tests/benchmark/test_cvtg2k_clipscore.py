@@ -228,7 +228,7 @@ def test_clipscore_report_weights_subsets_by_image_count(monkeypatch):
 
 def test_cvtg_adapter_keeps_official_clipscore_args_when_overridden(monkeypatch):
     adapter = get_benchmark('cvtg_2k', TaskConfig(model='test', datasets=['cvtg_2k']))
-    assert adapter.benchmark_meta.evaluation_version == 'v1.1'
+    assert adapter.benchmark_meta.evaluation_version == 'v1.2'
     assert adapter.benchmark_meta.primary_metric.name == 'cvtg_word_accuracy'
     assert adapter.get_metric_args('CLIPScore') == {
         'model': 'openai:ViT-L-14-quickgelu',
