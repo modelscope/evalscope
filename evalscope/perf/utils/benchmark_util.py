@@ -13,6 +13,15 @@ logger = get_logger()
 # ===========================================================================
 
 
+class MissingTokenUsageError(ValueError):
+    """The response has no usable token counts and no tokenizer is available."""
+
+
+def is_token_count(value: Any) -> bool:
+    """Accept non-negative SQLite INTEGER counts, excluding booleans."""
+    return type(value) is int and 0 <= value < 2**63
+
+
 def is_stream_body(body: Any) -> bool:
     """Best-effort stream classification from the request body.
 
@@ -109,9 +118,14 @@ class BenchmarkData:
         token counts already present will not be re-parsed.
         """
         if self.prompt_tokens is None or self.completion_tokens is None:
-            self.prompt_tokens, self.completion_tokens = api_plugin.parse_responses(
-                self.response_messages, request=self.request
-            )
+            try:
+                self.prompt_tokens, self.completion_tokens = api_plugin.parse_responses(
+                    self.response_messages, request=self.request
+                )
+            except MissingTokenUsageError as exc:
+                self.success = False
+                self.error = self.error or str(exc)
+                return
 
         # tpot = (latency - ttft) / (output_len - 1)
         if self.first_chunk_latency is not None and self.completion_tokens and self.completion_tokens > 1:
@@ -265,6 +279,10 @@ class MetricsAccumulator:
         if data.is_warmup:
             return  # Warmup requests are excluded from all metrics
 
+        # Finalization can fail an otherwise successful HTTP response.
+        if data.success:
+            data.finalize(api_plugin, enable_pd_metrics=self.enable_pd_metrics)
+
         self.n_total += 1
         if data.is_stream:
             self.n_stream_total += 1
@@ -273,8 +291,6 @@ class MetricsAccumulator:
 
         if data.success:
             self.n_success += 1
-            data.finalize(api_plugin, enable_pd_metrics=self.enable_pd_metrics)
-
             self.total_latency += data.query_latency
             self.total_prompt_tokens += data.prompt_tokens
             self.total_completion_tokens += data.completion_tokens
