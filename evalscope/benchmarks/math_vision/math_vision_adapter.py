@@ -30,7 +30,7 @@ SUBSET_LIST = ['level 1', 'level 2', 'level 3', 'level 4', 'level 5']
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='math_vision',
         pretty_name='MathVision',
         dataset_id='evalscope/MathVision',
@@ -153,7 +153,7 @@ class MathVisionAdapter(ImageChoiceAdapter):
             from evalscope.utils.multi_choices import parse_answers
 
             return ''.join(sorted(parse_answers(task_state, completion=prediction)))
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

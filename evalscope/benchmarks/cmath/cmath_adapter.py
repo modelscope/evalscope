@@ -46,7 +46,7 @@ CMATH is a Chinese elementary school mathematics benchmark containing 1,698 prob
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='cmath',
         pretty_name='CMATH',
         dataset_id='evalscope/cmath',
@@ -84,4 +84,4 @@ class CMathAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState) -> str:
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction or '')
+        return extract_answer(prediction or '', strip_empty_boxes=True)

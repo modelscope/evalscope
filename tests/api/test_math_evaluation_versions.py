@@ -9,6 +9,8 @@ from evalscope import TaskConfig, run_task
 from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
 from evalscope.models.mockllm import MockLLM
 
+# Benchmarks whose default scoring calls the shared math parser. chartqa extracts with
+# extract_answer_line and scores with relaxed_correctness, so it never reaches this parser.
 AFFECTED_BENCHMARKS = (
     'agieval',
     'aime24',
@@ -16,7 +18,6 @@ AFFECTED_BENCHMARKS = (
     'aime26',
     'amc',
     'arxivmath',
-    'chartqa',
     'cmath',
     'cmmu',
     'competition_math',
@@ -45,15 +46,14 @@ AFFECTED_BENCHMARKS = (
 @pytest.mark.parametrize('benchmark', AFFECTED_BENCHMARKS)
 def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str) -> None:
     expected_version = {
-        'olympiad_bench': 'v1.5',
-        'docmath': 'v1.3',
-        'chartqa': 'v1.5',
-        'tir_bench': 'v1.3',
-        'math_verse': 'v1.3',
-        'math_vista': 'v1.4',
-        'math_vision': 'v1.3',
-        'poly_math': 'v1.3',
-    }.get(benchmark, 'v1.2')
+        'olympiad_bench': 'v1.6',
+        'docmath': 'v1.4',
+        'tir_bench': 'v1.4',
+        'math_verse': 'v1.4',
+        'math_vista': 'v1.5',
+        'math_vision': 'v1.4',
+        'poly_math': 'v1.4',
+    }.get(benchmark, 'v1.3')
     assert get_benchmark(benchmark).benchmark_meta.evaluation_version == expected_version
 
 
@@ -79,6 +79,31 @@ def test_gsm8k_old_review_is_blocked_and_predictions_can_be_rescored(tmp_path: A
     run_task(TaskConfig(**base,use_cache=str(tmp_path/'run'),rerun_review=True))
     assert prediction.read_bytes() == previous
     review = json.loads((tmp_path/'run/reviews/offline/gsm8k_default.jsonl').read_text().strip())
+    assert review['sample_score']['score']['value']['accuracy'] == 1
+
+
+def test_cmath_old_review_is_blocked_and_predictions_can_be_rescored(tmp_path: Any, monkeypatch: Any) -> None:
+    data = tmp_path / 'data'
+    data.mkdir()
+    record = {'question': 'A fixed word problem', 'golden': '23', 'grade': 1}
+    (data / 'test.jsonl').write_text(json.dumps(record) + '\n')
+    base = dict(model='offline', eval_type='mock_llm', datasets=['cmath'], no_timestamp=True,
+                work_dir=str(tmp_path / 'run'), judge={'strategy': 'rule'},
+                dataset_args={'cmath': {'local_path': str(data), 'few_shot_num': 0, 'subset_list': ['Grade 1']}})
+    get_benchmark('cmath')
+    metadata = BENCHMARK_REGISTRY['cmath']
+    monkeypatch.setattr(MockLLM, 'default_output', '将答案放在\\boxed{}中，得：\\boxed{23}')
+    monkeypatch.setattr(metadata, 'evaluation_version', 'v1.2')
+    run_task(TaskConfig(**base))
+    prediction = tmp_path / 'run/predictions/offline/cmath_Grade 1.jsonl'
+    previous = prediction.read_bytes()
+    monkeypatch.setattr(metadata, 'evaluation_version', 'v1.3')
+    with pytest.raises(ValueError, match='rerun_review=True'):
+        run_task(TaskConfig(**base, use_cache=str(tmp_path / 'run')))
+    monkeypatch.setattr(MockLLM, 'generate', lambda *args, **kwargs: pytest.fail('Prediction reuse must not infer again'))
+    run_task(TaskConfig(**base, use_cache=str(tmp_path / 'run'), rerun_review=True))
+    assert prediction.read_bytes() == previous
+    review = json.loads((tmp_path / 'run/reviews/offline/cmath_Grade 1.jsonl').read_text().strip())
     assert review['sample_score']['score']['value']['accuracy'] == 1
 
 

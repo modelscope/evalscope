@@ -32,7 +32,7 @@ SUBSET_LIST = ['Text Dominant', 'Text Lite', 'Vision Intensive', 'Vision Dominan
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='math_verse',
         pretty_name='MathVerse',
         dataset_id='evalscope/MathVerse',
@@ -145,7 +145,7 @@ class MathVerseAdapter(VisionLanguageAdapter):
             # text rather than Sample.choices, so pass the letters the legacy cleanup accepts.
             # A reply without a single-choice answer line goes through the legacy cleanup as before.
             return parse_single_choice(prediction, CHOICE_LETTERS) or choice_answer_clean(prediction)
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)
 
     def match_score(
         self, original_prediction: str, filtered_prediction: str, reference: str, task_state: TaskState

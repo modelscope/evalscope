@@ -56,7 +56,7 @@ GSM8K (Grade School Math 8K) is a high-quality dataset of 8.5K linguistically di
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='gsm8k',
         pretty_name='GSM8K',
         dataset_id='evalscope/gsm8k',
@@ -99,4 +99,4 @@ class GSM8KAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state: TaskState):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)

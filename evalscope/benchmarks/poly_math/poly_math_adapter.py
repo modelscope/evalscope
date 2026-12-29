@@ -38,7 +38,7 @@ LEVEL_LIST = ['low', 'medium', 'high', 'top']
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='poly_math',
         pretty_name='PolyMath',
         tags=[Tags.MATH, Tags.REASONING, Tags.MULTI_LINGUAL],
@@ -126,7 +126,7 @@ class PolyMathAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)
 
     def _on_generate_report_end(self, report: Report, output_dir, **kwargs):
         """

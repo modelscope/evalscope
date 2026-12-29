@@ -11,7 +11,7 @@ logger = get_logger()
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='amc',
         pretty_name='AMC',
         tags=[Tags.MATH, Tags.REASONING],
@@ -67,4 +67,4 @@ class AMCAdapter(DefaultDataAdapter):
     def extract_answer(self, prediction: str, task_state):
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction)
+        return extract_answer(prediction, strip_empty_boxes=True)

@@ -51,7 +51,7 @@ IMO-AnswerBench is a benchmark of 400 challenging problems sourced from the Inte
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         name='imo_answerbench',
         pretty_name='IMO-AnswerBench',
         dataset_id='evalscope/imo-answerbench',
@@ -94,4 +94,4 @@ class IMOAnswerBenchAdapter(DefaultDataAdapter):
         """Extract final answer using math parser with fallback to boxed extraction."""
         from evalscope.metrics.math.parser import extract_answer
 
-        return extract_answer(prediction or '')
+        return extract_answer(prediction or '', strip_empty_boxes=True)

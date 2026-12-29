@@ -20,7 +20,7 @@ def extract_answer(response: str) -> str:
     # Preserve mathematical minus signs when extracting the final numeric answer.
     response = response.replace('\N{MINUS SIGN}', '-')
     boolean = _boolean(response)
-    return str(boolean) if boolean is not None else extract(response)
+    return str(boolean) if boolean is not None else extract(response, strip_empty_boxes=True)
 
 
 def _boolean(text: str) -> bool | None:
