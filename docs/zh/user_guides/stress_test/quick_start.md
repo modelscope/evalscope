@@ -25,11 +25,27 @@ pip install -e '.[perf]'
 
 高并发压测建议使用 Python 3.12 或更高版本。比较不同轮次的结果时，请记录每轮使用的 Python 和 `aiohttp` 版本。EvalScope 在客户端测量首个 token 的等待时间（TTFT），因此客户端任务调度和请求上传也可能计入 TTFT。
 
+## 用一次请求检查托管服务
+
+默认情况下，`evalscope perf` 会在正式压测前发送连通性探测请求。按量计费的服务也可能对这次探测收费。若只想发送一次请求，请同时使用 `--number 1` 和 `--no-test-connection`，并保持预热关闭。
+
+以 SpicyAPI 为例，将 `SPICY_API_KEY` 设为 API 密钥，`SPICY_MODEL` 设为文本模型的完整 ID。使用 `--api openai` 时，EvalScope 会在基础地址后补上 `/chat/completions`。
+
+```bash
+evalscope perf \
+  --api openai --url https://api.spicyapi.ai/v1 \
+  --api-key "$SPICY_API_KEY" --model "$SPICY_MODEL" \
+  --prompt "Reply with OK." --max-tokens 16 --no-stream \
+  --parallel 1 --number 1 --no-test-connection
+```
+
+`--prompt` 直接提供输入，无需下载数据集。如果响应的 `usage` 包含输入和输出的 token 数，EvalScope 就不需要本地分词器。确认成功请求数为 1 后再提高并发。单次请求不足以估算吞吐量。
+
 ## 基本使用
 
 示例使用在 A100 上通过 vLLM 部署的 Qwen2.5-0.5B-Instruct，输入和输出各设为 1,024 个 token。请先启动兼容 OpenAI 的模型服务，将 `url`、`model` 和 `tokenizer_path` 换成实际配置。若服务需要认证，请按[参数说明](./parameters.md)设置 API 密钥。
 
-下面的命令和 Python 脚本任选一种。示例依次测试 5 个并发数，共发送 730 个请求。首次检查连通性时，可先用 `--parallel 1 --number 2`，或在 Python 中设置 `parallel=[1], number=[2]`。
+下面的命令和 Python 脚本任选一种。示例依次测试 5 个并发数，共统计 730 个请求，连通性探测请求另计。
 
 ::::{tab-set}
 :::{tab-item} 命令行启动
