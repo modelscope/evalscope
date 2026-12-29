@@ -171,6 +171,7 @@ def test_filter_prediction_cache_skips_malformed_and_schema_invalid_rows(
     valid_row = ModelResult.from_task_state(_make_task_state(0)).model_dump(mode='json')
     incomplete_row = ModelResult.from_task_state(_make_task_state(1)).model_dump(mode='json')
     incomplete_row['model_output'] = None
+    incomplete_row['metadata'] = {'artifact': 'incomplete'}
     prediction_file = manager.get_prediction_cache_path('default')
     with open(prediction_file, 'w', encoding='utf-8') as f:
         f.write(json.dumps(valid_row) + '\n')
@@ -182,6 +183,7 @@ def test_filter_prediction_cache_skips_malformed_and_schema_invalid_rows(
 
     assert [state.sample_id for state in cached_task_states] == [0]
     assert [sample.id for sample in filtered_dataset.samples] == [1]
+    assert filtered_dataset[0].metadata == {}
     assert 'Skipping invalid JSONL row' in caplog_evalscope.text
     assert 'Skipping invalid prediction cache row' in caplog_evalscope.text
 
@@ -190,14 +192,19 @@ def test_filter_prediction_cache_skips_malformed_and_schema_invalid_rows(
 def test_filter_prediction_cache_keeps_last_valid_prediction(tmp_path: Path, invalid_tail: bool) -> None:
     manager = _make_manager(tmp_path)
     dataset = MemoryDataset(samples=[Sample(id=i, input=f'question-{i}', target='answer') for i in range(3)])
+    dataset[0].metadata = {'language': 'en'}
     for sample_id, answer in [(0, 'first'), (1, 'other'), (0, 'latest')]:
         state = _make_task_state(sample_id)
         state.output = ModelOutput.from_content(model='mock-model', content=answer)
+        state.metadata['attempt'] = answer
+        if answer == 'first':
+            state.metadata['generated_audio_path'] = 'first.wav'
         manager.save_prediction_cache('default', state)
     manager.close()
     if invalid_tail:
         row = ModelResult.from_task_state(_make_task_state(0)).model_dump(mode='json')
         row['model_output'] = None
+        row['metadata'] = {'attempt': 'invalid'}
         with open(manager.get_prediction_cache_path('default'), 'a', encoding='utf-8') as f:
             f.write(json.dumps(row) + '\n')
 
@@ -205,6 +212,8 @@ def test_filter_prediction_cache_keeps_last_valid_prediction(tmp_path: Path, inv
 
     assert [state.sample_id for state in cached_states] == [0, 1]
     assert [state.output.completion for state in cached_states] == ['latest', 'other']
+    assert cached_states[0].metadata == {'language': 'en', 'attempt': 'latest'}
+    assert dataset[0].metadata == {'language': 'en'}
     assert [sample.id for sample in remaining_dataset] == [2]
 
 
