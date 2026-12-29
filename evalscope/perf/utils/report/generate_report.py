@@ -62,6 +62,9 @@ def _build_run_section(run, is_embedding_flag: bool) -> Dict[str, Any]:
     from . import perf_charts as charts
 
     pct = run.percentiles.to_list()
+    # Rows may carry different optional fields (e.g. aggregated SLA points), so
+    # build every cell from the same key order as the header.
+    keys = list(pct[0]) if pct else []
     pct_charts = charts.build_percentile_chart(run, is_embedding_flag)
     return {
         'name': run.name,
@@ -72,8 +75,10 @@ def _build_run_section(run, is_embedding_flag: bool) -> Dict[str, Any]:
         'percentile_columns': percentile_table_columns(run, pct),
         'percentile_rows': [
             [
-                '—' if value is None or isinstance(value, float) and not math.isfinite(value) else value
-                for value in percentile.values()
+                '—'
+                if (value := percentile.get(key)) is None or isinstance(value, float) and not math.isfinite(value)
+                else value
+                for key in keys
             ]
             for percentile in pct
         ],
