@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 
 from evalscope.analysis import CaseLabels, Verdict, analyze_feedback, compare_runs
-from evalscope.api.agent.trace import AgentTrace
+from evalscope.api.agent.trace import AgentTrace, EventType
 from evalscope.api.evaluator.cache import ReviewResult
+from evalscope.api.messages import ChatMessageUser
 from evalscope.cli.analyze import AnalyzeCMD
 from evalscope.constants import ScoreStatus
 from tests.analysis.helpers import review
@@ -169,14 +170,49 @@ def test_cli_jsonl(saved: Callable, capsys: pytest.CaptureFixture) -> None:
         AnalyzeCMD(args).execute()
 
 
-def test_task_pair_requires_stable_identity(saved: Callable) -> None:
-    task = dict(case_id='q', environment='read-only-v1', context='test', verifier='em@1', scope='root', version='v1')
-    row = _row(0, 'find parcel', 'result')
-    row.agent_trace = AgentTrace(environment='test')
-    missing = saved('missing', [row])
-    with pytest.raises(ValueError):
-        analyze_feedback(missing, task_mode=True)
+def _task_row(index: int = 0, calls: int | None = None) -> ReviewResult:
+    row = _row(index, 'find parcel', 'result')
+    task = dict(case_id=str(index), environment='env', context='test', verifier='em@1', scope='root', version='v1')
     row.sample_score.sample_metadata = {'feedback_task': task}
+    row.agent_trace = AgentTrace(environment='test')
+    if calls is not None:
+        row.agent_trace.add_event(step=0, type=EventType.MODEL_GENERATE)
+        for i in range(calls):
+            row.agent_trace.add_event(step=0, type=EventType.TOOL_CALL, payload={'id': str(i), 'name': 'find'})
+    return row
+
+
+def test_task_tool_counts_include_zero_but_exclude_missing(saved: Callable) -> None:
+    base = saved('base', [_task_row(0, 2), _task_row(1, 1), _task_row(2, 1)])
+    new = saved('new', [_task_row(0, 0), _task_row(1, 2), _task_row(2, None)])
+    metric = analyze_feedback(new, baseline_dir=base, task_mode=True).overall.metrics['tool_calls']
+    assert (metric.common, metric.excluded) == (2, 1)
+    assert (metric.baseline_score, metric.candidate_score, metric.delta) == (1.5, 1.0, -0.5)
+
+
+@pytest.mark.parametrize('kind', [EventType.NUDGE, EventType.ENV_EXEC])
+def test_task_ignores_runtime_reminders_only(saved: Callable, kind: EventType) -> None:
+    row = _task_row(calls=0)
+    base = saved('base', [row])
+    reminder = ChatMessageUser(content='Please submit')
+    row.messages.append(reminder)
+    row.agent_trace.add_event(step=1, type=kind, message_id=reminder.id, payload={'source': 'system'})
+    new = saved('new', [row])
+    report = analyze_feedback(
+        new, baseline_dir=base, task_mode=True, check_id='input', check=lambda q, a: q == 'find parcel', detail='evidence'
+    )
+    assert report.overall.metrics['check'].candidate_score == 1
+    assert report.samples[0].candidate.evidence.prompt == 'find parcel'
+    row.messages.append(ChatMessageUser(content='Please submit'))
+    with pytest.raises(ValueError, match='changed'):
+        analyze_feedback(saved('changed', [row]), baseline_dir=base, task_mode=True)
+
+
+def test_task_pair_requires_stable_identity(saved: Callable) -> None:
+    row = _task_row()
+    task = row.sample_score.sample_metadata['feedback_task']
+    with pytest.raises(ValueError, match='Missing feedback_task'):
+        analyze_feedback(saved('missing', [_row(0, 'find parcel', 'result')]), task_mode=True)
     a = saved('a', [row])
     with pytest.raises(ValueError, match='single-turn'):
         compare_runs(a, a)

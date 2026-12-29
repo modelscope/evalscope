@@ -10,6 +10,7 @@ from statistics import mean
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from evalscope.api.agent.trace import EventType
 from evalscope.api.analysis import SampleDiagnosis
 from evalscope.api.analysis.config import TraceAnalysisConfig
 from evalscope.evaluation_versioning import ComparisonIdentity
@@ -124,6 +125,23 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def _task_prompt(sample: SampleInput) -> str:
+    # Only skip trace-linked reminders. Preserve initial instructions and real follow-up questions.
+    trace = sample.record.agent_trace
+    reminders = set()
+    generated = False
+    for event in trace.events if trace else ():
+        if event.type == EventType.MODEL_GENERATE:
+            generated = True
+        elif event.type == EventType.NUDGE or (
+            generated and event.type == EventType.ENV_EXEC and event.payload.get('source') == 'system'
+        ):
+            reminders.add(event.message_id)
+    return '\n'.join(
+        m.text for m in sample.record.messages if m.role == 'user' and not m.tool_call_id and m.id not in reminders
+    )
+
+
 def _identity(sample: SampleInput, repeats: int, task: AgentTask | None = None) -> tuple[_Key, str]:
     record = sample.record
     messages = record.messages
@@ -133,7 +151,7 @@ def _identity(sample: SampleInput, repeats: int, task: AgentTask | None = None) 
     if task:
         # Tool calls and generated answers can change. The task and evaluation conditions cannot.
         system = [m.text for m in messages if m.role == 'system']
-        prompt = '\n'.join(m.text for m in messages if m.role == 'user' and not getattr(m, 'tool_call_id', None))
+        prompt = _task_prompt(sample)
         environment = record.agent_trace.environment if record.agent_trace else None
         expected = _digest(
             [task.context, task.environment, task.verifier, task.scope, record.target, system, prompt, environment]

@@ -9,10 +9,11 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StrictBool, StringConstraints, validate_call
 
+from evalscope.api.agent.trace import EventType
 from evalscope.api.analysis import SampleRef
 from evalscope.api.analysis.schema import AnalysisFactsConfig
 
-from .compare import _aligned_keys, _digest, _load, _Path
+from .compare import _aligned_keys, _digest, _load, _Path, _task_prompt
 from .inputs import SampleInput
 from .trace.export import _env_secrets, redact
 from .trace.reader import build_view, has_nontext_output
@@ -172,8 +173,11 @@ def _observe(
             values[name] = value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
         trace = record.agent_trace
         if trace:
-            if 'tool_calls' not in meta:
-                values['tool_calls'] = sample.case.tool_call_count or None
+            # A recorded model turn can have zero calls. An empty trace cannot establish that.
+            if 'tool_calls' not in meta and (
+                sample.case.tool_call_count or any(e.type == EventType.MODEL_GENERATE for e in trace.events)
+            ):
+                values['tool_calls'] = sample.case.tool_call_count
             if 'historical_tokens' not in meta and trace.total_usage:
                 values['historical_tokens'] = trace.total_usage.total_tokens or None
     unknown = {k: 'unobserved' for k, v in values.items() if v is None}
@@ -183,7 +187,8 @@ def _observe(
     show = evidence and (selected is None or ref in selected)
     if check is not None or show:
         view = build_view(record, SampleRef(run_dir='', model='', benchmark='', **sample.key.model_dump()))
-        prompt, answer = view.user_text, _answer(sample)
+        prompt = _task_prompt(sample) if task_mode else view.user_text
+        answer = _answer(sample)
         if show:
             obs.evidence = _evidence(prompt, answer, [t.name for t in view.tool_calls], secrets)
     if verdicts is not None:
