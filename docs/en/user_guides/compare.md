@@ -8,6 +8,8 @@ Which answers improved after a model change? Which ones got worse? [Open the sam
 | Find new failures | [Answer Comparison → By outcome](#find-new-failures) |
 | Inspect three models or set a threshold | [Answer Comparison → Filter by score](#filter-by-score) |
 | Estimate performance for your workload | [Score Comparison → Weight scores by workload](#weight-subsets-by-your-workload) |
+| Apply a new rule to saved answers | [Check saved answers](#check-saved-answers-against-a-new-requirement) |
+| Find fixes and regressions after a skill update | [Compare agent skills](#compare-agent-skills-before-and-after-an-update) |
 
 ## Score Comparison
 
@@ -96,6 +98,50 @@ result = compare_runs(
 )
 print(result.fixed, result.regressed)
 ```
+
+## Check saved answers against a new requirement
+
+Suppose your app can display up to 1,000 characters. How many answers fit after you switch models? Run this example from the repository root. It checks saved answers without calling the model or changing the original scores.
+
+```python
+from evalscope.analysis import analyze_feedback
+
+report = analyze_feedback(
+    'examples/viz/qwen3-max',
+    baseline_dir='examples/viz/qwen-plus',
+    benchmark='ifeval',
+    check_id='max_length_1000',
+    check=lambda prompt, answer: len(answer) <= 1000,
+)
+result = report.overall.metrics['check']
+print(f'{result.baseline_score:.0%} -> {result.candidate_score:.0%}')
+```
+
+The output is `20% -> 30%`. Of the 10 answers, 2 fit before the switch and 3 fit afterward. Both models passed IFEval sample 5, for example, but only the new answer fits.
+
+Replace `check` with your own rule. Return `True` for a pass, `False` for a failure or `None` if you cannot decide. Only answers with a verdict on both sides count toward the comparison. To check a single run, omit `baseline_dir` and read `result.candidate_score`.
+
+```{dropdown} Advanced options for grouping, external checks and answer excerpts
+Add `--format json --detail samples` to the IFEval command above to get a `case_ref` for each question and a `record_ref` for each answer. Use those references below. Each JSONL file contains one record per line.
+
+- **Group by scenario.** Add `--labels labels.jsonl --group-by scenario`. Label each question once, for example `{"case_ref":"…","labels":{"scenario":"email"}}`. Groups with fewer than 20 distinct scored questions are `sparse`. Larger groups are `weak` if their pass rate trails the overall rate by at least 10 percentage points.
+- **Import external checks.** Add `--check-id style --verdicts checks.jsonl` with rows like `{"record_ref":"…","check_id":"style","verdict":false}`. Missing verdicts stay unknown.
+- **Inspect one answer.** Replace `--detail samples` with `--detail evidence --select <record_ref>` for a redacted excerpt. Totals stay the same.
+```
+
+## Compare agent skills before and after an update
+
+This MS-Agent SearchQA example compares the initial skill (`init`) with the skill selected on validation (`best`) on the same test questions.
+
+Replace `test.json` and the results directory with your paths. Check that all three runs used the same environment and scoring version, then supply those identifiers. The import creates a new directory named `feedback`.
+
+```bash
+python examples/agent/searchqa_feedback.py test.json workdir/test/{init,last,best} \
+  --output feedback --environment skills-only-v1 --verifier searchqa-a8c249d3
+evalscope analyze --baseline-dir feedback/init --run-dir feedback/best --task-mode --format json
+```
+
+Look for `fixed` and `regressed` under `task_success`. In one 24-question test, the selected skill fixed 4 answers and regressed on 1, a net gain of 3. Replace `feedback/best` with `feedback/last` to compare the final skill instead.
 
 ## Compare your own runs
 

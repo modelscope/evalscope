@@ -66,6 +66,9 @@ Check the common and excluded counts before interpreting the change in pass rate
 evalscope analyze --baseline-dir "$BASELINE_DIR" --run-dir "$RUN_DIR" --benchmark "$BENCHMARK"
 ```
 
+Add `--format json` for feedback on saved runs. Check coverage per metric. Use `--detail samples` for references,
+then `--detail evidence --select <record_ref>` for authorized excerpts. Keep test evidence out of skill updates.
+
 For subset weights, paired seeds or development-set selection, see
 [Compare evaluation runs](https://evalscope.readthedocs.io/en/latest/user_guides/compare.html).
 

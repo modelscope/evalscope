@@ -24,6 +24,17 @@ class AnalyzeCMD(CLICommand):
         parser.add_argument('--model', action='append')
         parser.add_argument('--benchmark', action='append')
         parser.add_argument(
+            '--format', choices=['text', 'json'], default='text', help='JSON reads saved feedback only.'
+        )
+        parser.add_argument('--detail', choices=['summary', 'samples', 'evidence'])
+        parser.add_argument('--select', nargs='+', help='Limit feedback details to these record references.')
+        parser.add_argument('--baseline-model')
+        parser.add_argument('--labels', help='JSONL labels by case_ref.')
+        parser.add_argument('--group-by', nargs='+')
+        parser.add_argument('--verdicts', help='JSONL checks by record_ref.')
+        parser.add_argument('--check-id')
+        parser.add_argument('--task-mode', action='store_true', help='Require trusted identities for agent pairing.')
+        parser.add_argument(
             '--level',
             choices=['facts', 'diagnose'],
             default=None,
@@ -41,6 +52,13 @@ class AnalyzeCMD(CLICommand):
         from evalscope.api.analysis import AnalysisReportConfig
         from evalscope.report.diagnosis import diagnosis_dir
 
+        args = self.args
+        if getattr(args, 'format', None) == 'json':
+            self._feedback()
+            return
+        options = ('labels', 'verdicts', 'detail', 'select', 'baseline_model', 'group_by', 'check_id', 'task_mode')
+        if any(getattr(args, name, None) for name in options):
+            raise ValueError('Feedback options require --format json')
         if getattr(self.args, 'baseline_dir', None):
             self._compare()
             return
@@ -71,6 +89,35 @@ class AnalyzeCMD(CLICommand):
                 f'issue groups (all samples; may overlap): {patterns}; calls={report.cost.calls}; '
                 f'output={artifact}'
             )
+
+    def _feedback(self) -> None:
+        from evalscope.analysis import analyze_feedback
+        from evalscope.utils.io_utils import jsonl_to_list
+
+        args = self.args
+        if (
+            args.analysis_config
+            or args.max_samples
+            or args.force
+            or args.level
+            or any(len(items or []) > 1 for items in (args.model, args.benchmark))
+        ):
+            raise ValueError('Use --format json with one model and benchmark, without diagnosis options')
+        report = analyze_feedback(
+            args.run_dir,
+            baseline_dir=args.baseline_dir,
+            baseline_model=args.baseline_model,
+            benchmark=args.benchmark[0] if args.benchmark else None,
+            model=args.model[0] if args.model else None,
+            detail=args.detail or 'summary',
+            select=args.select,
+            group_by=args.group_by or (),
+            check_id=args.check_id,
+            labels=jsonl_to_list(args.labels) if args.labels else (),
+            verdicts=jsonl_to_list(args.verdicts) if args.verdicts else None,
+            task_mode=args.task_mode,
+        )
+        print(report.model_dump_json())
 
     def _compare(self) -> None:
         from evalscope.analysis import compare_runs

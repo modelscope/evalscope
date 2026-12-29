@@ -23,20 +23,6 @@ def _row(index: int, question: str, passed: int | None, generation: int = 0) -> 
     return record
 
 
-@pytest.fixture
-def saved(make_run: Callable) -> Callable:
-    def write(name: str, rows: list[ReviewResult], *, repeats: int = 1, version: str = 'v1.0') -> Path:
-        root = make_run(name, rows=rows, repeats=repeats)
-        with (root / 'configs/task_config.yaml').open('a', encoding='utf-8') as f:
-            f.write(
-                'resolved_benchmarks:\n  demo: {name: demo, dataset_id: local}\n'
-                'evaluation_identity:\n  benchmarks:\n'
-                f'    demo: {{evaluation_version: {version}, shared_scoring_version: v1.3, fingerprint: {name}}}\n'
-            )
-        return root
-    return write
-
-
 def test_reordered_questions_preserve_both_locations_and_unknowns(saved: Callable) -> None:
     a = saved('a', [_row(0, 'A', 1), _row(1, 'B', 0), _row(2, 'C', None), _row(3, 'D', 0)])
     b = saved('b', [_row(7, 'B', 1), _row(8, 'C', 1), _row(9, 'A', 0), _row(10, 'E', 1)])

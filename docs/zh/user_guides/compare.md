@@ -8,6 +8,8 @@
 | 找到新模型答错的题 | [回答对比 → 按答题结果](#找到新增错题) |
 | 并排看三个模型，或自定义分数线 | [回答对比 → 按分数筛选](#按分数筛选) |
 | 估算不同业务占比下的表现 | [分数对比 → 按业务占比计算得分](#按业务占比比较) |
+| 检查已有回答是否满足新要求 | [追加检查](#给已有回答追加检查) |
+| 比较技能更新前后的表现 | [对比 Agent 技能](#对比-agent-技能更新前后) |
 
 ## 分数对比
 
@@ -97,13 +99,57 @@ result = compare_runs(
 print(result.fixed, result.regressed)
 ```
 
+## 给已有回答追加检查
+
+假设你的应用最多能显示 1,000 个字符。换模型后，有多少回答能完整显示？在仓库根目录运行下面的示例，直接检查已有回答，无需再次调用模型，也不会修改原始评分。
+
+```python
+from evalscope.analysis import analyze_feedback
+
+report = analyze_feedback(
+    'examples/viz/qwen3-max',
+    baseline_dir='examples/viz/qwen-plus',
+    benchmark='ifeval',
+    check_id='max_length_1000',
+    check=lambda prompt, answer: len(answer) <= 1000,
+)
+result = report.overall.metrics['check']
+print(f'{result.baseline_score:.0%} -> {result.candidate_score:.0%}')
+```
+
+输出为 `20% -> 30%`。10 道题中，符合长度限制的回答从 2 条增加到 3 条。例如，两个模型都通过了 IFEval 的 5 号题，但只有新模型的回答能完整显示。
+
+把 `check` 换成自己的规则即可。返回 `True` 表示通过，`False` 表示未通过，`None` 表示无法判断。比较时只统计两边都能判断的回答。只检查一份报告时，去掉 `baseline_dir`，查看 `result.candidate_score`。
+
+```{dropdown} 如何分组、导入外部评分或查看单条回答？
+在上面的 IFEval 对比命令后加 `--format json --detail samples`，可以看到每道题的 `case_ref` 和每条回答的 `record_ref`。用实际编号替换下例中的 `…`，JSONL 文件每行一条记录。
+
+- **按场景分组**。添加 `--labels labels.jsonl --group-by scenario`。同一道题只需标一次，例如 `{"case_ref":"…","labels":{"scenario":"email"}}`。有效题目不足 20 道时会标为样本不足（`sparse`）。达到 20 道且通过率比总体低至少 10 个百分点时会标为弱项（`weak`）。
+- **导入外部评分**。添加 `--check-id style --verdicts checks.jsonl`，例如 `{"record_ref":"…","check_id":"style","verdict":false}`。没有评分的回答按未知处理。
+- **只看某条回答**。将 `--detail samples` 换成 `--detail evidence --select <record_ref>`。只展示所选回答的脱敏片段，汇总结果不变。
+```
+
+## 对比 Agent 技能更新前后
+
+以 MS-Agent 的 SearchQA 为例，比较初始技能（`init`）和验证集选出的最佳技能（`best`）在同一批测试题上的表现。
+
+把 `test.json` 和结果目录换成你的路径。确认三个版本使用了相同的运行环境和评分器，再填入对应的版本标识。导入结果会保存到新目录 `feedback`。
+
+```bash
+python examples/agent/searchqa_feedback.py test.json workdir/test/{init,last,best} \
+  --output feedback --environment skills-only-v1 --verifier searchqa-a8c249d3
+evalscope analyze --baseline-dir feedback/init --run-dir feedback/best --task-mode --format json
+```
+
+在 `task_success` 下查看 `fixed`（改对）和 `regressed`（退步）。例如，在一次 24 题的测试中，最佳版改对 4 题、退步 1 题，净增 3 题。要比较最终版和初始版，把 `feedback/best` 换成 `feedback/last`。
+
 ## 对比自己的评测结果
 
 将 `--baseline-dir` 换成基准模型的运行目录，`--run-dir` 换成新模型的运行目录，例如 `outputs/20261116_120000`。每个目录应包含一次评测的配置和逐题评分。只有一个数据集时可以省略 `--benchmark`。
 
 **先看比较了多少题。** `Common` 是两边都能判定成败的共同题目数，只有这些题参与通过率计算。`Excluded` 包括只出现在一边或成败未知的题。重复采样按相同采样序号逐次比较。只重评部分子集时，以本次报告列出的子集为准。如果排除的题很多，先用[评测诊断](diagnosis.md)检查缺失和评分异常。
 
-目前支持单轮文本题，可以比较同一模型的不同版本。题目顺序可以不同，子集和题目内容需要一致。如果比较中断，请先核对参考答案、评测版本、生成和评分设置，以及本次评测用到的插件版本。
+普通模型对比支持单轮文本题，可以比较同一模型的不同版本。题目顺序可以不同，子集和题目内容需要一致。如果比较中断，请先核对参考答案、评测版本、生成和评分设置，以及本次评测用到的插件版本。
 
 如果提示评分版本不同或无法核实，请在同一版本的 EvalScope 中分别用 `--use-cache <原运行目录> --rerun-review` 重新评分，再做比较。
 

@@ -8,8 +8,9 @@ from math import fsum, isclose, isfinite
 from pathlib import Path
 from statistics import mean
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from evalscope.api.agent.trace import EventType
 from evalscope.api.analysis import SampleDiagnosis
 from evalscope.api.analysis.config import TraceAnalysisConfig
 from evalscope.evaluation_versioning import ComparisonIdentity
@@ -94,10 +95,23 @@ class SelectionReport(BaseModel):
     """Groups of candidates with the same recorded model settings. Verify their checkpoint assignments externally."""
 
 
+class AgentTask(BaseModel):
+    """Trusted task identity embedded by the importer in sample_metadata.feedback_task."""
+
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, str_min_length=1, hide_input_in_errors=True)
+    case_id: str
+    context: str
+    environment: str
+    verifier: str
+    scope: str
+    version: str
+
+
 class _Outcome(BaseModel):
     index: int
     expected: str
     passed: bool | None
+    sample: SampleInput | None = Field(default=None, exclude=True)
 
 
 class _Run(BaseModel):
@@ -111,9 +125,38 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
-def _identity(sample: SampleInput, repeats: int) -> tuple[_Key, str]:
+def _task_prompt(sample: SampleInput) -> str:
+    # Only skip trace-linked reminders. Preserve initial instructions and real follow-up questions.
+    trace = sample.record.agent_trace
+    reminders = set()
+    generated = False
+    for event in trace.events if trace else ():
+        if event.type == EventType.MODEL_GENERATE:
+            generated = True
+        elif event.type == EventType.NUDGE or (
+            generated and event.type == EventType.ENV_EXEC and event.payload.get('source') == 'system'
+        ):
+            reminders.add(event.message_id)
+    return '\n'.join(
+        m.text for m in sample.record.messages if m.role == 'user' and not m.tool_call_id and m.id not in reminders
+    )
+
+
+def _identity(sample: SampleInput, repeats: int, task: AgentTask | None = None) -> tuple[_Key, str]:
     record = sample.record
     messages = record.messages
+    repeat = record.sample_score.generation_index
+    if (repeat is None and repeats > 1) or not 0 <= (repeat or 0) < repeats:
+        raise ValueError('Expected a valid generation index for repeated questions')
+    if task:
+        # Tool calls and generated answers can change. The task and evaluation conditions cannot.
+        system = [m.text for m in messages if m.role == 'system']
+        prompt = _task_prompt(sample)
+        environment = record.agent_trace.environment if record.agent_trace else None
+        expected = _digest(
+            [task.context, task.environment, task.verifier, task.scope, record.target, system, prompt, environment]
+        )
+        return (sample.key.subset, _digest(task.case_id), repeat or 0), expected
     if messages and messages[-1].role == 'assistant':
         messages = messages[:-1]
     if (
@@ -124,15 +167,14 @@ def _identity(sample: SampleInput, repeats: int) -> tuple[_Key, str]:
     ):
         raise ValueError('Comparison requires single-turn text questions with an unambiguous input')
     # Indices can change after shuffling. Never use the answer, a generated message or its ID as the join key.
-    repeat = record.sample_score.generation_index
-    if (repeat is None and repeats > 1) or not 0 <= (repeat or 0) < repeats:
-        raise ValueError('Expected a valid generation index for repeated questions')
     question = _digest(messages[-1].text)
     expected = _digest([messages[0].text if len(messages) == 2 else None, record.target])
     return (sample.key.subset, question, repeat or 0), expected
 
 
-def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
+def _load(
+    path: _Path, benchmark: str | None, model: str | None = None, *, task_mode: bool = False, keep_samples: bool = False
+) -> _Run:
     root = Path(path)
     choices = {
         (f.model, f.benchmark)
@@ -155,18 +197,32 @@ def _load(path: _Path, benchmark: str | None, model: str | None = None) -> _Run:
     rows = {}
     sources = set()
     judges = set()
+    versions = set()
     for sample in inputs.samples:
         summary = sample.record.sample_score.score.judge_summary
         if summary:
             judges.update(summary.judge_models)
-        key, expected = _identity(sample, inputs.repeats)
+        meta = sample.record.sample_score.sample_metadata or {}
+        if task_mode and 'feedback_task' not in meta:
+            raise ValueError(f'Missing feedback_task for {sample.key}')
+        task = AgentTask.model_validate(meta['feedback_task']) if task_mode else None
+        if task:
+            versions.add(task.version)
+        key, expected = _identity(sample, inputs.repeats, task)
         if key in rows:
             raise ValueError(f'Ambiguous duplicate question in {root} at {sample.key}')
-        rows[key] = _Outcome(index=sample.key.index, expected=expected, passed=sample.case.outcome.task_success)
+        rows[key] = _Outcome(
+            index=sample.key.index,
+            expected=expected,
+            passed=sample.case.outcome.task_success,
+            sample=sample if keep_samples else None,
+        )
         sources.add(key[1])
-        lineage = (sample.record.sample_score.sample_metadata or {}).get('lineage_id')
+        lineage = meta.get('lineage_id')
         if lineage is not None and lineage != '':
             sources.add(_digest(['lineage', lineage]))
+    if len(versions) > 1:
+        raise ValueError('Expected a single workflow version per run')
     # An implicit judge is absent from the task snapshot. Keep the observed judges when comparing models.
     if judges:
         identity.settings['judge_models'] = _digest(sorted(judges))
@@ -211,13 +267,20 @@ class _Matched(BaseModel):
         )
 
 
-def _match(runs: list[_Run], weights: _Weights) -> _Matched:
+def _aligned_keys(runs: list[_Run]) -> dict[_Key, str]:
     expected = {}
     for run in runs:
         runs[0].identity.check_compatible(run.identity)
         for key, row in run.rows.items():
             if expected.setdefault(key, row.expected) != row.expected:
-                raise ValueError(f'System prompt or reference answer changed in subset {key[0]} at index {row.index}')
+                raise ValueError(
+                    f'System prompt, task conditions or reference answer changed in subset {key[0]} at index {row.index}'
+                )
+    return expected
+
+
+def _match(runs: list[_Run], weights: _Weights) -> _Matched:
+    expected = _aligned_keys(runs)
     common = [k for k in expected if all(k in r.rows and r.rows[k].passed is not None for r in runs)]
     if not common:
         raise ValueError('No common questions with known task outcomes. Check the inputs and scoring results.')
