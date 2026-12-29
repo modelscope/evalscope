@@ -63,7 +63,7 @@ class _CircularEvalAdapter(ImageChoiceAdapter, MultiChoiceAdapter):
         super().__init__(**kwargs)
         if not isinstance(self.shuffle_choices, bool):
             raise ValueError(f'{self.pretty_name} shuffle_choices must be a boolean. Set the seed separately.')
-        if self.shuffle_choices:
+        if self.shuffle_choices and self.aggregation != 'bayes_at_n':
             raise ValueError(f'{self.pretty_name} CircularEval cannot be combined with shuffle_choices=True.')
 
     @property

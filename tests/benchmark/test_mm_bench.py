@@ -58,27 +58,34 @@ def test_real_hint_is_separated_from_question() -> None:
     assert 'Hint: Figure: a spatula.\nQuestion: Which material is this spatula made of?' in text
 
 
-def test_circular_eval_rejects_choice_shuffle_before_evaluation() -> None:
+@pytest.mark.parametrize('name', ['mm_bench', 'cc_bench'])
+@pytest.mark.parametrize('aggregation', ['mean', 'mean_and_pass_at_k'])
+def test_circular_eval_rejects_choice_shuffle_before_evaluation(name: str, aggregation: str) -> None:
+    config = TaskConfig(
+        model='mock',
+        datasets=[name],
+        repeats=2,
+        dataset_args={name: {'aggregation': aggregation, 'shuffle_choices': True}},
+    )
+    with pytest.raises(ValueError, match='CircularEval.*shuffle_choices=True'):
+        get_benchmark(name, config)
+
+
+def test_choice_shuffle_can_collapse_rotations() -> None:
     records = [
         {'index': 42, 'question': 'Which color?', 'A': 'red', 'B': 'blue', 'answer': 'A'},
         {'index': 1_000_042, 'question': 'Which color?', 'A': 'blue', 'B': 'red', 'answer': 'B'},
     ]
-    config = TaskConfig(
-        model='mock', datasets=['mm_bench'], seed=4, dataset_args={'mm_bench': {'shuffle_choices': True}}
-    )
+    seed = 4
     adapter = _adapter()
 
     # Reproduce the lost rotation with the raw loader, outside the benchmark's configuration check.
-    shuffled = DictDataLoader(
-        records, sample_fields=adapter.record_to_sample, shuffle_choices=True, seed=config.seed
-    ).load()
+    shuffled = DictDataLoader(records, sample_fields=adapter.record_to_sample, shuffle_choices=True, seed=seed).load()
     assert [(sample.choices, sample.target) for sample in shuffled] == [(['red', 'blue'], 'A')] * 2
-    with pytest.raises(ValueError, match='CircularEval.*shuffle_choices=True'):
-        get_benchmark('mm_bench', config)
 
     # With the original rotation intact, always answering A gets only one row right.
     dataset = DictDataLoader(
-        records, sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=config.seed
+        records, sample_fields=adapter.record_to_sample, shuffle_choices=adapter.shuffle_choices, seed=seed
     ).load()
     scores = [
         adapter.calculate_metrics(
@@ -145,8 +152,9 @@ def test_circular_eval(name: str, version: str) -> None:
 
 
 @pytest.mark.parametrize(('name', 'subset'), [('cc_bench', 'cc'), ('mm_bench', 'en')])
+@pytest.mark.parametrize('shuffle_choices', [False, True])
 def test_bayes_at_n_reports_row_accuracy(
-    name: str, subset: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    name: str, subset: str, shuffle_choices: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     records = _records([(42, 4)])
     monkeypatch.setattr(DatasetHub, 'load', lambda *args, **kwargs: HFDataset.from_list(records))
@@ -154,9 +162,17 @@ def test_bayes_at_n_reports_row_accuracy(
         model='mock',
         datasets=[name],
         repeats=2,
-        dataset_args={name: {'aggregation': 'bayes_at_n', 'subset_list': [subset], 'local_path': str(tmp_path)}},
+        dataset_args={
+            name: {
+                'aggregation': 'bayes_at_n',
+                'shuffle_choices': shuffle_choices,
+                'subset_list': [subset],
+                'local_path': str(tmp_path),
+            }
+        },
     )
     adapter = get_benchmark(name, config)
+    assert adapter.shuffle_choices is shuffle_choices
     scores = _correct_scores(adapter, adapter.load_dataset()[subset])
     with pytest.raises(ValueError, match='every planned sample ID'):
         adapter.aggregate_subset(subset, scores[:-1])
