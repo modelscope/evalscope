@@ -8,6 +8,7 @@ import aiohttp
 from evalscope.models.utils.openai_responses import (
     normalize_responses_input,
     response_text_from_dict,
+    response_usage_from_dict,
 )
 from evalscope.perf.arguments import Arguments
 from evalscope.perf.multi_turn_args import _sample_int_or_range
@@ -208,7 +209,10 @@ class OpenAIResponsesPlugin(DefaultApiPlugin):
         status = payload.get('status')
         if status is not None and status not in ('completed', 'incomplete'):
             return False
-        return isinstance(payload.get('output'), list) or _usable_usage(payload) is not None
+        # Partial usage still identifies a response. Token counts are validated separately.
+        return isinstance(payload.get('output'), list) or (
+            isinstance(payload.get('usage'), dict) and response_usage_from_dict(payload) is not None
+        )
 
     @staticmethod
     def _load_query_template(query_template: str) -> Dict:

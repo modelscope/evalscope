@@ -51,6 +51,8 @@ def provider(request: pytest.FixtureRequest) -> Iterator[str]:
                     response = {'output': []}
                 elif status == 'nulltokens':
                     response = {**_response('completed'), 'usage': {'input_tokens': 4, 'output_tokens': None}}
+                elif status == 'partialusage':
+                    response = {'status': 'completed', 'output_text': 'answer', 'usage': {'input_tokens': 4}}
                 elif status == 'zerooutput':
                     response = {**_response('completed'), 'output': [], 'usage': {'input_tokens': 4, 'output_tokens': 0}}
                 mode = 'json'
@@ -188,7 +190,7 @@ class _WordTokenizer:
         return text.split()
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
+@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens', 'raw:partialusage'])
 def test_response_without_usable_token_counts_is_counted_as_failure(provider: str, model: str) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
 
@@ -201,8 +203,10 @@ def test_response_without_usable_token_counts_is_counted_as_failure(provider: st
     assert '--tokenizer-path' in output.error
 
 
-@pytest.mark.parametrize('model', ['raw:nousage', 'raw:nulltokens'])
-def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str) -> None:
+@pytest.mark.parametrize(
+    ('model', 'expected_tokens'), [('raw:nousage', 0), ('raw:nulltokens', 2), ('raw:partialusage', 1)]
+)
+def test_response_without_usable_token_counts_uses_tokenizer(provider: str, model: str, expected_tokens: int) -> None:
     plugin = OpenAIResponsesPlugin(Arguments(model=model, api='openai_responses'))
     plugin.tokenizer = _WordTokenizer()
 
@@ -213,7 +217,7 @@ def test_response_without_usable_token_counts_uses_tokenizer(provider: str, mode
     result = accumulator.to_result()
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
     assert accumulator.total_prompt_tokens == 1
-    assert accumulator.total_completion_tokens == (0 if model == 'raw:nousage' else 2)
+    assert accumulator.total_completion_tokens == expected_tokens
 
 
 @pytest.mark.parametrize('model', ['json:completed', 'sse:completed', 'sse:incomplete'])
