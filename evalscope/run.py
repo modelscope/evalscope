@@ -170,6 +170,7 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
     from evalscope.api.evaluator import Evaluator
     from evalscope.api.model.lazy_model import LazyModel
     from evalscope.api.registry import create_evaluator, get_benchmark
+    from evalscope.evaluator import DefaultEvaluator
     from evalscope.report import Report, gen_html_report_file, gen_perf_table, gen_table
     from evalscope.utils.tqdm_utils import TqdmLogging as tqdm
     from evalscope.utils.tqdm_utils import make_tracker
@@ -217,11 +218,25 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
     if task_config.use_cache:
         snapshot_path = os.path.join(outputs.outputs_dir, OutputsStructure.CONFIGS_DIR, 'task_config.yaml')
         previous_snapshot = load_task_config_snapshot(snapshot_path)
-        cache_sources = validate_cached_evaluation_identity(
-            previous_snapshot,
-            evaluation_identity,
-            task_config.rerun_review,
+        old_limit, limit = (previous_snapshot or {}).get('limit'), task_config.limit
+        expanding = (
+            isinstance(old_limit, int)
+            and old_limit > 0
+            and (limit is None or (isinstance(limit, int) and limit > old_limit))
+            and not (task_config.rerun_review or task_config.agent_config)
+            and all(isinstance(ev, DefaultEvaluator) and not ev.benchmark.use_batch_scoring for ev in evaluators)
         )
+        # Check all other settings at the old limit, retaining the new identity for the report.
+        expected = evaluation_identity
+        if expanding:
+            prior = task_config.model_copy(update={'limit': old_limit})
+            expected = build_evaluation_identity(resolved_benchmarks, evaluation_versions, prior)
+        cache_sources = validate_cached_evaluation_identity(previous_snapshot, expected, task_config.rerun_review)
+        if expanding:
+            if cache_sources:
+                raise ValueError('Cannot expand a cache with overridden predictions. Start a fresh run.')
+            for evaluator in evaluators:
+                evaluator.prepare_cache_expansion()
         if previous_snapshot and task_config.rerun_review:
             for spec in resolved_benchmarks.values():
                 validate_prediction_agent(previous_snapshot, spec, task_config)

@@ -329,7 +329,7 @@ def test_cache_mismatch_is_rejected_before_snapshot_is_overwritten(tmp_path) -> 
     assert sources['demo'].fingerprint == previous.benchmarks['demo'].fingerprint
 
 
-def test_native_cache_identity_blocks_mismatched_run_before_snapshot_overwrite(tmp_path) -> None:
+def test_native_cache_expands_only_when_other_settings_match(tmp_path) -> None:
     base = {
         'model': 'mock-model',
         'eval_type': 'mock_llm',
@@ -347,10 +347,22 @@ def test_native_cache_identity_blocks_mismatched_run_before_snapshot_overwrite(t
     assert 'evaluation_identity:' in snapshot
     assert 'local_path: custom_eval/text/mcq' in snapshot
 
-    with pytest.raises(ValueError, match='Cached evaluation identity does not match'):
-        run_task(TaskConfig(**base, use_cache=str(tmp_path), generation_config={'temperature': 0.7}))
-
+    base['use_cache'] = str(tmp_path)
+    for limit in (1, 3):
+        base['limit'] = limit
+        with pytest.raises(ValueError, match='Cached evaluation identity does not match'):
+            run_task(TaskConfig(**base, generation_config={'temperature': 0.7}))
     assert snapshot_path.read_text() == snapshot
+
+    caches = [next((tmp_path / folder).rglob('*.jsonl')) for folder in ('predictions', 'reviews')]
+    for limit, expected in ((3, 3), (None, 12)):
+        before = {path: path.read_bytes() for path in caches}
+        base['limit'] = limit
+        run_task(TaskConfig(**base))
+        assert yaml_to_dict(str(snapshot_path)).get('limit') == limit
+        for path, prefix in before.items():
+            assert path.read_bytes().startswith(prefix)
+            assert len(path.read_text().splitlines()) == expected
 
 
 def test_native_rerun_review_records_the_prediction_source(tmp_path) -> None:

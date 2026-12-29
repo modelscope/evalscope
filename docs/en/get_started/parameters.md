@@ -223,8 +223,13 @@ to recompute cached reviews under the current contract.
 Reports include `JudgeSummary` with coverage, failure counts, and disagreement for samples reviewed by an LLM.
 When an adapter resolves a sample through a deterministic judge short-circuit, its score metadata records
 `judge_skipped=true` and `judge_skip_reason`; the web review panel labels it as rule-based scoring instead of an
-LLM verdict. Native evaluations require an exact cached evaluation identity match before reusing predictions and
-reviews. With `rerun_review=True`, predictions are reused and the review cache is atomically replaced after
+LLM verdict.
+
+For native per-sample evaluation, point `use_cache` to the previous run and increase an integer `limit` (e.g. 24 to 96)
+or remove it. Keep model weights, sample order and other settings unchanged to reuse matching predictions and scores.
+Agent tasks, batch scoring and fractional limits still require an exact evaluation identity match.
+
+With `rerun_review=True`, predictions are reused and the review cache is atomically replaced after
 success; it is the explicit override for an identity mismatch, and the generated config records the prediction
 source under the current evaluation version.
 

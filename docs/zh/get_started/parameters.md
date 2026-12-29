@@ -216,7 +216,11 @@ benchmark 明确定义的规则回退仍保留规则结果。排除观测可能�
 
 对于经过 LLM 判定的样本，报告包含 `JudgeSummary`：覆盖率、失败计数与分歧。当 adapter 通过确定性的
 Judge 短路直接判定样本时，得分 metadata 会记录 `judge_skipped=true` 和 `judge_skip_reason`；Web review
-面板会将其标为规则直接判分，而非 LLM verdict。native 评测复用 prediction 和 review 前要求缓存的评测身份完全匹配。
+面板会将其标为规则直接判分，而非 LLM verdict。
+
+原生逐题评测可用 `use_cache` 指向上次输出目录，将整数 `limit` 从 24 增至 96 或移除上限。
+保持模型权重、数据顺序和其他评测设置不变，匹配的题目会复用回答和评分。Agent、批量评分和比例采样仍要求评测身份一致。
+
 设置 `rerun_review=True` 可复用 prediction 并重算 review，新的 review 文件只有成功后才原子替换旧文件；它也是身份
 不匹配时唯一的显式覆盖开关，生成的配置会在当前评测版本下记录 prediction 来源。
 

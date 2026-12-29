@@ -44,6 +44,7 @@ class CacheManager:
         self.outputs = outputs
         self.model_name = model_name
         self.benchmark_name = benchmark_name
+        self.verify_samples = False
         self._writers: Dict[str, JsonlWriter] = {}
         self._review_reruns: Dict[str, str] = {}
 
@@ -106,7 +107,7 @@ class CacheManager:
                 continue
             # Convert to task state for further processing
             try:
-                cached_state = cached_model_result.to_task_state(dataset=dataset)
+                cached_state = cached_model_result.to_task_state(dataset, verify_sample=self.verify_samples)
             except ValidationError as e:
                 logger.warning(f'Skipping invalid prediction cache row in {cache_file}: {e}')
                 continue
@@ -188,7 +189,7 @@ class CacheManager:
             return [], task_states
 
         cached_by_sample_id = {}
-        valid_sample_ids = {state.sample_id for state in task_states}
+        states = {state.sample_id: state for state in task_states}
         orphan_rows = 0
         duplicate_rows = 0
         cache_items = jsonl_to_list(cache_file, skip_invalid=True)
@@ -202,7 +203,14 @@ class CacheManager:
                 logger.warning(f'Skipping invalid review cache row in {cache_file}: {e}')
                 continue
             sample_score = cached_review_result.to_sample_score()
-            if sample_score.sample_id not in valid_sample_ids:
+            state = states.get(sample_score.sample_id)
+            if self.verify_samples and (
+                state is None
+                or cached_review_result != ReviewResult.from_score_state(sample_score, state)
+                or (sample_score.sample_metadata or {}) != state.metadata
+            ):
+                raise ValueError(f'Cached sample {subset}/{sample_score.sample_id} has a mismatched review.')
+            if state is None:
                 orphan_rows += 1
                 continue
             if sample_score.sample_id in cached_by_sample_id:
@@ -382,12 +390,13 @@ class ModelResult(BaseModel):
             metadata=task_state.metadata if save_metadata else {},
         )
 
-    def to_task_state(self, dataset: Dataset) -> TaskState:
+    def to_task_state(self, dataset: Dataset, *, verify_sample: bool = False) -> TaskState:
         """
         Restore a TaskState from cached ModelResult.
 
         Args:
             dataset: The dataset to retrieve the original sample from
+            verify_sample: Check positional cache alignment when expanding the sample count.
 
         Returns:
             Reconstructed TaskState with cached results
@@ -398,8 +407,25 @@ class ModelResult(BaseModel):
         try:
             sample = dataset[self.index]
         except IndexError:
+            if verify_sample:
+                raise ValueError(f'Cached sample {self.index} is missing from the expanded dataset.') from None
             logger.warning(f'Sample index {self.index} not found in dataset during cache restoration.')
             return None
+
+        # Expansion can change which sample occupies this index. Message IDs are generated on load.
+        if verify_sample and (
+            sample.id != self.index
+            or any((sample.tools, sample.files, sample.setup, sample.sandbox, self.agent_trace))
+            or sample.metadata != (self.metadata or {})
+            or not isinstance(sample.input, list)
+            or not sample.input
+            or len(self.messages) != len(sample.input) + 1
+            or any(
+                a.model_dump(exclude={'id'}) != b.model_dump(exclude={'id'})
+                for a, b in zip(sample.input, self.messages)
+            )
+        ):
+            raise ValueError(f'Cached sample {self.index} changed. Start a new run without use_cache.')
 
         # update metadata if exists
         if self.metadata:

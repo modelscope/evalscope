@@ -154,6 +154,18 @@ class DefaultEvaluator(Evaluator):
         self._execution_tracker = ExecutionTracker()
         self._perf_request_count = 0
         self._perf_metric_count = 0
+        self._prepared: Optional[Tuple[Dict[str, Dataset], _PoolContext]] = None
+
+    def prepare_cache_expansion(self) -> None:
+        """Validate the existing cache before replacing its snapshot and keep the work for eval()."""
+        self.cache_manager.verify_samples = True
+        datasets = dict(self.benchmark.load_dataset().items())
+        if not any(datasets.values()):
+            raise ValueError('Cannot expand a cache with no samples.')
+        context = self._collect_work_items(datasets)
+        if any(not item.needs_predict for item in context.work_items):
+            raise ValueError('Cached reviews are incomplete. Resume at the original limit first.')
+        self._prepared = datasets, context
 
     def eval(self) -> Report:
         """
@@ -173,7 +185,8 @@ class DefaultEvaluator(Evaluator):
                 return {}
 
             logger.info(f'Start loading benchmark dataset: {self.benchmark_name}')
-            loaded_datasets = self.benchmark.load_dataset()
+            loaded_datasets, context = self._prepared or (self.benchmark.load_dataset(), None)
+            self._prepared = None
             dataset_dict = {k: v for k, v in loaded_datasets.items() if len(v) > 0}
 
             if not dataset_dict:
@@ -204,7 +217,7 @@ class DefaultEvaluator(Evaluator):
             logger.info(f'Subsets of {self.benchmark_name}: {subset_list}')
 
             # Phase 1 – build unified work pool from all subsets
-            context = self._collect_work_items(dataset_dict)
+            context = context or self._collect_work_items(dataset_dict)
             # Report the cache split when resuming: items still needing prediction vs. the
             # rest loaded from cache. Derived from `total_items` so it stays accurate for
             # batch-scoring benchmarks too (their review-pending items skip `grand_total`).

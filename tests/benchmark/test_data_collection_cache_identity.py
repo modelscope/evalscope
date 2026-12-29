@@ -14,6 +14,7 @@ from evalscope.evaluation_versioning import ResolvedBenchmarkSpec, build_benchma
 from evalscope.models.mockllm import MockLLM
 from evalscope.run import run_task
 from evalscope.utils.io_utils import dict_to_yaml, yaml_to_dict
+from evalscope.utils.multi_choices import MULTI_CHOICE_ANSWER_PARSER_VERSION
 
 
 @pytest.fixture
@@ -79,6 +80,19 @@ def test_unchanged_child_semantics_reuses_cache(collection_config: dict, monkeyp
     changed['dataset_args']['general_qa'] = {'prompt_template': 'unused'}
     run_task(TaskConfig(**changed, use_cache=changed['work_dir'], eval_batch_size=8))
     assert _identity(changed) == before
+
+
+def test_expansion_rejects_changed_samples_before_writes(collection_config: dict) -> None:
+    data = Path(collection_config['dataset_args']['data_collection']['local_path']) / 'test.jsonl'
+    row = json.loads(data.read_text())
+    run_task(TaskConfig(**collection_config, limit=1))
+    snapshot = _snapshot(collection_config).read_bytes()
+    resume = TaskConfig(**collection_config, use_cache=collection_config['work_dir'], limit=2)
+    for change in ({'input': [{'role': 'user', 'content': 'Another question'}]}, {'target': 'B'}):
+        data.write_text(json.dumps({**row, 'prompt': row['prompt'] | change}) + '\n')
+        with pytest.raises(ValueError, match='Cached sample'):
+            run_task(resume)
+        assert _snapshot(collection_config).read_bytes() == snapshot
 
 
 def test_rerun_review_reuses_predictions_and_records_new_child_semantics(collection_config: dict) -> None:
@@ -173,5 +187,7 @@ def test_ordinary_adapter_identity_does_not_load_data(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(adapter, 'load_dataset', unexpected_load)
     spec = ResolvedBenchmarkSpec.from_adapter(adapter, config)
-    assert spec == ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    expected = ResolvedBenchmarkSpec.from_meta(adapter.benchmark_meta, config)
+    expected.answer_parser_version = MULTI_CHOICE_ANSWER_PARSER_VERSION
+    assert spec == expected
     assert not spec.dependencies
