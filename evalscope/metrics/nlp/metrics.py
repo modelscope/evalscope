@@ -225,5 +225,5 @@ class SemScore(SingletonMetric):
         self.scorer = SemScorer(batch_size=1024, **kwargs)
 
     def apply(self, predictions: List[str], references: List[str]) -> List[float]:
-        scores = self.scorer.score_all(predictions, references)
+        scores = self.scorer.score_all(refs=references, hyps=predictions)
         return [round(score, 6) for score in scores]
