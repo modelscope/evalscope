@@ -38,6 +38,7 @@ T2I_REPORT_METRIC_NAMES = {
     'LongTextScore': 'text_score',
     'MPS': 'mps',
     'PickScore': 'pick_score',
+    'SoftTIFAScore': 'soft_tifa_score',
     'VQAScore': 'vqa_model_score',
 }
 """T2I scorer registry name -> canonical report metric name."""
