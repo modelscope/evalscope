@@ -1,24 +1,8 @@
 """Analyze persisted evaluation outputs without rerunning evaluation."""
 
 from argparse import Namespace
-from collections.abc import Iterator
-from typing import TypeVar
-
-from pydantic import BaseModel
 
 from evalscope.cli.base import ArgumentParserWithSubParsers, CLICommand
-
-_Row = TypeVar('_Row', bound=BaseModel)
-
-
-def _read(path: str, schema: type[_Row]) -> Iterator[_Row]:
-    with open(path, encoding='utf-8-sig') as stream:
-        for number, line in enumerate(stream, 1):
-            if line.strip():
-                try:
-                    yield schema.model_validate_json(line)
-                except ValueError:
-                    raise ValueError(f'Invalid {schema.__name__} at line {number} of {path}') from None
 
 
 class AnalyzeCMD(CLICommand):
@@ -50,7 +34,6 @@ class AnalyzeCMD(CLICommand):
         parser.add_argument('--verdicts', help='JSONL checks by record_ref.')
         parser.add_argument('--check-id')
         parser.add_argument('--task-mode', action='store_true', help='Require trusted identities for agent pairing.')
-        parser.add_argument('--tasks', help='JSONL task identities by record_ref.')
         parser.add_argument(
             '--level',
             choices=['facts', 'diagnose'],
@@ -73,9 +56,8 @@ class AnalyzeCMD(CLICommand):
         if getattr(args, 'format', None) == 'json':
             self._feedback()
             return
-        files = ('labels', 'tasks', 'verdicts')
-        options = ('detail', 'select', 'baseline_model', 'group_by', 'check_id', 'task_mode')
-        if any(getattr(args, name, None) for name in files + options):
+        options = ('labels', 'verdicts', 'detail', 'select', 'baseline_model', 'group_by', 'check_id', 'task_mode')
+        if any(getattr(args, name, None) for name in options):
             raise ValueError('Feedback options require --format json')
         if getattr(self.args, 'baseline_dir', None):
             self._compare()
@@ -109,7 +91,8 @@ class AnalyzeCMD(CLICommand):
             )
 
     def _feedback(self) -> None:
-        from evalscope.analysis import CaseLabels, TaskBinding, Verdict, analyze_feedback
+        from evalscope.analysis import analyze_feedback
+        from evalscope.utils.io_utils import jsonl_to_list
 
         args = self.args
         if (
@@ -130,10 +113,9 @@ class AnalyzeCMD(CLICommand):
             select=args.select,
             group_by=args.group_by or (),
             check_id=args.check_id,
-            labels=_read(args.labels, CaseLabels) if args.labels else (),
-            verdicts=_read(args.verdicts, Verdict) if args.verdicts else None,
+            labels=jsonl_to_list(args.labels) if args.labels else (),
+            verdicts=jsonl_to_list(args.verdicts) if args.verdicts else None,
             task_mode=args.task_mode,
-            tasks=_read(args.tasks, TaskBinding) if args.tasks else (),
         )
         print(report.model_dump_json())
 

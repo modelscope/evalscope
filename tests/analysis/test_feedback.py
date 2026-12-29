@@ -7,13 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from evalscope.analysis import CaseLabels, TaskBinding, Verdict, analyze_feedback, compare_outcomes, compare_runs
+from evalscope.analysis import CaseLabels, Verdict, analyze_feedback, compare_runs
 from evalscope.api.agent.trace import AgentTrace
-from evalscope.api.analysis.schema import AnalysisFactsConfig
 from evalscope.api.evaluator.cache import ReviewResult
 from evalscope.cli.analyze import AnalyzeCMD
 from evalscope.constants import ScoreStatus
-from evalscope.evaluation_versioning import ComparisonIdentity
 from tests.analysis.helpers import review
 
 
@@ -93,37 +91,31 @@ def test_group_coverage_and_conflicts(saved: Callable) -> None:
     r.sample_score.sample_metadata = {'kind': 'parcel'}
     root = saved('a', [r, _row(1, 'b', 'ok'), _row(2, 'c', 'ok')])
     ref = analyze_feedback(root, detail='samples').samples[0].case_ref
-    args = dict(
-        labels=[CaseLabels(case_ref=ref, labels={'level': 2})], group_by=['kind', 'level'],
-        expected_groups=[dict(kind='parcel', level=1)],
-    )
-    result = analyze_feedback(root, **args)
+    labels = [CaseLabels(case_ref=ref, labels={'level': 2})]
+    result = analyze_feedback(root, labels=labels, group_by=['kind', 'level'])
     assert [(g.total, g.metrics['task_success'].status) for g in result.groups] == [
-        (1, 'sparse'), (2, 'sparse'), (0, 'uncovered')
+        (1, 'sparse'), (2, 'sparse')
     ]
     assert result.groups[1].labels == {'kind': None, 'level': None}
-    group = analyze_feedback(root, facts=AnalysisFactsConfig(weak_subset_min_samples=1), **args).groups[0]
-    assert group.metrics['task_success'].status == 'weak'
     with pytest.raises(ValueError, match='Conflicting labels'):
         analyze_feedback(root, labels=[dict(case_ref=ref, labels={'kind': 'other'})], group_by=['kind'])
     with pytest.raises(ValueError, match='Unknown case_ref'):
         analyze_feedback(root, labels=[dict(case_ref='stale', labels={})])
     with pytest.raises(ValueError):
         CaseLabels(case_ref=ref, labels={'kind': ['mixed']})
-    with pytest.raises(ValueError, match='weight'):
-        analyze_feedback(root, subset_weights={'wrong': 1})
-    weighted = analyze_feedback(root, subset_weights={'default': 1}, check_id='v1', verdicts=[])
-    assert weighted.overall.metrics['check'].status == 'missing_weighted_subset'
-    assert weighted.overall.metrics['check'].candidate_score is None
+    many = saved('many', [_row(i, str(i), 'yes', int(i >= 20)) for i in range(40)])
+    labels = [CaseLabels(case_ref=x.case_ref, labels={'hard': x.candidate.index < 20})
+              for x in analyze_feedback(many, detail='samples').samples]
+    groups = analyze_feedback(many, labels=labels, group_by=['hard']).groups
+    assert [g.metrics['task_success'].status for g in groups] == ['weak', 'observed']
 
 
 def test_detail_is_opt_in_and_selection_keeps_totals(saved: Callable) -> None:
     secret = 'sk-abcdefghijklmnopqrst'
     root = saved('a', [_row(0, 'private prompt', secret + ' ' + 'x' * 5000), _row(1, 'other', 'ok')])
-    pairs = compare_outcomes(root, root)
     summary = analyze_feedback(root, baseline_dir=root)
     samples = analyze_feedback(root, baseline_dir=root, detail='samples')
-    selected = analyze_feedback(root, baseline_dir=root, detail='evidence', select=pairs.both_passed[:1])
+    selected = analyze_feedback(root, baseline_dir=root, detail='evidence', select=[samples.samples[0].candidate.record_ref])
     assert selected.overall == samples.overall == summary.overall
     assert len(selected.samples) == 1
     assert selected.samples[0].candidate.evidence.truncated
@@ -133,7 +125,7 @@ def test_detail_is_opt_in_and_selection_keeps_totals(saved: Callable) -> None:
     single = analyze_feedback(root, detail='evidence', select=[ref])
     assert single.overall.total == 2 and len(single.samples) == 1
     assert single.samples[0].candidate.evidence.prompt == 'other'
-    with pytest.raises(ValueError, match='Unknown record_ref'):
+    with pytest.raises(ValueError, match='unknown record_ref'):
         analyze_feedback(root, detail='evidence', select=['unknown'])
     assert 'private prompt' not in samples.model_dump_json()
     assert all(s not in summary.model_dump_json() for s in ('record_ref', 'case_ref', 'private prompt', str(root)))
@@ -170,66 +162,31 @@ def test_cli_jsonl(saved: Callable, capsys: pytest.CaptureFixture) -> None:
     output = capsys.readouterr().out
     assert 'secret' not in output and json.loads(output)['groups'][0]['metrics']['check']['candidate_score'] == 0
     verdicts.write_text('{"verdict": 1}')
-    with pytest.raises(ValueError, match='Invalid Verdict at line 1'):
+    with pytest.raises(ValueError, match='verdict'):
         AnalyzeCMD(args).execute()
     args.level = 'diagnose'
     with pytest.raises(ValueError, match='without diagnosis'):
         AnalyzeCMD(args).execute()
 
 
-def _agent(saved: Callable, name: str, steps: int, exact: int | None, **task: str) -> Path:
-    row = _row(steps, 'find parcel', 'result')
-    row.agent_trace = AgentTrace(environment='test', events=[
-        dict(type='tool_call', step=i, payload={'name': 'search'}) for i in range(steps)
-    ])
-    row.sample_score.score.value = {'tool_success': 1.0}
-    if exact is not None:
-        row.sample_score.score.value['exact_match'] = exact
-    row.sample_score.score.metadata = {'scope': None, 'trace_key': name, 'duration_ms': steps * 10}
-    if task:
-        row.sample_score.sample_metadata = {'feedback_task': task}
-    root = saved(name, [row])
-    for part, ext in [('reviews', '_default.jsonl'), ('reports', '.json')]:
-        folder = root / part / 'm'
-        (folder / f'demo{ext}').rename(folder / f'recorded_agent{ext}')
-    config = root / 'configs/task_config.yaml'
-    config.write_text(config.read_text().replace('demo', 'recorded_agent').replace(
-        'dataset_id: local', 'dataset_id: local, extra_params: {snapshot: ' + name + '}'
-    ))
-    return root
-
-
-def test_recorded_task_pairing_and_supplemental_manifest(saved: Callable) -> None:
-    task = dict(case_id='q', environment='read-only-v1', context='test', verifier='em@1', scope='root')
-    a = _agent(saved, 'a', 5, 1, version='v1', **task)
-    b = _agent(saved, 'b', 3, 0)
-    opts = dict(baseline_dir=a, detail='samples', task_mode=True)
-    incomplete = analyze_feedback(b, **opts)
-    assert incomplete.overall.metrics['task_success'].common == 0
-    ref = next(row.candidate.record_ref for row in incomplete.samples if row.candidate)
-    binding = TaskBinding(record_ref=ref, version='v2', **task)
-    result = analyze_feedback(b, tasks=[binding], **opts)
-    assert result.samples[0].transitions['task_success'] == 'regressed'
-    assert result.samples[0].candidate.version == 'v2'
-    assert result.overall.metrics['tool_success'].delta == 0
-    assert result.overall.metrics['tool_calls'].delta == -2
-    assert result.overall.metrics['duration_ms'].delta == -20
-    assert result.overall.metrics['historical_tokens'].delta is None
-    assert result.overall.metrics['safety_violation'].candidate_score is None
-    for field in ('environment', 'scope', 'verifier', 'context'):
-        with pytest.raises(ValueError, match='scope|changed'):
-            analyze_feedback(b, tasks=[binding.model_copy(update={field: 'changed'})], **opts)
-    unknown = _agent(saved, 'c', 4, None, version='v3', **task)
-    metrics = analyze_feedback(unknown, **opts).overall.metrics
-    assert metrics['tool_success'].common == 1 and metrics['task_success'].common == 0
+def test_task_pair_requires_stable_identity(saved: Callable) -> None:
+    task = dict(case_id='q', environment='read-only-v1', context='test', verifier='em@1', scope='root', version='v1')
+    row = _row(0, 'find parcel', 'result')
+    row.agent_trace = AgentTrace(environment='test')
+    missing = saved('missing', [row])
+    with pytest.raises(ValueError):
+        analyze_feedback(missing, task_mode=True)
+    row.sample_score.sample_metadata = {'feedback_task': task}
+    a = saved('a', [row])
     with pytest.raises(ValueError, match='single-turn'):
-        compare_runs(a, b)
-    original = ComparisonIdentity.from_snapshot(a / 'configs/task_config.yaml', 'recorded_agent')
-    with pytest.raises(ValueError, match='extra_params'):
-        original.check_compatible(ComparisonIdentity.from_snapshot(b / 'configs/task_config.yaml', 'recorded_agent'))
+        compare_runs(a, a)
+    for field in ('environment', 'scope', 'verifier', 'context'):
+        row.sample_score.sample_metadata = {'feedback_task': {**task, field: 'changed'}}
+        with pytest.raises(ValueError, match='changed'):
+            analyze_feedback(saved(field, [row]), baseline_dir=a, task_mode=True)
 
 
-def test_searchqa_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture) -> None:
+def test_searchqa_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from examples.agent.searchqa_feedback import Question, convert, main
 
     dataset = tmp_path / 'dataset.json'
@@ -256,14 +213,13 @@ def test_searchqa_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd
     monkeypatch.setattr('sys.argv', ['searchqa', str(dataset), *map(str, runs), '--output', str(output),
                                      '--environment', 'env', '--verifier', 'v1'])
     main()
-    reports = [json.loads(line) for line in capfd.readouterr().out.splitlines() if line.startswith('{')]
-    assert [r['em'] for r in reports[:3]] == [0, 0.5, 1]
-    assert reports[1]['missing'] == reports[1]['empty'] == reports[1]['f1_n'] == 1
-    assert reports[3]['task_success']['common'] == 1
-    assert reports[4]['f1']['common'] == 2 and reports[4]['f1']['delta'] == 0.5
-    assert reports[4]['historical_tokens']['common'] == 1
-    assert reports[4]['historical_tokens']['candidate_score'] == 108
     opts = dict(baseline_dir=output / 'init', task_mode=True)
+    last = analyze_feedback(output / 'last', **opts).overall
+    assert last.total == 3 and last.metrics['task_success'].common == 1
+    metrics = analyze_feedback(output / 'best', **opts).overall.metrics
+    assert metrics['f1'].common == 2 and metrics['f1'].delta == 0.5
+    assert metrics['historical_tokens'].common == 1
+    assert metrics['historical_tokens'].candidate_score == 108
     ref = analyze_feedback(output / 'best', detail='samples', **opts).samples[0].candidate.record_ref
     pair, = analyze_feedback(output / 'best', detail='evidence', select=[ref], **opts).samples
     assert pair.transitions['task_success'] == 'fixed' and pair.baseline.values['task_success'] is False

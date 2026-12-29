@@ -97,54 +97,28 @@ result = compare_runs(
 print(result.fixed, result.regressed)
 ```
 
-## 从历史回答中补查业务要求
+## 给已有回答追加检查
 
-先看两版都通过的回答。比如通知的格式正确，包裹编号却可能丢失。用受信任的本地回调检查所有原回答，或由外部框架回传逐条判定。原分不变，省略 `baseline_dir` 可分析单次运行。
+无需重新推理或修改原始评分。省略 `baseline_dir` 可以只分析一次评测。可信回调读取完整用户文本和回答，返回 `True`、`False` 或 `None`（无法判断）。每项指标独立统计，两次评测只有双方都有值的题才计入差值。
 
 ```python
-import re
-from evalscope.analysis import analyze_feedback, compare_outcomes
+from evalscope.analysis import analyze_feedback
 
-def keep_id(prompt: str, answer: str) -> bool | None:
-    ids = re.findall(r'\b[A-Z]{3}-[0-9]{4}\b', prompt)
-    return ids[0] in answer if len(ids) == 1 else None
-
-base, new = 'examples/viz/qwen-plus', 'examples/viz/qwen3-max'
-pairs = compare_outcomes(base, new, benchmark='ifeval')
-review = analyze_feedback(new, baseline_dir=base, benchmark='ifeval',
-                          detail='evidence', select=pairs.both_passed[:2])
-print(review.overall.metrics['task_success'].common, len(review.samples))  # 10 2
-assert keep_id('Send ABC-1234', 'Sent') is False
-report = analyze_feedback(new, baseline_dir=base, benchmark='ifeval', check_id='keep_id@1', check=keep_id)
-print(report.overall.metrics['check'].common)  # 0
+report = analyze_feedback(
+    'examples/viz/qwen3-max', baseline_dir='examples/viz/qwen-plus', benchmark='ifeval',
+    check_id='nonempty@1', check=lambda prompt, answer: bool(answer.strip()), detail='samples',
+)
+print(report.overall.metrics['check'].common)
 ```
 
-回调接收完整用户文本和原回答，返回 `True`、`False` 或 `None`。显式空字符串可判，缺失文本或未回传记未知。异常直接抛出。每项指标单独计算 `common`、`excluded` 和 `delta`，无共同可判题时分数为 `None`。抽查 `passed_but_failed_check` 对应的样本，确认规则是否可靠。
+`evalscope analyze --run-dir candidate --baseline-dir base --format json` 默认只返回汇总。用 `--detail samples` 取引用，再用 `--detail evidence --select <record_ref>` 取脱敏片段，汇总不变。以下 JSONL 示例中的引用需替换为实际值。
 
-### 给 Agent 的反馈
-
-`evalscope analyze --run-dir candidate --baseline-dir base --benchmark ifeval --format json` 默认只返回汇总。用 `--detail samples` 导出引用，再用 `--detail evidence --select <record_ref>` 展开指定侧的脱敏节选。选择明细不影响统计。给 Agent 看原文时，同时传递逐侧 `values` 和 `transitions`，避免它自行猜测得分。调用方控制权限。需要模型归因时单独运行[评测诊断](diagnosis.md)。
-
-| 追加选项 | JSONL 示例，每行一条，替换为真实引用 |
-| --- | --- |
-| `--labels labels.jsonl --group-by scenario` | `{"case_ref":"…","labels":{"scenario":"parcel"}}` |
-| `--check-id keep_id@1 --verdicts checks.jsonl` | `{"record_ref":"…","check_id":"keep_id@1","verdict":false}` |
-
-同题各次采样共享标签，每份回答单独判定。仅使用可公开的短代码。冲突、过期引用和检查版本错误会报错。Python 用 `labels` 和 `verdicts`，后者与 `check` 二选一。
-
-`group_by` 联合统计同名元数据和外部标签，每维一种标量类型，缺失单列。用 `expected_groups=[{'scenario': 'parcel'}]` 标记未覆盖组合。默认至少 20 道不同的可判题、通过率低于总体至少 10 个百分点才提示偏弱。`subset_weights` 只影响总体，任一加权子集不可判则总体分数未知。训练后用冻结的规则和独立题目复测。
+- 按题分组用 `--labels labels.jsonl --group-by scenario`，每行如 `{"case_ref":"…","labels":{"scenario":"parcel"}}`。同一道题的多次生成共享标签。有效题目少于 20 道标记为样本不足，否则通过率低于总体至少 10 个百分点标记为弱项。
+- 导入外部检查用 `--check-id nonempty@1 --verdicts checks.jsonl`，每行如 `{"record_ref":"…","check_id":"nonempty@1","verdict":false}`。未提交的回答按未知处理。
 
 ### 对比 Agent 任务
 
-用 `task_mode=True` 或 `--task-mode` 按子集、稳定任务 ID 和采样序号配对。通过 `--tasks tasks.jsonl` 或 `tasks=[TaskBinding(...)]` 补充可信信息。也可在 `sample_metadata.feedback_task` 保存下列字段，去掉 `record_ref`。
-
-```json
-{"record_ref":"<record_ref>","case_id":"q17","context":"input-v3","environment":"index-v2-readonly","verifier":"em@1","scope":"root","version":"skill-v2"}
-```
-
-标明输入上下文、初始环境与权限、验证器、任务范围及被测工作流版本。条件冲突会报错。缺身份时只保留单边观测。工具成功率与任务成功率分别统计。
-
-MS-Agent SearchQA 可将同一测试集的结果导入新目录，再用 CLI 查询。导入目录含题面和回答，建议限制访问。Token 只统计有完整用量记录的请求。
+`--task-mode` 要求导入方在 `sample_metadata.feedback_task` 写入可信的任务 ID（`case_id`）、上下文（`context`）、环境（`environment`）、判分器（`verifier`）、范围（`scope`）和工作流版本（`version`）。下面将 MS-Agent SearchQA 的同一测试集导入新目录。只用训练集反馈更新技能，用独立测试集验证效果。
 
 ```bash
 python examples/agent/searchqa_feedback.py test/items.json workdir/test/{init,last,best} \

@@ -1,31 +1,68 @@
-"""Deterministic feedback over complete saved review sets, independent of diagnostic sampling."""
+"""Read-only feedback on saved answers. Model calls and update decisions belong to the caller."""
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Literal
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+from statistics import fmean
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, validate_call
+from pydantic import AfterValidator, BaseModel, ConfigDict, StrictBool, StringConstraints, validate_call
 
+from evalscope.api.analysis import SampleRef
 from evalscope.api.analysis.schema import AnalysisFactsConfig
 
-from .compare import SampleMatch, _aligned_keys, _coverage, _digest, _Key, _Path, _Weights
-from .feedback_records import (
-    AgentTask,
-    CaseLabels,
-    Check,
-    Code,
-    Observation,
-    Scalar,
-    TaskBinding,
-    Verdict,
-    _evidence,
-    _prepare,
-    _supplement,
-)
-from .trace.export import _env_secrets
+from .compare import _aligned_keys, _digest, _load, _Path
+from .inputs import SampleInput
+from .trace.export import _env_secrets, redact
+from .trace.reader import build_view, has_nontext_output
 
-_BINARY = {'task_success', 'check', 'safety_violation'}
+
+def _public_code(value: str) -> str:
+    if redact(value, []) != value:
+        raise ValueError('Use a public code without credentials')
+    return value
+
+
+Code = Annotated[str, StringConstraints(pattern=r'^[\w.@+-]{1,96}$'), AfterValidator(_public_code)]
+Scalar = Code | int | float | bool
+Check = Callable[[str, str], bool | None]
+
+
+class CaseLabels(BaseModel):
+    """Caller-approved grouping dimensions, shared by every generation of a question."""
+
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False, hide_input_in_errors=True)
+    case_ref: str
+    labels: dict[Code, Scalar]
+
+
+class Verdict(BaseModel):
+    """One external decision for one saved answer and versioned check."""
+
+    model_config = ConfigDict(extra='forbid', hide_input_in_errors=True)
+    record_ref: str
+    check_id: Code
+    verdict: StrictBool | None
+
+
+class Evidence(BaseModel):
+    """Redacted excerpts and tool names, without tool arguments or results."""
+
+    prompt: str
+    answer: str | None
+    tools: list[str]
+    truncated: bool
+
+
+class Observation(BaseModel):
+    """One answer with independently observed metrics."""
+
+    record_ref: str
+    index: int
+    values: dict[str, bool | float | None]
+    unknown: dict[str, str]
+    evidence: Evidence | None = None
 
 
 class FeedbackSample(BaseModel):
@@ -57,7 +94,7 @@ class MetricFeedback(BaseModel):
 
 
 class FeedbackGroup(BaseModel):
-    """One observed or explicitly requested combination of dimensions."""
+    """Scores for one observed combination of dimensions."""
 
     labels: dict[str, Scalar | None]
     total: int
@@ -82,125 +119,146 @@ def _transition(left: bool, right: bool) -> str:
     return 'fixed' if right else 'regressed'
 
 
-def _metric(
-    rows: dict[_Key, FeedbackSample],
-    name: str,
-    paired: bool,
-    weights: _Weights,
-) -> MetricFeedback:
-    sides = ['baseline', 'candidate'] if paired else ['candidate']
-    values = {side: {} for side in sides}
-    missing = Counter()
-    transitions = Counter()
-    common = []
-    for key, row in rows.items():
+def _answer(sample: SampleInput) -> str | None:
+    record = sample.record
+    if has_nontext_output(record):
+        return None
+    prediction = record.sample_score.score.prediction
+    if isinstance(prediction, str):
+        return prediction
+    if record.messages:
+        last = record.messages[-1]
+        if last.role == 'assistant' and not last.tool_calls:
+            if isinstance(last.content, str) or any(part.type == 'text' for part in last.content):
+                return last.text
+    return None
+
+
+def _evidence(prompt: str, answer: str | None, tools: list[str], secrets: list[str]) -> Evidence:
+    def clip(text: str) -> str:
+        clean = redact(text, secrets)
+        # Retrieval prompts often end with the actual question.
+        return clean if len(clean) <= 1500 else clean[:749] + '…' + clean[-750:]
+
+    return Evidence(
+        prompt=clip(prompt),
+        answer=clip(answer) if answer is not None else None,
+        tools=[redact(name, secrets)[:96] for name in tools[:10]],
+        truncated=len(prompt) > 1500 or len(answer or '') > 1500 or len(tools) > 10 or any(len(t) > 96 for t in tools),
+    )
+
+
+def _observe(
+    sample: SampleInput,
+    source: str,
+    task_mode: bool,
+    check: Check | None,
+    verdicts: dict[str, Verdict] | None,
+    evidence: bool,
+    selected: set[str] | None,
+    secrets: list[str],
+) -> Observation:
+    record, score = sample.record, sample.record.sample_score.score
+    # Ignore message IDs generated on load. Changed answers must invalidate old verdicts.
+    content = record.model_dump(mode='json', exclude_unset=True, exclude={'messages': {'__all__': {'id'}}})
+    ref = _digest([source, sample.key.subset, sample.key.index, content])
+    values: dict[str, bool | float | None] = {'task_success': sample.case.outcome.task_success}
+    if task_mode:
+        meta = score.metadata or {}
+        f1 = sample.case.score_value.get('f1')
+        values['f1'] = f1 if score.status.is_usable and f1 is not None and math.isfinite(f1) else None
+        for name in ('historical_tokens', 'tool_calls'):
+            value = meta.get(name)
+            values[name] = value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+        trace = record.agent_trace
+        if trace:
+            if 'tool_calls' not in meta:
+                values['tool_calls'] = sample.case.tool_call_count or None
+            if 'historical_tokens' not in meta and trace.total_usage:
+                values['historical_tokens'] = trace.total_usage.total_tokens or None
+    unknown = {k: 'unobserved' for k, v in values.items() if v is None}
+    if not score.status.is_usable:
+        unknown['task_success'] = score.status.value
+    obs = Observation(record_ref=ref, index=sample.key.index, values=values, unknown=unknown)
+    show = evidence and (selected is None or ref in selected)
+    if check is not None or show:
+        view = build_view(record, SampleRef(run_dir='', model='', benchmark='', **sample.key.model_dump()))
+        prompt, answer = view.user_text, _answer(sample)
+        if show:
+            obs.evidence = _evidence(prompt, answer, [t.name for t in view.tool_calls], secrets)
+    if verdicts is not None:
+        item = verdicts.get(ref)
+        result = item.verdict if item else None
+        missing = 'undecided' if item else 'not_submitted'
+    elif check is not None:
+        available = answer is not None and bool(prompt.strip())
+        result = check(prompt, answer) if available else None
+        if result is not None and type(result) is not bool:
+            raise TypeError('A check must return bool or None')
+        missing = 'undecided' if available else 'missing_text'
+    else:
+        return obs
+    obs.values['check'] = result
+    if result is None:
+        obs.unknown['check'] = missing
+    return obs
+
+
+def _metric(rows: list[FeedbackSample], name: str, paired: bool) -> MetricFeedback:
+    left, right, cases = [], [], set()
+    missing, transitions, known = Counter(), Counter(), Counter()
+    for row in rows:
         reasons = []
-        for side in sides:
+        for side in ('baseline', 'candidate') if paired else ('candidate',):
             obs = getattr(row, side)
             if obs is None:
                 reasons.append(f'{side}:missing_record')
             elif obs.values[name] is None:
                 reasons.append(f'{side}:{obs.unknown[name]}')
             else:
-                values[side][key] = obs.values[name]
-            if paired and obs and obs.pairing_error:
-                reasons.append(f'{side}:{obs.pairing_error}')
+                known[side] += 1
         if reasons:
             missing[','.join(reasons)] += 1
             continue
-        common.append(key)
-        if paired and name in _BINARY:
-            a, b = values['baseline'][key], values['candidate'][key]
-            if name == 'safety_violation':
-                a, b = not a, not b
-            row.transitions[name] = _transition(a, b)
-            transitions[row.transitions[name]] += 1
-    matched = _coverage(list(rows), common, weights)
-    status = 'observed' if common else 'unknown' if rows else 'uncovered'
-    if weights is not None and set(weights) != {k[0] for k in common}:
-        status = 'missing_weighted_subset'
-    scores = {side: matched.average(v) for side, v in values.items()} if status == 'observed' else {}
-    left, right = scores.get('baseline'), scores.get('candidate')
+        cases.add(row.case_ref)
+        right.append(row.candidate.values[name])
+        if paired:
+            left.append(row.baseline.values[name])
+            if name in row.transitions:
+                transitions[row.transitions[name]] += 1
+    a, b = fmean(left) if left else None, fmean(right) if right else None
     return MetricFeedback(
-        baseline_known=len(values['baseline']) if paired else None,
-        candidate_known=len(values['candidate']),
-        common=len(common),
-        distinct=len({rows[k].case_ref for k in common}),
-        excluded=matched.excluded,
+        baseline_known=known['baseline'] if paired else None,
+        candidate_known=known['candidate'],
+        common=len(right),
+        distinct=len(cases),
+        excluded=len(rows) - len(right),
         exclusions=dict(missing),
-        baseline_score=left,
-        candidate_score=right,
-        delta=right - left if paired and scores else None,
+        baseline_score=a,
+        candidate_score=b,
+        delta=b - a if left else None,
         transitions=dict(transitions),
-        status=status,
+        status='observed' if right else 'unknown',
     )
 
 
-def _summarize(
-    rows: dict[_Key, FeedbackSample],
-    names: list[str],
-    paired: bool,
-    labels: dict[str, Scalar | None],
-    weights: _Weights = None,
-) -> FeedbackGroup:
+def _summarize(rows: list[FeedbackSample], paired: bool, labels: dict) -> FeedbackGroup:
+    names = (rows[0].candidate or rows[0].baseline).values
     disagreements = {}
     if 'check' in names:
-        for side in ['baseline', 'candidate'] if paired else ['candidate']:
+        for side in ('baseline', 'candidate') if paired else ('candidate',):
             disagreements[side] = sum(
                 obs.values['task_success'] is True and obs.values['check'] is False
-                for row in rows.values()
+                for row in rows
                 if (obs := getattr(row, side))
             )
     return FeedbackGroup(
         labels=labels,
         total=len(rows),
-        distinct=len({r.case_ref for r in rows.values()}),
-        metrics={name: _metric(rows, name, paired, weights) for name in names},
+        distinct=len({r.case_ref for r in rows}),
+        metrics={name: _metric(rows, name, paired) for name in names},
         passed_but_failed_check=disagreements,
     )
-
-
-def _groups(
-    rows: dict[_Key, FeedbackSample],
-    dimensions: Sequence[str],
-    expected: Iterable[Mapping[str, Scalar]],
-    paired: bool,
-    overall: FeedbackGroup,
-    config: AnalysisFactsConfig,
-) -> list[FeedbackGroup]:
-    grouped = defaultdict(dict)
-    types = {}
-
-    def combination_for(tags: Mapping[str, Scalar]) -> tuple[Scalar | None, ...]:
-        for d in dimensions:
-            if d in tags and types.setdefault(d, type(tags[d])) is not type(tags[d]):
-                raise ValueError(f'Use one scalar type for dimension {d}')
-        return tuple(tags.get(d) for d in dimensions)
-
-    if dimensions:
-        for key, row in rows.items():
-            grouped[combination_for(row.labels)][key] = row
-    for item in expected:
-        if not dimensions or set(item) != set(dimensions):
-            raise ValueError('Expected groups must specify exactly the group_by dimensions')
-        group = CaseLabels(case_ref='', labels=dict(item))
-        grouped.setdefault(combination_for(group.labels), {})
-    result = []
-    for combination, members in grouped.items():
-        group = _summarize(members, list(overall.metrics), paired, dict(zip(dimensions, combination)))
-        for name in ('task_success', 'check'):
-            metric = group.metrics.get(name)
-            if not metric or not metric.common:
-                continue
-            reference = overall.metrics[name].candidate_score
-            if metric.distinct < config.weak_subset_min_samples:
-                metric.status = 'sparse'
-            elif reference is not None:
-                gap = reference - metric.candidate_score
-                if gap >= config.weak_subset_gap or math.isclose(gap, config.weak_subset_gap):
-                    metric.status = 'weak'
-        result.append(group)
-    return result
 
 
 @validate_call(config=ConfigDict(hide_input_in_errors=True))
@@ -211,121 +269,116 @@ def analyze_feedback(
     benchmark: str | None = None,
     model: str | None = None,
     baseline_model: str | None = None,
+    task_mode: bool = False,
     detail: Literal['summary', 'samples', 'evidence'] = 'summary',
-    select: Iterable[SampleMatch | str] | None = None,
+    select: Iterable[str] | None = None,
     check: Check | None = None,
     verdicts: Iterable[Verdict] | None = None,
     check_id: Code | None = None,
     labels: Iterable[CaseLabels] = (),
     group_by: Sequence[Code] = (),
-    expected_groups: Iterable[Mapping[str, Scalar]] = (),
-    subset_weights: _Weights = None,
-    task_mode: bool = False,
-    tasks: Iterable[TaskBinding] = (),
-    facts: AnalysisFactsConfig | None = None,
 ) -> FeedbackReport:
-    """Inspect saved answers without writes or inference.
+    """Compare saved answers or agent tasks without inference or writes.
 
-    A trusted local check receives raw user text and the original answer. Alternatively supply versioned
-    verdicts by record_ref. Grouping labels are public dimensions. Select pairs by SampleMatch or request
-    evidence for individual record references. Selection never changes denominators.
-    Use task_mode for agent runs and supply trusted task identities inline or via tasks.
+    A trusted local check receives the original user text and answer. External verdicts use record_ref.
+    Labels use case_ref across generations. Selecting record references never changes the denominators.
     """
     paired = baseline_dir is not None
     if select is not None and detail == 'summary':
         raise ValueError('Select records only with samples or evidence detail')
     if baseline_model and not paired:
         raise ValueError('baseline_model requires baseline_dir')
-    if (check is not None) + (verdicts is not None) != int(check_id is not None):
+    checks = sum(x is not None for x in (check, verdicts))
+    if checks != (1 if check_id else 0):
         raise ValueError('Supply check_id and exactly one of check or verdicts together')
     if len(set(group_by)) != len(group_by):
-        raise ValueError('group_by must be a sequence of unique dimension names')
-    bindings = {}
-    for binding in tasks:
-        task = AgentTask.model_validate(binding.model_dump(exclude={'record_ref'}))
-        if not task_mode or bindings.setdefault(binding.record_ref, task) != task:
-            raise ValueError('Task bindings require task_mode and a unique identity per record')
-    facts = facts or AnalysisFactsConfig()
-    candidate, right = _prepare(run_dir, benchmark, model, task_mode, bindings, facts.trace)
-    runs, left = [candidate], {}
-    if paired:
-        baseline, left = _prepare(baseline_dir, benchmark, baseline_model, task_mode, bindings, facts.trace)
-        runs.insert(0, baseline)
-    case_refs = {
-        key: _digest([candidate.identity.benchmark, *key[:2], expected])
-        for key, expected in _aligned_keys(runs).items()
-    }
-    refs = {obs.record_ref for records in (left, right) for _, obs in records.values()}
-    if bindings.keys() - refs:
-        raise ValueError('Stale or unknown task record_ref')
-    decisions = {}
+        raise ValueError('Duplicate dimension')
+    selected = set(select) if select is not None else None
+    decisions = {} if verdicts is not None else None
     for item in verdicts or ():
-        if item.record_ref not in refs or item.check_id != check_id:
-            raise ValueError('Stale or unknown record_ref or wrong check_id')
+        if item.check_id != check_id:
+            raise ValueError('Wrong check_id')
         if decisions.setdefault(item.record_ref, item) != item:
             raise ValueError('Conflicting verdicts for record_ref')
-    tags = {ref: {} for ref in case_refs.values()}
-    # Resolve case-level metadata across all generations before projecting any row.
-    if group_by:
-        for records in (left, right):
-            for key, (sample, _) in records.items():
-                meta = sample.record.sample_score.sample_metadata or {}
-                native = {d: meta[d] for d in group_by if meta.get(d) is not None}
-                _merge(tags[case_refs[key]], CaseLabels(case_ref=case_refs[key], labels=native))
-    for item in labels:
+    runs = {}
+    if paired:
+        runs['baseline'] = _load(baseline_dir, benchmark, baseline_model, task_mode=task_mode, keep_samples=True)
+    runs['candidate'] = _load(run_dir, benchmark, model, task_mode=task_mode, keep_samples=True)
+    benchmark = runs['candidate'].identity.benchmark
+    refs = {
+        key: _digest([benchmark, *key[:2], expected]) for key, expected in _aligned_keys(list(runs.values())).items()
+    }
+    tags = {ref: {} for ref in refs.values()}
+    types = {}
+
+    def merge(item: CaseLabels) -> None:
         if item.case_ref not in tags:
             raise ValueError('Unknown case_ref for labels')
-        _merge(tags[item.case_ref], item)
+        for name, value in item.labels.items():
+            if name in group_by and (
+                types.setdefault(name, type(value)) is not type(value)
+                or tags[item.case_ref].setdefault(name, value) != value
+            ):
+                raise ValueError(f'Conflicting labels for dimension {name}')
 
-    locations, requested = set(), set()
-    for match in select or ():
-        if isinstance(match, str):
-            requested.add(match)
-        elif paired and isinstance(match, SampleMatch):
-            locations.add((match.subset, match.baseline_index, match.candidate_index))
-        else:
-            raise ValueError('Select a record_ref or a paired SampleMatch')
-    if requested - refs:
-        raise ValueError('Unknown record_ref in selection')
+    for item in labels:
+        merge(item)
     secrets = _env_secrets() if detail == 'evidence' else []
-    samples = [] if detail != 'summary' else None
-    rows = {}
-    for key, ref in case_refs.items():
-        a = left[key][1] if key in left else None
-        b = right[key][1] if key in right else None
-        location = (key[0], a.index if a else None, b.index if b else None)
-        both = select is None or location in locations
-        for records in (left, right):
-            if key not in records:
-                continue
-            sample, obs = records[key]
-            if check_id is not None:
-                _supplement(sample, obs, check, decisions)
-            if detail == 'evidence' and (both or obs.record_ref in requested):
-                obs.evidence = _evidence(sample, secrets, facts.trace)
+    observed = {}
+    for side, run in runs.items():
+        path = baseline_dir if side == 'baseline' else run_dir
+        source = _digest(
+            [
+                str(Path(path).resolve()),
+                run.model,
+                run.identity.benchmark,
+                run.identity.checkpoint,
+                sorted(run.identity.settings.items()),
+            ]
+        )
+        for key, row in run.rows.items():
+            if group_by:
+                meta = row.sample.record.sample_score.sample_metadata or {}
+                merge(CaseLabels(case_ref=refs[key], labels={d: meta[d] for d in group_by if meta.get(d) is not None}))
+            obs = _observe(row.sample, source, task_mode, check, decisions, detail == 'evidence', selected, secrets)
+            observed.setdefault(key, {})[side] = obs
+    known = {obs.record_ref for pair in observed.values() for obs in pair.values()}
+    if set(decisions or {}) - known or (selected or set()) - known:
+        raise ValueError('Stale or unknown record_ref')
+    rows, groups = [], defaultdict(list)
+    samples = None if detail == 'summary' else []
+    for key, ref in refs.items():
+        pair = observed[key]
         row = FeedbackSample(
             case_ref=ref,
             subset=key[0],
             generation=key[2],
-            labels={d: tags[ref][d] for d in group_by if d in tags[ref]},
-            baseline=a,
-            candidate=b,
-            transitions={},
+            labels=tags[ref],
+            baseline=pair.get('baseline'),
+            candidate=pair.get('candidate'),
+            transitions={
+                name: _transition(pair['baseline'].values[name], pair['candidate'].values[name])
+                for name in ('task_success', 'check')
+                if len(pair) == 2 and all(o.values.get(name) is not None for o in pair.values())
+            },
         )
-        rows[key] = row
-        if samples is not None and (both or any(obs and obs.record_ref in requested for obs in (a, b))):
+        rows.append(row)
+        if samples is not None and (selected is None or any(o.record_ref in selected for o in pair.values())):
             samples.append(row)
-            locations.discard(location)
-    if locations:
-        raise ValueError('Selected sample locations do not match these runs')
-    names = list(next(iter(right.values()))[1].values)
-    overall = _summarize(rows, names, paired, {}, subset_weights)
-    groups = _groups(rows, group_by, expected_groups, paired, overall, facts)
-    return FeedbackReport(paired=paired, check_id=check_id, overall=overall, groups=groups, samples=samples)
-
-
-def _merge(tags: dict[str, Scalar], item: CaseLabels) -> None:
-    for name, value in item.labels.items():
-        previous = tags.setdefault(name, value)
-        if type(previous) is not type(value) or previous != value:
-            raise ValueError(f'Conflicting labels for dimension {name}')
+        if group_by:
+            groups[tuple(row.labels.get(d) for d in group_by)].append(row)
+    overall = _summarize(rows, paired, {})
+    config = AnalysisFactsConfig()
+    grouped = []
+    for values, members in groups.items():
+        group = _summarize(members, paired, dict(zip(group_by, values)))
+        for name in ('task_success', 'check'):
+            metric = group.metrics.get(name)
+            if metric and metric.common:
+                gap = overall.metrics[name].candidate_score - metric.candidate_score
+                if metric.distinct < config.weak_subset_min_samples:
+                    metric.status = 'sparse'
+                elif gap >= config.weak_subset_gap or math.isclose(gap, config.weak_subset_gap):
+                    metric.status = 'weak'
+        grouped.append(group)
+    return FeedbackReport(paired=paired, check_id=check_id, overall=overall, groups=grouped, samples=samples)

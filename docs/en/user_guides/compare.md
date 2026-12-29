@@ -99,52 +99,26 @@ print(result.fixed, result.regressed)
 
 ## Check saved answers against a new requirement
 
-Inspect some answers that passed in both runs. A formatted notification may still omit a parcel ID. Check all saved answers with a trusted local callback or external verdicts. Original scores stay intact. Omit `baseline_dir` for a single run.
+Omit `baseline_dir` to inspect one run. A trusted callback receives the full user text and answer and returns `True`, `False` or `None` (unknown). Each delta uses only observations available on both sides for that metric. Original scores stay intact.
 
 ```python
-import re
-from evalscope.analysis import analyze_feedback, compare_outcomes
+from evalscope.analysis import analyze_feedback
 
-def keep_id(prompt: str, answer: str) -> bool | None:
-    ids = re.findall(r'\b[A-Z]{3}-[0-9]{4}\b', prompt)
-    return ids[0] in answer if len(ids) == 1 else None
-
-base, new = 'examples/viz/qwen-plus', 'examples/viz/qwen3-max'
-pairs = compare_outcomes(base, new, benchmark='ifeval')
-review = analyze_feedback(new, baseline_dir=base, benchmark='ifeval',
-                          detail='evidence', select=pairs.both_passed[:2])
-print(review.overall.metrics['task_success'].common, len(review.samples))  # 10 2
-assert keep_id('Send ABC-1234', 'Sent') is False
-report = analyze_feedback(new, baseline_dir=base, benchmark='ifeval', check_id='keep_id@1', check=keep_id)
-print(report.overall.metrics['check'].common)  # 0
+report = analyze_feedback(
+    'examples/viz/qwen3-max', baseline_dir='examples/viz/qwen-plus', benchmark='ifeval',
+    check_id='nonempty@1', check=lambda prompt, answer: bool(answer.strip()), detail='samples',
+)
+print(report.overall.metrics['check'].common)
 ```
 
-Callbacks receive full user text and the original answer. Return `True`, `False` or `None`. Explicit empty strings can be checked. Missing text and unsubmitted judgments stay unknown. Exceptions propagate. Each metric has its own `common`, `excluded` and `delta`. Scores are `None` without common evidence. Audit some cases counted in `passed_but_failed_check` to verify the rule.
+`evalscope analyze --run-dir candidate --baseline-dir base --format json` returns aggregates. Get references with `--detail samples`, then request redacted excerpts with `--detail evidence --select <record_ref>` without changing totals. Replace the references in these JSONL examples.
 
-### Feedback for agents
-
-`evalscope analyze --run-dir candidate --baseline-dir base --benchmark ifeval --format json` returns aggregates by default. Export references with `--detail samples`, then request bounded redacted excerpts with `--detail evidence --select <record_ref>`. Selection preserves totals. Include each side's `values` and `transitions` so the agent need not guess verdicts from excerpts. The host controls access. Run model-assisted [diagnostics](diagnosis.md) separately.
-
-| Additional options | JSONL examples, one per line with real references |
-| --- | --- |
-| `--labels labels.jsonl --group-by scenario` | `{"case_ref":"…","labels":{"scenario":"parcel"}}` |
-| `--check-id keep_id@1 --verdicts checks.jsonl` | `{"record_ref":"…","check_id":"keep_id@1","verdict":false}` |
-
-Generations share question labels. Each answer has its own verdict. Use public codes only. Conflicts, stale references and mismatched check versions raise errors. Python accepts `labels` and either `verdicts` or `check`.
-
-`group_by` combines named metadata and labels. Use one scalar type per dimension. Missing values form a separate group. Declare anticipated combinations with `expected_groups=[{'scenario': 'parcel'}]`. Weak groups need at least 20 distinct scored questions and a pass rate at least 10 percentage points below the overall rate by default. `subset_weights` affects overall scores only. Missing coverage in a weighted subset leaves the estimate unknown. Freeze the checks and retest on independent questions after training.
+- Group questions with `--labels labels.jsonl --group-by scenario` and rows like `{"case_ref":"…","labels":{"scenario":"parcel"}}`. Generations share labels. Groups with fewer than 20 distinct scored questions are sparse. Larger groups are weak if their pass rate trails the overall rate by at least 10 percentage points.
+- Import external checks with `--check-id nonempty@1 --verdicts checks.jsonl` and rows like `{"record_ref":"…","check_id":"nonempty@1","verdict":false}`. Missing verdicts stay unknown.
 
 ### Compare agent tasks
 
-Use `task_mode=True` or `--task-mode` to pair by subset, stable task ID and generation. Supply trusted metadata through `--tasks tasks.jsonl` or `tasks=[TaskBinding(...)]`. Alternatively embed the fields below without `record_ref` in `sample_metadata.feedback_task`.
-
-```json
-{"record_ref":"<record_ref>","case_id":"q17","context":"input-v3","environment":"index-v2-readonly","verifier":"em@1","scope":"root","version":"skill-v2"}
-```
-
-Identify the input context, initial environment and permissions, verifier, task scope and workflow version. Conflicts raise errors. Missing identities keep side-specific observations only. Tool results and task success have separate denominators.
-
-Import MS-Agent SearchQA results from one test split into a fresh directory for repeated CLI queries. Restrict access to imported prompts and answers. Token counts require complete usage records.
+For `--task-mode`, the importer must write trusted `case_id`, `context`, `environment`, `verifier`, `scope` and workflow `version` into `sample_metadata.feedback_task`. Import the same MS-Agent SearchQA test split into a fresh directory. Update skills using training feedback only and verify on held-out questions.
 
 ```bash
 python examples/agent/searchqa_feedback.py test/items.json workdir/test/{init,last,best} \
