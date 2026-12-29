@@ -251,15 +251,46 @@ def model_usage_from_openai_response(response: Response) -> Optional[ModelUsage]
     )
 
 
+def _response_text_blocks(response: Response) -> List[ContentText]:
+    blocks: List[ContentText] = []
+    for item in response.output or []:
+        if getattr(item, 'type', None) != 'message':
+            continue
+        for content in getattr(item, 'content', []) or []:
+            content_type = getattr(content, 'type', None)
+            if content_type == 'output_text':
+                part_text = getattr(content, 'text', '') or ''
+                if not part_text:
+                    continue
+                if blocks and not blocks[-1].refusal:
+                    blocks[-1].text += part_text
+                else:
+                    blocks.append(ContentText(text=part_text))
+            elif content_type == 'refusal':
+                part_text = getattr(content, 'refusal', '') or ''
+                if blocks and blocks[-1].refusal:
+                    blocks[-1].text += part_text
+                else:
+                    blocks.append(ContentText(text=part_text, refusal=True))
+    return blocks
+
+
 def chat_choices_from_openai_response(response: Response, tools: List[ToolInfo]) -> List[ChatCompletionChoice]:
-    text = response_output_text(response)
     reasoning = response_reasoning_text(response)
     tool_calls = response_tool_calls(response, tools)
+    text_blocks = _response_text_blocks(response)
+    has_refusal = any(block.refusal for block in text_blocks)
     content: Union[str, List[Content]]
-    if reasoning:
-        content = [ContentReasoning(reasoning=reasoning), ContentText(text=text)]
+    if has_refusal:
+        content_parts: List[Content] = []
+        if reasoning:
+            content_parts.append(ContentReasoning(reasoning=reasoning))
+        content_parts.extend(text_blocks)
+        content = content_parts
+    elif reasoning:
+        content = [ContentReasoning(reasoning=reasoning), ContentText(text=response_output_text(response))]
     else:
-        content = text
+        content = response_output_text(response)
     return [
         ChatCompletionChoice(
             message=ChatMessageAssistant(
@@ -275,21 +306,26 @@ def chat_choices_from_openai_response(response: Response, tools: List[ToolInfo])
 
 
 def response_output_text(response: Response) -> str:
-    output_text = getattr(response, 'output_text', None)
-    if isinstance(output_text, str) and output_text:
-        return output_text
-
     parts: List[str] = []
+    saw_message_content = False
     for item in response.output or []:
         if getattr(item, 'type', None) != 'message':
             continue
         for content in getattr(item, 'content', []) or []:
             content_type = getattr(content, 'type', None)
             if content_type == 'output_text':
+                saw_message_content = True
                 parts.append(getattr(content, 'text', '') or '')
             elif content_type == 'refusal':
+                saw_message_content = True
                 parts.append(getattr(content, 'refusal', '') or '')
-    return ''.join(parts)
+    if saw_message_content:
+        return ''.join(parts)
+
+    output_text = getattr(response, 'output_text', None)
+    if isinstance(output_text, str):
+        return output_text
+    return ''
 
 
 def response_reasoning_text(response: Response) -> str:
@@ -363,19 +399,33 @@ def response_usage_from_dict(payload: Dict[str, Any]) -> Optional[Tuple[int, int
 
 
 def response_text_from_dict(payload: Dict[str, Any]) -> str:
-    if isinstance(payload.get('output_text'), str):
-        return payload['output_text']
     parts: List[str] = []
-    for item in payload.get('output', []) or []:
-        if item.get('type') != 'message':
-            continue
-        for content in item.get('content', []) or []:
-            content_type = content.get('type')
-            if content_type == 'output_text':
-                parts.append(content.get('text', '') or '')
-            elif content_type == 'refusal':
-                parts.append(content.get('refusal', '') or '')
-    return ''.join(parts)
+    saw_message_content = False
+    output = payload.get('output')
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, dict) or item.get('type') != 'message':
+                continue
+            contents = item.get('content')
+            if not isinstance(contents, list):
+                continue
+            for content in contents:
+                if not isinstance(content, dict):
+                    continue
+                content_type = content.get('type')
+                if content_type == 'output_text':
+                    saw_message_content = True
+                    parts.append(content.get('text', '') or '')
+                elif content_type == 'refusal':
+                    saw_message_content = True
+                    parts.append(content.get('refusal', '') or '')
+    if saw_message_content:
+        return ''.join(parts)
+
+    output_text = payload.get('output_text')
+    if isinstance(output_text, str):
+        return output_text
+    return ''
 
 
 def normalize_responses_input(value: Any) -> Any:
