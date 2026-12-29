@@ -461,7 +461,7 @@ def openai_finish_reason(
 ) -> Literal['stop', 'length', 'tool_calls', 'content_filter', 'function_call']:
     if stop_reason in ('stop', 'tool_calls', 'content_filter'):
         return stop_reason
-    elif stop_reason == 'model_length':
+    elif stop_reason in ('model_length', 'max_tokens'):
         return 'length'
     else:
         return 'stop'
