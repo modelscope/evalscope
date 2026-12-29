@@ -198,13 +198,11 @@ def gemini_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolInfo
             continue
         if 'functionDeclarations' in google_tool:
             for func_decl in google_tool['functionDeclarations']:
-                parameters = func_decl.get('parameters') or func_decl.get('parametersJsonSchema') or {}
-                params = _safe_tool_params(parameters) if isinstance(parameters, dict) else ToolParams()
                 out.append(
                     ToolInfo(
                         name=func_decl.get('name', ''),
                         description=func_decl.get('description', ''),
-                        parameters=params,
+                        parameters=_safe_tool_params(func_decl),
                     )
                 )
     return out
@@ -232,8 +230,29 @@ def gemini_tool_choice(tool_config: Any) -> Optional[ToolChoice]:
         return 'auto'
 
 
-def _safe_tool_params(schema: Dict[str, Any]) -> ToolParams:
+def _normalize_gemini_schema(schema: Any) -> Any:
+    """Convert Gemini Type enums only at schema nodes, leaving literal values and property names intact."""
+    if not isinstance(schema, dict):
+        return schema
+
+    normalized = schema.copy()
+    if schema.get('type') in ('STRING', 'NUMBER', 'INTEGER', 'BOOLEAN', 'ARRAY', 'OBJECT', 'NULL'):
+        normalized['type'] = schema['type'].lower()
+    if isinstance(schema.get('properties'), dict):
+        normalized['properties'] = {name: _normalize_gemini_schema(prop) for name, prop in schema['properties'].items()}
+    if 'items' in schema:
+        normalized['items'] = _normalize_gemini_schema(schema['items'])
+    if isinstance(schema.get('anyOf'), list):
+        normalized['anyOf'] = [_normalize_gemini_schema(option) for option in schema['anyOf']]
+    return normalized
+
+
+def _safe_tool_params(declaration: Dict[str, Any]) -> ToolParams:
     try:
+        # Gemini uses Type enums in `parameters` and standard JSON Schema in `parametersJsonSchema`.
+        schema = _normalize_gemini_schema(declaration.get('parameters'))
+        if not schema:
+            schema = declaration.get('parametersJsonSchema') or {}
         return ToolParams.model_validate(
             {
                 'properties': schema.get('properties', {}) or {},

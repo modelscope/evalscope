@@ -1,12 +1,57 @@
-"""Preserve forced function selection through the Gemini bridge."""
+"""Preserve function declarations and tool choices through the Gemini bridge."""
+
+from copy import deepcopy
 
 import pytest
 
-from evalscope.agent.external.bridge.translate_gemini import gemini_tool_choice
+from evalscope.agent.external.bridge.translate_gemini import gemini_tool_choice, gemini_tools_to_tool_infos
 from evalscope.api.model import GenerateConfig, Model
 from evalscope.api.tool import ToolFunction, ToolInfo
 from evalscope.models.mockllm import MockLLM
-from evalscope.models.utils.openai import openai_chat_tool_choice
+from evalscope.models.utils.openai import openai_chat_tool_choice, openai_chat_tools
+
+
+def test_gemini_parameter_types_reach_the_model() -> None:
+    schema = {
+        'type': 'OBJECT',
+        'properties': {
+            'city': {'type': 'STRING'},
+            'hours': {'type': 'ARRAY', 'items': {'type': 'INTEGER'}},
+            'output': {
+                'type': 'OBJECT',
+                'properties': {'type': {'type': 'STRING', 'enum': ['STRING', 'NUMBER']}},
+                'default': {'type': 'STRING'},
+            },
+            'threshold': {'anyOf': [{'type': 'NUMBER'}, {'type': 'NULL'}]},
+        },
+        'required': ['city', 'hours'],
+    }
+    original = deepcopy(schema)
+    tools = gemini_tools_to_tool_infos([{'functionDeclarations': [{'name': 'forecast', 'parameters': schema}]}])
+
+    params = openai_chat_tools(tools)[0]['function']['parameters']
+    assert params['required'] == ['city', 'hours']
+    assert params['properties'] == {
+        'city': {'type': 'string'},
+        'hours': {'type': 'array', 'items': {'type': 'integer'}},
+        'output': {
+            'type': 'object',
+            'properties': {'type': {'type': 'string', 'enum': ['STRING', 'NUMBER']}},
+            'default': {'type': 'STRING'},
+        },
+        'threshold': {'anyOf': [{'type': 'number'}, {'type': 'null'}]},
+    }
+    assert schema == original
+
+
+def test_gemini_parameters_json_schema_preserves_nullable_types() -> None:
+    schema = {'type': 'object', 'properties': {'city': {'type': ['string', 'null']}}, 'required': ['city']}
+    declaration = {'name': 'forecast', 'parametersJsonSchema': schema}
+    tools = gemini_tools_to_tool_infos([{'functionDeclarations': [declaration]}])
+
+    params = openai_chat_tools(tools)[0]['function']['parameters']
+    assert params['properties'] == schema['properties']
+    assert params['required'] == ['city']
 
 
 @pytest.mark.parametrize('config_key', ['functionCallingConfig', 'function_calling_config'])
