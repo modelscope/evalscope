@@ -98,6 +98,7 @@ scanned tables, handwritten formulas, multi-page receipts, and low-quality multi
         hf_dataset_id='Eioss/CC-OCR-V2',
         subset_list=SUBSET_LIST,
         metric_list=['normalized_score'],
+        evaluation_version='v1.1',
         eval_split='test',
         paper_url='https://arxiv.org/abs/2605.03903',
     )
@@ -143,7 +144,7 @@ class CCOCRV2Adapter(VisionLanguageAdapter):
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
-            seed=None,
+            seed=self.seed,
         ), None
 
     def _scan_sub_task(self, dataset_root: str, sub_task: str) -> List[Dict[str, Any]]:

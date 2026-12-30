@@ -57,6 +57,7 @@ logger = get_logger()
         metric_list=['acc'],
         aggregation='mean_and_pass_hat_k',
         primary_metric=MetricSelector(name='accuracy', aggregation='pass_hat_k', dimensions={'k': 1}),
+        evaluation_version='v1.1',
         eval_split='test',
         extra_params={
             'user_model': {
@@ -129,7 +130,7 @@ class Tau2BenchAdapter(AgentAdapter):
                 limit=self.limit,
                 repeats=self.repeats,
                 shuffle=self.shuffle,
-                seed=None,
+                seed=self.seed,
             )
 
             data_dict[domain_name] = dataset

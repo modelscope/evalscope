@@ -101,7 +101,7 @@ class HarborAdapter(AgentAdapter):
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
-            seed=None,
+            seed=self.seed,
         )
 
         datasets[self.eval_split] = dataset

@@ -514,7 +514,7 @@ def test_terminal_bench_v4_mock_trial_runs_through_scoring_and_report(
     assert snapshots
     snapshot = snapshots[0].read_text()
     assert 'dataset_revision: 4.0.0' in snapshot
-    assert 'evaluation_version: v1.0' in snapshot
+    assert 'evaluation_version: v1.1' in snapshot
 
 
 def _score(result: dict[str, Any]) -> Score:
@@ -1041,7 +1041,7 @@ def test_terminal_bench_science_v0_1_mock_trial_runs_through_scoring_trace_and_r
     assert snapshots
     snapshot = snapshots[0].read_text()
     assert 'dataset_revision: 0.1.0' in snapshot
-    assert 'evaluation_version: v1.0' in snapshot
+    assert 'evaluation_version: v1.1' in snapshot
     predictions = list(tmp_path.glob('predictions/**/*.jsonl'))
     assert predictions
     prediction_record = json.loads(predictions[0].read_text().splitlines()[0])
