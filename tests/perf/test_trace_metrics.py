@@ -111,6 +111,22 @@ class TestTraceDerivedMetrics(unittest.TestCase):
 
 class TestTraceLevelSummaryAggregation(unittest.TestCase):
 
+    def test_decode_tps_excludes_traces_without_a_decode_interval(self) -> None:
+        acc = TraceAccumulator()
+        acc.feed(_turn(trace_id='one-token', start=0.0, completed=1.0, ttft=0.5,
+                       prompt_tokens=10, completion_tokens=1))
+        acc.feed(_turn(trace_id='non-stream', start=0.0, completed=2.0, ttft=2.0,
+                       prompt_tokens=10, completion_tokens=5))
+        self.assertNotIn('Decode TPS', {row.metric for row in acc.to_summary().rows})
+
+        # Only the third conversation has a measurable rate: 10 tokens after the first, in one second.
+        acc.feed(_turn(trace_id='stream', start=0.0, completed=1.5, ttft=0.5,
+                       prompt_tokens=10, completion_tokens=11))
+        summary = acc.to_summary()
+        self.assertEqual(summary.n_traces, 3)
+        decode = next(row for row in summary.rows if row.metric == 'Decode TPS')
+        self.assertEqual((decode.mean, decode.min, decode.p50), (10.0, 10.0, 10.0))
+
     def test_summary_aggregates_across_traces(self):
         acc = TraceAccumulator()
         # Trace A: single turn, latency=1.0, ttft=0.1, completion=11, no cache.
