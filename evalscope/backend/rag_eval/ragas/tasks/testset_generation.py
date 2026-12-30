@@ -5,44 +5,15 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 from tqdm import tqdm
 
-from evalscope.backend.rag_eval.ragas.arguments import RAGASTestsetConfig
+from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig, RAGASTestsetConfig
+from evalscope.backend.rag_eval.ragas.task_template import _build_llm
 
 logger = logging.getLogger(__name__)
 
 
-def _build_ragas_llm(llm_config) -> Any:
-    """Build a ragas-native LLM for testset generation.
-
-    Args:
-        llm_config: RAGASLLMConfig instance.
-
-    Returns:
-        A BaseRagasLLM instance compatible with ragas 0.4.x TestsetGenerator.
-    """
-    try:
-        from openai import OpenAI
-        from ragas.llms import llm_factory
-
-        client_kwargs: Dict[str, Any] = {}
-        if llm_config.api_base:
-            client_kwargs['base_url'] = llm_config.api_base
-        if llm_config.api_key:
-            client_kwargs['api_key'] = llm_config.api_key
-
-        client = OpenAI(**client_kwargs)
-        return llm_factory(llm_config.model_name, client=client)
-    except (ImportError, AttributeError, TypeError):
-        logger.warning('Failed to use llm_factory, falling back to LangchainLLMWrapper', exc_info=True)
-        from langchain_openai import ChatOpenAI
-        from ragas.llms.base import LangchainLLMWrapper
-
-        langchain_llm = ChatOpenAI(
-            model=llm_config.model_name,
-            base_url=llm_config.api_base,
-            api_key=llm_config.api_key or 'EMPTY',
-            temperature=llm_config.temperature,
-        )
-        return LangchainLLMWrapper(langchain_llm)
+def _build_ragas_llm(llm_config: RAGASLLMConfig) -> Any:
+    """Build the LLM for testset generation using the shared RAGAS settings."""
+    return _build_llm(llm_config)
 
 
 def _build_ragas_embeddings(embedding_config) -> Any:
