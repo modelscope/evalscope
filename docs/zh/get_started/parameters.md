@@ -44,6 +44,7 @@
 | `timeout` | `int`/`float` | 请求超时时间（秒） | 所有 |
 | `retries` | `int` | 重试次数，默认为5 | OpenAI兼容 |
 | `retry_interval` | `int` | 重试间隔时间（秒），默认10 | OpenAI兼容 |
+| `retry_status_codes` | `list[int]` | 即使 OpenAI SDK 将其判为不可重试，也按列表中的 HTTP 状态码重试（如网关把瞬时故障报为 HTTP 400 时配置 `[400]`）。上下文超长/内容过滤错误仍按原有逻辑降级，不会重试。默认 `None`（行为不变） | OpenAI兼容（Chat Completions） |
 | `stream` | `bool` | 是否流式返回响应 | 所有 |
 | `max_tokens` | `int` | 最大生成token数量 | 所有 |
 | `top_p` | `float` | Nucleus采样，考虑概率质量为top_p的token | 所有 |

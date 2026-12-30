@@ -44,6 +44,7 @@ The `--generation-config` parameter supports the following options (comma-separa
 | `timeout` | `int`/`float` | Request timeout (seconds) | All |
 | `retries` | `int` | Number of retries, default is 5. | OpenAI-compatible |
 | `retry_interval` | `int` | Retry interval (seconds), default is 10. | OpenAI-compatible |
+| `retry_status_codes` | `list[int]` | HTTP status codes to retry even when the OpenAI SDK classifies them as non-retryable (e.g. `[400]` for gateways that report transient failures as HTTP 400). Context-length / content-filter errors still degrade instead of retrying. Default `None` (no change) | OpenAI-compatible (chat completions) |
 | `stream` | `bool` | Whether to return responses in streaming mode | All |
 | `max_tokens` | `int` | Maximum number of tokens generated | All |
 | `top_p` | `float` | Nucleus sampling; only considers tokens accounting for top_p probability mass | All |

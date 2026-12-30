@@ -795,44 +795,50 @@ def chat_choices_from_openai(response: ChatCompletion, tools: List[ToolInfo]) ->
     ]
 
 
-def openai_handle_bad_request(model_name: str, e: APIStatusError) -> Union[ModelOutput, Exception]:
-    # extract message
-    if isinstance(e.body, dict) and 'message' in e.body.keys():
-        content = str(e.body.get('message'))
-    else:
-        content = e.message
+def _bad_request_message(e: APIStatusError) -> str:
+    if isinstance(e.body, dict) and 'message' in e.body:
+        return str(e.body.get('message'))
+    return e.message
 
-    # narrow stop_reason
-    stop_reason: Optional[StopReason] = None
+
+def bad_request_stop_reason(e: APIStatusError) -> Optional[StopReason]:
+    """Stop reason a bad-request error can be degraded to, or ``None`` when it must fail.
+
+    Shared by :func:`openai_handle_bad_request` and the ``retry_status_codes`` gate so
+    context-length / content-filter errors keep degrading instead of being retried.
+    """
     if e.code == 'context_length_exceeded':
-        stop_reason = 'model_length'
+        return 'model_length'
     elif (
         e.code == 'invalid_prompt'  # seems to happen for o1/o3
         or e.code == 'content_policy_violation'  # seems to happen for vision
         or e.code == 'content_filter'  # seems to happen on azure
     ):
-        stop_reason = 'content_filter'
+        return 'content_filter'
 
     # Provider-specific message-pattern fallback for non-OpenAI APIs that
     # surface context-window overflow under generic error codes (e.g. DashScope
     # uses code='invalid_parameter_error' with "Range of input length ...").
-    if stop_reason is None:
-        msg = (content or '').lower()
-        if any(
-            p in msg
-            for p in (
-                'input length',
-                'maximum context length',
-                'context window',
-                'too many tokens',
-            )
-        ):
-            stop_reason = 'model_length'
+    msg = (_bad_request_message(e) or '').lower()
+    if any(
+        p in msg
+        for p in (
+            'input length',
+            'maximum context length',
+            'context window',
+            'too many tokens',
+        )
+    ):
+        return 'model_length'
+    return None
 
+
+def openai_handle_bad_request(model_name: str, e: APIStatusError) -> Union[ModelOutput, Exception]:
+    content = _bad_request_message(e)
+    stop_reason = bad_request_stop_reason(e)
     if stop_reason:
         return ModelOutput.from_content(model=model_name, content=content, stop_reason=stop_reason)
-    else:
-        raise e
+    raise e
 
 
 def openai_media_filter(key: Optional[JsonValue], value: JsonValue) -> JsonValue:

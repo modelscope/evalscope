@@ -4,6 +4,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 from openai import (
+    APIConnectionError,
     APIStatusError,
     AsyncOpenAI,
     AuthenticationError,
@@ -30,6 +31,7 @@ from .utils.openai import (
     _NonRetryableEmptyCompletionError,
     _uses_openai_reasoning_defaults,
     async_collect_stream_response,
+    bad_request_stop_reason,
     chat_choices_from_openai,
     collect_stream_response,
     model_output_from_openai,
@@ -60,6 +62,22 @@ NON_RETRYABLE_OPENAI_ERRORS: Tuple[Type[Exception], ...] = (
 
 
 _NON_RETRYABLE_COMPLETION_ERRORS = (*NON_RETRYABLE_OPENAI_ERRORS, _NonRetryableEmptyCompletionError)
+
+
+class _RetryableStatusError(APIConnectionError):
+    """A normally non-retryable status error re-armed as retryable by ``retry_status_codes``.
+
+    Subclasses ``APIConnectionError`` so ``retry_call`` retries it instead of passing it
+    through ``no_retry_exceptions``. The original status code, body, response and request
+    id are kept so failure logs still carry them after the retries are exhausted.
+    """
+
+    def __init__(self, source: APIStatusError) -> None:
+        super().__init__(message=f'HTTP {source.status_code}: {source.message}', request=source.request)
+        self.status_code = source.status_code
+        self.body = source.body
+        self.response = getattr(source, 'response', None)
+        self.request_id = getattr(source, 'request_id', None)
 
 
 class OpenAICompatibleAPI(ModelAPI):
@@ -156,8 +174,19 @@ class OpenAICompatibleAPI(ModelAPI):
             # connection may still fail while its chunks are being consumed.
             # Retry the whole request so a partial response is discarded and
             # replaced by one complete response.
+            retry_status_codes = frozenset(config.retry_status_codes or ())
+
             def _create_and_collect() -> Tuple[ChatCompletion, Optional[float]]:
-                raw_completion = self.client.chat.completions.create(**request)
+                try:
+                    raw_completion = self.client.chat.completions.create(**request)
+                except APIStatusError as ex:
+                    # The configuration opts in to retrying this status code: raise a
+                    # retryable class so retry_call enters the backoff ladder instead of
+                    # letting the 4xx class pass through. Degradable bad requests
+                    # (context length / content filter) still degrade via handle_bad_request.
+                    if ex.status_code in retry_status_codes and bad_request_stop_reason(ex) is None:
+                        raise _RetryableStatusError(ex) from ex
+                    raise
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None
@@ -244,8 +273,15 @@ class OpenAICompatibleAPI(ModelAPI):
             # Keep stream consumption inside the retry boundary. If an async
             # stream is interrupted, start a fresh request rather than
             # returning or persisting its partial response.
+            retry_status_codes = frozenset(config.retry_status_codes or ())
+
             async def _create_and_collect() -> Tuple[ChatCompletion, Optional[float]]:
-                raw_completion = await self.async_client.chat.completions.create(**request)
+                try:
+                    raw_completion = await self.async_client.chat.completions.create(**request)
+                except APIStatusError as ex:
+                    if ex.status_code in retry_status_codes and bad_request_stop_reason(ex) is None:
+                        raise _RetryableStatusError(ex) from ex
+                    raise
                 if isinstance(raw_completion, ChatCompletion):
                     raise_if_error_payload(raw_completion)
                     return raw_completion, None

@@ -58,6 +58,15 @@ class GenerateConfig(BaseModel):
     interval is zero. Total outer-retry sleeping time is limited to 300 seconds.
     """
 
+    retry_status_codes: Optional[List[int]] = Field(default=None)
+    """HTTP status codes to retry even when the OpenAI SDK raises an error class that is
+    normally non-retryable (e.g. ``[400]`` for gateways that report a transient backend
+    failure as HTTP 400). Errors that ``openai_handle_bad_request`` degrades to
+    ``model_length`` / ``content_filter`` are still not retried. Only supported by
+    OpenAI-compatible chat completions requests; default ``None`` keeps the existing
+    classification.
+    """
+
     batch_size: Optional[int] = Field(default=None)
     """Maximum number of concurrent connections to the Model API, or batch size for generation.
 
