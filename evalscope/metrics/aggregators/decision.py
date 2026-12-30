@@ -64,33 +64,38 @@ class DecisionAggregator(Aggregator):
                         )
                     )
 
-            discrete = [(sample.sample_id, row) for sample, row in entries if not row.continuous]
-            if discrete:
+            discrete_ids = []
+            discrete_rows = []
+            for sample, row in entries:
+                if not row.continuous:
+                    discrete_ids.append(sample.sample_id)
+                    discrete_rows.append(row)
+            if discrete_rows:
                 calibration = [
                     (row.probabilities[row.labels.index('yes')], float(row.gold == 'yes'))
                     if kind == 'noul'
                     else (max(row.probabilities), row.correct)
-                    for _, row in discrete
+                    for row in discrete_rows
                 ]
                 add(
                     'ece',
                     ece(calibration),
-                    sample_ids=[sample_id for sample_id, _ in discrete],
+                    sample_ids=discrete_ids,
                     bins=10,
                     mode='binary' if kind == 'noul' else 'top_label',
                 )
-            if len(discrete) == len(rows):
-                class_maps = [r.class_labels or {label: label for label in r.labels} for r in rows]
-                if all(r.fixed_classes for r in rows) and len({tuple(sorted(m.values())) for m in class_maps}) == 1:
+            if discrete_rows and all(r.fixed_classes for r in discrete_rows):
+                class_maps = [r.class_labels or {label: label for label in r.labels} for r in discrete_rows]
+                if len({tuple(sorted(m.values())) for m in class_maps}) == 1:
                     f1s = []
-                    predictions = [m[r.predicted] for m, r in zip(class_maps, rows)]
-                    golds = [m[str(r.gold)] for m, r in zip(class_maps, rows)]
+                    predictions = [m[r.predicted] for m, r in zip(class_maps, discrete_rows)]
+                    golds = [m[str(r.gold)] for m, r in zip(class_maps, discrete_rows)]
                     for label in class_maps[0].values():
                         tp = sum(p == g == label for p, g in zip(predictions, golds))
                         fp = sum(p == label and g != label for p, g in zip(predictions, golds))
                         fn = sum(p != label and g == label for p, g in zip(predictions, golds))
                         f1s.append(2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0.0)
-                    add('macro_f1', float(np.mean(f1s)))
+                    add('macro_f1', float(np.mean(f1s)), sample_ids=discrete_ids)
             for basis in ['top_probability', 'provider_confidence']:
                 eligible = [r for r in rows if basis != 'provider_confidence' or r.confidence is not None]
                 if not eligible:
