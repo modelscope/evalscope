@@ -23,6 +23,11 @@ ADDITIONAL_DIACRITICS = {
     'Ł': 'L',
 }
 
+# Arabic short vowels, tanwin, shadda, sukun and superscript alef: optional in writing
+ARABIC_DIACRITICS = regex.compile(r'[\u064B-\u0652\u0670]')
+# Combining marks that do not continue a word, such as an emoji variation selector
+DETACHED_MARKS = regex.compile(r'(?<![\p{L}\p{M}\u200C\u200D])\p{M}+')
+
 
 def remove_symbols_and_diacritics(s: str, keep=''):
     """
@@ -43,11 +48,16 @@ def remove_symbols_and_diacritics(s: str, keep=''):
     )
 
 
-def remove_symbols(s: str):
+def remove_symbols(s: str) -> str:
     """
-    Replace any other markers, symbols, punctuations with a space, keeping diacritics
+    Replace symbols and punctuation with a space, keeping the combining marks that are part of a word.
+
+    Vowel signs and viramas in Indic scripts are combining marks, so a space in their place splits the word.
+    Arabic diacritics are dropped, because the same word is written with or without them.
     """
-    return ''.join(' ' if unicodedata.category(c)[0] in 'MSP' else c for c in unicodedata.normalize('NFKC', s))
+    s = ARABIC_DIACRITICS.sub('', unicodedata.normalize('NFKC', s))
+    s = ''.join(' ' if unicodedata.category(c)[0] in 'SP' else c for c in s)
+    return DETACHED_MARKS.sub(' ', s)
 
 
 class BasicTextNormalizer:
