@@ -47,6 +47,15 @@ _VALID = {
     'reasoning': _choice({'reasoning_content': 'think'}) + _USAGE,
     'empty_completion': _event({'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]}) + _USAGE,
     'zero_usage': _event({'choices': [], 'usage': {'prompt_tokens': 7, 'completion_tokens': 0}}),
+    'split_usage': (
+        _event({'choices': [], 'usage': {'prompt_tokens': 7, 'completion_tokens': 0}})
+        + _choice({'content': 'ok'})
+        + _event({'choices': [], 'usage': {'completion_tokens': 2}})
+    ),
+    'final_total': (
+        _event({'choices': [], 'usage': {'prompt_tokens': 4}})
+        + _event({'choices': [], 'usage': {'total_tokens': 9, 'completion_tokens': 2}})
+    ),
     'completion': _event({'object': 'text_completion', 'choices': [{'index': 0, 'text': 'ok'}]}) + _USAGE,
 }
 _BODIES = {**_INVALID, **_VALID, 'missing_usage': _choice({'content': 'ok'})}

@@ -245,10 +245,10 @@ class OpenaiPlugin(DefaultApiPlugin):
 
         try:
             # A trailing SSE stop event can have empty usage after a recoverable partial block.
-            usage = next(
-                (item['usage'] for item in reversed(responses) if isinstance(item, dict) and item.get('usage')),
-                None,
+            usage_blocks = (
+                item['usage'] for item in reversed(responses) if isinstance(item, dict) and item.get('usage')
             )
+            usage = next(usage_blocks, None)
             if isinstance(usage, dict) and ('prompt_tokens' in usage or 'completion_tokens' in usage):
                 # Some OpenAI-compatible endpoints (e.g. Vertex AI's Gemini 2.5
                 # reasoning mode) omit `completion_tokens` (or set it to null)
@@ -272,6 +272,12 @@ class OpenaiPlugin(DefaultApiPlugin):
                 if input_tokens is None:
                     if is_token_count(total_tokens) and is_token_count(output_tokens) and total_tokens >= output_tokens:
                         input_tokens = total_tokens - output_tokens
+                    elif is_token_count(output_tokens):
+                        # The prompt is fixed across chunks. Earlier completion counts may still be partial.
+                        for earlier in usage_blocks:
+                            if isinstance(earlier, dict) and is_token_count(earlier.get('prompt_tokens')):
+                                input_tokens = earlier['prompt_tokens']
+                                break
 
                 if input_tokens is None and self.tokenizer is not None and request is not None:
                     try:
