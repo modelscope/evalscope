@@ -26,7 +26,8 @@ Metric definitions (per trace):
 * ``Decode TPS``: arithmetic mean over turns of
   ``(completion_tokens - 1) / (latency - ttft)`` for turns with
   ``completion_tokens > 1`` and ``latency > ttft``.  Matches ``trie``'s
-  per-trace aggregation.
+  per-trace aggregation. Traces without a measurable decode interval
+  are excluded from this metric.
 * ``Cache Hit Rate (%)``: ``sum(cached_tokens) / sum(prompt_tokens)`` over
   turns whose server reported ``cached_tokens``.
 * ``Eligible Cache Hit Rate (%)``: ``sum(cached_tokens) / sum(eligible)``
@@ -102,13 +103,13 @@ class _TraceState:
         return max((last.start_time + last.ttft) - first.start_time, 0.0)
 
     @property
-    def decode_tps(self) -> float:
+    def decode_tps(self) -> Optional[float]:
         samples: List[float] = []
         for t in self.turns:
             if t.ttft is not None and t.completion_tokens > 1 and t.latency > t.ttft:
                 samples.append((t.completion_tokens - 1) / (t.latency - t.ttft))
         if not samples:
-            return 0.0
+            return None
         return sum(samples) / len(samples)
 
     @property
@@ -204,7 +205,7 @@ class TraceAccumulator:
             ('Eligible Cache Hit Rate (%)', [t.eligible_cache_hit_rate for t in traces]),
         ]
 
-        # Cache rates are None for traces without server-reported cached_tokens.
+        # Each metric uses only the traces that have a measurement for it.
         rows = []
         for name, values in per_metric:
             known = [value for value in values if value is not None]
