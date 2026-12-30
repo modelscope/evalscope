@@ -285,7 +285,7 @@ export function buildStepGroups(messages: ChatMessage[], trace: AgentTrace): Ste
       if (!msg) continue
       if (msg.role === 'assistant') {
         if (!assistant) assistant = msg
-      } else if (msg.role === 'tool' || msg.role === 'user') {
+      } else {
         if (msg.id && !seenToolIds.has(msg.id)) {
           seenToolIds.add(msg.id)
           tools.push(msg)

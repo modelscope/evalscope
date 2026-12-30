@@ -161,6 +161,28 @@ it('reveals a searched result under its original call even when recorded on the 
   expect(screen.getByText('Complete searched result')).toBeInTheDocument()
 })
 
+it('renders an event-linked system prompt in its recorded step', async () => {
+  const { buildStepGroups } = await import('@/domain/trace/stepGroups')
+  const { TracedTimeline } = await import('./AgentTraceView')
+  const messages: ChatMessage[] = [{ role: 'system', id: 'm0', content: 'Reply concisely.' }]
+  const trace = { events: [
+    event({ step: 1, message_id: 'm0', type: 'env_exec', payload: { source: 'system', node_id: 'root/s0' } }),
+  ] } as import('@/api/types').AgentTrace
+  const scrollTo = vi.fn()
+  const { container } = render(
+    <div data-sample-scroll ref={node => { if (node) node.scrollTo = scrollTo }}>
+      <TracedTimeline groups={buildStepGroups(messages, trace)} messages={messages} trace={trace}
+        anchorPrefix="atif" highlightStep={null} highlightId="m0" onStepClick={() => {}} />
+    </div>
+  )
+
+  const row = container.querySelector<HTMLElement>('#atif-step-1 [data-message-role="system"]')
+  expect(row).toHaveTextContent('System Prompt')
+  expect(row).toHaveTextContent('Reply concisely.')
+
+  expect(scrollTo).toHaveBeenCalledOnce()
+})
+
 it('labels message-free model steps consistently with their timeline entry', () => {
   const group = {
     step: 0, preAgentMessages: [], assistant: null, tools: [], totalLatencyMs: null,

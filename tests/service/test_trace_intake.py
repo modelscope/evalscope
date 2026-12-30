@@ -186,6 +186,39 @@ def test_atif_import(tmp_path: Path) -> None:
         read_file(path)
 
 
+def test_atif_projection_preserves_system_role_and_event_links(tmp_path: Path) -> None:
+    from evalscope.report.data_frames import serialize_messages
+    from evalscope.trace.atif import project_atif, read_atif
+
+    path = tmp_path / 'trajectory.json'
+    path.write_text(
+        json.dumps(
+            {
+                'schema_version': 'ATIF-v1.8',
+                'agent': {'name': 'demo', 'version': '1.0.0'},
+                'steps': [
+                    {'step_id': 1, 'source': 'system', 'message': 'Reply concisely.'},
+                    {'step_id': 2, 'source': 'user', 'message': 'What is 6 times 7?'},
+                    {'step_id': 3, 'source': 'agent', 'message': '42'},
+                ],
+            }
+        )
+    )
+
+    trace, messages = project_atif(read_atif(path)[0].select())
+
+    assert [message.role for message in messages] == ['system', 'user', 'assistant']
+    serialized = serialize_messages(messages)
+    assert [(message['role'], message['content']) for message in serialized] == [
+        ('system', 'Reply concisely.'),
+        ('user', 'What is 6 times 7?'),
+        ('assistant', '42'),
+    ]
+    events = trace.model_dump(mode='json')['events']
+    assert [event['message_id'] for event in events] == [message['id'] for message in serialized]
+    assert [event['step'] for event in events] == [1, 2, 3]
+
+
 def test_only_local_trial_reads_verified_sibling_agent(tmp_path: Path) -> None:
     from evalscope.trace.atif import read_atif
 
