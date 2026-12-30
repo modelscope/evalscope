@@ -44,7 +44,7 @@ The `--generation-config` parameter supports the following options (comma-separa
 | `timeout` | `int`/`float` | Request timeout (seconds) | All |
 | `retries` | `int` | Number of retries, default is 5. | OpenAI-compatible |
 | `retry_interval` | `int` | Retry interval (seconds), default is 10. | OpenAI-compatible |
-| `stream` | `bool` | Whether to return responses in streaming mode | All |
+| `stream` | `bool` | Whether to return responses in streaming mode. Recommended for long generations behind gateways/proxies that enforce a response-header timeout | All |
 | `max_tokens` | `int` | Maximum number of tokens generated | All |
 | `top_p` | `float` | Nucleus sampling; only considers tokens accounting for top_p probability mass | All |
 | `temperature` | `float` | Sampling temperature, range 0~2; higher means more randomness | All |

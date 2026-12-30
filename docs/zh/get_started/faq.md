@@ -155,7 +155,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: 评测 `alpaca_eval` 时报错 `Connection error`？**
 
-**A:** `alpaca_eval` 默认复用被测模型评分。要指定其他裁判，请按[裁判参数](parameters.md#judge参数)配置 `judge.models`。如果请求失败，请先从日志确认是被测模型还是裁判调用失败，再检查对应的接口地址和密钥。
+**A:** `alpaca_eval` 默认复用被测模型评分。要指定其他裁判，请按[裁判参数](parameters.md#judge参数)配置 `judge.models`。如果请求失败，请先从日志确认是被测模型还是裁判调用失败，再检查对应的接口地址和密钥。如果是长生成非流式请求经过网关/代理时出现的 `openai.APIConnectionError`（例如 `RemoteProtocolError: Server disconnected without sending a response`），请参见本节的网关响应头超时条目。
 
 **Q: 评测中断后，如何从断点处继续？**
 
@@ -174,6 +174,14 @@ judge={'strategy': 'llm_recall', 'models': {
 **Q: 本地加载模型时报错 `Expected all tensors to be on the same device`？**
 
 **A:** 这通常是显存不足导致的。`device_map='auto'` 可能会将部分权重分配到 CPU。请确保有足够显存，或尝试在更小规模的模型上运行。
+
+**Q: 通过网关/反向代理评测时，长生成报 `openai.APIConnectionError: Connection error.`（或 `RemoteProtocolError: Server disconnected without sending a response`）怎么办？**
+
+**A:** 部分网关（ingress、反向代理、模型网关）的超时是加在「开始返回响应」之前的：非流式请求在该时限内（例如 ~60–80s）没有开始返回就会被断连，表现为 `APIConnectionError`（模型其实还在生成）。长推理输出（`max_tokens` 设得高、长思维链 prompt）在并发下最易触发。
+
+改用流式：设置 `generation_config.stream=True`（写法见「评测配置与参数」中的 `stream` 参数条目）。首个数据块约 1 秒内到达，即可越过网关的这个计时，整条流可以远超该超时。usage 与耗时统计不受影响——流式请求会自动带上 `stream_options.include_usage`，token 数与 TTFT 照常上报。实测 32 并发 GSM8K（`max_tokens=4096`）：非流式 31/32 在 ~80s 被断，流式 32/32 全部完成（总耗时 82–93s）。若开了流式首个数据块仍需数十秒，说明代理在缓冲响应，需让网关逐块透传（例如 nginx 关闭 `proxy_buffering`）才能生效。
+
+提高 `retries` 无用：每次重试都要重新等满超时，只会成倍放大这条样本被判失败前的耗时。若日志里是 4xx 而不是 `APIConnectionError`，则属于另一类问题——见 [#2783](https://github.com/modelscope/evalscope/issues/2783)。
 
 ### 模型与数据集支持
 

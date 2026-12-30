@@ -44,7 +44,7 @@
 | `timeout` | `int`/`float` | 请求超时时间（秒） | 所有 |
 | `retries` | `int` | 重试次数，默认为5 | OpenAI兼容 |
 | `retry_interval` | `int` | 重试间隔时间（秒），默认10 | OpenAI兼容 |
-| `stream` | `bool` | 是否流式返回响应 | 所有 |
+| `stream` | `bool` | 是否流式返回响应。长生成且经过存在响应头超时的网关/代理时建议开启 | 所有 |
 | `max_tokens` | `int` | 最大生成token数量 | 所有 |
 | `top_p` | `float` | Nucleus采样，考虑概率质量为top_p的token | 所有 |
 | `temperature` | `float` | 采样温度，范围0~2，越高越随机 | 所有 |
