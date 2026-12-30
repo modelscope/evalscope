@@ -55,7 +55,7 @@ MATH_PROMPT_TEMPLATE = '{question}\nPlease reason step by step, and put your fin
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='agieval',
         pretty_name='AGIEval',
         dataset_id='opencompass/agieval',

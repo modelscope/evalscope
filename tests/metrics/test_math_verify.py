@@ -354,6 +354,35 @@ def test_scientific_numeric_literals_are_formatted_for_upstream() -> None:
     assert extract_answer(r'\boxed{3.63e-11}') == '3.63e-11'
 
 
+@pytest.mark.parametrize(('output', 'literal', 'gold', 'mantissa'), [
+    ('The result is 1.25e3', '1.25e3', '1250', '1.25'),
+    ('Answer: -2E-4.', '-2E-4', '-0.0002', '-2'),
+    ('The final answer is +1.25e+3.', '+1.25e+3', '1250', '1.25'),
+    ('Final answer: .5e2', '.5e2', '50', '0.5'),
+])
+def test_scientific_answer_preserves_exponent(output: str, literal: str, gold: str, mantissa: str) -> None:
+    assert MathAcc().apply([output, output], [gold, mantissa]) == [1, 0]
+    assert extract_answer(output) == literal
+    score = adapter('gsm8k').calculate_metrics(state(output, gold)).score
+    assert score.extracted_prediction == literal
+    assert score.main_value == 1
+
+
+def test_scientific_answer_requires_a_complete_numeric_reply() -> None:
+    assert extract_answer(r'Answer: 1.25e3. Actually \boxed{7}') == '7'
+    for suffix in (' kg', '%', ' + 2', ' and 12'):
+        assert extract_answer('Answer: 1.25e3' + suffix) != '1.25e3'
+
+
+def test_scientific_answer_preserves_competition_math_solution() -> None:
+    benchmark = adapter('competition_math')
+    sample = benchmark.record_to_sample({
+        'problem': 'Example', 'solution': 'The result is 1.25e3', 'level': 'Level 1', 'type': 'Algebra',
+    })
+    assert sample.target == '1.25'
+    assert benchmark.sample_to_fewshot(sample).endswith('Solution:\n1.25')
+
+
 def test_legacy_helpers_delegate_upstream() -> None:
     from evalscope.metrics.math.parser import is_digit, numeric_equal, parse_digits, symbolic_equal
 

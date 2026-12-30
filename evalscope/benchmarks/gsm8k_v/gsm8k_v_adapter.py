@@ -25,7 +25,7 @@ Please think step by step. After your reasoning, put your final answer within \\
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='gsm8k_v',
         pretty_name='GSM8K-V',
         dataset_id='evalscope/GSM8K-V',
