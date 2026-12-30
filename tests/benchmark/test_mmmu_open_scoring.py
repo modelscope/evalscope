@@ -78,6 +78,8 @@ def test_bracketed_open_regression_valid_list(
         pytest.param('[a, b)', id='symbolic-half-open-interval'),
         pytest.param('[x]', id='non-literal'),
         pytest.param('[1], 2', id='non-list-literal'),
+        pytest.param('[0, 1]', id='closed-interval'),
+        pytest.param('[10, 10.0]', id='numeric-list-literal'),
     ],
 )
 @pytest.mark.parametrize('matches', [True, False], ids=['match', 'mismatch'])

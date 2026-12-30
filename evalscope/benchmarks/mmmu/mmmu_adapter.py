@@ -190,7 +190,7 @@ class MMMUAdapter(VisionLanguageAdapter):
                     gold = ast.literal_eval(reference)
                 except (ValueError, SyntaxError):
                     gold = reference
-                if not isinstance(gold, list):
+                if not isinstance(gold, list) or not all(isinstance(item, str) for item in gold):
                     gold = reference
             score.value[score.main_score_name] = float(eval_open(gold, parse_open_response(filtered_prediction)))
         return score
