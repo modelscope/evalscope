@@ -155,7 +155,7 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 
 **Q: `Connection error` when evaluating `alpaca_eval`?**
 
-**A:** `alpaca_eval` uses the evaluated model for scoring by default. To choose another judge, set [judge.models](parameters.md#judge-parameters). If a request fails, check the logs to identify which model failed, then verify its endpoint and credentials.
+**A:** `alpaca_eval` uses the evaluated model for scoring by default. To choose another judge, set [judge.models](parameters.md#judge-parameters). If a request fails, check the logs to identify which model failed, then verify its endpoint and credentials. If the failing request is a long non-streaming generation behind a gateway or proxy and the error is `openai.APIConnectionError` (for example caused by `RemoteProtocolError: Server disconnected without sending a response`), see the gateway response-header timeout entry below; judge requests use their own `generation_config` under `judge.models`, so set `stream` there when it is the judge model that times out.
 
 **Q: How to continue from checkpoint after evaluation interruption?**
 
@@ -174,6 +174,14 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 **Q: Error when loading models locally: `Expected all tensors to be on the same device`?**
 
 **A:** This is usually caused by insufficient GPU memory. `device_map='auto'` may allocate some weights to CPU. Please ensure sufficient GPU memory or try running on smaller models.
+
+**Q: Long generations fail with `openai.APIConnectionError: Connection error.` (or `RemoteProtocolError: Server disconnected without sending a response`) behind a gateway / reverse proxy — how to fix?**
+
+**A:** Some gateways (ingress, reverse proxy, model gateway) apply their timeout to the time until the response *starts*, not to the whole generation: a non-streaming request that has not begun returning within that window (e.g. ~60–80 s) is closed, which surfaces as `APIConnectionError` even though the model is still generating. Long reasoning outputs (`max_tokens` set high, long chain-of-thought prompts) under concurrent load are hit hardest.
+
+Use streaming: set `generation_config.stream=True`. The first chunk arrives within about a second, which satisfies the gateway's timer, and the rest of the stream may run well past the timeout. Usage and timing are unaffected — EvalScope asks for `stream_options.include_usage` on streaming calls, so token counts and TTFT are still reported. Observed on a 32-concurrent GSM8K run (`max_tokens=4096`): 31/32 non-streaming requests were closed at ~80 s, while all 32 streaming requests completed (82–93 s total). If the first chunk still takes tens of seconds with streaming on, the proxy is buffering the response and has to forward chunks incrementally (e.g. nginx `proxy_buffering off`) for this to help.
+
+Raising `retries` does not help: each attempt waits the full timeout again, so it only multiplies the time before the sample is finally marked errored. A 4xx response instead of `APIConnectionError` points to a different problem — see [HTTP 400 is not retried](https://github.com/modelscope/evalscope/issues/2783).
 
 ### Model & Dataset Support
 
