@@ -1,6 +1,7 @@
 import json
 import multiprocessing
 from collections import defaultdict
+from multiprocessing.managers import ListProxy
 
 import numpy as np
 
@@ -11,7 +12,7 @@ from .pass_k_utils import compute_metrics_from_results
 logger = get_logger()
 
 
-def _temp_run(sample, generation, debug, result, metadata_list, timeout):
+def _temp_run(sample: dict, generation: str, debug: bool, result: ListProxy, timeout: int) -> None:
     """Runs a test in a separate process to enforce a timeout.
     This function is defined at the module's top level to ensure it can be
     pickled by `multiprocessing.Process`. This is a requirement on platforms
@@ -21,39 +22,44 @@ def _temp_run(sample, generation, debug, result, metadata_list, timeout):
     from .testing_util import run_test
 
     res, metadata = run_test(sample, test=generation, debug=debug, timeout=timeout)
-    result.append(res)
-    metadata_list.append(metadata)
+    # Publish the verdicts and their metadata together, even if the deadline is close.
+    result.append((res, metadata))
 
 
-def codegen_check_correctness(sample, generation, timeout, debug=True):
+def codegen_check_correctness(sample: dict, generation: str, timeout: int, debug: bool = True) -> tuple[list, dict]:
     """Check correctness of code generation with a global timeout.
 
     The global timeout is to catch some extreme/rare cases not handled by the
     timeouts inside `run_test`
     """
 
-    ctx = multiprocessing.get_context('spawn')
-    manager = ctx.Manager()
-    result = manager.list()
-    metadata_list = manager.list()
-    p = ctx.Process(
-        target=_temp_run,
-        args=(sample, generation, debug, result, metadata_list, timeout),
-    )
-    p.start()
     global_timeout = (timeout + 1) * len(json.loads(sample['input_output'])['inputs'])
-    if debug:
-        logger.info(f'global timeout = {global_timeout}')
-    p.join(timeout=global_timeout)
-    if p.is_alive():
-        p.kill()
-    if not result:
-        in_outs = json.loads(sample['input_output'])
-        # consider that all tests failed
-        result = [[-1 for i in range(len(in_outs['inputs']))]]
+    ctx = multiprocessing.get_context('spawn')
+    with ctx.Manager() as manager:
+        result = manager.list()
+        p = ctx.Process(target=_temp_run, args=(sample, generation, debug, result, timeout))
+        p.start()
         if debug:
-            logger.info('global timeout occured: alarm went off')
-    return result[0], metadata_list[0]
+            logger.info(f'global timeout = {global_timeout}')
+        p.join(timeout=global_timeout)
+        timed_out = p.is_alive()
+        if timed_out:
+            p.kill()
+            p.join()
+
+        if result:
+            return result[0]
+        if timed_out:
+            return [-3], {
+                'error_code': -3,
+                'error_message': 'Time Limit Exceeded',
+                'error': f'Global timeout after {global_timeout}s',
+            }
+        return [-4], {
+            'error_code': -4,
+            'error_message': 'Runtime Error',
+            'error': f'Worker exited without a result (exit code {p.exitcode})',
+        }
 
 
 def evaluate_generations_by_problem(problem_generations: list, sample: list, debug: bool, timeout: int):
@@ -131,8 +137,8 @@ def evaluate_generations(
     Returns:
         results: dictionary of results, key is the problem index, value is
             a list of results for each generation
-        [-2] = compile error, [-1] = runtime error [False] = failed test
-            case [True] = passed test case
+        [-2] = compile error, [-3] = time limit exceeded, [-4] = runtime error,
+            [False] = failed test case, [True] = passed test case
     """
     results = {}
     metadata = {}
