@@ -570,6 +570,7 @@ class TestAgentBenchmark(TestBenchmark):
                 work_dir='outputs/test_agent_toolathlon',
                 api_url='http://localhost:8000/v1',
                 api_key='local-key',
+                generation_config={**self.base_config['generation_config'], 'retry_status_codes': [400]},
             )
 
         self.assertIsNotNone(FakeToolathlonClient.last_config)
@@ -579,6 +580,7 @@ class TestAgentBenchmark(TestBenchmark):
         self.assertEqual(FakeToolathlonClient.last_config.model_params['temperature'], 0.0)
         self.assertNotIn('retries', FakeToolathlonClient.last_config.model_params)
         self.assertNotIn('batch_size', FakeToolathlonClient.last_config.model_params)
+        self.assertNotIn('retry_status_codes', FakeToolathlonClient.last_config.model_params)
 
     def test_claw_eval(self):
         """Test Claw-Eval task-level wrapper with mocked assets and private API runner."""

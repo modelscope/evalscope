@@ -392,7 +392,9 @@ def _identity_from_config(config: Optional[Dict[str, Any]]) -> Optional[Evaluati
         return None
 
 
-_GENERATION_TRANSPORT_KEYS = frozenset({'batch_size', 'timeout', 'stream', 'retries', 'retry_interval'})
+_GENERATION_TRANSPORT_KEYS = frozenset(
+    {'batch_size', 'timeout', 'stream', 'retries', 'retry_interval', 'retry_status_codes'}
+)
 """Generation-config keys that steer transport/concurrency only and never alter model outputs.
 
 ``batch_size`` mirrors ``TaskConfig.eval_batch_size`` (see

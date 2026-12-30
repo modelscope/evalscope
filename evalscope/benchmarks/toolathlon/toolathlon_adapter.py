@@ -141,6 +141,7 @@ MODEL_PARAM_EXCLUDES = {
     'batch_size',
     'retries',
     'retry_interval',
+    'retry_status_codes',
     'anthropic_cache_strategy',
 }
 
