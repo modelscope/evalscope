@@ -155,7 +155,7 @@ Reference documentation: [Judge Model Parameters](https://evalscope.readthedocs.
 
 **Q: `Connection error` when evaluating `alpaca_eval`?**
 
-**A:** `alpaca_eval` uses the evaluated model for scoring by default. To choose another judge, set [judge.models](parameters.md#judge-parameters). If a request fails, check the logs to identify which model failed, then verify its endpoint and credentials. If the failing request is a long non-streaming generation behind a gateway or proxy and the error is `openai.APIConnectionError` (for example caused by `RemoteProtocolError: Server disconnected without sending a response`), see the gateway response-header timeout entry below.
+**A:** `alpaca_eval` uses the evaluated model for scoring by default. To choose another judge, set [judge.models](parameters.md#judge-parameters). If a request fails, check the logs to identify which model failed, then verify its endpoint and credentials. If the failing request is a long non-streaming generation behind a gateway or proxy and the error is `openai.APIConnectionError` (for example caused by `RemoteProtocolError: Server disconnected without sending a response`), see the gateway response-header timeout entry below; judge requests use their own `generation_config` under `judge.models`, so set `stream` there when it is the judge model that times out.
 
 **Q: How to continue from checkpoint after evaluation interruption?**
 

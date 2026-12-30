@@ -155,7 +155,7 @@ judge={'strategy': 'llm_recall', 'models': {
 
 **Q: 评测 `alpaca_eval` 时报错 `Connection error`？**
 
-**A:** `alpaca_eval` 默认复用被测模型评分。要指定其他裁判，请按[裁判参数](parameters.md#judge参数)配置 `judge.models`。如果请求失败，请先从日志确认是被测模型还是裁判调用失败，再检查对应的接口地址和密钥。如果是长生成非流式请求经过网关/代理时出现的 `openai.APIConnectionError`（例如 `RemoteProtocolError: Server disconnected without sending a response`），请参见本节的网关响应头超时条目。
+**A:** `alpaca_eval` 默认复用被测模型评分。要指定其他裁判，请按[裁判参数](parameters.md#judge参数)配置 `judge.models`。如果请求失败，请先从日志确认是被测模型还是裁判调用失败，再检查对应的接口地址和密钥。如果是长生成非流式请求经过网关/代理时出现的 `openai.APIConnectionError`（例如 `RemoteProtocolError: Server disconnected without sending a response`），请参见本节的网关响应头超时条目；裁判模型请求使用 `judge.models` 中各自的 `generation_config`，若超时的是裁判模型请求，需要在其中设置 `stream`。
 
 **Q: 评测中断后，如何从断点处继续？**
 
