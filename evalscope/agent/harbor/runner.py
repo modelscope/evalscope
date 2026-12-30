@@ -1,5 +1,6 @@
 """An importable Harbor agent borrowing the trial's workspace and verifier."""
 
+import math
 import shlex
 import time
 from pathlib import Path
@@ -34,7 +35,7 @@ class TrialWorkspace(AgentEnvironment):
             command = f'printf %s {shlex.quote(input)} | {command}'
         start = time.monotonic()
         result = await self.environment.exec(
-            command=command, cwd=cwd, env=env, timeout_sec=max(1, int(timeout)) if timeout else None
+            command=command, cwd=cwd, env=env, timeout_sec=max(1, math.ceil(timeout)) if timeout else None
         )
         return ExecResult(
             stdout=result.stdout or '',
