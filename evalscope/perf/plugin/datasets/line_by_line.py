@@ -53,7 +53,7 @@ class LineByLineDatasetPlugin(DatasetPluginBase):
         super().validate_prompt_length_sweep(args)
         if not args.dataset_path or not os.path.isfile(args.dataset_path):
             return
-        with open(args.dataset_path, 'r', encoding='utf-8') as f:
+        with open(args.dataset_path, 'r', encoding='utf-8-sig') as f:
             for raw_line in f:
                 line = raw_line.strip()
                 if not line:

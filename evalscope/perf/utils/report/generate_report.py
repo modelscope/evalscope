@@ -34,7 +34,7 @@ from .summary import (
 )
 
 logger = get_logger()
-PERF_HTML_MARKER = '<!-- evalscope-perf-render:v6 -->'
+PERF_HTML_MARKER = '<!-- evalscope-perf-render:v7 -->'
 
 
 def is_current_perf_report(report_file: str) -> bool:

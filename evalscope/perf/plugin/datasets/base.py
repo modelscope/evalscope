@@ -149,7 +149,7 @@ class DatasetPluginBase:
         Yields:
             Iterator[str]: Each line of file.
         """
-        with open(dataset, 'r', encoding='utf-8') as f:
+        with open(dataset, 'r', encoding='utf-8-sig') as f:
             for line in f:
                 yield line
 

@@ -123,12 +123,23 @@ def test_legacy_archive_mixed_prompt_bounds_via_service(tmp_path: Path) -> None:
     assert [row['values']['min_prompt_length'] for row in body['summary_rows']] == [1024, 4096]
     assert [row['values']['max_prompt_length'] for row in body['summary_rows']] == [1024, 4096]
 
+    stale = archive_dir / 'perf_report.html'
+    stale.write_text('<!DOCTYPE html>\n<!-- evalscope-perf-render:v6 -->\nold report', encoding='utf-8')
+    report = client.get('/api/v1/perf/history/report', query_string={'path': 'legacy/perf'})
+    assert report.status_code == 200
+    html = report.get_data(as_text=True)
+    assert 'Min Prompt Length' in html
+    assert 'data-tabgroup="latency"' not in html
+    assert 'data-tabgroup="throughput"' not in html
+    assert stale.read_text(encoding='utf-8') == html
+
     chart = client.get('/api/v1/perf/chart', query_string={'path': 'legacy/perf', 'chart_type': 'latency'})
     assert chart.status_code == 400
 
 
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
 def test_line_by_line_json_replay_rejects_multi_length_sweep_and_preserves_single_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str
 ) -> None:
     received_payloads: list[dict] = []
 
@@ -150,7 +161,7 @@ def test_line_by_line_json_replay_rejects_multi_length_sweep_and_preserves_singl
             pass
 
     replay_file = tmp_path / 'replay.jsonl'
-    replay_file.write_text('{"messages":[{"role":"user","content":"ok"}]}\n', encoding='utf-8')
+    replay_file.write_text('{"messages":[{"role":"user","content":"ok"}]}\n', encoding=encoding)
 
     monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(tmp_path))
     monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(tmp_path))
