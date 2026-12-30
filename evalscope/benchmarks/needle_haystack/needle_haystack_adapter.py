@@ -80,7 +80,7 @@ Needle in a Haystack is a benchmark focused on evaluating information retrieval 
         dataset_id='evalscope/Needle-in-a-Haystack-Corpus',
         metric_list=['acc'],
         primary_metric=MetricSelector(name='accuracy', aggregation='mean', dimensions={'scope': 'overall'}),
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         subset_list=['english', 'chinese'],
         eval_split='test',
         system_prompt='You are a helpful AI bot that answers questions for a user. Keep your response short and direct',
@@ -320,7 +320,8 @@ class NeedleHaystackAdapter(DefaultDataAdapter):
         context_length -= 150
 
         # Calculate the total length of all needles in tokens
-        total_needles_length = sum(len(self.tokenizer.encode(needle)) for needle in self.needles)
+        needles_tokens = [self.tokenizer.encode(needle, add_special_tokens=False) for needle in self.needles]
+        total_needles_length = sum(len(tokens_needle) for tokens_needle in needles_tokens)
 
         # Ensure context length accounts for needles
         if len(tokens_context) + total_needles_length > context_length:
@@ -332,10 +333,13 @@ class NeedleHaystackAdapter(DefaultDataAdapter):
         # Reset the insertion percentages list for the current context
         self.insertion_percentages = []
 
-        # Insert needles at calculated points
-        for needle in self.needles:
-            tokens_needle = self.tokenizer.encode(needle)
+        # We want to make sure that we place our needle at a sentence break, so we first see what token ends
+        # an English or a Chinese sentence. SentencePiece tokenizers encode a lone '.' as a word start, which
+        # is not the token found in running text, so the period is encoded after a word.
+        period_tokens = {self.tokenizer.encode(text, add_special_tokens=False)[-1] for text in ('end.', '结束。')}
 
+        # Insert needles at calculated points
+        for needle, tokens_needle in zip(self.needles, needles_tokens):
             if depth_percent == 100:
                 # If your depth percent is 100 (which means your needle is the last thing in the doc),
                 # throw it at the end
@@ -347,13 +351,7 @@ class NeedleHaystackAdapter(DefaultDataAdapter):
                 # tokens_new_context represents the tokens before the needle
                 tokens_new_context = tokens_context[:insertion_point]
 
-                # We want to make sure that we place our needle at a sentence break
-                # so we first see what token a '.' is
-                period_tokens = self.tokenizer.encode('.') + self.tokenizer.encode(
-                    '。'
-                )  # Handle both English and Chinese periods
-
-                # Then we iteration backwards until we find the first period
+                # Then we iterate backwards until we find the first period
                 while tokens_new_context and tokens_new_context[-1] not in period_tokens:
                     insertion_point -= 1
                     tokens_new_context = tokens_context[:insertion_point]

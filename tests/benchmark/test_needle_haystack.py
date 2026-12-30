@@ -6,6 +6,7 @@ a display name. Reports written before the metric semantics contract still load 
 """
 import json
 import os
+import re
 from typing import Dict, List, Tuple
 
 import pytest
@@ -50,6 +51,23 @@ class ScriptedJudge:
     def generate(self, messages):
         self.calls.append(messages)
         return ModelOutput.from_content('scripted', self.reply)
+
+
+class SentencePieceLikeTokenizer:
+    """Adds BOS by default and marks word starts, so a lone '.' is not the '.' of running text."""
+
+    def __init__(self) -> None:
+        self.vocab: List[str] = ['<s>']
+
+    def encode(self, text: str, add_special_tokens: bool = True) -> List[int]:
+        pieces = re.findall(r'▁?\w+|▁?[^\w▁]|▁', '▁' + text.replace(' ', '▁'))
+        for piece in pieces:
+            if piece not in self.vocab:
+                self.vocab.append(piece)
+        return [0] * add_special_tokens + [self.vocab.index(piece) for piece in pieces]
+
+    def decode(self, tokens: List[int]) -> str:
+        return ''.join(self.vocab[token] for token in tokens).replace('▁', ' ').removeprefix(' ')
 
 
 def _adapter(monkeypatch: pytest.MonkeyPatch, strategy: str = 'rule'):
@@ -102,9 +120,41 @@ def _subset_scores(report: Report, identity: MetricIdentity) -> Dict[str, Tuple[
     return {subset.name: (subset.score, subset.num) for category in metric.categories for subset in category.subsets}
 
 
-def test_evaluation_version_marks_the_judge_question_change(monkeypatch: pytest.MonkeyPatch) -> None:
-    """v1.1 keeps the cells as metric dimensions; v1.2 asks the judge only the retrieval question."""
-    assert _adapter(monkeypatch)._benchmark_meta.evaluation_version == 'v1.3'
+def test_evaluation_version_marks_the_needle_insertion_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """v1.4 inserts needles as plain text at the requested depth for tokenizers that mark word starts or add BOS."""
+    assert _adapter(monkeypatch)._benchmark_meta.evaluation_version == 'v1.4'
+
+
+@pytest.mark.parametrize('sentence', ['One two three four. ', '一二三四。'])
+@pytest.mark.parametrize('depth_percent', [0, 25, 50, 75, 100])
+def test_needle_is_inserted_as_plain_text_at_the_requested_depth(
+    monkeypatch: pytest.MonkeyPatch, sentence: str, depth_percent: int
+) -> None:
+    adapter = _adapter(monkeypatch)
+    adapter.tokenizer = SentencePieceLikeTokenizer()
+    tokens_context = adapter.tokenizer.encode(sentence * 400, add_special_tokens=False)
+
+    context = adapter._insert_needles(tokens_context, depth_percent, 650)
+
+    assert '<s>' not in context
+    before, after = context.split(NEEDLE.strip())
+    if 0 < depth_percent < 100:  # At 100 the needle closes the truncated context, wherever that ends.
+        assert before.strip().endswith(('.', '。'))
+    assert 100 * len(before) / len(before + after) == pytest.approx(depth_percent, abs=3)
+
+
+def test_every_needle_is_inserted_as_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _adapter(monkeypatch)
+    adapter.needles = ['\nThe first secret is figs.\n', '\nThe second secret is prosciutto.\n']
+    adapter.tokenizer = SentencePieceLikeTokenizer()
+    tokens_context = adapter.tokenizer.encode('One two three four. ' * 400, add_special_tokens=False)
+
+    context = adapter._insert_needles(tokens_context, 20, 650)
+
+    assert '<s>' not in context
+    first, second = context.index('The first secret'), context.index('The second secret')
+    assert 100 * first / len(context) == pytest.approx(20, abs=3)
+    assert 100 * second / len(context) == pytest.approx(60, abs=3)
 
 
 def test_rule_score_uses_a_stable_metric_name(monkeypatch: pytest.MonkeyPatch) -> None:
