@@ -80,7 +80,7 @@ Needle in a Haystack is a benchmark focused on evaluating information retrieval 
         dataset_id='evalscope/Needle-in-a-Haystack-Corpus',
         metric_list=['acc'],
         primary_metric=MetricSelector(name='accuracy', aggregation='mean', dimensions={'scope': 'overall'}),
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         subset_list=['english', 'chinese'],
         eval_split='test',
         system_prompt='You are a helpful AI bot that answers questions for a user. Keep your response short and direct',

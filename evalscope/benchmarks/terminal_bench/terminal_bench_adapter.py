@@ -294,7 +294,7 @@ Terminal-Bench v2 is a command-line benchmark suite that evaluates AI agents on 
         eval_split='test',
         prompt_template='{question}',
         extra_params=COMMON_EXTRA_PARAMS,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class TerminalBenchV2Adapter(_TerminalBenchBase):
@@ -340,7 +340,7 @@ Terminal-Bench v2.1 is an improved iteration of Terminal-Bench 2.0, with 26 task
         eval_split='test',
         prompt_template='{question}',
         extra_params=COMMON_EXTRA_PARAMS,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class TerminalBenchV2_1Adapter(_TerminalBenchBase):
@@ -388,7 +388,7 @@ Terminal-Bench 4.0 evaluates agents on 66 challenging terminal tasks using the o
         eval_split='test',
         prompt_template='{question}',
         extra_params=V4_EXTRA_PARAMS,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class TerminalBenchV4Adapter(_TerminalBenchBase):
@@ -435,7 +435,7 @@ Terminal-Bench 4.1 evaluates agents on 66 terminal tasks using the official Harb
         eval_split='test',
         prompt_template='{question}',
         extra_params=V4_1_EXTRA_PARAMS,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class TerminalBenchV4_1Adapter(_TerminalBenchBase):
@@ -519,7 +519,7 @@ Terminal-Bench-Science 0.1 evaluates agents on 70 scientific research workflow t
         eval_split='test',
         prompt_template='{question}',
         extra_params=SCIENCE_V0_1_EXTRA_PARAMS,
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
     )
 )
 class TerminalBenchScienceV0_1Adapter(_TerminalBenchBase):

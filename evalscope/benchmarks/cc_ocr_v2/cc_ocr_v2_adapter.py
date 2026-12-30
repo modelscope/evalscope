@@ -98,6 +98,7 @@ scanned tables, handwritten formulas, multi-page receipts, and low-quality multi
         hf_dataset_id='Eioss/CC-OCR-V2',
         subset_list=SUBSET_LIST,
         metric_list=['normalized_score'],
+        evaluation_version='v1.1',
         eval_split='test',
         paper_url='https://arxiv.org/abs/2605.03903',
     )

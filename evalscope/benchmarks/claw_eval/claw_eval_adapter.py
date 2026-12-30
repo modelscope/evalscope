@@ -98,6 +98,7 @@ parallel execution, reporting, and dashboard trace review.
         metric_list=['judge_score', 'pass_at_k', 'pass_hat_k', 'error_rate'],
         primary_metric='judge_score',
         aggregation='mean',
+        evaluation_version='v1.1',
         eval_split='test',
         subset_list=_DEFAULT_SPLITS,
         default_subset='general',
