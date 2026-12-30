@@ -33,7 +33,7 @@ Here are some examples of how to solve similar problems:
 
 @register_benchmark(
     BenchmarkMeta(
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
         name='competition_math',
         pretty_name='Competition-MATH',
         tags=[Tags.MATH, Tags.REASONING],
@@ -82,11 +82,11 @@ class CompetitionMathAdapter(DefaultDataAdapter):
         self.reformat_subset = True
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
-        from evalscope.metrics.math.parser import extract_answer
+        from evalscope.metrics.math.parser import extract_solution_answer
 
         return Sample(
             input=record['problem'],
-            target=extract_answer(record['solution']),
+            target=extract_solution_answer(record['solution']),
             subset_key=record['level'],
             metadata={
                 'reasoning': record.get('solution', ''),

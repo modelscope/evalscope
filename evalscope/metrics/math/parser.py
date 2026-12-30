@@ -25,6 +25,13 @@ _CURRENCY_PREFIX_RE = re.compile(rf'(?:\\text\{{\s*{_CURRENCY}\s*\}}|{_CURRENCY}
 _EMPTY_BOX_RE = re.compile(r'\\(?:boxed|fbox)\s*\{\s*\}')
 _BOX_OPEN_RE = re.compile(r'\\(?:boxed|fbox)\s*\{')
 
+_SCIENTIFIC_LITERAL = r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+'
+# Expr extraction stops at the mantissa in "Answer: 1.25e3". Only unwrap a complete
+# one-number reply, leaving expressions, units and competing answers to Math-Verify.
+_SCIENTIFIC_ANSWER_RE = re.compile(
+    rf'(?:the )?(?:final )?(?:answer|result)(?: is |: *)({_SCIENTIFIC_LITERAL})\.?', re.IGNORECASE
+)
+
 MATH_DEADLINE_S = 30
 """Deadline for computation and the complete result transfer once the scoring child has started.
 
@@ -94,8 +101,10 @@ def _parse(text: str, mode: str, *, strip_empty_boxes: bool = False) -> tuple[li
     if not text:
         return [], ''
     text = _normalize_number_formatting(text)
+    if mode == 'output' and (answer := _SCIENTIFIC_ANSWER_RE.fullmatch(text)):
+        text = answer.group(1)
     original = text
-    scientific_literal = re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+', text)
+    scientific_literal = re.fullmatch(_SCIENTIFIC_LITERAL, text)
     if scientific_literal:
         # The pinned LaTeX parser recognizes uppercase E notation; lowercase e is Euler's constant.
         # Canonicalize complete numeric literals without evaluating them locally.
@@ -369,6 +378,12 @@ def extract_answer(pred_str: str, use_last_number: bool = True, *, strip_empty_b
             'use_last_number is deprecated; Math-Verify controls extraction', DeprecationWarning, stacklevel=2
         )
     return _parse(pred_str, 'output', strip_empty_boxes=strip_empty_boxes)[1]
+
+
+@_math_call
+def extract_solution_answer(solution: str) -> str:
+    """Keep dataset solutions and few-shot prompts independent of prediction-only fixes."""
+    return _parse(solution, 'solution')[1]
 
 
 @_math_call
