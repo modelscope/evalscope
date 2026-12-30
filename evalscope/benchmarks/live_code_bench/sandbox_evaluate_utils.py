@@ -30,6 +30,10 @@ def evaluate_in_sandbox(
 
     Returns:
         Tuple[bool, Dict]: (overall_pass, detailed_results)
+
+    Raises:
+        Exception: Host-side failures (invalid evaluation_sample or sandbox engine errors) propagate
+            so the caller can report an evaluation error instead of a wrong answer.
     """
     try:
         # Parse the evaluation sample
@@ -53,7 +57,7 @@ def evaluate_in_sandbox(
     except Exception as e:
         if debug:
             logger.error(f'Sandbox evaluation error: {str(e)}')
-        return False, {'error': str(e), 'total_tests': 0, 'passed_tests': 0}
+        raise
 
 
 def _parse_expected_output(expected_output):
@@ -293,7 +297,7 @@ except Exception as e:
     except Exception as e:
         if debug:
             logger.error(f'Call-based evaluation error: {str(e)}')
-        return False, {'error': str(e), 'total_tests': len(inputs), 'passed_tests': 0}
+        raise
 
 
 def _stdio_outputs_match(actual: str, expected: str) -> bool:
@@ -365,4 +369,4 @@ sys.stdin = io.TextIOWrapper(io.BytesIO({test_input_literal}.encode('utf-8')), e
     except Exception as e:
         if debug:
             logger.error(f'Stdio evaluation error: {str(e)}')
-        return False, {'error': str(e), 'total_tests': len(inputs), 'passed_tests': 0}
+        raise
