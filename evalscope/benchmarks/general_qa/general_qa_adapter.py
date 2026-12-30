@@ -63,12 +63,16 @@ General-QA is a customizable question answering benchmark for evaluating languag
         train_split=None,
         eval_split='test',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.4',
+        evaluation_version='v1.5',
     )
 )
 class GeneralQAAdapter(DefaultDataAdapter):
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        if self._task_config is not None:
+            # Record the effective template in the cache identity, including when none is applied.
+            dataset_args = self._task_config.dataset_args.get(self.name, {})
+            self._benchmark_meta.prompt_template = dataset_args.get('prompt_template')
 
     def load_from_disk(self, **kwargs):
         return super().load_from_disk(use_local_loader=True)
@@ -97,6 +101,9 @@ class GeneralQAAdapter(DefaultDataAdapter):
         else:
             if system_prompt:
                 message_list.append(ChatMessageSystem(content=system_prompt))
+            template = self.prompt_template
+            if self._task_config is not None and template is not None and isinstance(query, str):
+                query = template.format(question=query, query=query)
             message_list.append(ChatMessageUser(content=query))
 
         return Sample(input=message_list, target=answer_to_target(answer))
