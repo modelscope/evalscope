@@ -181,6 +181,27 @@ class _ScoresEmptyTablesOne:
         return 1.0
 
 
+def test_legacy_simple_match_keeps_prediction_index_zero() -> None:
+    pytest.importorskip('Levenshtein')
+    from evalscope.benchmarks.omnidoc_bench.legacy.end2end_eval import End2EndEvaluator
+    from evalscope.benchmarks.omnidoc_bench.legacy.utils import match_gt2pred_simple
+
+    gt_items = [
+        {'text': 'alpha', 'order': 1, 'position': [10], 'attribute': {}, 'category_type': 'text_all'},
+        {'text': 'beta', 'order': 2, 'position': [20], 'attribute': {}, 'category_type': 'text_all'},
+    ]
+    pred_items = [
+        {'content': 'alpha', 'position': [100], 'category_type': 'text_all'},
+        {'content': 'beta', 'position': [200], 'category_type': 'text_all'},
+    ]
+
+    matches = match_gt2pred_simple(gt_items, pred_items, 'text', 'page.jpg')
+
+    assert matches[0]['pred_position'] == 100
+    assert matches[0]['pred_category_type'] == 'text_all'
+    assert End2EndEvaluator([], [], {}).get_order_paired(matches, 'page.jpg')['edit'] == 0.0
+
+
 @pytest.mark.parametrize('accelerator', ['none', 'stand-in'])
 def test_legacy_teds_raises_on_two_empty_tables_with_or_without_the_accelerator(monkeypatch, accelerator) -> None:
     """Two tables without cells make the TEDS formula divide by zero; the accelerator must not change that."""
