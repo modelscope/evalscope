@@ -179,20 +179,22 @@ class OpenAICompatibleAPI(ModelAPI):
             def _create_and_collect() -> Tuple[ChatCompletion, Optional[float]]:
                 try:
                     raw_completion = self.client.chat.completions.create(**request)
+                    if isinstance(raw_completion, ChatCompletion):
+                        raise_if_error_payload(raw_completion)
+                        return raw_completion, None
+                    completion, ttft = collect_stream_response(raw_completion, request_start=t_start)
+                    require_stream_choices(completion, requested_choice_count(request))
+                    return completion, ttft
                 except APIStatusError as ex:
                     # The configuration opts in to retrying this status code: raise a
                     # retryable class so retry_call enters the backoff ladder instead of
-                    # letting the 4xx class pass through. Degradable bad requests
-                    # (context length / content filter) still degrade via handle_bad_request.
+                    # letting the 4xx class pass through. The try covers stream consumption
+                    # too, because some SDK/stream paths raise the status error on first
+                    # iteration. Degradable bad requests (context length / content filter)
+                    # still degrade via handle_bad_request.
                     if ex.status_code in retry_status_codes and bad_request_stop_reason(ex) is None:
                         raise _RetryableStatusError(ex) from ex
                     raise
-                if isinstance(raw_completion, ChatCompletion):
-                    raise_if_error_payload(raw_completion)
-                    return raw_completion, None
-                completion, ttft = collect_stream_response(raw_completion, request_start=t_start)
-                require_stream_choices(completion, requested_choice_count(request))
-                return completion, ttft
 
             completion, ttft = retry_call(
                 _create_and_collect,
@@ -278,16 +280,16 @@ class OpenAICompatibleAPI(ModelAPI):
             async def _create_and_collect() -> Tuple[ChatCompletion, Optional[float]]:
                 try:
                     raw_completion = await self.async_client.chat.completions.create(**request)
+                    if isinstance(raw_completion, ChatCompletion):
+                        raise_if_error_payload(raw_completion)
+                        return raw_completion, None
+                    completion, ttft = await async_collect_stream_response(raw_completion, request_start=t_start)
+                    require_stream_choices(completion, requested_choice_count(request))
+                    return completion, ttft
                 except APIStatusError as ex:
                     if ex.status_code in retry_status_codes and bad_request_stop_reason(ex) is None:
                         raise _RetryableStatusError(ex) from ex
                     raise
-                if isinstance(raw_completion, ChatCompletion):
-                    raise_if_error_payload(raw_completion)
-                    return raw_completion, None
-                completion, ttft = await async_collect_stream_response(raw_completion, request_start=t_start)
-                require_stream_choices(completion, requested_choice_count(request))
-                return completion, ttft
 
             completion, ttft = await async_retry_call(
                 _create_and_collect,

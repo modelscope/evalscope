@@ -181,6 +181,9 @@ def test_identity_ignores_transport_only_generation_settings() -> None:
     assert first.fingerprint == build_benchmark_identity(spec, 'v1.0', _task_config(generation_config={'timeout': 30})).fingerprint
     assert first.fingerprint == build_benchmark_identity(spec, 'v1.0', _task_config(generation_config={'stream': True})).fingerprint
     assert first.fingerprint == build_benchmark_identity(spec, 'v1.0', _task_config(generation_config={'retries': 3})).fingerprint
+    assert first.fingerprint == build_benchmark_identity(
+        spec, 'v1.0', _task_config(generation_config={'retry_status_codes': [400]})
+    ).fingerprint
 
 
 def test_identity_ignores_information_free_generation_values() -> None:

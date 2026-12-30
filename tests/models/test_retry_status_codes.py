@@ -12,7 +12,7 @@ from typing import Optional
 import httpx
 import openai
 import pytest
-from openai.types.chat import ChatCompletion
+from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from evalscope.api.model import GenerateConfig
 from evalscope.models.openai_compatible import OpenAICompatibleAPI
@@ -31,6 +31,20 @@ def _completion() -> ChatCompletion:
             'message': {'role': 'assistant', 'content': 'ok'},
         }],
         'usage': {'prompt_tokens': 1, 'completion_tokens': 1, 'total_tokens': 2},
+    })
+
+
+def _chunk(content: str, *, finish_reason: str = 'stop') -> ChatCompletionChunk:
+    return ChatCompletionChunk.model_validate({
+        'id': 'completion-id',
+        'created': 1,
+        'model': 'test-model',
+        'object': 'chat.completion.chunk',
+        'choices': [{
+            'index': 0,
+            'finish_reason': finish_reason,
+            'delta': {'content': content},
+        }],
     })
 
 
@@ -157,6 +171,42 @@ def test_retry_status_codes_does_not_hijack_a_degradable_bad_request(monkeypatch
 
     assert attempts == 1
     assert result.stop_reason == 'model_length'
+
+
+@pytest.mark.parametrize('async_mode', [False, True], ids=['sync', 'async'])
+def test_retry_status_codes_retries_400_raised_while_consuming_a_stream(
+    monkeypatch: pytest.MonkeyPatch, async_mode: bool
+) -> None:
+    """Some SDK/stream paths surface the HTTP status only when chunks start arriving."""
+    api = _prepare_api(monkeypatch)
+    api.completion_params = lambda config, tools: {'model': 'test-model', 'stream': True}
+    attempts = 0
+
+    def create(**request):
+        nonlocal attempts
+        attempts += 1
+        attempt = attempts
+        if async_mode:
+
+            async def stream_async():
+                if attempt == 1:
+                    raise _bad_request()
+                yield _chunk('ok')
+
+            return stream_async()
+
+        def stream():
+            if attempt == 1:
+                raise _bad_request()
+            yield _chunk('ok')
+
+        return stream()
+
+    _install_client(monkeypatch, api, create, async_mode)
+    result = _generate(api, GenerateConfig(retries=3, retry_interval=0, retry_status_codes=[400]), async_mode)
+
+    assert attempts == 2
+    assert result.content == 'ok'
 
 
 @pytest.mark.parametrize('async_mode', [False, True], ids=['sync', 'async'])
