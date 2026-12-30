@@ -714,8 +714,16 @@ def print_summary(all_results, args: Arguments, *, averaged_percentiles: bool = 
     analyzer = EmbeddingResultAnalyzer() if is_emb else LLMResultAnalyzer()
     renderer = EmbeddingSummaryRenderer() if is_emb else LLMSummaryRenderer()
 
-    result = analyzer.analyze(all_results)
-    if result.n_entries == 0:
+    groups = {}
+    if isinstance(all_results, dict):
+        for name, entry in all_results.items():
+            bounds = name.partition('_prompt_')[2]
+            groups.setdefault(bounds, {})[name] = entry
+    else:
+        groups[''] = all_results
+
+    summaries = [(bounds, analyzer.analyze(group)) for bounds, group in groups.items()]
+    if not any(result.n_entries for _, result in summaries):
         logger.warning('No available test result data to display')
         return
 
@@ -727,6 +735,9 @@ def print_summary(all_results, args: Arguments, *, averaged_percentiles: bool = 
         dc = DualConsole(console, file_console)
         if averaged_percentiles:
             dc.print('Percentile values are averaged across runs. P99 is the average of per-run P99s.')
-        renderer.render(result, args, dc)
+        for bounds, result in summaries:
+            if bounds:
+                dc.print(Text(f'Prompt length: {bounds.replace("_", "-")}', style='bold'))
+            renderer.render(result, args, dc)
 
     logger.info(f'Performance summary saved to: {summary_file}')

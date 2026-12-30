@@ -93,6 +93,7 @@ class PerfDetailResponse(ApiResponseModel):
     total_requests: int
     best_config: Dict[str, str]
     recommendations: List[str]
+    mixed_prompt_lengths: bool = False
     num_runs: int
     is_embedding: bool
     has_html: bool

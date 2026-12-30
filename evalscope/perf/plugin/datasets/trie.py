@@ -65,6 +65,7 @@ class TrieReplayBase(RandomDatasetPlugin):
     """
 
     FILE_NAME: str = ''  # subclasses must override
+    supports_prompt_length_control = False
     dataset_source = DatasetSource(dataset_id='evalscope/trie-workloads')
 
     def __init__(self, query_parameters: Arguments):

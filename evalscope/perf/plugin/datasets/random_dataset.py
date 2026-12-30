@@ -141,6 +141,8 @@ def _build_random_message_worker(
 class RandomDatasetPlugin(DatasetPluginBase):
     """Read dataset and return prompt."""
 
+    supports_prompt_length_control = True
+
     def __init__(self, query_parameters: Arguments) -> None:
         os.environ['TOKENIZERS_PARALLELISM'] = 'false'
         assert query_parameters.tokenizer_path, (

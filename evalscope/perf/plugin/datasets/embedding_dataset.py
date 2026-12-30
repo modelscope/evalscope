@@ -22,6 +22,8 @@ logger = get_logger()
 class RandomEmbeddingDatasetPlugin(DatasetPluginBase):
     """Dataset plugin for random embedding generation."""
 
+    supports_prompt_length_control = True
+
     def __init__(self, query_parameters: Arguments):
         super().__init__(query_parameters)
 
@@ -85,6 +87,8 @@ class EmbeddingDatasetPlugin(DatasetPluginBase):
     2. JSON file with list of strings
     3. JSON file with list of objects containing 'text' or 'input' field
     """
+
+    supports_prompt_length_control = True
 
     def __init__(self, query_parameters: Arguments):
         super().__init__(query_parameters)

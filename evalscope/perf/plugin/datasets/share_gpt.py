@@ -42,6 +42,7 @@ class ShareGPTDatasetPluginBase(DatasetPluginBase):
     # Subclasses must set this
     FILE_NAME: str = None
 
+    supports_prompt_length_control = True
     args_schema = TextDatasetArgs
     dataset_source = DatasetSource(
         dataset_id='swift/sharegpt',

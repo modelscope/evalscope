@@ -14,6 +14,7 @@ class LongAlpacaDatasetPlugin(DatasetPluginBase):
     Sample: https://www.modelscope.cn/datasets/AI-ModelScope/LongAlpaca-12k/files
     """
 
+    supports_prompt_length_control = True
     args_schema = TextDatasetArgs
     dataset_source = DatasetSource(
         dataset_id='AI-ModelScope/LongAlpaca-12k',

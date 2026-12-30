@@ -12,7 +12,7 @@ underscored helpers.
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from evalscope.metrics.semantics import format_perf_value, resolve_perf_semantics
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
@@ -26,6 +26,8 @@ AVERAGED_PERCENTILE_LABEL = 'Percentile (values averaged across runs)'
 _CONFIG_COLUMNS = [
     ('concurrency', 'Conc.', None),
     ('request_rate', 'Rate', None),
+    ('min_prompt_length', 'Min Prompt Length', None),
+    ('max_prompt_length', 'Max Prompt Length', None),
 ]
 _COMMON_METRIC_COLUMNS = [
     ('time_taken', 'Test Duration (s)', Metrics.TIME_TAKEN_FOR_TESTS),
@@ -61,7 +63,14 @@ _GENERATION_METRIC_COLUMNS = [
 ]
 _SUCCESS_COLUMN = ('success_rate', 'Success Rate', 'success_rate')
 # Columns kept when at least one run recorded a value; runs without it render '—'.
-_PRESENCE_GATED_KEYS = ('time_taken', *_TOKEN_AVERAGE_KEYS, _ITL_AVERAGE[0], _DECODE_THROUGHPUT[0])
+_PRESENCE_GATED_KEYS = (
+    'min_prompt_length',
+    'max_prompt_length',
+    'time_taken',
+    *_TOKEN_AVERAGE_KEYS,
+    _ITL_AVERAGE[0],
+    _DECODE_THROUGHPUT[0],
+)
 # Optional generation metrics a run reports only when measured: summary attribute
 # -> the column keys it owns.
 _OPTIONAL_SUMMARY_COLUMNS = {
@@ -181,12 +190,15 @@ def _summary_specs(is_embedding_flag: bool) -> list:
     return specs
 
 
-def _summary_values(run: Any, is_embedding_flag: bool) -> Dict[str, Optional[float]]:
+def _summary_values(run: Any, is_embedding_flag: bool, show_prompt_length: bool = False) -> Dict[str, Optional[float]]:
     """Return unformatted summary values keyed by stable API field names."""
     summary = run.summary
+    run_args = getattr(run, 'args', None) or {}
     values = {
         'concurrency': summary.concurrency,
         'request_rate': summary.request_rate,
+        'min_prompt_length': run_args.get('min_prompt_length') if show_prompt_length else None,
+        'max_prompt_length': run_args.get('max_prompt_length') if show_prompt_length else None,
         'time_taken': summary.measured_average('time_taken'),
         'request_throughput': summary.request_throughput,
         'avg_latency': summary.measured_average('avg_latency'),
@@ -293,8 +305,11 @@ def build_summary_table(
     request_counts: Optional[List[Optional[Dict[str, int]]]] = None,
 ) -> tuple:
     """Build a structured, unformatted cross-run summary table."""
+    show_prompt_length = has_mixed_prompt_lengths(runs) or any(
+        '_prompt_' in getattr(run, 'dir_name', '') for run in runs
+    )
     specs = _summary_specs(is_embedding_flag)
-    values_by_run = [_summary_values(run, is_embedding_flag) for run in runs]
+    values_by_run = [_summary_values(run, is_embedding_flag, show_prompt_length=show_prompt_length) for run in runs]
     specs = [
         spec
         for spec in specs
@@ -346,9 +361,11 @@ def format_summary_rows(columns: list, rows: list) -> List[List[str]]:
         for column in columns:
             key = column['key']
             value = row['values'][key]
-            if key in ('concurrency', 'request_rate') and value == -1:
+            if key in ('min_prompt_length', 'max_prompt_length') and value is None:
+                formatted_row.append('—')
+            elif key in ('concurrency', 'request_rate') and value == -1:
                 formatted_row.append('INF')
-            elif key == 'concurrency':
+            elif key in ('concurrency', 'min_prompt_length', 'max_prompt_length'):
                 formatted_row.append(str(int(value)))
             elif key == 'request_rate':
                 formatted_row.append(f'{value:g}')
@@ -383,9 +400,39 @@ def build_best_config(runs: list) -> OrderedDict:
     return best
 
 
+def _int_bound(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _prompt_length_bounds(run: Any) -> Optional[Tuple[Optional[int], Optional[int]]]:
+    """Return recorded ``(min, max)`` prompt bounds or fall back to ``_prompt_`` suffix."""
+    args = getattr(run, 'args', None) or {}
+    min_len = _int_bound(args.get('min_prompt_length'))
+    max_len = _int_bound(args.get('max_prompt_length'))
+    if min_len is not None or max_len is not None:
+        return (min_len, max_len)
+
+    dir_name = getattr(run, 'dir_name', '') or ''
+    _, sep, suffix = dir_name.partition('_prompt_')
+    if sep and suffix:
+        parts = suffix.split('_')
+        if len(parts) == 1 and parts[0].isdigit():
+            val = int(parts[0])
+            return (val, val)
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            return (int(parts[0]), int(parts[1]))
+    return None
+
+
+def has_mixed_prompt_lengths(runs: list) -> bool:
+    """Load trends require a single prompt range across the sweep."""
+    bounds = {b for b in (_prompt_length_bounds(run) for run in runs) if b is not None}
+    return len(bounds) > 1
+
+
 def build_recommendations(runs: list) -> List[str]:
     """Generate human-readable performance recommendations."""
-    if not runs:
+    if not runs or has_mixed_prompt_lengths(runs):
         return []
 
     recs: List[str] = []

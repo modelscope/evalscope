@@ -62,11 +62,54 @@ class TestAgentXArguments:
             ({'scenario': 'agentx', 'warmup_num': 1}, '--warmup-num'),
             ({'scenario': 'agentx', 'duration': 60}, '>= 900'),
             ({'scenario': 'agentx', 'tokenizer_path': None}, '--tokenizer-path'),
+            (
+                {
+                    'scenario': {'name': 'agentx', 'mode': 'smoke'},
+                    'parallel': [1],
+                    'min_prompt_length': '64,256',
+                    'max_prompt_length': '64,256',
+                },
+                'Prompt-length sweeps are not supported',
+            ),
         ],
     )
     def test_conflicting_perf_flags_are_rejected(self, kwargs, message):
         with pytest.raises(ValueError, match=message):
             _args(**kwargs)
+
+    def test_single_prompt_length_remains_accepted_for_agentx(self):
+        args = _args(
+            scenario={'name': 'agentx', 'mode': 'smoke'},
+            parallel=[1],
+            min_prompt_length=64,
+            max_prompt_length=64,
+        )
+        assert args.prompt_length_pairs() == [(64, 64)]
+
+    def test_run_perf_benchmark_rejects_agentx_prompt_length_sweep_before_dispatch(self, monkeypatch):
+        from evalscope.perf import main as perf_main
+
+        called = False
+
+        def fake_run_agentx(*_args, **_kwargs):
+            nonlocal called
+            called = True
+            return {}
+
+        monkeypatch.setattr(agentx_module, 'run_agentx_benchmark', fake_run_agentx)
+        with pytest.raises(ValueError, match='Prompt-length sweeps are not supported'):
+            perf_main.run_perf_benchmark(
+                {
+                    'model': 'test-model',
+                    'tokenizer_path': 'test-tokenizer',
+                    'url': 'http://localhost:8080/v1/chat/completions',
+                    'scenario': {'name': 'agentx', 'mode': 'smoke'},
+                    'parallel': [1],
+                    'min_prompt_length': '64,256',
+                    'max_prompt_length': '64,256',
+                }
+            )
+        assert not called
 
 
 class TestAgentXCommand:
