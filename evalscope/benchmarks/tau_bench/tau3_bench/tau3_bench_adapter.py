@@ -181,7 +181,7 @@ class Tau3BenchAdapter(AgentAdapter):
                 limit=self.limit,
                 repeats=self.repeats,
                 shuffle=self.shuffle,
-                seed=None,
+                seed=self.seed,
             )
 
             data_dict[domain_name] = dataset

@@ -143,7 +143,7 @@ class CCOCRV2Adapter(VisionLanguageAdapter):
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
-            seed=None,
+            seed=self.seed,
         ), None
 
     def _scan_sub_task(self, dataset_root: str, sub_task: str) -> List[Dict[str, Any]]:

@@ -157,7 +157,7 @@ class ClawEvalAdapter(AgentAdapter):
             limit=self.limit,
             repeats=self.repeats,
             shuffle=self.shuffle,
-            seed=None,
+            seed=self.seed,
         ), None
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:

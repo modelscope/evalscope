@@ -246,7 +246,7 @@ class NeedleHaystackAdapter(DefaultDataAdapter):
                     limit=self.limit,
                     repeats=self.repeats,
                     shuffle=self.shuffle,
-                    seed=None,
+                    seed=self.seed,
                 )
 
                 datasets[subset_name] = dataset
