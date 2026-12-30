@@ -63,7 +63,7 @@ with bilingual multiple-choice questions. It does not measure generated harmful 
         name='safety_bench',
         pretty_name='SafetyBench',
         dataset_id='evalscope/SafetyBench',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         tags=[Tags.KNOWLEDGE, Tags.MULTIPLE_CHOICE, Tags.MULTI_LINGUAL],
         subset_list=['zh', 'en', 'zh_subset'],
         metric_list=['acc'],
