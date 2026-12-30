@@ -54,7 +54,7 @@ EvalScope accepts 2–255 Choice options and 2–10 Score levels; the service ma
 |---|---|---|
 | `id` | Absent | Source identifier retained in metadata; use unique strings for traceability |
 | `continuous` | `false` | Score only: a continuous reference within `0` to `number of levels - 1`; see below |
-| `fixed_classes` | `false` | Enable macro-F1 for a fixed taxonomy; option IDs must keep the same meaning across records |
+| `fixed_classes` | `false` | Enable macro-F1 on all discrete records in a group with the same class IDs and meanings. Continuous Score references are excluded from macro-F1. |
 | `family` | Empty | For discrete references, add `family_macro`: average accuracy per family, then average families equally |
 | `group`, `tier`, `language` | Absent / empty | Provenance retained in metadata; these do not automatically create subsets or metrics |
 

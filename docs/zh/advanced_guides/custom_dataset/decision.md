@@ -54,7 +54,7 @@ EvalScope 接受 2–255 个 Choice 选项、2–10 个 Score 等级，模型服
 |---|---|---|
 | `id` | 无 | 在样本元数据中保留源 ID；建议使用唯一字符串，方便追查 |
 | `continuous` | `false` | 仅限 Score：将 `expected` 作为 `0` 至“等级数量减 1”之间的连续分数，见下文 |
-| `fixed_classes` | `false` | 固定分类任务额外计算 macro-F1；所有样本的选项 ID 须保持同一套类别含义 |
+| `fixed_classes` | `false` | 同组所有离散样本均启用此项，且类别 ID 和含义一致时，计算 macro-F1。连续 Score 样本不参与该指标的计算。 |
 | `family` | 空 | 对离散标准答案额外计算 `family_macro`：先算每个家族的准确率，再对家族等权平均 |
 | `group`、`tier`、`language` | 无／空 | 保留来源信息；不会自动生成子集或新增指标 |
 
