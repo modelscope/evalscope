@@ -334,6 +334,8 @@ class OpenaiPlugin(DefaultApiPlugin):
     def _collect_delta_contents(self, responses: List[Dict]) -> Dict[int, List[str]]:
         delta_contents = defaultdict(list)
         for response in responses:
+            if not isinstance(response, dict):
+                continue
             if 'object' in response:
                 self.__process_response_object(response, delta_contents)
             else:
@@ -346,15 +348,15 @@ class OpenaiPlugin(DefaultApiPlugin):
         if response['object'] == 'chat.completion':
             for choice in response['choices']:
                 # Reasoning is generated text too (it already counts for TTFT/ITL).
-                delta_contents[choice['index']] = [_parse_chat_delta(choice['message'])[0]]
+                delta_contents[choice.get('index', 0)] = [_parse_chat_delta(choice['message'])[0]]
         elif response['object'] == 'text_completion':
             for choice in response['choices']:
-                if 'text' in choice and 'index' in choice:
-                    delta_contents[choice['index']].append(choice.get('text') or '')
+                if 'text' in choice:
+                    delta_contents[choice.get('index', 0)].append(choice.get('text') or '')
         elif response['object'] == 'chat.completion.chunk':
             for choice in response['choices']:
-                if 'delta' in choice and 'index' in choice:
-                    delta_contents[choice['index']].append(_parse_chat_delta(choice['delta'])[0])
+                if 'delta' in choice:
+                    delta_contents[choice.get('index', 0)].append(_parse_chat_delta(choice['delta'])[0])
 
     def __process_no_object(self, response, delta_contents):
         #  assume the response is a single choice
@@ -362,9 +364,9 @@ class OpenaiPlugin(DefaultApiPlugin):
             return
         for choice in response['choices']:
             if 'delta' in choice:
-                delta_contents[choice['index']].append(_parse_chat_delta(choice['delta'])[0])
+                delta_contents[choice.get('index', 0)].append(_parse_chat_delta(choice['delta'])[0])
             else:
-                delta_contents[choice['index']] = [_parse_chat_delta(choice['message'])[0]]
+                delta_contents[choice.get('index', 0)] = [_parse_chat_delta(choice['message'])[0]]
 
     def __calculate_tokens_from_content(self, request: str | None, responses: List[Dict]) -> tuple[int, int]:
         if self.tokenizer is None:
