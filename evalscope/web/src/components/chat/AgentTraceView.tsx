@@ -421,7 +421,7 @@ export function StepBlock({
           <LoopErrorRow key={`err-${i}`} event={ev} />
         ))}
 
-        {/* Any residual tool messages not linked via tool_call_id */}
+        {/* Messages that were not rendered with a tool call */}
         {residualTools.map((m, i) => {
           // Nudge messages: role='user' AND confirmed by a 'nudge' trace event
           const isNudge = m.role === 'user' && group.traceEvents.some(
@@ -440,9 +440,7 @@ export function StepBlock({
               />
             )
           }
-          const role = isEnvironmentAttachment(m)
-            ? 'environment'
-            : m.role === 'tool' ? 'tool' : 'user'
+          const role = isEnvironmentAttachment(m) ? 'environment' : m.role
           return (
             <MessageRow
               hideId

@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from evalscope.api.agent import AgentTrace, EventType
-from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
+from evalscope.api.messages import (
+    ChatMessage,
+    ChatMessageAssistant,
+    ChatMessageSystem,
+    ChatMessageTool,
+    ChatMessageUser,
+)
 from evalscope.api.tool import ToolCall, ToolFunction
 
 from .store import TraceNode, TraceRecord
@@ -157,12 +163,12 @@ def project_atif(
             except (ValueError, TypeError, OverflowError):
                 pass
         if node.kind != 'model':
-            user = ChatMessageUser(content=content)
-            messages.append(user)
+            message = ChatMessageSystem(content=content) if node.name == 'system' else ChatMessageUser(content=content)
+            messages.append(message)
             trace.add_event(
                 step=ordinal,
                 type=EventType.ENV_EXEC,
-                message_id=user.id,
+                message_id=message.id,
                 payload={'source': node.name, 'node_id': node.id},
             ).timestamp = timestamp
             continue
