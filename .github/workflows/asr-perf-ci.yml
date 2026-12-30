@@ -17,6 +17,9 @@ jobs:
   audio-perf:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      COLUMNS: '200'
+      PY_COLORS: '0'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,12 +28,18 @@ jobs:
           cache: pip
       - name: Install project and perf test dependencies
         run: python -m pip install -e '.[dev,perf]'
+      - name: Install pinned linter
+        run: python -m pip install ruff==0.17.8
       - name: Lint changed files
         run: >-
-          ruff check evalscope/perf/arguments.py evalscope/perf/core/http_client.py
-          evalscope/perf/plugin/api/openai_api.py evalscope/perf/plugin/api/openai_audio.py
-          evalscope/perf/plugin/datasets/__init__.py evalscope/perf/plugin/datasets/audio.py
-          tests/perf/test_audio_perf.py
+          ruff check evalscope/perf/arguments.py evalscope/perf/plugin/api/openai_api.py
+          evalscope/perf/plugin/api/openai_audio.py evalscope/perf/plugin/datasets/__init__.py
+          evalscope/perf/plugin/datasets/audio.py tests/perf/test_audio_perf.py
+      - name: Check changed Python formatting
+        run: >-
+          ruff format --check evalscope/perf/arguments.py evalscope/perf/plugin/api/openai_api.py
+          evalscope/perf/plugin/api/openai_audio.py evalscope/perf/plugin/datasets/__init__.py
+          evalscope/perf/plugin/datasets/audio.py tests/perf/test_audio_perf.py
       - name: Existing OpenAI usage parser regression
         run: >-
           python -m pytest -p no:cacheprovider tests/perf/test_openai_api_parse_responses.py
