@@ -14,6 +14,7 @@ from evalscope.api.model import GenerateConfig, Model
 from evalscope.api.model.decision import DecisionAnswer, DecisionInput
 from evalscope.api.model.model import ModelCache
 from evalscope.api.registry import get_benchmark
+from evalscope.constants import ScoreStatus
 from evalscope.metrics.aggregators import DecisionAggregator
 from evalscope.models.systemone import AutoTrustAPI, SystemOneAPI
 from evalscope.models.utils.decision import build_autotrust_request, build_systemone_request, parse_decision_response
@@ -455,6 +456,78 @@ def test_jevbench_public_reference_boundaries() -> None:
         if kind == 'score':
             assert got.metadata['decision']['expected'] == pytest.approx(expected['ordinal_ev'])
         assert got.metadata['probabilities_normalized_for_scoring'] == expected['renormalized']
+
+
+def _jevbench_record(source_id: str, group: str, expected: str = 'A') -> dict:
+    return {
+        'id': source_id,
+        'group': group,
+        'state': 'Facts.',
+        'question': {'type': 'choice', 'instructions': 'Choose.', 'criteria': {'A': 'First', 'B': 'Second'}},
+        'expected': expected,
+    }
+
+
+def _jevbench_prediction(sample_id: int, predicted: str) -> SampleScore:
+    result = DecisionAnswer(
+        type='choice', choice=predicted, probabilities={'A': int(predicted == 'A'), 'B': int(predicted == 'B')}
+    )
+    return SampleScore(sample_id=sample_id, score=decision_score(result, 'A', ['A', 'B']))
+
+
+def test_jevbench_pair_metrics_use_distinct_denominators() -> None:
+    adapter = get_benchmark('jevbench', TaskConfig(eval_type='systemone_api'))
+    samples = [
+        adapter.record_to_sample(_jevbench_record(f'{group}-{index}', group))
+        for group in ('right', 'wrong', 'incomplete')
+        for index in range(2)
+    ]
+    adapter.test_dataset = DatasetDict.from_dataset(MemoryDataset(samples), ['default'])
+    predictions = [_jevbench_prediction(index, label) for index, label in enumerate('AABBAA')]
+    predictions[-1].score.status = ScoreStatus.EXCLUDED
+    result = adapter.aggregate_subset('default', predictions)
+    metrics = {metric.metric_name: metric for metric in result}
+    assert (metrics['pair_agreement'].score, metrics['pair_agreement'].num) == (1.0, 2)
+    assert (metrics['pair_both_correct'].score, metrics['pair_both_correct'].num) == (1 / 3, 3)
+    for name in ('pair_agreement', 'pair_both_correct'):
+        assert metrics[name].metadata == {'valid_pairs': 2, 'requested_pairs': 3, 'unpaired_samples': 0}
+    report = adapter.generate_report({'default': result}, 'fixture', '')
+    assert report.primary_metric_identity.name == 'public_accuracy'
+    assert {metric.identity.name for metric in report.metrics} >= {'pair_agreement', 'pair_both_correct'}
+
+    no_predictions = {metric.metric_name: metric for metric in adapter.aggregate_subset('default', [])}
+    assert 'pair_agreement' not in no_predictions
+    assert (no_predictions['pair_both_correct'].score, no_predictions['pair_both_correct'].num) == (0.0, 3)
+
+
+def test_jevbench_pair_metrics_keep_repeats_separate() -> None:
+    adapter = get_benchmark('jevbench', TaskConfig(eval_type='systemone_api', repeats=2))
+    samples = [adapter.record_to_sample(_jevbench_record(source_id, 'pair')) for source_id in ('left', 'right')]
+    adapter.test_dataset = DatasetDict.from_dataset(MemoryDataset(samples), ['default'], repeats=2)
+    predictions = [_jevbench_prediction(index, label) for index, label in enumerate('ABAB')]
+    metrics = {metric.metric_name: metric for metric in adapter.aggregate_subset('default', predictions[::-1])}
+    assert (metrics['pair_agreement'].score, metrics['pair_agreement'].num) == (1.0, 2)
+    assert (metrics['pair_both_correct'].score, metrics['pair_both_correct'].num) == (0.5, 2)
+
+
+def test_jevbench_pair_metrics_skip_partial_and_incompatible_groups() -> None:
+    adapter = get_benchmark('jevbench', TaskConfig(eval_type='systemone_api'))
+    records = [
+        _jevbench_record('left', 'pair'),
+        _jevbench_record('right', 'pair'),
+        _jevbench_record('hard', 'hard'),
+        _jevbench_record('contrast-a', 'contrast'),
+        _jevbench_record('contrast-b', 'contrast', expected='B'),
+        _jevbench_record('first-half', 'cut'),
+        _jevbench_record('second-half', 'cut'),
+    ]
+    samples = [adapter.record_to_sample(record) for record in records]
+    adapter.test_dataset = DatasetDict.from_dataset(MemoryDataset(samples), ['default'], limit=6)
+    incomplete = {metric.metric_name: metric for metric in adapter.aggregate_subset('default', [])}
+    assert incomplete['pair_both_correct'].metadata == {'requested_pairs': 1, 'valid_pairs': 0, 'unpaired_samples': 1}
+    adapter.test_dataset = DatasetDict.from_dataset(MemoryDataset(samples), ['default'], limit=1)
+    partial = {metric.metric_name for metric in adapter.aggregate_subset('default', [])}
+    assert partial.isdisjoint({'pair_agreement', 'pair_both_correct'})
 
 
 def test_ordinal_errors_do_not_mix_different_scales() -> None:
