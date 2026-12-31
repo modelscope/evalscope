@@ -11,8 +11,8 @@ from evalscope.api.tool import ToolCall, ToolFunction, validate_tool_arguments
 from evalscope.models.utils.openai import openai_chat_tool_param
 
 
-@pytest.mark.parametrize('inline', [False, True], ids=['local-ref', 'inline'])
-def test_mcp_preserves_nested_required_fields(inline: bool) -> None:
+@pytest.mark.parametrize('style', ['$defs', 'definitions', 'inline'])
+def test_mcp_preserves_nested_required_fields(style: str) -> None:
     class Place(BaseModel):
         city: str
 
@@ -20,8 +20,11 @@ def test_mcp_preserves_nested_required_fields(inline: bool) -> None:
         place: Place
 
     schema = Args.model_json_schema()
-    if inline:
+    if style == 'inline':
         schema['properties']['place'] = schema.pop('$defs')['Place']
+    elif style == 'definitions':
+        schema['definitions'] = schema.pop('$defs')
+        schema['properties']['place'] = {'$ref': '#/definitions/Place'}
     original = deepcopy(schema)
     tool = _to_tool_info(SimpleNamespace(name='lookup', inputSchema=schema))
 
@@ -68,12 +71,15 @@ def test_recursive_or_missing_ref_does_not_break_other_mcp_parameters() -> None:
             'Node': {'type': 'object', 'properties': {'next': {'$ref': '#/$defs/Node'}}},
             'Name': {'type': 'string'},
         },
+        'definitions': {'Name': {'type': 'integer'}},
         'properties': {
             'root': {'$ref': '#/$defs/Node'},
             'missing': {'$ref': '#/$defs/Unknown/Name'},
             'name': {'$ref': '#/$defs/Name'},
+            'legacy': {'$ref': '#/definitions/Name'},
         },
     }
     tool = _to_tool_info(SimpleNamespace(name='tree', inputSchema=schema))
     assert tool.parameters.properties['missing'].type is None
     assert tool.parameters.properties['name'].type == 'string'
+    assert tool.parameters.properties['legacy'].type == 'integer'

@@ -241,18 +241,20 @@ def python_type_to_json_type(python_type: Optional[str]) -> JSONType:
 
 
 def resolve_schema_references(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Inline local ``#/$defs/...`` references without following recursive edges."""
+    """Inline local references to ``$defs`` or ``definitions`` without following recursive edges."""
     schema = deepcopy(schema)
-    definitions = schema.pop('$defs', {})
-    if not isinstance(definitions, dict) or not definitions:
+    targets = {}
+    for keyword in ('$defs', 'definitions'):
+        definitions = schema.pop(keyword, None)
+        if not isinstance(definitions, dict):
+            continue
+        for name, value in definitions.items():
+            if isinstance(name, str) and isinstance(value, dict):
+                # Keep the full pointer: both containers may define the same name.
+                token = name.replace('~', '~0').replace('/', '~1')
+                targets[f'#/{keyword}/{token}'] = value
+    if not targets:
         return schema
-
-    # Match a single JSON Pointer token, including definition names with '~' or '/'.
-    targets = {
-        '#/$defs/' + name.replace('~', '~0').replace('/', '~1'): value
-        for name, value in definitions.items()
-        if isinstance(name, str) and isinstance(value, dict)
-    }
 
     def _resolve_refs(obj: Any, active: frozenset[str] = frozenset()) -> Any:
         if isinstance(obj, list):

@@ -39,7 +39,7 @@ def _to_tool_info(mcp_tool: Any) -> ToolInfo:
     """
     schema = getattr(mcp_tool, 'inputSchema', None) or {}
     # Resolve local references before splitting properties from the root definitions.
-    if isinstance(schema.get('$defs'), dict):
+    if isinstance(schema.get('$defs'), dict) or isinstance(schema.get('definitions'), dict):
         schema = resolve_schema_references(schema)
     properties_dict: Dict[str, Any] = schema.get('properties') or {}
     required_list: List[str] = list(schema.get('required') or [])
