@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.request import url2pathname
 
 from evalscope.api.agent import AgentTrace, EventType
 from evalscope.api.messages import ChatMessage, ChatMessageAssistant, ChatMessageTool, ChatMessageUser
@@ -30,6 +31,19 @@ def documents(path: Path) -> tuple[str, list[dict[str, Any]]]:
     return ('atif-e-v2' if events else 'atif-v2'), [
         trajectory.model_dump(mode='json', exclude_none=True) for trajectory in atif.downgrade_to_v1(obj)
     ]
+
+
+def trial_trajectory_from_uri(uri: str | None) -> Path | None:
+    """Locate the trajectory for a local Harbor trial serialized with Path.as_uri()."""
+    if not uri or not uri.startswith('file://'):
+        return None
+    try:
+        directory = Path(url2pathname(uri[7:]))
+    except OSError:
+        return None
+    if not directory.is_absolute():
+        return None
+    return trial_trajectory(directory / 'agent')
 
 
 def trial_trajectory(directory: Path) -> Path | None:
