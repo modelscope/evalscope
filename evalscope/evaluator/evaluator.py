@@ -63,6 +63,18 @@ def _format_exception_detail(exc: Exception) -> str:
         headers = getattr(response, 'headers', None)
         if headers is not None:
             request_id = headers.get('x-request-id') or headers.get('request-id')
+    if not request_id and response is not None:
+        # Newer OpenAI SDKs unwrap the JSON envelope into ``exc.body`` (the inner
+        # ``error`` object), so the top-level ``request_id`` survives only in the
+        # raw response payload.
+        try:
+            envelope = response.json()
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            envelope = None
+        if isinstance(envelope, dict):
+            value = envelope.get('request_id')
+            if isinstance(value, str):
+                request_id = value
 
     parts: List[str] = []
     if status_code is not None:
