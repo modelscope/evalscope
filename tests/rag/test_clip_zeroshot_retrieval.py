@@ -101,6 +101,40 @@ def test_per_query_recall_without_one_hot(k: int, expected: list[float]) -> None
     )
 
 
+@pytest.mark.parametrize('direction', ['image', 'text'])
+def test_tied_scores_use_one_ranking_across_cutoffs(direction: str) -> None:
+    images = torch.eye(6)
+    captions = images.clone()
+    captions[0] = 1 / 6**0.5
+    if direction == 'text':
+        images, captions = captions, images
+    loader = get_dataloader('custom', [(i, [i]) for i in range(6)], batch_size=6, num_workers=0)
+    topk = torch.topk
+
+    def break_ties(scores: torch.Tensor, k: int, dim: int) -> torch.return_types.topk:
+        result = topk(scores, k, dim=dim)
+        # All six candidates tie for this query. Both orders are valid torch.topk results.
+        if (scores[0] == scores[0, 0]).all():
+            result.indices[0] = torch.arange(k) + (0 if k == 1 else 1)
+        return result
+
+    with patch.object(torch, 'topk', break_ties):
+        metrics = zeroshot_retrieval.evaluate(
+            _EmbeddingModel(images, captions), loader, device='cpu', recall_k_list=[5, 1]
+        )
+
+    assert metrics[f'{direction}_retrieval_recall@5'] == pytest.approx(5 / 6)
+    assert metrics[f'{direction}_retrieval_recall@1'] == pytest.approx(5 / 6)
+
+
+def test_negative_cutoff_is_not_a_prefix_slice() -> None:
+    model = _EmbeddingModel(torch.eye(2), torch.eye(2))
+    loader = get_dataloader('custom', [(0, [0]), (1, [1])], batch_size=2, num_workers=0)
+
+    with pytest.raises(ValueError, match='non-negative'):
+        zeroshot_retrieval.evaluate(model, loader, device='cpu', recall_k_list=[-1, 2])
+
+
 def test_bidirectional_recall_at_1_5_10() -> None:
     """End-to-end test matching the validated recall values from the issue."""
     image_ids = torch.arange(16)

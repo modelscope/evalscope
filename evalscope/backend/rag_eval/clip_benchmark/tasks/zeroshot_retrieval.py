@@ -34,7 +34,7 @@ def evaluate(
     amp: whether to use automatic mixed precision
 
     recall_k_list: list of int
-        recall@k k's to use
+        Recall cutoffs, evaluated as prefixes of one ranking per query.
 
     limit: int
         maximum number of images to evaluate, including all captions for each selected image
@@ -63,8 +63,10 @@ def evaluate(
         batch_texts_emb_list.append(batch_texts_emb.cpu())
         texts_image_index.extend(batch_texts_image_index)
 
-    if not batch_images_emb_list:
+    if not batch_images_emb_list or len(recall_k_list) == 0:
         return {}
+    if min(recall_k_list) < 0:
+        raise ValueError('Recall cutoffs must be non-negative')
 
     batch_size = len(batch_images_emb_list[0])
 
@@ -78,27 +80,20 @@ def evaluate(
     # construct a the positive pair matrix, which tells whether each text-image pair is a positive or not
     positive_pairs = torch.zeros_like(scores, dtype=bool)
     positive_pairs[torch.arange(len(scores)), texts_image_index] = True
+
+    max_k = max(recall_k_list)
+
+    def hits_at_cutoffs(batch_scores: torch.Tensor, positives: torch.Tensor) -> torch.Tensor:
+        # Separate topk calls can break ties differently. CLIP counts any relevant item in each prefix as a hit.
+        matches = _topk_matches(batch_scores, positives, max_k)
+        return torch.stack([matches[:, :k].any(dim=1) for k in recall_k_list], dim=1)
+
+    image_recall = batchify(hits_at_cutoffs, scores, positive_pairs, batch_size, device).float().mean(dim=0)
+    text_recall = batchify(hits_at_cutoffs, scores.T, positive_pairs.T, batch_size, device).float().mean(dim=0)
     metrics = {}
-    for recall_k in recall_k_list:
-        # Note that recall_at_k computes **actual** recall i.e. nb_true_positive/nb_positives, where the number
-        # of true positives, e.g. for text retrieval, is, for each image,  the number of retrieved texts matching that image among the top-k.
-        # Also, the number of positives are the total number of texts matching the image in the dataset, as we have a set of captions
-        # for each image, that number will be greater than 1 for text retrieval.
-        # However, image/text retrieval recall@k, the way it is done in CLIP-like papers, is a bit different.
-        # recall@k, in CLIP-like papers, is, for each image, either 1 or 0. It is 1 if atleast one text matches the image among the top-k.
-        # so we can easily compute that using the actual recall, by checking whether there is at least one true positive,
-        # which would be the case if the recall is greater than 0. One we compute the recal for each image (or text), we average
-        # it over the dataset.
-        metrics[f'image_retrieval_recall@{recall_k}'] = ((batchify(
-            recall_at_k, scores, positive_pairs, batch_size, device, k=recall_k) > 0).float().mean().item())
-        metrics[f'text_retrieval_recall@{recall_k}'] = ((batchify(
-            recall_at_k,
-            scores.T,
-            positive_pairs.T,
-            batch_size,
-            device,
-            k=recall_k,
-        ) > 0).float().mean().item())
+    for i, k in enumerate(recall_k_list):
+        metrics[f'image_retrieval_recall@{k}'] = image_recall[i].item()
+        metrics[f'text_retrieval_recall@{k}'] = text_recall[i].item()
 
     return metrics
 
@@ -121,6 +116,12 @@ def dataloader_with_indices(dataloader: Iterable, limit: int | None = None) -> I
         start = end
 
 
+def _topk_matches(scores: torch.Tensor, positive_pairs: torch.Tensor, k: int) -> torch.Tensor:
+    indices = torch.topk(scores, min(k, scores.shape[1]), dim=1).indices
+    # Gather only the ranked candidates to avoid a (queries, k, candidates) one-hot tensor.
+    return positive_pairs.gather(dim=1, index=indices)
+
+
 def recall_at_k(scores: torch.Tensor, positive_pairs: torch.Tensor, k: int) -> torch.Tensor:
     """
     Compute the recall at k for each sample
@@ -129,16 +130,7 @@ def recall_at_k(scores: torch.Tensor, positive_pairs: torch.Tensor, k: int) -> t
     :param positive_pairs: boolean matrix of relevant candidates for each query
     :return: fraction of each query's relevant candidates found in its top k
     """
-    num_queries, num_candidates = scores.shape
-    topk_indices = torch.topk(scores, min(k, num_candidates), dim=1)[1]
-    nb_positive = positive_pairs.sum(dim=1)
-    # gather relevance values at the top-k indices instead of expanding a dense one-hot tensor.
-    # this avoids a (queries, k, candidates) allocation and keeps peak memory proportional to
-    # the input tensors regardless of gallery size.
-    nb_true_positive = positive_pairs.gather(dim=1, index=topk_indices).sum(dim=1)
-    # compute recall at k
-    recall_at_k = nb_true_positive / nb_positive
-    return recall_at_k
+    return _topk_matches(scores, positive_pairs, k).sum(dim=1) / positive_pairs.sum(dim=1)
 
 
 def batchify(func, X, Y, batch_size, device, *args, **kwargs):
