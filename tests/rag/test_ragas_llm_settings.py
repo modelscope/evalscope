@@ -123,3 +123,29 @@ def test_ragas_llm_settings(
         assert len(requests) == 2
         assert requests[-1]['temperature'] == 0.0
         assert {key: requests[-1][key] for key in token_limits} == token_limits
+
+
+@pytest.mark.parametrize('max_tokens', [91, None], ids=['configured', 'unset'])
+def test_testset_answers_honor_token_limit(
+    endpoint: tuple[str, list[dict[str, Any]]],
+    max_tokens: int | None,
+) -> None:
+    pytest.importorskip('ragas')
+    import pandas as pd
+
+    from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig
+    from evalscope.backend.rag_eval.ragas.tasks.testset_generation import _generate_answers
+
+    url, requests = endpoint
+    config = RAGASLLMConfig(
+        model_name='gpt-4o-mini', api_base=url, api_key='dummy', temperature=0.73, max_tokens=max_tokens
+    )
+    testset = pd.DataFrame([{'user_input': 'What is the answer?', 'reference_contexts': ['A context.']}])
+
+    answers = _generate_answers(testset, config, 'english')
+
+    assert json.loads(answers.loc[0, 'response']) == {'answer': 'mock answer'}
+    request, = requests
+    assert request['temperature'] == 0.73
+    token_limits = [request[key] for key in ('max_tokens', 'max_completion_tokens') if key in request]
+    assert token_limits == ([] if max_tokens is None else [max_tokens])

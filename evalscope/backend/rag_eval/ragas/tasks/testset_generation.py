@@ -136,7 +136,7 @@ def generate_testset(args: RAGASTestsetConfig) -> None:
     logger.info(f'Testset with answers saved to {answer_file}')
 
 
-def _generate_answers(testset_df: pd.DataFrame, llm_config, language: str) -> pd.DataFrame:
+def _generate_answers(testset_df: pd.DataFrame, llm_config: RAGASLLMConfig, language: str) -> pd.DataFrame:
     """Generate answers for the testset using the LLM.
 
     Args:
@@ -162,6 +162,7 @@ Answer:
         base_url=llm_config.api_base,
         api_key=llm_config.api_key or 'EMPTY',
         temperature=llm_config.temperature,
+        max_tokens=llm_config.max_tokens,
     )
 
     items = []
