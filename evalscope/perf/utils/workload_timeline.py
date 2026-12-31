@@ -65,7 +65,7 @@ _ORIGIN = _Point(t=0.0, cum_completion=0, cum_new_prompt=0, cum_cached_prompt=0)
 
 @dataclass
 class WorkloadTimeline:
-    """Append-only timeline of cumulative tokens, keyed off completion time.
+    """Cumulative token timeline ordered by completion time.
 
     Feed every successful, non-warmup :class:`BenchmarkData` via :meth:`feed`;
     failed / warmup items are silently skipped.  Call :meth:`to_summary` at the
@@ -75,11 +75,6 @@ class WorkloadTimeline:
     _wall_start: Optional[float] = None
     _points: List[_Point] = field(default_factory=list)
 
-    # Running cumulative totals (kept outside _points so feed() is O(1)).
-    _cum_completion: int = 0
-    _cum_new_prompt: int = 0
-    _cum_cached_prompt: int = 0
-
     def feed(self, data: 'BenchmarkData') -> None:
         if data.is_warmup or not data.success:
             return
@@ -88,7 +83,7 @@ class WorkloadTimeline:
         if data.completed_time <= 0 or data.completed_time < data.start_time:
             return
 
-        # Lock wall_start on the first feed so already-appended points keep
+        # Lock wall_start on the first feed so existing points keep
         # their ``t`` value stable.  Lowering wall_start later would silently
         # invalidate every prior point's offset (they don't get rewritten).
         # Sub-second start_time jitter between workers is negligible at the
@@ -104,17 +99,27 @@ class WorkloadTimeline:
         # post-tokenization (rare but observed on a few OpenAI-compat backends).
         new_prompt = max(prompt - cached, 0)
 
-        self._cum_completion += completion
-        self._cum_new_prompt += new_prompt
-        self._cum_cached_prompt += cached
+        # A stream can close after a newer completion. Walk back only over
+        # those later points, whose cumulative counts must include this one.
+        # In-order arrivals still append in O(1), including timestamp ties.
+        t = data.completed_time - self._wall_start
+        i = len(self._points)
+        while i and self._points[i - 1].t > t:
+            i -= 1
+            later = self._points[i]
+            later.cum_completion += completion
+            later.cum_new_prompt += new_prompt
+            later.cum_cached_prompt += cached
 
-        self._points.append(
+        previous = self._points[i - 1] if i else _ORIGIN
+        self._points.insert(
+            i,
             _Point(
-                t=data.completed_time - self._wall_start,
-                cum_completion=self._cum_completion,
-                cum_new_prompt=self._cum_new_prompt,
-                cum_cached_prompt=self._cum_cached_prompt,
-            )
+                t=t,
+                cum_completion=previous.cum_completion + completion,
+                cum_new_prompt=previous.cum_new_prompt + new_prompt,
+                cum_cached_prompt=previous.cum_cached_prompt + cached,
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -194,8 +199,7 @@ class WorkloadTimeline:
 
     def _find_anchor(self, t_target: float) -> _Point:
         """Use the latest point at or before the cutoff, or zero counts at the cutoff."""
-        # Linear forward scan: points are append-only sorted by t (wall_start is
-        # locked on first feed), so we can break at the first point past t_target.
+        # Points are sorted by completion time, so stop at the first point past the cutoff.
         # Timelines are at most a few thousand entries so bisect isn't worth importing.
         chosen = replace(_ORIGIN, t=t_target)
         for p in self._points:

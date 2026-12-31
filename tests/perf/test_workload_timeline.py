@@ -50,6 +50,24 @@ class TestWorkloadTimelineFeed(unittest.TestCase):
         # completion / wall = 45 / 4 = 11.25
         self.assertAlmostEqual(last_overall[3], 11.25)
 
+    def test_streams_closing_out_of_completion_order(self):
+        # A stream may deliver its last token early but close after another stream.
+        first = _ok(start=100.0, completed=102.0, prompt=10, completion=2, cached=4)
+        middle = _ok(start=100.0, completed=105.0, prompt=20, completion=8, cached=5)
+        last = _ok(start=100.0, completed=110.0, prompt=30, completion=20, cached=6)
+        tl = WorkloadTimeline()
+        for item in (last, first, middle):
+            tl.feed(item)
+
+        self.assertEqual(tl.wall_time, 10.0)
+        self.assertEqual(tl.overall_rates(), [6.0, 4.5, 1.5, 3.0])
+        self.assertEqual(tl.last_window_rates(5.0), [6.0, 4.8, 1.2, 4.0])
+        self.assertEqual(tl.steady_state_rates(0.2), [50 / 8, 39 / 8, 11 / 8, 28 / 8])
+        ordered = WorkloadTimeline()
+        for item in (first, middle, last):
+            ordered.feed(item)
+        self.assertEqual(tl.to_raw_points_dict(), ordered.to_raw_points_dict())
+
     def test_wall_start_locked_on_first_feed(self):
         """A later request with a smaller start_time must not retroactively
         shift wall_start; otherwise already-appended ``t`` offsets would
