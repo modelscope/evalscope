@@ -33,6 +33,7 @@ def normalize_languages(base: str) -> Tuple[str, str]:
         'd': 'd',
         'go_test.go': 'go',
         'pl': 'perl',
+        'cs': 'csharp',
     }
     extract_lang = extract_map.get(base, base)
 
