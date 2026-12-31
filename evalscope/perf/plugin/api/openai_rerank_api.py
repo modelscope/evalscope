@@ -7,7 +7,7 @@ import traceback
 from typing import Dict, List, Tuple, Union
 
 from evalscope.perf.arguments import Arguments
-from evalscope.perf.plugin.api.base import ApiPluginBase
+from evalscope.perf.plugin.api.base import ApiPluginBase, input_token_count, record_input_usage
 from evalscope.perf.plugin.datasets.utils import load_tokenizer
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData
@@ -123,15 +123,12 @@ class OpenaiRerankPlugin(ApiPluginBase):
         Returns:
             Tuple[int, int]: (prompt_tokens, completion_tokens)
         """
+        if responses and isinstance(responses[-1], dict):
+            count = input_token_count(responses[-1].get('usage'))
+            if count is not None:
+                return count, 0
+
         try:
-            last_response = responses[-1] if responses else {}
-
-            # Check for usage in response
-            if 'usage' in last_response and last_response['usage']:
-                usage = last_response['usage']
-                prompt_tokens = usage.get('prompt_tokens', 0) or usage.get('total_tokens', 0)
-                return prompt_tokens, 0
-
             # Cohere's meta.billed_units.search_units counts searches, not tokens.
             if self.tokenizer and request:
                 try:
@@ -199,10 +196,7 @@ class OpenaiRerankPlugin(ApiPluginBase):
                             score_text = f'{score:.4f}' if isinstance(score, (int, float)) else str(score)
                             output.generated_text = f'top_score={score_text}, num_results={len(results)}'
 
-                        if usage := payload.get('usage'):
-                            output.prompt_tokens = usage.get('prompt_tokens') or usage.get('total_tokens', 0)
-                            output.completion_tokens = 0
-
+                        record_input_usage(output, payload.get('usage'))
                         output.response_messages.append(payload)
                     else:
                         output.generated_text = str(payload)

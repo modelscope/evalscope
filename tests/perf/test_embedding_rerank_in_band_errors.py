@@ -10,8 +10,10 @@ guards this (#1906/#1918); the embedding and rerank plugins used to set
 
 import asyncio
 import json
+import sqlite3
 import threading
 from collections.abc import Iterator
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import aiohttp
@@ -21,6 +23,7 @@ from evalscope.perf.arguments import Arguments
 from evalscope.perf.plugin.api.openai_embedding_api import OpenaiEmbeddingPlugin
 from evalscope.perf.plugin.api.openai_rerank_api import OpenaiRerankPlugin
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
+from evalscope.perf.utils.db_util import create_result_table, insert_benchmark_data
 
 _ERROR = {'error': {'message': 'engine failed', 'type': 'InternalServerError', 'param': None, 'code': 500}}
 _FLAT_ERROR = {'object': 'error', 'message': 'engine failed', 'type': 'InternalServerError', 'code': 500}
@@ -96,6 +99,54 @@ def _request(plugin, url: str, model: str, body: dict) -> BenchmarkData:
             return await plugin.process_request(session, f'{url}/{model}', {}, body)
 
     return asyncio.run(send())
+
+
+@pytest.mark.parametrize('api', ['openai_embedding', 'openai_rerank'])
+def test_mixed_usage_reaches_metrics_and_sqlite(
+    api: str, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if api == 'openai_embedding':
+        plugin = OpenaiEmbeddingPlugin(Arguments(model='test', api=api))
+        bodies, url = _EMBEDDING_BODIES, request.getfixturevalue('embedding_provider')
+    else:
+        plugin = OpenaiRerankPlugin(Arguments(model='test', api=api))
+        bodies, url = _RERANK_BODIES, request.getfixturevalue('rerank_provider')
+
+    cases = [
+        ({'prompt_tokens': '6'}, None),
+        ({'total_tokens': 2**63}, None),
+        ({'prompt_tokens': -1}, None),
+        ({'total_tokens': 1.5}, None),
+        ({'prompt_tokens': False, 'total_tokens': 2}, None),
+        ([], None),
+        ({'prompt_tokens': 0, 'total_tokens': 9}, 0),
+        ({'prompt_tokens': None, 'total_tokens': 7}, 7),
+        ({'prompt_tokens': 3}, 3),
+    ]
+    with closing(sqlite3.connect(':memory:')) as db:
+        cursor = db.cursor()
+        create_result_table(cursor)
+        accumulator = MetricsAccumulator()
+        for usage, expected in cases:
+            payload = {**bodies['ok'], 'usage': usage}
+            monkeypatch.setitem(bodies, 'test', payload)
+            output = _request(plugin, url, 'test', {})
+            if expected is None:
+                assert not output.success
+                assert 'usage' in output.error
+            accumulator.update(output, plugin)
+            insert_benchmark_data(cursor, output)
+            assert output.success == (expected is not None)
+            assert output.response_messages == [payload]
+
+            replay = BenchmarkData(success=True, response_messages=[payload])
+            replay.finalize(plugin)
+            assert (replay.success, replay.prompt_tokens) == (output.success, expected)
+
+        assert (accumulator.n_success, accumulator.n_failed) == (3, 6)
+        assert accumulator.total_prompt_tokens == 10
+        rows = cursor.execute('SELECT success, prompt_tokens FROM result ORDER BY rowid').fetchall()
+        assert rows == [(int(value is not None), value) for _, value in cases]
 
 
 @pytest.mark.parametrize('model', ['error_payload', 'flat_error'])

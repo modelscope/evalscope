@@ -7,7 +7,7 @@ import traceback
 from typing import Dict, List, Tuple, Union
 
 from evalscope.perf.arguments import Arguments
-from evalscope.perf.plugin.api.base import ApiPluginBase
+from evalscope.perf.plugin.api.base import ApiPluginBase, input_token_count, record_input_usage
 from evalscope.perf.plugin.datasets.utils import load_tokenizer
 from evalscope.perf.plugin.registry import register_api
 from evalscope.perf.utils.benchmark_util import BenchmarkData
@@ -124,16 +124,12 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
         Returns:
             Tuple[int, int]: (prompt_tokens, completion_tokens)
         """
+        if responses and isinstance(responses[-1], dict):
+            count = input_token_count(responses[-1].get('usage'))
+            if count is not None:
+                return count, 0
+
         try:
-            # Embedding API typically returns usage in the response
-            last_response = responses[-1] if responses else {}
-
-            if 'usage' in last_response and last_response['usage']:
-                usage = last_response['usage']
-                prompt_tokens = usage.get('prompt_tokens', 0) or usage.get('total_tokens', 0)
-                # Embedding doesn't have completion tokens
-                return prompt_tokens, 0
-
             # Fallback: estimate tokens from request
             if self.tokenizer and request:
                 try:
@@ -193,10 +189,7 @@ class OpenaiEmbeddingPlugin(ApiPluginBase):
                                 embedding_dim = len(embeddings[0].get('embedding', []))
                                 output.generated_text = f'embedding_dim={embedding_dim}, count={len(embeddings)}'
 
-                        if usage := payload.get('usage'):
-                            output.prompt_tokens = usage.get('prompt_tokens') or usage.get('total_tokens', 0)
-                            output.completion_tokens = 0
-
+                        record_input_usage(output, payload.get('usage'))
                         output.response_messages.append(payload)
                     else:
                         output.generated_text = str(payload)
