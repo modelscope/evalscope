@@ -75,9 +75,13 @@ def _build_llm(llm_config: RAGASLLMConfig) -> Any:
         from langchain_openai import ChatOpenAI
         from ragas.llms.base import LangchainLLMWrapper
 
+        temperature_configured = 'temperature' in llm_config.model_fields_set
+
         class ConfiguredTemperatureWrapper(LangchainLLMWrapper):
             def get_temperature(self, n: int) -> float:
-                # RAGAS uses this default when the prompt supplies no temperature.
+                # Preserve RAGAS sampling for metrics that ask for multiple completions by default.
+                if n > 1 and not temperature_configured:
+                    return super().get_temperature(n)
                 return generation_kwargs['temperature']
 
         langchain_llm = ChatOpenAI(

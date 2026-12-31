@@ -43,7 +43,10 @@ def endpoint(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, list[dict[s
                 'object': 'chat.completion',
                 'created': 1,
                 'model': request['model'],
-                'choices': [{'index': 0, 'message': message, 'finish_reason': finish_reason}],
+                'choices': [
+                    {'index': index, 'message': message, 'finish_reason': finish_reason}
+                    for index in range(request.get('n', 1))
+                ],
                 'usage': {'prompt_tokens': 1, 'completion_tokens': 1, 'total_tokens': 2},
             }).encode()
             self.send_response(200)
@@ -83,6 +86,7 @@ def test_ragas_llm_settings(
 ) -> None:
     pytest.importorskip('ragas')
     from ragas import _analytics, llms
+    from ragas.llms.base import LangchainLLMWrapper
     from ragas.prompt import PydanticPrompt, StringIO
 
     from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig
@@ -118,9 +122,19 @@ def test_ragas_llm_settings(
         expected_temperature, [] if expected_tokens is None else [expected_tokens]
     )
 
-    if fallback and expected_temperature == 0.73:
-        assert asyncio.run(prompt.generate(llm=llm, data=data, temperature=0.0)).answer == 'mock answer'
+    if fallback:
+        expected_multi_temperature = expected_temperature
+        if 'temperature' not in settings:
+            expected_multi_temperature = LangchainLLMWrapper.get_temperature(llm, n=3)
+        answers = asyncio.run(prompt.generate_multiple(llm=llm, data=data, n=3))
+        assert answers == [Answer(answer='mock answer')] * 3
         assert len(requests) == 2
+        assert (requests[-1]['n'], requests[-1]['temperature']) == (3, expected_multi_temperature)
+
+    if fallback and expected_temperature == 0.73:
+        answers = asyncio.run(prompt.generate_multiple(llm=llm, data=data, n=3, temperature=0.0))
+        assert answers == [Answer(answer='mock answer')] * 3
+        assert len(requests) == 3
         assert requests[-1]['temperature'] == 0.0
         assert {key: requests[-1][key] for key in token_limits} == token_limits
 
