@@ -63,11 +63,15 @@ def _is_report_json(data: Any) -> bool:
 
 
 def get_report_list(reports_path_list: List[str]) -> List[Report]:
+    """Load individual JSON reports or recursively discover them in directories."""
     report_list: List[Report] = []
     # Iterate over each report path
     for report_path in reports_path_list:
-        model_report_dir = os.path.normpath(report_path)
-        report_files = glob.glob(os.path.join(model_report_dir, '**', '*.json'), recursive=True)
+        report_path = os.path.normpath(report_path)
+        if os.path.isfile(report_path):
+            report_files = [report_path] if report_path.endswith('.json') else []
+        else:
+            report_files = glob.glob(os.path.join(report_path, '**', '*.json'), recursive=True)
         # Iterate over each report file
         for file_path in report_files:
             # Skip the collection report file
@@ -180,7 +184,7 @@ def gen_table(
     Generates a formatted table from a list of report paths or Report objects.
 
     Args:
-        reports_path_list (list[str], optional): List of file paths to report files.
+        reports_path_list (list[str], optional): Paths to JSON report files or directories containing reports.
             Either this or `report_list` must be provided.
         report_list (list[Report], optional): List of Report objects.
             Either this or `reports_path_list` must be provided.
