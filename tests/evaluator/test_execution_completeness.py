@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from evalscope.api.messages import ChatMessageAssistant
+from evalscope.api.messages import ChatMessageAssistant, ChatMessageUser
 from evalscope.api.messages.perf_metrics import PerformanceMetrics
 from evalscope.api.metric import SampleScore, Score
 from evalscope.api.model import ModelOutput
@@ -143,3 +143,29 @@ def test_perf_coverage_counts_missing_request_metrics() -> None:
     assert evaluator._perf_request_count == 2
     assert evaluator._perf_metric_count == 1
     assert evaluator.perf_collector.get_perf_dict()['summary']['n_samples'] == 1
+
+
+def test_perf_records_use_assistant_turn_index() -> None:
+    evaluator = object.__new__(DefaultEvaluator)
+    evaluator.perf_collector = PerfCollector()
+    evaluator._perf_request_count = 0
+    evaluator._perf_metric_count = 0
+    task_state = type(
+        'TaskStateProbe',
+        (), {
+            'messages': [
+                ChatMessageUser(content='q1'),
+                ChatMessageAssistant(content='a1', perf_metrics=PerformanceMetrics(latency=1.0)),
+                ChatMessageUser(content='q2'),
+                ChatMessageAssistant(content='a2', perf_metrics=PerformanceMetrics(latency=2.0)),
+            ],
+            'output': ModelOutput.from_content(model='test', content='a2'),
+            'sample_id': 1,
+        },
+    )()
+
+    evaluator._record_perf(task_state)
+
+    assert [r['turn_index'] for r in evaluator.perf_collector.get_per_sample_records()] == [0, 1]
+    assert evaluator._perf_request_count == 2
+    assert evaluator._perf_metric_count == 2
