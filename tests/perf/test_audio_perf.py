@@ -140,3 +140,15 @@ def test_multipart_real_wav_roundtrip_is_framed_without_payload_in_request_log(t
     assert fields['filename'] == 'readable-name.wav'
     assert json.loads(got.request) == {'model': 'demo', 'audio_bytes': len(raw), 'filename': 'readable-name.wav'}
     assert got.query_latency >= 0
+
+
+def test_protocol_defaults_and_audio_prompt_field():
+    embedding = Arguments(api='openai_embedding', model='demo', no_test_connection=True)
+    assert embedding.url == 'http://127.0.0.1:8877/v1/embeddings'
+    anthropic = Arguments(api='anthropic', model='demo', no_test_connection=True)
+    assert anthropic.url.endswith('/v1/messages')
+    audio = Arguments(api='openai_audio', model='demo', stream=False, no_test_connection=True)
+    assert audio.api == 'openai' and audio.url.endswith('/v1/audio/transcriptions')
+    plugin = OpenaiPlugin(audio)
+    body = plugin.build_request({'file': 'sample.wav', 'prompt': 'glossary'})
+    assert body['file'].endswith('sample.wav') and body['prompt'] == 'glossary'

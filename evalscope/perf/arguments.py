@@ -17,6 +17,7 @@ from .scenarios.agentx import AgentXScenario, parse_agentx_scenario, validate_ag
 
 logger = get_logger()
 
+_DEFAULT_API_BASE_URL = 'http://127.0.0.1:8877/v1'
 _OPENAI_API_ENDPOINT_MAP = {
     'openai': 'chat/completions',
     'openai_audio': 'audio/transcriptions',
@@ -59,6 +60,7 @@ def _at_least_one(value: int) -> int:
 
 class Arguments(BaseArgument):
     _ignored_min_tokens: bool = PrivateAttr(default=False)
+    _audio_transcription: bool = PrivateAttr(default=False)
 
     # Model and API
     model: Optional[str] = None
@@ -83,7 +85,7 @@ class Arguments(BaseArgument):
     """Port number for the local API server."""
 
     # Connection settings
-    url: str = 'http://127.0.0.1:8877/v1/chat/completions'
+    url: str = f'{_DEFAULT_API_BASE_URL}/chat/completions'
     """URL for the API connection."""
 
     headers: Dict[str, Any] = Field(default_factory=dict)
@@ -594,12 +596,12 @@ class Arguments(BaseArgument):
                 raise ValueError('--model is required.')
 
         # A complete OpenAI transcription URL selects multipart audio on the same API.
+        self._audio_transcription = False
         if self.api == 'openai':
             self._audio_transcription = urlsplit(self.url).path.rstrip('/').endswith('/audio/transcriptions')
-        if self.api == 'openai_audio':
-            self.api = 'openai'
+        elif self.api == 'openai_audio':
             self._audio_transcription = True
-        transcription_url = self.url if self._audio_transcription else None
+            self.api = 'openai'
         if self._audio_transcription and self.stream:
             raise ValueError('Audio transcription requires non-streaming requests.')
 
@@ -608,8 +610,6 @@ class Arguments(BaseArgument):
         self._resolve_anthropic_url()
         self._resolve_openai_compatible_url()
         self._resolve_speed_benchmark_url()
-        if transcription_url is not None:
-            self.url = transcription_url
 
         # Resolve apply_chat_template before tokenize_prompt redirects chat/completions to completions.
         if self.apply_chat_template is None:
@@ -743,9 +743,14 @@ class Arguments(BaseArgument):
 
     def _resolve_openai_compatible_url(self) -> None:
         if self.api in _OPENAI_API_ENDPOINT_MAP:
+            expected_suffix = _OPENAI_API_ENDPOINT_MAP[self.api]
+            if self.api == 'openai' and self._audio_transcription:
+                expected_suffix = 'audio/transcriptions'
+            if 'url' not in self.model_fields_set:
+                self.url = f'{_DEFAULT_API_BASE_URL}/{expected_suffix}'
+                return
             parsed = urlsplit(self.url)
             stripped_url = parsed.path.rstrip('/')
-            expected_suffix = _OPENAI_API_ENDPOINT_MAP[self.api]
             if self._redirect_responses_url(stripped_url):
                 return
             if not any(stripped_url.endswith('/' + endpoint) for endpoint in _KNOWN_OPENAI_ENDPOINTS):
@@ -887,7 +892,7 @@ def _add_model_api_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('--url', type=str, default='http://127.0.0.1:8877/v1/chat/completions')
+    parser.add_argument('--url', type=str, default=None)
     parser.add_argument('--port', type=int, default=8877, help='The port for local inference')
     parser.add_argument('--headers', nargs='+', dest='headers', action=ParseKVAction, help='Extra HTTP headers')
     parser.add_argument('--api-key', type=str, required=False, default=None, help='The API key for authentication')

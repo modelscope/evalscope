@@ -349,3 +349,22 @@ def test_parse_responses_partial_usage_without_tokenizer_logs_warning(plugin):
     with unittest.TestCase().assertLogs('evalscope', level='WARNING') as cm:
         assert plugin.parse_responses(responses) == (7180, 0)
     assert any('completion_tokens' in msg for msg in cm.output)
+
+
+def test_parse_responses_stream_keeps_earlier_non_null_usage(plugin):
+    responses = [
+        {'choices': [{'delta': {'content': 'hi'}}], 'usage': {'prompt_tokens': 8, 'completion_tokens': 2}},
+        {'choices': [], 'usage': None},
+    ]
+    assert plugin.parse_responses(responses) == (8, 2)
+
+
+def test_parse_responses_all_null_usage_is_missing_usage(plugin):
+    responses = [{'usage': {'prompt_tokens': None, 'completion_tokens': None}}]
+    with pytest.raises(ValueError):
+        plugin.parse_responses(responses, request='{}')
+
+
+def test_parse_responses_rejects_out_of_range_sqlite_token_counts(plugin):
+    responses = [{'usage': {'prompt_tokens': 1, 'total_tokens': 2**64}}]
+    assert plugin.parse_responses(responses, request='{}') == (1, 0)

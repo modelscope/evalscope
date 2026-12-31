@@ -36,7 +36,7 @@ class OpenAIAudioRequest(ApiPluginBase):
     def build_request(self, messages: Any, param: Arguments = None) -> Dict[str, Any]:
         """Resolve a transcribed file without requiring an encoder tokenizer."""
         param = param or self.param
-        if not isinstance(messages, dict) or any(key in messages for key in ('messages', 'input', 'prompt')):
+        if not isinstance(messages, dict) or any(key in messages for key in ('messages', 'input')):
             raise ValueError('Audio transcription requires JSONL objects with file or audio_file.')
         body = dict(messages)
         file_ref = body.pop('audio_file', body.pop('file', None))
