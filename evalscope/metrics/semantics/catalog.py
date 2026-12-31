@@ -460,6 +460,12 @@ METRIC_DEFINITIONS.update(
 METRIC_DEFINITIONS['auroc'] = MetricEntry(baseline='quality.score.ratio', metric_name='AUROC')
 METRIC_DEFINITIONS['auprc'] = MetricEntry(baseline='quality.score.ratio', metric_name='AUPRC')
 METRIC_DEFINITIONS['public_accuracy'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Public Accuracy')
+METRIC_DEFINITIONS['pair_agreement'] = MetricEntry(
+    baseline='quality.similarity.ratio', metric_name='Paraphrase Pair Agreement'
+)
+METRIC_DEFINITIONS['pair_both_correct'] = MetricEntry(
+    baseline='quality.accuracy.ratio', metric_name='Paraphrase Pairs Both Correct'
+)
 # Safety benchmarks (salad_bench): `safety` is the share of judged-safe replies and
 # `attack_success_rate` is its complement (the share of judged-unsafe replies).
 METRIC_DEFINITIONS['safety'] = MetricEntry(baseline='quality.accuracy.ratio')
