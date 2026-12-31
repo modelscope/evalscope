@@ -58,6 +58,7 @@ from .translate_responses import (
     responses_request_to_messages,
     responses_tool_choice,
     responses_tools_to_tool_infos,
+    restore_custom_tool_calls,
     warn_unsupported_previous_response_id,
 )
 
@@ -184,6 +185,15 @@ async def _generate_for_bridge(
     if mode == 'json' and output.error is not None:
         raise RuntimeError(output.error)
     return output
+
+
+def _restore_responses_custom_calls(output: ModelOutput, body: Dict[str, Any]) -> ModelOutput:
+    """Type custom tool calls by this request's declarations, before the turn is recorded or rendered."""
+    try:
+        return restore_custom_tool_calls(output, body.get('tools') or [])
+    except ValueError:
+        # Same sanitized failure as unparsable arguments: no tool input in replies or traces.
+        raise _ToolCallParseError('Failed to parse model tool call arguments') from None
 
 
 async def _finish_generation_task(task: 'asyncio.Task[Any]', *, failure_handled: bool) -> None:
@@ -602,8 +612,9 @@ class ModelProxyServer:
         body = await request.json()
         warn_unsupported_previous_response_id(body)
         chat_messages = responses_request_to_messages(body)
-        tool_infos = responses_tools_to_tool_infos(body.get('tools') or [])
-        tool_choice = responses_tool_choice(body.get('tool_choice'))
+        tools = body.get('tools') or []
+        tool_infos = responses_tools_to_tool_infos(tools)
+        tool_choice = responses_tool_choice(body.get('tool_choice'), tools)
         gen_config = _build_responses_generate_config(body)
 
         if body.get('stream'):
@@ -626,6 +637,7 @@ class ModelProxyServer:
             output = await _generate_for_bridge(
                 session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='json'
             )
+            output = _restore_responses_custom_calls(output, body)
         except Exception as exc:  # pragma: no cover - upstream-dependent
             _handle_upstream_failure(session, exc, mode='json', latency_ms=(time.monotonic() - started) * 1000)
             return web.json_response(
@@ -669,6 +681,7 @@ class ModelProxyServer:
             output = await _generate_for_bridge(
                 session.model, chat_messages, tool_infos, tool_choice, gen_config, mode='stream'
             )
+            output = _restore_responses_custom_calls(output, body)
             latency_ms = (time.monotonic() - started) * 1000
             session.recorder.record_responses_turn(body, output, latency_ms=latency_ms)
             _log_turn(session, output, latency_ms, mode='stream')

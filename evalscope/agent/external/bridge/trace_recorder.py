@@ -113,6 +113,7 @@ class BridgeTraceRecorder:
             latency_ms=latency_ms,
             extract_tool_results=self._extract_responses_tool_results,
             messages_key='input',
+            preserve_custom_calls=True,
         )
 
     def record_gemini_turn(
@@ -175,6 +176,7 @@ class BridgeTraceRecorder:
         latency_ms: Optional[float],
         extract_tool_results,
         messages_key: str = 'messages',
+        preserve_custom_calls: bool = False,
     ) -> None:
         """Shared per-turn recorder for all four wire protocols.
 
@@ -217,7 +219,7 @@ class BridgeTraceRecorder:
                     output.usage if self._trace.total_usage is None else self._trace.total_usage + output.usage
                 )
 
-            assistant_msg = self._build_assistant_message(output)
+            assistant_msg = self._build_assistant_message(output, preserve_custom_calls=preserve_custom_calls)
             self._messages.append(assistant_msg)
             self._trace.add_event(
                 step=self._step,
@@ -524,7 +526,7 @@ class BridgeTraceRecorder:
         return out
 
     @staticmethod
-    def _build_assistant_message(output: ModelOutput) -> ChatMessageAssistant:
+    def _build_assistant_message(output: ModelOutput, *, preserve_custom_calls: bool = False) -> ChatMessageAssistant:
         """Deep-copy model output while normalizing tool calls for the transcript."""
         if not output.choices:
             return ChatMessageAssistant(content='')
@@ -536,7 +538,7 @@ class BridgeTraceRecorder:
                 ToolCall(
                     id=tc.id,
                     function=ToolFunction(name=name, arguments=args),
-                    type='function',
+                    type='custom' if preserve_custom_calls and tc.type == 'custom' else 'function',
                 )
             )
         return src.model_copy(deep=True, update={'tool_calls': tool_calls or None})
