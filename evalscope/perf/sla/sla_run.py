@@ -305,20 +305,19 @@ class SLAAutoTuner:
                 self._tune_optimization(current_val, opt_metric, opt_mode)
                 return self._finalize_results()
 
-        # General case: each group runs an independent binary search and produces its own result
+        # Each group searches independently, but a later search can find a
+        # higher pressure that also satisfies an earlier group.
         for group in sla_params:
             criteria_desc = ' AND '.join(f'{k} {v}' for k, v in group.items())
             logger.info(f'Auto-tuning for criteria group: {criteria_desc}')
             self._tune_constraint(current_val, group)
 
+        for index, group in enumerate(sla_params, start=1):
+            self._select_constraint(str(index), group)
+
         return self._finalize_results()
 
     def _finalize_results(self) -> SLAResult:
-        for probe in self.results_cache.values():
-            probe.group_passes = {
-                str(index): self._group_passes(probe, group)
-                for index, group in enumerate(self.criteria_groups, start=1)
-            }
         results = SLAResult(
             {f'{self.sla_variable}_{value}': probe.averaged_result for value, probe in self.results_cache.items()},
             probes=list(self.results_cache.values()),
@@ -443,9 +442,13 @@ class SLAAutoTuner:
         }
         if request_counts_available and 'success_rate' in self.metric_names:
             metric_values['success_rate'] = success_rate
+        group_passes = {
+            str(index): _check_group(metric_values, group, request_gate_passed)
+            for index, group in enumerate(self.criteria_groups, start=1)
+        }
         success_rate_accepted = any(
-            'success_rate' in group and _check_group(metric_values, group, request_gate_passed)
-            for group in self.criteria_groups
+            'success_rate' in group and group_passes[str(index)]
+            for index, group in enumerate(self.criteria_groups, start=1)
         )
 
         statistics = {}
@@ -461,6 +464,7 @@ class SLAAutoTuner:
             valid=not reasons or success_rate_accepted,
             reasons=reasons,
             metric_values=metric_values,
+            group_passes=group_passes,
             statistics=statistics,
         )
         self.results_cache[val] = probe
@@ -655,27 +659,15 @@ class SLAAutoTuner:
         start_val: int,
         criteria: Dict[str, SLACriterionBase],
     ) -> None:
-        """Tune one criterion group under the monotonic-satisfaction assumption."""
-        criteria_desc = ', '.join(f'{key} {value}' for key, value in criteria.items())
-
-        best_observed: Optional[int] = None
-
-        def check(val: int) -> bool:
-            nonlocal best_observed
-            passed = self._check_probe(val, criteria)
-            if passed:
-                best_observed = val if best_observed is None else max(best_observed, val)
-            return passed
-
-        passed = check(start_val)
+        """Probe one criterion group under the monotonic-satisfaction assumption."""
         lower, upper = start_val, start_val
 
-        if passed:
+        if self._check_probe(start_val, criteria):
             logger.info('Initial run passed. Finding upper bound...')
             upper = min(start_val * 2, self.upper_bound)
             while upper <= self.upper_bound:
                 logger.info(f'Testing upper bound: {upper}')
-                if not check(upper):
+                if not self._check_probe(upper, criteria):
                     logger.info(f'Found upper bound violation at {upper}')
                     break
                 lower = upper
@@ -690,7 +682,7 @@ class SLAAutoTuner:
             found_valid = False
             while lower >= self.lower_bound:
                 logger.info(f'Testing lower bound: {lower}')
-                if check(lower):
+                if self._check_probe(lower, criteria):
                     logger.info(f'Found valid lower bound at {lower}')
                     found_valid = True
                     break
@@ -700,44 +692,39 @@ class SLAAutoTuner:
                 lower = max(lower // 2, self.lower_bound)
 
             if not found_valid:
-                logger.warning(f'Even {self.sla_variable}={self.lower_bound} failed SLA for {criteria_desc}.')
-                self._record_selection(
-                    criteria={key: str(value) for key, value in criteria.items()},
-                    mode='constraint',
-                    selected_value=None,
-                    observed_metric=None,
-                    note=f'Failed at lower bound ({self.lower_bound})',
-                    assumption='SLA satisfaction is monotonic as pressure increases',
-                )
                 return
 
         # Binary search
         logger.info(f'Binary search in [{lower}, {upper}]')
-        best_val = lower
         left, right = lower + 1, upper - 1
-
-        # Check upper bound if it was passed (edge case where loop broke due to max concurrency)
-        if check(upper):
-            best_val = upper
-            left = right + 1
 
         while left <= right:
             mid = (left + right) // 2
             logger.info(f'Binary search checking: {mid}')
-            if check(mid):
-                best_val = mid
+            if self._check_probe(mid, criteria):
                 left = mid + 1
             else:
                 right = mid - 1
 
-        best_val = max(best_val, best_observed) if best_observed is not None else best_val
-        logger.info(f'SLA Auto-tune finished. Criteria: {criteria_desc}. Best observed {self.sla_variable}: {best_val}')
+    def _select_constraint(self, group_id: str, criteria: Dict[str, SLACriterionBase]) -> None:
+        """Choose the highest tested pressure marked as passing in the probes table."""
+        passing = (probe.value for probe in self.results_cache.values() if probe.group_passes[group_id])
+        best_val = max(passing, default=None)
+        criteria_desc = ', '.join(f'{key} {value}' for key, value in criteria.items())
+        if best_val is None:
+            note = f'Failed at lower bound ({self.lower_bound})'
+            logger.warning(f'Even {self.sla_variable}={self.lower_bound} failed SLA for {criteria_desc}.')
+        else:
+            note = 'Satisfied at the selected tested pressure'
+            logger.info(
+                f'SLA Auto-tune finished. Criteria: {criteria_desc}. Best observed {self.sla_variable}: {best_val}'
+            )
         self._record_selection(
             criteria={key: str(value) for key, value in criteria.items()},
             mode='constraint',
             selected_value=best_val,
             observed_metric=None,
-            note='Satisfied at the selected tested pressure',
+            note=note,
             assumption='SLA satisfaction is monotonic as pressure increases',
         )
 
