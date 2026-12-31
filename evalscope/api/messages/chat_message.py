@@ -74,8 +74,10 @@ class ChatMessageBase(BaseModel):
         if isinstance(self.content, str):
             self.content = text
         else:
-            all_other = [content for content in self.content if content.type != 'text']
-            self.content = all_other + [ContentText(text=text)]
+            first_text = next((index for index, content in enumerate(self.content) if content.type == 'text'), 0)
+            all_other: List[Content] = [content for content in self.content if content.type != 'text']
+            all_other.insert(first_text, ContentText(text=text))
+            self.content = all_other
 
 
 class ChatMessageSystem(ChatMessageBase):
