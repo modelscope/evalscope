@@ -93,6 +93,9 @@ def test_get_multi_choice_prediction_ignores_letters_inside_words() -> None:
     assert get_multi_choice_prediction('B', all_choices, index2ans) == 'B'
     assert get_multi_choice_prediction('B. ?', all_choices, index2ans) == 'B'
     assert get_multi_choice_prediction('?A?C', all_choices, index2ans) == 'AC'
+    assert get_multi_choice_prediction('AC', all_choices, index2ans) == 'AC'
+    assert get_multi_choice_prediction('ABCD', all_choices, index2ans) == 'ABCD'
+    assert get_multi_choice_prediction('???AC', all_choices, index2ans) == 'AC'
 
 
 def test_get_multi_choice_prediction_returns_empty_when_unparseable() -> None:

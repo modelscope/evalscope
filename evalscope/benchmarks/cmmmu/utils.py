@@ -70,11 +70,18 @@ def get_multi_choice_prediction(response, all_choices, index2ans):
         # Add the choice to candidates each time it appears in the response
         candidates.extend([choice for _ in range(response.count(f'({choice})'))])
 
-    if len(candidates) == 0:
-        for choice in all_choices:  # A B C D
-            # Match standalone choice labels to avoid counting letters inside words (e.g. 'A' in 'ANSWER')
-            pattern = rf'(?<![A-Za-z]){re.escape(choice)}(?![A-Za-z])'
-            candidates.extend([choice for _ in range(len(re.findall(pattern, response)))])
+    if len(candidates) == 0 and all_choices:
+        # Match standalone labels or bare multi-select runs (e.g. 'B', 'AC', 'ABCD')
+        # while ignoring letters embedded inside words (e.g. 'A' in 'ANSWER')
+        if all(len(choice) == 1 for choice in all_choices):
+            labels = ''.join(re.escape(choice) for choice in all_choices)
+            pattern = rf'(?<![A-Za-z])[{labels}]+(?![A-Za-z])'
+            for run in re.findall(pattern, response):
+                candidates.extend(run)
+        else:
+            for choice in all_choices:
+                pattern = rf'(?<![A-Za-z]){re.escape(choice)}(?![A-Za-z])'
+                candidates.extend([choice for _ in range(len(re.findall(pattern, response)))])
 
     if len(candidates) == 0 and len(response.split()) >= 1:
         for index, ans in index2ans.items():
