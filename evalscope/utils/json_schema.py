@@ -21,6 +21,7 @@ from typing import (
     get_type_hints,
     is_typeddict,
 )
+from urllib.parse import unquote
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -240,34 +241,42 @@ def python_type_to_json_type(python_type: Optional[str]) -> JSONType:
 
 
 def resolve_schema_references(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Resolves all $ref references in a JSON schema by inlining the definitions."""
+    """Inline local ``#/$defs/...`` references without following recursive edges."""
     schema = deepcopy(schema)
     definitions = schema.pop('$defs', {})
+    if not isinstance(definitions, dict) or not definitions:
+        return schema
 
-    def _resolve_refs(obj: Any) -> Any:
-        if isinstance(obj, dict):
-            if '$ref' in obj and obj['$ref'].startswith('#/$defs/'):
-                ref_key = obj['$ref'].split('/')[-1]
-                if ref_key in definitions:
-                    # Replace with a deep copy of the definition
-                    resolved = deepcopy(definitions[ref_key])
-                    # Process any nested references in the definition
-                    resolved = _resolve_refs(resolved)
+    # Match a single JSON Pointer token, including definition names with '~' or '/'.
+    targets = {
+        '#/$defs/' + name.replace('~', '~0').replace('/', '~1'): value
+        for name, value in definitions.items()
+        if isinstance(name, str) and isinstance(value, dict)
+    }
 
-                    # Merge in the current object fields, which should take priority
-                    # This means that if you have e.g.
-                    # {"$ref": "#/$defs/SubType", "description": "subtype of type SubType"},
-                    # and SubType resolves to
-                    # {"description": "The SubType Class", "parameters": {"param1": {"type": "string"}}},
-                    # the final result will be:
-                    # {"description": "subtype of type SubType", "parameters": {"param1": {"type": "string"}}}
-                    return resolved | {k: o for k, o in obj.items() if k != '$ref'}
-
-            # Process all entries in the dictionary
-            return {k: _resolve_refs(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [_resolve_refs(item) for item in obj]
-        else:
+    def _resolve_refs(obj: Any, active: frozenset[str] = frozenset()) -> Any:
+        if isinstance(obj, list):
+            return [_resolve_refs(item, active) for item in obj]
+        if not isinstance(obj, dict):
             return obj
+
+        ref = obj.get('$ref')
+        if isinstance(ref, str) and ref.startswith('#'):
+            ref = unquote(ref)
+            if ref in targets and ref not in active:
+                # Only guard the current path: several properties may share a definition.
+                siblings = {k: v for k, v in obj.items() if k != '$ref'}
+                return _resolve_refs(deepcopy(targets[ref]), active | {ref}) | _resolve_refs(siblings, active)
+
+        result = obj.copy()
+        for key, value in obj.items():
+            if key in ('default', 'enum', 'const', 'examples'):
+                continue
+            # Property names are arbitrary, including '$ref' and 'default'.
+            if key in ('properties', 'patternProperties', 'dependentSchemas') and isinstance(value, dict):
+                result[key] = {name: _resolve_refs(child, active) for name, child in value.items()}
+            else:
+                result[key] = _resolve_refs(value, active)
+        return result
 
     return cast(Dict[str, Any], _resolve_refs(schema))

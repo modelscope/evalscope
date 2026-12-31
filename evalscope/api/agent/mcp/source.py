@@ -12,7 +12,7 @@ from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional, Tuple
 
 from evalscope.api.tool import ToolCall, ToolInfo, ToolParams
-from evalscope.utils.json_schema import JSONSchema
+from evalscope.utils.json_schema import JSONSchema, resolve_schema_references
 from evalscope.utils.logger import get_logger
 
 from .client import MCPServer
@@ -38,6 +38,9 @@ def _to_tool_info(mcp_tool: Any) -> ToolInfo:
     no-argument default.
     """
     schema = getattr(mcp_tool, 'inputSchema', None) or {}
+    # Resolve local references before splitting properties from the root definitions.
+    if isinstance(schema.get('$defs'), dict):
+        schema = resolve_schema_references(schema)
     properties_dict: Dict[str, Any] = schema.get('properties') or {}
     required_list: List[str] = list(schema.get('required') or [])
     additional = schema.get('additionalProperties', False)
