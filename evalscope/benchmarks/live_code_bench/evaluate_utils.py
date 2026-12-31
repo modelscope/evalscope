@@ -6,6 +6,7 @@ import numpy as np
 
 from evalscope.utils.logger import get_logger
 
+from .load_utils import parse_evaluation_sample
 from .pass_k_utils import compute_metrics_from_results
 
 logger = get_logger()
@@ -167,6 +168,8 @@ def codegen_metrics(
     results = defaultdict(list)
     metadatas = defaultdict(list)
     for idx, (sample, generation_list) in enumerate(zip(samples_list, generations_list)):
+        # Validate once per problem before starting any workers for its generations.
+        parse_evaluation_sample(sample['input_output'])
         assert isinstance(generation_list, list), generations_list[0]
         for generation in generation_list:
             assert isinstance(generation, str), generations_list[0]

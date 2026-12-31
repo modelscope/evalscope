@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Dict, Optional, Tuple
 
 from evalscope.utils.logger import get_logger
 
+from .load_utils import parse_evaluation_sample
+
 if TYPE_CHECKING:
     from evalscope.api.mixin.code_execution_sandbox_mixin import CodeExecutionSandboxMixin
 
@@ -33,9 +35,9 @@ def evaluate_in_sandbox(
     """
     try:
         # Parse the evaluation sample
-        test_data = json.loads(evaluation_sample)
-        inputs = test_data.get('inputs', [])
-        outputs = test_data.get('outputs', [])
+        test_data = parse_evaluation_sample(evaluation_sample)
+        inputs = test_data['inputs']
+        outputs = test_data['outputs']
         fn_name = test_data.get('fn_name')
 
         if debug:
