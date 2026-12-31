@@ -125,12 +125,9 @@ def load_harbor_trace(
     perf_metrics: Optional[List[Any]] = None,
 ) -> Tuple[Optional[AgentTrace], Optional[List[ChatMessage]]]:
     """Project upstream ATIF into the existing sample review schema."""
-    trial_uri = result_dict.get('trial_uri') or ''
-    from evalscope.trace.atif import project_atif, read_atif, trial_trajectory
+    from evalscope.trace.atif import project_atif, read_atif, trial_trajectory_from_uri
 
-    if not trial_uri.startswith('file://'):
-        return None, None
-    trajectory_path = trial_trajectory(Path(trial_uri[7:]) / 'agent')
+    trajectory_path = trial_trajectory_from_uri(result_dict.get('trial_uri'))
     if not trajectory_path:
         return None, None
     try:

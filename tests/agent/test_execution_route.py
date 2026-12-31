@@ -617,6 +617,38 @@ def test_atif_observations_match_by_id_before_position(tmp_path: Path) -> None:
     assert [e.payload['error'] for e in trace.events if e.type == 'tool_result'] == [True, 'unknown']
 
 
+def test_harbor_trial_uri_preserves_atif_during_capture(tmp_path: Path) -> None:
+    from evalscope.agent.harbor.runtime import load_harbor_trace
+    from evalscope.trace import TraceStore
+    from evalscope.trace.convert import capture
+
+    trial = tmp_path / '试验 1 # %20'
+    (trial / 'agent').mkdir(parents=True)
+    doc = {'session_id': 'original', 'steps': [{'source': 'agent', 'message': 'answer', 'step_id': 1}]}
+    (trial / 'agent/trajectory.json').write_text(json.dumps(doc))
+    result = {'trial_uri': trial.as_uri()}
+    trace, messages = load_harbor_trace('docker', result)
+    assert messages and messages[0].content == 'answer'
+
+    state = SimpleNamespace(
+        agent_trace=trace, messages=messages, output=None, input_text='question', metadata={'result': result}, sample_id=0
+    )
+    capture(state, str(tmp_path), 'test', harbor=True)
+    record = TraceStore(tmp_path).read(state.metadata['trace_ref']['key'])
+    assert record.source == 'atif-v1'
+    assert record.nodes[0].data['header']['session_id'] == 'original'
+
+
+def test_harbor_trial_host_is_not_a_local_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from evalscope.agent.harbor.runtime import load_harbor_trace
+
+    monkeypatch.chdir(tmp_path)
+    agent = tmp_path / 'host' / 'trial' / 'agent'
+    agent.mkdir(parents=True)
+    (agent / 'trajectory.json').write_text(json.dumps({'steps': []}))
+    assert load_harbor_trace('docker', {'trial_uri': 'file://host/trial'}) == (None, None)
+
+
 def test_stored_bridge_output_survives_without_report_messages(tmp_path: Path) -> None:
     from evalscope.api.agent.trace import AgentTrace, AgentTraceEvent, EventType
     from evalscope.api.messages import ChatMessageTool

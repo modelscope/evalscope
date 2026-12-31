@@ -293,15 +293,13 @@ def capture(
         attrs['output.value'] = state.output.completion
     record.nodes[0].data = {'attributes': attrs}
     if source == 'atif':
-        from .atif import read_atif, trial_trajectory
+        from .atif import read_atif, trial_trajectory_from_uri
 
-        uri = state.metadata.get('result', {}).get('trial_uri', '')
-        if uri.startswith('file://'):
-            path = trial_trajectory(Path(uri[7:]) / 'agent')
-            if path:
-                records = read_atif(path, attempt, trial=True)
-                if len(records) == 1:
-                    record = records[0]
+        path = trial_trajectory_from_uri(state.metadata.get('result', {}).get('trial_uri'))
+        if path:
+            records = read_atif(path, attempt, trial=True)
+            if len(records) == 1:
+                record = records[0]
     error = (state.metadata.get('result') or {}).get('exception_info') or {}
     details = record.nodes[0].data
     details['execution'] = {
