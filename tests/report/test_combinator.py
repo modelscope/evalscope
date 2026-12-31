@@ -1,8 +1,10 @@
 import json
+from pathlib import Path
 from typing import List, Optional
 
 from evalscope.api.metric import AggScore
 from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
+from evalscope.constants import DataCollection
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.legacy_identity import migrate_legacy_identity
 from evalscope.report import gen_table, get_display_data_frame, get_report_list
@@ -77,6 +79,42 @@ def test_get_report_list_skips_non_report_json(tmp_path):
     assert 'gdpval' in table
     assert 'qwen-plus' in table
     assert 'default_dataset' not in table
+
+
+def test_report_paths_accept_individual_json_reports(tmp_path: Path) -> None:
+    selected = _report('gsm8k', [AggScore(score=0.8, metric_name='accuracy', aggregation='mean', num=5)])
+    other = _report('other_benchmark', [AggScore(score=0.5, metric_name='accuracy', aggregation='mean', num=2)])
+    selected_path = tmp_path / 'gsm8k.json'
+    selected.to_json(str(selected_path))
+    other.to_json(str(tmp_path / 'other.json'))
+
+    reports = get_report_list([str(selected_path)])
+    assert [report.dataset_name for report in reports] == ['gsm8k']
+    table = gen_table(reports_path_list=[str(selected_path)])
+    assert '80%' in table
+    assert 'other_benchmark' not in table
+
+
+def test_report_paths_keep_existing_filters_and_directory_discovery(tmp_path: Path) -> None:
+    selected = _report('gsm8k', [AggScore(score=0.8, metric_name='accuracy', aggregation='mean', num=5)])
+    selected_path = tmp_path / 'gsm8k.json'
+    selected.to_json(str(selected_path))
+    collection_path = tmp_path / DataCollection.REPORT_NAME
+    selected.to_json(str(collection_path))
+    wrong_extension = tmp_path / 'report.txt'
+    selected.to_json(str(wrong_extension))
+    nonreport = tmp_path / 'submission_info.json'
+    nonreport.write_text('{"samples": []}', encoding='utf-8')
+    malformed = tmp_path / 'malformed.json'
+    malformed.write_text('{invalid', encoding='utf-8')
+    other_dir = tmp_path / 'other-reports'
+    other = _report('other', [AggScore(score=0.5, metric_name='accuracy', aggregation='mean', num=2)])
+    other.to_json(str(other_dir / 'nested' / 'other.json'))
+
+    reports = get_report_list([
+        str(selected_path), str(collection_path), str(wrong_extension), str(nonreport), str(malformed), str(other_dir)
+    ])
+    assert [report.dataset_name for report in reports] == ['gsm8k', 'other']
 
 
 def test_gen_table_formats_metric_values_without_changing_dataframe_scores() -> None:
