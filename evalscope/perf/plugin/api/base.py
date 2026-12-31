@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import aiohttp
 
 from evalscope.perf.arguments import Arguments
-from evalscope.perf.utils.benchmark_util import BenchmarkData
+from evalscope.perf.utils.benchmark_util import BenchmarkData, MissingTokenUsageError, is_token_count
 from evalscope.perf.utils.body_meta import BODY_META_HEADERS, BODY_META_PREFIX, BODY_META_REQUEST_ID
 
 # Hop-by-hop headers that must not be forwarded from trace data.
@@ -22,6 +22,34 @@ _HOP_BY_HOP_HEADERS = frozenset(
         'upgrade',
     }
 )
+
+
+def input_token_count(usage: Any) -> int | None:
+    """Read embedding or rerank usage, leaving absent counts for the tokenizer."""
+    if usage is None:
+        return None
+    if not isinstance(usage, dict):
+        raise MissingTokenUsageError('Expected a JSON object for usage.')
+    for field in ('prompt_tokens', 'total_tokens'):
+        count = usage.get(field)
+        if count is None:
+            continue
+        if not is_token_count(count):
+            raise MissingTokenUsageError(f'Invalid usage.{field}: expected a non-negative signed 64-bit integer.')
+        return count
+    return None
+
+
+def record_input_usage(output: BenchmarkData, usage: Any) -> None:
+    """Record input-only usage without passing malformed counts to the metrics consumer."""
+    try:
+        count = input_token_count(usage)
+    except MissingTokenUsageError as exc:
+        output.error = str(exc)
+        return
+    if count is not None:
+        output.prompt_tokens = count
+        output.completion_tokens = 0
 
 
 class ApiPluginBase:
