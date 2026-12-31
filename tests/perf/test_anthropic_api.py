@@ -1,8 +1,10 @@
 import asyncio
 import json
+import sqlite3
 import threading
 from base64 import b64decode
 from collections.abc import Iterator
+from contextlib import closing
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -19,6 +21,7 @@ from evalscope.perf.plugin.api.anthropic_api import AnthropicMessagesPlugin
 from evalscope.perf.plugin.datasets.random_dataset import RandomDatasetPlugin
 from evalscope.perf.plugin.registry import ApiRegistry, DatasetRegistry
 from evalscope.perf.utils.benchmark_util import BenchmarkData, MetricsAccumulator
+from evalscope.perf.utils.db_util import create_result_table, insert_benchmark_data
 from evalscope.utils import get_secret_value
 
 
@@ -263,7 +266,7 @@ def provider() -> Iterator[tuple[str, dict]]:
             if mode == 'html':
                 body = b'<html>Gateway page</html>'
                 content_type = 'text/html'
-            elif mode in ('json', 'missing_usage', 'invalid_usage'):
+            elif mode in ('json', 'missing_usage', 'invalid_usage', 'overflow_prompt'):
                 payload = {
                     'type': 'message',
                     'content': [{'type': 'text', 'text': 'hello world'}],
@@ -274,6 +277,10 @@ def provider() -> Iterator[tuple[str, dict]]:
                     del payload['usage']
                 elif mode == 'invalid_usage':
                     payload['usage']['output_tokens'] = '3'
+                elif mode == 'overflow_prompt':
+                    payload['usage'].update(
+                        input_tokens=2**63 - 2, cache_read_input_tokens=1, cache_creation_input_tokens=1
+                    )
                 body = json.dumps(payload).encode()
                 content_type = 'application/json'
             else:
@@ -332,7 +339,7 @@ def provider() -> Iterator[tuple[str, dict]]:
                     events.append({
                         'type': 'message_delta',
                         'delta': {'stop_reason': 'end_turn'},
-                        'usage': {'output_tokens': 3},
+                        'usage': {'output_tokens': 2**63 if mode == 'overflow_output' else 3},
                     })
                     if mode != 'missing_stop':
                         events.append({'type': 'message_stop'})
@@ -395,6 +402,41 @@ def test_successful_responses_feed_standard_metrics(provider: tuple[str, dict], 
     assert (result.succeed_requests, result.failed_requests) == (1, 0)
     assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (9, 3)
     assert result.avg_cached_percent == pytest.approx(2 / 9 * 100)
+
+
+def test_oversized_counts_fail_only_the_affected_request(provider: tuple[str, dict]) -> None:
+    url, _ = provider
+    accumulator = MetricsAccumulator()
+    with closing(sqlite3.connect(':memory:')) as db:
+        cursor = db.cursor()
+        create_result_table(cursor)
+        for mode in ('overflow_prompt', 'overflow_output', 'json', 'sse'):
+            args = Arguments(model=mode, api='anthropic', url=url, stream=mode in ('overflow_output', 'sse'))
+            plugin = AnthropicMessagesPlugin(args)
+            output = _request(args, plugin)
+            accumulator.update(output, plugin)
+            insert_benchmark_data(cursor, output)
+            if mode.startswith('overflow'):
+                assert output.error is not None and 'token usage' in output.error
+
+        assert (accumulator.n_success, accumulator.n_failed) == (2, 2)
+        assert (accumulator.total_prompt_tokens, accumulator.total_completion_tokens) == (18, 6)
+        rows = cursor.execute('SELECT success, prompt_tokens, completion_tokens FROM result ORDER BY rowid').fetchall()
+        assert rows == [(0, None, None), (0, None, None), (1, 9, 3), (1, 9, 3)]
+
+
+@pytest.mark.parametrize('total', [0, 2**63 - 1, 2**63])
+def test_finalization_checks_cached_input_at_sqlite_boundary(total: int) -> None:
+    plugin = AnthropicMessagesPlugin(Arguments(model='test', api='anthropic'))
+    usage = {'input_tokens': 0, 'cache_read_input_tokens': total, 'output_tokens': 0}
+    data = BenchmarkData(success=True, response_messages=[{'type': 'message', 'usage': usage}])
+    data.finalize(plugin)
+    if total == 2**63:
+        assert not data.success
+        assert data.error is not None and 'token usage' in data.error
+    else:
+        assert data.success
+        assert (data.prompt_tokens, data.completion_tokens) == (total, 0)
 
 
 def test_non_stream_latency_includes_the_response_body(monkeypatch: pytest.MonkeyPatch) -> None:
