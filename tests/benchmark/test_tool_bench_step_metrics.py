@@ -30,6 +30,23 @@ def test_finish_step_has_no_action_metrics():
     assert 'Act.EM' not in metrics and 'F1' not in metrics
 
 
+def test_finish_reference_is_scored_without_finish_in_tool_list() -> None:
+    target = 'Action: Finish\nAction Input: {"return_type": "give_answer", "final_answer": "Paris"}'
+    metrics = calculate_metrics({'target': target, 'predictions': target, 'tools': [{'name': 'get_weather'}]})
+    assert 'Rouge-L' in metrics
+    assert metrics['Rouge-L'] == 1
+    assert metrics['Plan.EM'] == 1
+    assert metrics['HalluRate'] == 0
+    assert 'Act.EM' not in metrics and 'F1' not in metrics
+
+
+def test_finish_prediction_is_not_a_hallucinated_function() -> None:
+    ref = 'Action: get_weather\nAction Input: {"city": "Paris"}'
+    pred = 'Action: Finish\nAction Input: {"return_type": "give_answer", "final_answer": "sunny"}'
+    metrics = calculate_metrics({'target': ref, 'predictions': pred, 'tools': [{'name': 'get_weather'}]})
+    assert metrics['HalluRate'] == 0
+
+
 def test_give_up_reference_counts_wrong_plans_and_hallucinations() -> None:
     for prediction, plan_em, hallu_rate in [(GIVE_UP, 1, 0), (CALL, 0, 0), (FINISH, 0, 0), (UNKNOWN, 0, 1)]:
         metrics = calculate_metrics({'target': GIVE_UP, 'predictions': prediction, 'tools': TOOLS})

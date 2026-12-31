@@ -151,12 +151,13 @@ def calculate_metrics(data):
     if ref_plan == 'invalid' or ref_action == 'invalid_hallucination_function_name':
         return {}
     # Eligibility depends only on the reference. A give-up step has no tool but still scores the plan.
+    # 'Finish' is a reserved control action, not a function that must be listed as a tool.
     tool_names = {tool['name'] for tool in data['tools']}
-    if ref_action not in (None, 'none') and ref_action not in tool_names:
+    if ref_action not in (None, 'none', 'Finish') and ref_action not in tool_names:
         return {}
 
     pred_plan, pred_action, pred_input, pred_ans = parse_output(prediction)
-    if pred_action not in (None, 'none') and pred_action not in tool_names:
+    if pred_action not in (None, 'none', 'Finish') and pred_action not in tool_names:
         hallu_pred += 1
         hallu_cases.append(data)
 
