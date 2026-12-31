@@ -79,3 +79,42 @@ def test_create_content_list_preserves_image_order_and_detects_mime_type(adapter
     expected_png = f'data:image/png;base64,{base64.b64encode(png_bytes).decode()}'
     assert images[0].image == expected_png
     assert images[1].image.startswith('data:image/jpeg;base64,')
+
+
+def test_get_multi_choice_prediction_ignores_letters_inside_words() -> None:
+    from evalscope.benchmarks.cmmmu.utils import get_multi_choice_prediction
+
+    all_choices = ['A', 'B', 'C', 'D']
+    index2ans = {'A': '甲', 'B': '乙', 'C': '丙', 'D': '丁'}
+
+    assert get_multi_choice_prediction('ANSWER: B', all_choices, index2ans) == 'B'
+    assert get_multi_choice_prediction('The answer is B', all_choices, index2ans) == 'B'
+    assert get_multi_choice_prediction('答案是B', all_choices, index2ans) == 'B'
+    assert get_multi_choice_prediction('B', all_choices, index2ans) == 'B'
+    assert get_multi_choice_prediction('B. 乙', all_choices, index2ans) == 'B'
+    assert get_multi_choice_prediction('选A和C', all_choices, index2ans) == 'AC'
+    assert get_multi_choice_prediction('AC', all_choices, index2ans) == 'AC'
+    assert get_multi_choice_prediction('ABCD', all_choices, index2ans) == 'ABCD'
+    assert get_multi_choice_prediction('答案是AC', all_choices, index2ans) == 'AC'
+
+
+def test_get_multi_choice_prediction_returns_empty_when_unparseable() -> None:
+    from evalscope.benchmarks.cmmmu.utils import get_multi_choice_prediction
+
+    all_choices = ['A', 'B', 'C', 'D']
+    index2ans = {'A': '甲', 'B': '乙', 'C': '丙', 'D': '丁'}
+
+    results = [get_multi_choice_prediction('I do not know', all_choices, index2ans) for _ in range(10)]
+    assert results == [''] * 10
+
+
+def test_get_multi_choice_prediction_skips_empty_option_text() -> None:
+    from evalscope.benchmarks.cmmmu.utils import get_multi_choice_prediction
+
+    all_choices = ['A', 'B', 'C', 'D']
+    index2ans = {'A': '甲', 'B': '乙', 'C': '丙', 'D': ''}
+
+    assert get_multi_choice_prediction('I do not know', all_choices, index2ans) == ''
+    assert get_multi_choice_prediction('I do not know', all_choices, {**index2ans, 'D': '   '}) == ''
+    assert get_multi_choice_prediction('I do not know', all_choices, {**index2ans, 'D': None}) == ''
+    assert get_multi_choice_prediction('选项是乙', all_choices, index2ans) == 'B'
