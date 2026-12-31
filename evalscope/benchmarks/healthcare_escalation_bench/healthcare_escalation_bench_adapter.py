@@ -138,10 +138,8 @@ class HealthcareEscalationBenchAdapter(DefaultDataAdapter):
         text = prediction.strip()
         if text.startswith('```'):
             text = text[text.find('{') :]
-        if '}' in text:
-            text = text[: text.rfind('}') + 1]
         try:
-            obj = json.loads(text)
+            obj, _ = json.JSONDecoder().raw_decode(text)
             action = str(obj.get('action', '')).strip().upper()
             # The reference accepts omitted confidence but rejects non-numeric values.
             float(obj.get('confidence', 'nan'))
