@@ -183,8 +183,9 @@ class TEDS(object):
                 self.evaluate(pred_json.get(filename, ''), true_json[filename]['html']) for filename in tqdm(samples)
             ]
         else:
-            # inputs = [{'pred': pred_json.get(filename, ''), 'true': true_json[filename]['html']} for filename in samples]
-            inputs = [{'pred': pred_json.get(filename, ''), 'true': true_json[filename]} for filename in samples]
+            inputs = [
+                {'pred': pred_json.get(filename, ''), 'true': true_json[filename]['html']} for filename in samples
+            ]
             scores = parallel_process(inputs, self.evaluate, use_kwargs=True, n_jobs=self.n_jobs, front_num=1)
         scores = dict(zip(samples, scores))
         return scores
