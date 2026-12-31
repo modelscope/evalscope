@@ -6,7 +6,6 @@ from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoringPolicy, Tags
-from evalscope.utils.io_utils import bytes_to_base64, compress_image_to_limit
 from evalscope.utils.logger import get_logger
 
 logger = get_logger()
@@ -60,24 +59,19 @@ ZeroBench is a challenging visual reasoning benchmark for Large Multimodal Model
         few_shot_mode='disabled',
         train_split='zerobench_subquestions',
         prompt_template=PROMPT_TEMPLATE,
+        max_image_bytes=10_000_000,
+        evaluation_version='v1.1',
     )
 )
 class ZeroBenchAdapter(VisionLanguageAdapter):
     scoring_policy = ScoringPolicy.JUDGE_ONLY
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question = record['question_text']
         content_list: List[Content] = [ContentText(text=self.prompt_template.format(question=question))]
-        image = record['question_images_decoded']
-        if len(image) > 0:
-            for img in image:
-                # Ensure image is under OpenAI's 10MB data-URI limit by compressing if needed
-                processed_bytes, fmt = compress_image_to_limit(img['bytes'], 10_000_000)
-                image_base64 = bytes_to_base64(processed_bytes, format=fmt, add_header=True)
-                content_list.append(ContentImage(image=image_base64))
+        for img in record['question_images_decoded']:
+            image_base64 = self._image_bytes_to_base64(img['bytes'], guess_mimetype=True)
+            content_list.append(ContentImage(image=image_base64))
 
         metadata = {
             'question_id': record['question_id'],
