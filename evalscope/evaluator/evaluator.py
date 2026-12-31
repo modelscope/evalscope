@@ -7,6 +7,7 @@ evaluation process including data loading, model inference, metric calculation,
 and report generation.
 """
 
+import json
 import os
 import threading
 import traceback
@@ -34,6 +35,63 @@ if TYPE_CHECKING:
     from evalscope.utils.io_utils import OutputsStructure
 
 logger = get_logger()
+
+_ERROR_BODY_LIMIT = 500
+
+
+def _format_exception_detail(exc: Exception) -> str:
+    """Return HTTP status, error body and request id for an API exception.
+
+    ``APIStatusError.__str__`` only carries the provider message (e.g.
+    ``Error code: 400 - unknown error``); the response body (which may hold the
+    provider's error ``type`` and ``request_id``) and headers remain on the
+    exception. Append them to the sample-failure log so gateway errors can be
+    diagnosed without patching the HTTP client.
+
+    The helper is duck-typed (``getattr``) so this module does not need to
+    import a provider SDK, and returns an empty string for exceptions that
+    carry none of these attributes.
+    """
+    status_code = getattr(exc, 'status_code', None)
+    body = getattr(exc, 'body', None)
+    response = getattr(exc, 'response', None)
+
+    request_id = getattr(exc, 'request_id', None)
+    if not request_id and isinstance(body, dict):
+        request_id = body.get('request_id')
+    if not request_id and response is not None:
+        headers = getattr(response, 'headers', None)
+        if headers is not None:
+            request_id = headers.get('x-request-id') or headers.get('request-id')
+    if not request_id and response is not None:
+        # Newer OpenAI SDKs unwrap the JSON envelope into ``exc.body`` (the inner
+        # ``error`` object), so the top-level ``request_id`` survives only in the
+        # raw response payload.
+        try:
+            envelope = response.json()
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            envelope = None
+        if isinstance(envelope, dict):
+            value = envelope.get('request_id')
+            if isinstance(value, str):
+                request_id = value
+
+    parts: List[str] = []
+    if status_code is not None:
+        parts.append(f'status={status_code}')
+    if body is not None:
+        # OpenAI-style bodies wrap the useful fields under ``error``; keep only
+        # that subtree so a large or echoed payload cannot flood the log.
+        if isinstance(body, dict) and 'error' in body:
+            body = body['error']
+        try:
+            body_text = json.dumps(body, ensure_ascii=False)
+        except (TypeError, ValueError):
+            body_text = str(body)
+        parts.append(f'body={body_text[:_ERROR_BODY_LIMIT]}')
+    if request_id:
+        parts.append(f'request_id={request_id}')
+    return f' [{" ".join(parts)}]' if parts else ''
 
 
 @dataclass
@@ -359,7 +417,10 @@ class DefaultEvaluator(Evaluator):
 
         def on_error(item: _WorkItem, exc: Exception) -> None:
             tb_str = traceback.format_exc()
-            logger.error(f'Processing item in subset={item.subset!r} failed: {exc}\nTraceback:\n{tb_str}')
+            logger.error(
+                f'Processing item in subset={item.subset!r} failed: {exc}{_format_exception_detail(exc)}\n'
+                f'Traceback:\n{tb_str}'
+            )
             if self.task_config.ignore_errors:
                 self._execution_tracker.record_error(item.subset)
                 logger.warning('Error ignored, continuing with next sample.')
