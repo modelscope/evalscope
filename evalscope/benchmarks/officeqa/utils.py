@@ -181,6 +181,6 @@ def score_answer(ground_truth: str, predicted: str, tolerance: float = DEFAULT_T
     gt_clean = re.sub(r'\s+', ' ', re.sub(r'\([^)]*\)', '', ground_truth.strip().lower())).strip()
     pred_clean = re.sub(r'\s+', ' ', re.sub(r'\([^)]*\)', '', predicted.strip().lower())).strip()
 
-    if gt_clean in pred_clean:
+    if gt_clean and gt_clean in pred_clean:
         return 1.0
     return 0.0
