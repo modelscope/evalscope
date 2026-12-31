@@ -9,7 +9,7 @@ from evalscope.perf.multi_turn_args import _sample_int_or_range
 from evalscope.perf.plugin.api.base import ApiPluginBase
 from evalscope.perf.plugin.api.default_api import StreamedResponseHandler
 from evalscope.perf.plugin.registry import register_api
-from evalscope.perf.utils.benchmark_util import BenchmarkData, is_stream_body
+from evalscope.perf.utils.benchmark_util import BenchmarkData, MissingTokenUsageError, is_stream_body, is_token_count
 from evalscope.utils.io_utils import json_to_dict
 from evalscope.utils.uri_utils import is_data_uri, is_http_url
 
@@ -196,9 +196,12 @@ class AnthropicMessagesPlugin(ApiPluginBase):
         cache_read = usage.get('cache_read_input_tokens')
         cache_creation = usage.get('cache_creation_input_tokens', 0)
         counts = (input_tokens, output_tokens, 0 if cache_read is None else cache_read, cache_creation)
-        if any(type(count) is not int or count < 0 for count in counts):
-            raise ValueError('Missing or invalid Anthropic token usage.')
-        return input_tokens + (cache_read or 0) + cache_creation, output_tokens, cache_read
+        if not all(is_token_count(count) for count in counts):
+            raise MissingTokenUsageError('Missing or invalid Anthropic token usage.')
+        prompt_tokens = input_tokens + (cache_read or 0) + cache_creation
+        if not is_token_count(prompt_tokens):
+            raise MissingTokenUsageError('Combined Anthropic input token usage exceeds the SQLite integer range.')
+        return prompt_tokens, output_tokens, cache_read
 
     @staticmethod
     def _stream_output(payload: Dict) -> Tuple[str, bool]:
