@@ -72,7 +72,8 @@ class GeneralQAAdapter(DefaultDataAdapter):
         if self._task_config is not None:
             # Record the effective template in the cache identity, including when none is applied.
             dataset_args = self._task_config.dataset_args.get(self.name, {})
-            self._benchmark_meta.prompt_template = dataset_args.get('prompt_template')
+            template = dataset_args.get('prompt_template')
+            self._benchmark_meta.prompt_template = template if template and template.strip() else None
 
     def load_from_disk(self, **kwargs):
         return super().load_from_disk(use_local_loader=True)

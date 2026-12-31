@@ -217,6 +217,8 @@ class TestGeneralQAAdapterRecordToSample:
         [
             ({}, ''),
             ({'prompt_template': None}, ''),
+            ({'prompt_template': ''}, ''),
+            ({'prompt_template': ' \n\t '}, ''),
             ({'prompt_template': 'Reply in one word: {question}'}, 'Reply in one word: '),
             ({'prompt_template': 'Reply in one word: {query}'}, 'Reply in one word: '),
             ({'prompt_template': PROMPT_TEMPLATE}, '请回答问题\n'),
@@ -262,4 +264,5 @@ class TestGeneralQAAdapterRecordToSample:
             [(message['role'], message['content']) for message in history],
         ]
         assert [sample.target for sample in dataset] == ['A.', '0', ['blue', 'Blue']]
-        assert ResolvedBenchmarkSpec.from_adapter(adapter, config).prompt_template == override.get('prompt_template')
+        expected_template = override.get('prompt_template') if prefix else None
+        assert ResolvedBenchmarkSpec.from_adapter(adapter, config).prompt_template == expected_template
