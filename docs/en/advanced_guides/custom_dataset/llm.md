@@ -171,6 +171,15 @@ Below is how to configure the evaluation of reference answer Q&A tasks using the
 
 **Method 1: Evaluation based on `ROUGE` and `BLEU`**
 
+**English BLEU prerequisite.** Install the NLTK tokenizer data in the Python environment used for evaluation, then check that English tokenization works before running the evaluation:
+
+```bash
+python -m nltk.downloader punkt_tab
+python -c "from nltk import word_tokenize; print(word_tokenize('The sky is blue.'))"
+```
+
+If the check raises a `LookupError`, ensure the resource is accessible to the evaluation process (set `NLTK_DATA` if using a custom data directory). Missing tokenizer data can cause even an exact match to receive zero for BLEU-1 through BLEU-4. These zeros count toward the scored sample count (`Num`); check `sample_score.score.metadata.metric_errors.BLEU` in individual reviews under `reviews/` for the lookup error to distinguish them from genuine zero scores.
+
 Simply run the following code:
 ```python
 from evalscope import TaskConfig, run_task
