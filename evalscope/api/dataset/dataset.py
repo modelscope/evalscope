@@ -405,18 +405,41 @@ class DatasetDict:
         """
         Create a DatasetDict by merging multiple DatasetDicts.
 
+        Subsets present in multiple sources receive fresh sample and group IDs in source order.
+        Each ungrouped sample forms its own group. Other subsets keep their original IDs.
+
         Args:
             dataset_dicts (List[DatasetDict]): List of DatasetDicts to merge.
 
         Returns:
             DatasetDict: A new DatasetDict containing the merged datasets.
         """
-        merged_dict = defaultdict(list)
+        parts: Dict[str, List[Dataset]] = defaultdict(list)
         for dataset_dict in dataset_dicts:
             for key, dataset in dataset_dict.items():
-                merged_dict[key].extend(dataset.samples)
-        # Create a MemoryDataset for each subset key
+                parts[key].append(dataset)
+
         final_dict = {}
-        for key, samples in merged_dict.items():
+        for key, datasets in parts.items():
+            if len(datasets) == 1:
+                final_dict[key] = MemoryDataset(list(datasets[0]), name=key)
+                continue
+
+            # Each source numbers its own samples and repeat groups from zero.
+            # Keep attempts together within a source, never across sources.
+            samples: List[Sample] = []
+            next_group = 0
+            for dataset in datasets:
+                groups: Dict[int, int] = {}
+                for sample in dataset:
+                    if sample.group_id is None:
+                        group_id = next_group
+                        next_group += 1
+                    else:
+                        if sample.group_id not in groups:
+                            groups[sample.group_id] = next_group
+                            next_group += 1
+                        group_id = groups[sample.group_id]
+                    samples.append(sample.model_copy(update={'id': len(samples), 'group_id': group_id}))
             final_dict[key] = MemoryDataset(samples, name=key)
         return cls(final_dict)
