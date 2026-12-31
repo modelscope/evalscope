@@ -14,9 +14,10 @@ from evalscope.api.metric import SampleScore
 from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
 from evalscope.api.model import ModelOutput
 from evalscope.api.registry import BENCHMARK_REGISTRY, get_benchmark
-from evalscope.benchmarks.general_qa.general_qa_adapter import GeneralQAAdapter
+from evalscope.benchmarks.general_qa.general_qa_adapter import PROMPT_TEMPLATE, GeneralQAAdapter
 from evalscope.benchmarks.general_qa_vqa_metrics import METRIC_SCORE_KEYS
 from evalscope.config import TaskConfig
+from evalscope.evaluation_versioning import ResolvedBenchmarkSpec
 
 ROUGE_KEYS = METRIC_SCORE_KEYS['Rouge']
 BLEU_KEYS = METRIC_SCORE_KEYS['BLEU']
@@ -168,7 +169,7 @@ class TestGeneralQAAdapterMatchScore:
 class TestGeneralQAAdapterMetadata:
 
     def test_evaluation_version(self) -> None:
-        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.4'
+        assert BENCHMARK_REGISTRY['general_qa'].evaluation_version == 'v1.5'
 
 
 class TestGeneralQAAdapterRecordToSample:
@@ -210,3 +211,58 @@ class TestGeneralQAAdapterRecordToSample:
         dataset = get_benchmark('general_qa', config=task_config).load_dataset()
 
         assert [sample.target for sample in dataset['example']] == ['0', '42']
+
+    @pytest.mark.parametrize(
+        ('override', 'prefix'),
+        [
+            ({}, ''),
+            ({'prompt_template': None}, ''),
+            ({'prompt_template': ''}, ''),
+            ({'prompt_template': ' \n\t '}, ''),
+            ({'prompt_template': 'Reply in one word: {question}'}, 'Reply in one word: '),
+            ({'prompt_template': 'Reply in one word: {query}'}, 'Reply in one word: '),
+            ({'prompt_template': PROMPT_TEMPLATE}, '请回答问题\n'),
+        ],
+    )
+    def test_prompt_template_applies_only_to_plain_questions(
+        self, tmp_path: Path, override: dict[str, str | None], prefix: str
+    ) -> None:
+        history = [
+            {'role': 'system', 'content': 'Authored system'},
+            {'role': 'user', 'content': 'Name a color.'},
+            {'role': 'assistant', 'content': 'Blue.'},
+            {'role': 'user', 'content': 'What did you say?'},
+        ]
+        query = 'What does {query} mean?'
+        question = 'How many moons does Venus have?'
+        rows = [
+            {'query': query, 'response': 'A.'},
+            {'question': question, 'system': 'Record system', 'answer': 0},
+            {'messages': history, 'query': 'Ignored query', 'system': 'Ignored system', 'answer': ['blue', 'Blue']},
+        ]
+        (tmp_path / 'example.jsonl').write_text('\n'.join(json.dumps(row) for row in rows), encoding='utf-8')
+        config = TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['general_qa'],
+            dataset_args={
+                'general_qa': {
+                    'local_path': str(tmp_path),
+                    'subset_list': ['example'],
+                    'system_prompt': 'Fallback system',
+                    **override,
+                }
+            },
+        )
+
+        adapter = get_benchmark('general_qa', config)
+        dataset = adapter.load_dataset()['example']
+
+        assert [[(message.role, message.text) for message in sample.input] for sample in dataset] == [
+            [('system', 'Fallback system'), ('user', prefix + query)],
+            [('system', 'Record system'), ('user', prefix + question)],
+            [(message['role'], message['content']) for message in history],
+        ]
+        assert [sample.target for sample in dataset] == ['A.', '0', ['blue', 'Blue']]
+        expected_template = override.get('prompt_template') if prefix else None
+        assert ResolvedBenchmarkSpec.from_adapter(adapter, config).prompt_template == expected_template
