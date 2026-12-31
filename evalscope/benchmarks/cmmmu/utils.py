@@ -85,12 +85,16 @@ def get_multi_choice_prediction(response, all_choices, index2ans):
 
     if len(candidates) == 0 and len(response.split()) >= 1:
         for index, ans in index2ans.items():
+            if not isinstance(ans, str) or not ans.strip():
+                continue
             # Add index for each occurrence of ans in response
             candidates.extend([index for _ in range(response.count(ans))])
 
     # if all above doesn't get candidates, check if the content is larger than 5 tokens and try to parse the example
     if len(candidates) == 0 and len(response.split()) >= 1:
         for index, ans in index2ans.items():
+            if not isinstance(ans, str) or not ans.strip():
+                continue
             if ans in response:
                 candidates.append(index)
 
