@@ -7,6 +7,15 @@ This framework supports two custom multimodal evaluation methods:
 
 ## General-VQA Format
 
+**English BLEU prerequisite.** Install the NLTK tokenizer data in the Python environment used for evaluation, then check that English tokenization works before running the evaluation:
+
+```bash
+python -m nltk.downloader punkt_tab
+python -c "from nltk import word_tokenize; print(word_tokenize('The sky is blue.'))"
+```
+
+If the check raises a `LookupError`, ensure the resource is accessible to the evaluation process (set `NLTK_DATA` if using a custom data directory). Missing tokenizer data can cause even an exact match to receive zero for BLEU-1 through BLEU-4. These zeros count toward the scored sample count (`Num`); check `sample_score.score.metadata.metric_errors.BLEU` in individual reviews under `reviews/` for the lookup error to distinguish them from genuine zero scores.
+
 General-VQA supports **two input styles**:
 
 1. **OpenAI Messages Data** — full structured content with explicit media parts (images, audio, video) in the OpenAI message schema. Supports multi-turn conversations, system prompts, and fine-grained control over each content part.

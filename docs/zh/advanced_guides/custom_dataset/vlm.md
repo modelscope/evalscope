@@ -7,6 +7,15 @@
 
 ## 通用问答题格式（General-VQA）
 
+**英文 BLEU 的前置依赖。** 在运行评测的 Python 环境中安装 NLTK 分词资源，并在评测前检查英文分词是否正常：
+
+```bash
+python -m nltk.downloader punkt_tab
+python -c "from nltk import word_tokenize; print(word_tokenize('The sky is blue.'))"
+```
+
+若检查抛出 `LookupError`，请确认评测进程可以访问该资源（使用自定义数据目录时可设置 `NLTK_DATA`）。缺少分词资源时，即使回答与参考答案完全一致，BLEU-1 至 BLEU-4 也可能为零。这些零分仍计入评分样本数（`Num`）；可在 `reviews/` 的单条评测记录中查看 `sample_score.score.metadata.metric_errors.BLEU` 是否包含资源查找错误，以区分正常的零分。
+
 General-VQA 支持**两种输入风格**：
 
 1. **OpenAI 消息数据** — 完整的结构化内容，在 OpenAI 消息模式中显式包含媒体部分（图片、音频、视频）。支持多轮对话、系统提示以及对每个内容部分的精细控制。
