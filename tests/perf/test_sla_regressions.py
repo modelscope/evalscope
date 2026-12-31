@@ -431,6 +431,22 @@ def test_each_constraint_group_has_a_machine_readable_selection() -> None:
     assert len(result.probes) == 4
 
 
+@pytest.mark.parametrize('reverse', [False, True])
+def test_constraint_selections_use_all_tested_pressures(reverse: bool) -> None:
+    # Throughput only reaches its target at 4. A latency spike at 2 also stops
+    # the stricter latency search early. The looser group still tests 4.
+    values = {1: _result(0.01), 2: _result(0.03), 4: _result(0.02)}
+    for pressure, run in values.items():
+        run['metrics'][Metrics.OUTPUT_TOKEN_THROUGHPUT] = pressure * 20
+    groups = [{'tps': '>=50'}, {'avg_latency': '<=20ms'}, {'avg_latency': '<=50ms'}]
+    result = _tune(values, groups[::-1] if reverse else groups)
+
+    assert [probe.value for probe in result.probes] == [1, 2, 4]
+    assert result.probes[-1].group_passes == {'1': True, '2': True, '3': True}
+    assert [selection.selected_value for selection in result.selections] == [4, 4, 4]
+    assert all(selection.status == 'best_observed' for selection in result.selections)
+
+
 def test_missing_metric_does_not_invalidate_an_independent_group() -> None:
     result = _tune(
         {1: _result(0.01, percentile=False)},
