@@ -20,6 +20,7 @@ logger = get_logger()
 _DEFAULT_API_BASE_URL = 'http://127.0.0.1:8877/v1'
 _OPENAI_API_ENDPOINT_MAP = {
     'openai': 'chat/completions',
+    'openai_audio': 'audio/transcriptions',
     'systemone': 'systemone',
     'autotrust': 'decide',
     'openai_responses': 'responses',
@@ -35,6 +36,7 @@ _OPENAI_RESPONSES_APIS = ('openai_responses', 'openai_response', 'responses')
 _KNOWN_OPENAI_ENDPOINTS = (
     'chat/completions',
     'completions',
+    'audio/transcriptions',
     'responses',
     'embeddings',
     'reranks',
@@ -58,6 +60,7 @@ def _at_least_one(value: int) -> int:
 
 class Arguments(BaseArgument):
     _ignored_min_tokens: bool = PrivateAttr(default=False)
+    _audio_transcription: bool = PrivateAttr(default=False)
 
     # Model and API
     model: Optional[str] = None
@@ -592,6 +595,16 @@ class Arguments(BaseArgument):
             if not self.dataset or DatasetRegistry.get_class(self.dataset).requires_model:
                 raise ValueError('--model is required.')
 
+        # A complete OpenAI transcription URL selects multipart audio on the same API.
+        self._audio_transcription = False
+        if self.api == 'openai':
+            self._audio_transcription = urlsplit(self.url).path.rstrip('/').endswith('/audio/transcriptions')
+        elif self.api == 'openai_audio':
+            self._audio_transcription = True
+            self.api = 'openai'
+        if self._audio_transcription and self.stream:
+            raise ValueError('Audio transcription requires non-streaming requests.')
+
         # Set the URL based on the dataset type.
         self._resolve_local_url()
         self._resolve_anthropic_url()
@@ -600,7 +613,9 @@ class Arguments(BaseArgument):
 
         # Resolve apply_chat_template before tokenize_prompt redirects chat/completions to completions.
         if self.apply_chat_template is None:
-            self.apply_chat_template = urlsplit(self.url).path.rstrip('/').endswith('chat/completions')
+            self.apply_chat_template = not self._audio_transcription and urlsplit(self.url).path.rstrip('/').endswith(
+                'chat/completions'
+            )
 
         self._resolve_tokenize_prompt_url()
 
@@ -729,7 +744,8 @@ class Arguments(BaseArgument):
     def _resolve_openai_compatible_url(self) -> None:
         if self.api in _OPENAI_API_ENDPOINT_MAP:
             expected_suffix = _OPENAI_API_ENDPOINT_MAP[self.api]
-            # The default chat path is not an explicit endpoint choice for other protocols.
+            if self.api == 'openai' and self._audio_transcription:
+                expected_suffix = 'audio/transcriptions'
             if 'url' not in self.model_fields_set:
                 self.url = f'{_DEFAULT_API_BASE_URL}/{expected_suffix}'
                 return
