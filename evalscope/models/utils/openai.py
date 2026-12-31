@@ -570,7 +570,7 @@ def chat_messages_from_openai(
                 content.insert(0, ContentReasoning(reasoning=str(reasoning)))
 
             # return message
-            if 'tool_calls' in message:
+            if message.get('tool_calls') is not None:
                 tool_calls: List[ToolCall] = []
                 for call in message['tool_calls']:
                     tool_calls.append(tool_call_from_openai(call))
