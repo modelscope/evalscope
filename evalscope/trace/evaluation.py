@@ -20,7 +20,7 @@ from evalscope.api.registry import register_benchmark
 from evalscope.constants import ScoreStatus
 
 from .convert import recorded_message, timeline
-from .store import TraceRecord
+from .store import TraceNode, TraceRecord
 
 _NAME = 'recorded_agent'
 
@@ -39,6 +39,19 @@ class Evidence(BaseModel):
         if self.record.version != self.version:
             raise ValueError('Trace evidence changed')
         return self.record.select(self.root)
+
+
+def _tool_success(node: TraceNode, source: str) -> bool | None:
+    """Read AgentLoop's null or error type without changing recorded evidence."""
+    if node.success is not None or source != 'agent_loop':
+        return node.success
+    payload = node.data.get('payload', {})
+    if 'error' not in payload:
+        return None
+    error = payload['error']
+    if error is None:
+        return True
+    return False if isinstance(error, str) and error else None
 
 
 def facts(record: TraceRecord) -> dict[str, Any]:
@@ -68,7 +81,8 @@ def facts(record: TraceRecord) -> dict[str, Any]:
             ]
             count = len(ids) + len(anonymous)
             tools = [*results.values(), *anonymous]
-    known = [n for n in tools if n.success is not None and (n.end_ns or record.source != 'otlp')]
+    outcomes = (_tool_success(n, record.source) for n in tools if n.end_ns or record.source != 'otlp')
+    known = [success for success in outcomes if success is not None]
     usage = []
     parents = {n.id: n.parent for n in record.nodes}
     model_ids = {n.id for n in record.nodes if n.kind in ('model', 'model_generate')}
@@ -97,7 +111,7 @@ def facts(record: TraceRecord) -> dict[str, Any]:
     return {
         'tool_calls': count,
         'known_tools': len(known),
-        'successful_tools': sum(n.success for n in known),
+        'successful_tools': sum(known),
         'historical_tokens': sum(usage) if usage and None not in usage else None,
         'duration_ms': (root.end_ns - root.start_ns) / 1e6 if root.end_ns and root.start_ns else None,
     }
@@ -156,7 +170,7 @@ No agent or sandbox is started during playback.
 Tool outcomes with unknown status are excluded. A reference enables exact answer scoring.""",
         subset_list=['default'],
         eval_split='test',
-        evaluation_version='v1.0',
+        evaluation_version='v1.1',
         metric_list=['tool_success'],
         extra_params={'snapshot': ''},
     )
@@ -232,8 +246,9 @@ class RecordedAgentAdapter(AgentAdapter):
             )
         # Judge only recorded tool outcomes. Displayed calls may include unresolved requests.
         rec = self.rows[context.task_state.sample_id].selected()
+        statuses = {True: 'ok', False: 'failed', None: 'unknown'}
         tools = [
-            {'name': node.name, 'status': {True: 'ok', False: 'failed', None: 'unknown'}[node.success]}
+            {'name': node.name, 'status': statuses[_tool_success(node, rec.source)]}
             for node in rec.nodes
             if node.kind == 'tool'
         ]

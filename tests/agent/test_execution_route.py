@@ -286,6 +286,29 @@ def test_native_streams_and_aggregate_usage() -> None:
     assert facts(native(AgentTrace(events=events), 'attempt', 'cli'))['successful_tools'] == 1
 
 
+def test_agent_loop_tool_outcomes_survive_snapshot_replay(tmp_path: Path) -> None:
+    from evalscope.api.agent import AgentTrace, EventType
+    from evalscope.trace.convert import native
+    from evalscope.trace.evaluation import Evidence, facts, read_snapshot, snapshot
+
+    trace = AgentTrace()
+    for step, error in enumerate([None, 'timeout', 'unknown', False, True]):
+        trace.add_event(step=step, type=EventType.TOOL_RESULT, payload={'id': str(step), 'error': error})
+    trace.add_event(step=5, type=EventType.TOOL_RESULT, payload={'id': 'missing-status'})
+    trace.add_event(step=6, type=EventType.TOOL_CALL, payload={'id': 'unfinished'})
+
+    record = native(trace, 'attempt', 'agent_loop')
+    path = snapshot([Evidence(record=record, version=record.version)], tmp_path)
+    row = read_snapshot(path)[0]
+    stats = facts(row.selected())
+    assert (stats['tool_calls'], stats['known_tools'], stats['successful_tools']) == (7, 5, 2)
+    assert row.record.version == row.version
+
+    # A bridge can use 'unknown' for a tool response without a structured outcome.
+    bridge = facts(native(trace, 'attempt', 'bridge'))
+    assert (bridge['tool_calls'], bridge['known_tools'], bridge['successful_tools']) == (7, 2, 1)
+
+
 def test_chat_tool_text_has_no_structured_outcome() -> None:
     from evalscope.agent.external.bridge.trace_recorder import BridgeTraceRecorder
     from evalscope.api.model import ModelOutput
