@@ -1,0 +1,12 @@
+{
+  "interval_s": 1,
+  "node": {
+    "metrics": "*"
+  },
+  "nodes": [
+    {
+      "name": "server-1",
+      "node": "http://server-1:9100/metrics"
+    }
+  ]
+}

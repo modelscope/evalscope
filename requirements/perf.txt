@@ -5,6 +5,8 @@ fastapi
 jinja2
 # for calc result.
 numpy
+
+prometheus-client>=0.20,<1
 rich
 sse_starlette
 # for tokenizer
