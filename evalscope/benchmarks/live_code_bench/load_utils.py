@@ -10,6 +10,16 @@ from evalscope.utils.logger import get_logger
 logger = get_logger()
 
 
+def parse_evaluation_sample(sample: str) -> dict:
+    """Require one expected output per input before either grader iterates over pairs."""
+    data = json.loads(sample)
+    inputs = data.get('inputs')
+    outputs = data.get('outputs')
+    if not isinstance(inputs, list) or not isinstance(outputs, list) or not inputs or len(inputs) != len(outputs):
+        raise ValueError('LiveCodeBench test cases require non-empty inputs and outputs of equal length')
+    return data
+
+
 def transform(item):
     # Define the dataitem mapping logic
 
