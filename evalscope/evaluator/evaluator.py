@@ -449,7 +449,7 @@ class DefaultEvaluator(Evaluator):
         its 0-based ``turn_index``.  Falls back to ``task_state.output`` for
         solvers that set the output directly without appending to messages.
         """
-        assistant_messages = [(t, m) for t, m in enumerate(task_state.messages) if m.role == 'assistant']
+        assistant_messages = list(enumerate(m for m in task_state.messages if m.role == 'assistant'))
         self._perf_request_count += len(assistant_messages) or 1
         perfs = [
             (turn_index, message.perf_metrics)
