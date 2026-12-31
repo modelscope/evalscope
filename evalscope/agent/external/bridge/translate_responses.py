@@ -9,6 +9,7 @@ of a flat ``messages[]`` list, and ``instructions`` lives at the top
 level rather than a system message.
 
 P0 scope: text + ``function_call`` + ``function_call_output`` +
+plain-text ``custom_tool_call`` + ``custom_tool_call_output`` +
 ``reasoning`` (summary). Vision / web_search / computer_call / MCP
 items are not translated (codex doesn't emit them; raise WARN if seen
 in the wild).
@@ -23,7 +24,7 @@ those concepts.
 import json
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 from evalscope.api.messages import (
     ChatMessage,
@@ -366,24 +367,59 @@ def _extract_reasoning_text(item: Dict[str, Any]) -> str:
 # Request: tools[] / tool_choice
 # ---------------------------------------------------------------------------
 
+# Function schema that carries a plain-text custom tool's free-form input.
+_CUSTOM_TOOL_SCHEMA: Dict[str, Any] = {'properties': {'input': {'type': 'string'}}, 'required': ['input']}
+
+
+def _text_custom_tool_names(tools: Sequence[Dict[str, Any]]) -> Set[str]:
+    """Only expose direct, plain-text calls representable by the function wrapper.
+
+    A function and a custom tool with the same name would be indistinguishable
+    to the model. Keep the existing function in that case.
+    """
+    custom_names: Set[str] = set()
+    excluded_names: Set[str] = set()
+    for spec in tools or []:
+        if not isinstance(spec, dict):
+            continue
+        name = spec.get('name')
+        if not isinstance(name, str) or not name:
+            continue
+        if not spec.get('type') or spec.get('type') == 'function':
+            excluded_names.add(name)
+        elif spec.get('type') == 'custom':
+            fmt = spec.get('format')
+            callers = spec.get('allowed_callers')
+            text = fmt is None or (isinstance(fmt, dict) and fmt.get('type') == 'text')
+            direct = callers is None or (isinstance(callers, list) and 'direct' in callers)
+            if text and direct and not spec.get('defer_loading') and not spec.get('async') and name not in custom_names:
+                custom_names.add(name)
+            else:
+                excluded_names.add(name)
+    return custom_names - excluded_names
+
 
 def responses_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolInfo]:
     """Translate Responses ``tools[]`` into :class:`ToolInfo`.
 
     Unlike chat completions there is no ``function:`` wrapper layer — the
     function fields (``name`` / ``description`` / ``parameters``) live
-    directly on the tool item.
+    directly on the tool item. Plain-text ``custom`` tools become functions
+    with a single string ``input``. :func:`restore_custom_tool_calls` converts
+    their calls back before recording or rendering them.
     """
     out: List[ToolInfo] = []
+    custom_names = _text_custom_tool_names(tools)
     for spec in tools or []:
         if not isinstance(spec, dict):
             continue
-        if spec.get('type') and spec.get('type') != 'function':
+        is_custom = spec.get('type') == 'custom'
+        if spec.get('type') and spec.get('type') != 'function' and not is_custom:
             continue
         name = spec.get('name')
-        if not name:
+        if not isinstance(name, str) or not name or (is_custom and name not in custom_names):
             continue
-        schema = spec.get('parameters') or {}
+        schema = _CUSTOM_TOOL_SCHEMA if is_custom else spec.get('parameters') or {}
         params = _safe_tool_params(schema) if isinstance(schema, dict) else None
         out.append(
             ToolInfo(
@@ -395,15 +431,65 @@ def responses_tools_to_tool_infos(tools: Sequence[Dict[str, Any]]) -> List[ToolI
     return out
 
 
-def responses_tool_choice(raw: Any) -> Optional[ToolChoice]:
-    """Map Responses ``tool_choice`` — semantically identical to OpenAI chat
-    completions on this path; reuse the chat helper verbatim."""
+def responses_tool_choice(raw: Any, tools: Sequence[Dict[str, Any]] = ()) -> Optional[ToolChoice]:
+    """Map Responses ``tool_choice``.
+
+    A ``custom`` choice is honored only when it names a plain-text custom tool
+    declared in ``tools``. Everything else reuses the chat helper verbatim.
+    """
+    if isinstance(raw, dict) and raw.get('type') == 'custom':
+        name = raw.get('name')
+        if isinstance(name, str) and name in _text_custom_tool_names(tools):
+            return ToolFunction(name=name, arguments={})
+        return None
     return openai_tool_choice(raw)
 
 
 # ---------------------------------------------------------------------------
 # Response: ModelOutput → Responses payload (dict)
 # ---------------------------------------------------------------------------
+
+
+def _custom_tool_input(args: Dict[str, Any]) -> str:
+    """Unwrap the verbatim text of a custom tool call.
+
+    Raises ``ValueError``, without quoting the arguments, unless they are
+    exactly one string ``input``.
+    """
+    text = args.get('input')
+    if len(args) != 1 or not isinstance(text, str):
+        raise ValueError('Custom tool call arguments must be exactly one string "input"')
+    return text
+
+
+def restore_custom_tool_calls(output: ModelOutput, tools: Sequence[Dict[str, Any]]) -> ModelOutput:
+    """Mark calls to this request's plain-text custom tools as ``custom``.
+
+    The model layer sees those tools as functions, so their calls come back
+    untyped. Returns a copy when a call needs marking and never mutates
+    ``output``. Raises ``ValueError`` if any custom call, including one the
+    provider already typed, is malformed.
+    """
+    if not output.choices or not output.message.tool_calls:
+        return output
+
+    custom_names = _text_custom_tool_names(tools)
+    changed = False
+    tool_calls: List[ToolCall] = []
+    for tc in output.message.tool_calls:
+        name, args = unpack_openai_tool_call(tc)
+        if tc.type != 'custom' and name in custom_names:
+            tc = tc.model_copy(update={'type': 'custom'})
+            changed = True
+        if tc.type == 'custom':
+            _custom_tool_input(args)
+        tool_calls.append(tc)
+    if not changed:
+        return output
+
+    message = output.message.model_copy(update={'tool_calls': tool_calls})
+    choice = output.choices[0].model_copy(update={'message': message})
+    return output.model_copy(update={'choices': [choice, *output.choices[1:]]})
 
 
 def model_output_to_responses_payload(
@@ -449,6 +535,18 @@ def model_output_to_responses_payload(
             )
         for tc in msg.tool_calls or []:
             name, args = unpack_openai_tool_call(tc)
+            if tc.type == 'custom':
+                # ResponseCustomToolCall has no status field.
+                output_items.append(
+                    {
+                        'type': 'custom_tool_call',
+                        'id': f'ctc_{uuid.uuid4().hex[:24]}',
+                        'call_id': tc.id,
+                        'name': name,
+                        'input': _custom_tool_input(args),
+                    }
+                )
+                continue
             output_items.append(
                 {
                     'type': 'function_call',
@@ -502,5 +600,6 @@ __all__ = [
     'responses_request_to_messages',
     'responses_tool_choice',
     'responses_tools_to_tool_infos',
+    'restore_custom_tool_calls',
     'warn_unsupported_previous_response_id',
 ]

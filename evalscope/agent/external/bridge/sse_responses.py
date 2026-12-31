@@ -23,6 +23,9 @@ Event sequence (mirrors inspect_ai's agent bridge):
         elif function_call:
             response.function_call_arguments.delta * N  (32-char chunks)
             response.function_call_arguments.done
+        elif custom_tool_call:
+            response.custom_tool_call_input.delta * N
+            response.custom_tool_call_input.done
         elif reasoning:
             for each summary part:
                 response.reasoning_summary_part.added
@@ -38,7 +41,7 @@ Notes:
 * Every event payload carries a strictly-monotonic ``sequence_number``
   (codex deduplicates by it and aborts on out-of-order).
 * ``function_call_arguments`` chunks are 32 chars (inspect's empirical
-  value); message text uses the shared :data:`TEXT_CHUNK` (48).
+  value). Message text and custom tool input use :data:`TEXT_CHUNK` (48).
 """
 
 import asyncio
@@ -96,6 +99,8 @@ async def _emit_output_item(
         added_item['content'] = []
     elif itype == 'function_call':
         added_item['arguments'] = ''
+    elif itype == 'custom_tool_call':
+        added_item['input'] = ''
     elif itype == 'reasoning':
         added_item['summary'] = []
     if 'status' in added_item:
@@ -111,8 +116,8 @@ async def _emit_output_item(
     if itype == 'message':
         async for frame in _emit_message_content(item, item_id, output_index, frame_fn):
             yield frame
-    elif itype == 'function_call':
-        async for frame in _emit_function_call(item, item_id, output_index, frame_fn):
+    elif itype in ('function_call', 'custom_tool_call'):
+        async for frame in _emit_tool_call(item, item_id, output_index, frame_fn):
             yield frame
     elif itype == 'reasoning':
         async for frame in _emit_reasoning(item, item_id, output_index, frame_fn):
@@ -210,31 +215,21 @@ async def _emit_message_content(
         )
 
 
-async def _emit_function_call(
+async def _emit_tool_call(
     item: Dict[str, Any],
     item_id: str,
     output_index: int,
     frame_fn,
 ) -> AsyncIterator[bytes]:
-    args = item.get('arguments', '') or ''
-    for chunk in iter_chunks(args, _FUNCTION_ARG_CHUNK):
-        yield frame_fn(
-            'response.function_call_arguments.delta',
-            {
-                'item_id': item_id,
-                'output_index': output_index,
-                'delta': chunk,
-            },
-        )
+    if item['type'] == 'custom_tool_call':
+        event, field, chunk_size = 'response.custom_tool_call_input', 'input', TEXT_CHUNK
+    else:
+        event, field, chunk_size = 'response.function_call_arguments', 'arguments', _FUNCTION_ARG_CHUNK
+    text = item.get(field) or ''
+    for chunk in iter_chunks(text, chunk_size):
+        yield frame_fn(f'{event}.delta', {'item_id': item_id, 'output_index': output_index, 'delta': chunk})
         await asyncio.sleep(0)
-    yield frame_fn(
-        'response.function_call_arguments.done',
-        {
-            'item_id': item_id,
-            'output_index': output_index,
-            'arguments': args,
-        },
-    )
+    yield frame_fn(f'{event}.done', {'item_id': item_id, 'output_index': output_index, field: text})
 
 
 async def _emit_reasoning(
