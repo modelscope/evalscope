@@ -214,9 +214,10 @@ def check_param_order_preserved(text: str, expected: List[str]) -> Dict[str, Any
     Follows MiniMax ScenarioCheckValidator: every non-empty reply is checked, and it is
     valid only if at least 2 of the expected names appear in the visible reply, in order.
     Inline think blocks are reasoning by the time a reply gets here, so a reply with nothing
-    else is empty.
+    else is empty. Unlike upstream, a tool with a single parameter is not checked: it has no
+    order to recall, and upstream fails every reply to it.
     """
-    if not text:
+    if not text or len(expected) < 2:
         return {'checked': False, 'valid': None, 'expected': expected, 'actual': []}
     visible = _strip_think_blocks(text)
     positions = []

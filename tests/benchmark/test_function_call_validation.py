@@ -192,10 +192,11 @@ def test_minimax_command_array_check_is_preserved(arguments: list[str], expected
     assert schema_score(adapter, [adapter.calculate_metrics(make_state(adapter, arguments, tools=tools))]) == expected
 
 
-def minimax_text_rates(check_type: str, replies: list[str | list[Content]]) -> dict[str, tuple[float, int]]:
+def minimax_text_rates(
+    check_type: str, replies: list[str | list[Content]], names: tuple[str, ...] = ('zone', 'amount', 'currency')
+) -> dict[str, tuple[float, int]]:
     """Score text replies to rows of one `check_type`; return each metric's rate and denominator."""
     adapter = get_benchmark('minimax_verifier', TaskConfig(model='mock', datasets=['minimax_verifier']))
-    names = ['zone', 'amount', 'currency']
     tools = [{'type': 'function', 'function': {
         'name': 'pay', 'description': 'Pay an invoice.',
         'parameters': {'type': 'object', 'properties': {name: {'type': 'string'} for name in names}},
@@ -226,6 +227,12 @@ def test_minimax_scenario_check_counts_every_reply_with_content(
 ) -> None:
     """As in upstream ScenarioCheckValidator, naming fewer than two parameters fails instead of being skipped."""
     assert minimax_text_rates('scenario_check', [reply])['scenario_check_pass_rate'] == expected
+
+
+def test_minimax_scenario_check_skips_a_tool_with_one_parameter() -> None:
+    """One parameter has no order, so even a correct reply could never pass."""
+    rates = minimax_text_rates('scenario_check', ['zone', 'I cannot see any parameters.'], names=('zone',))
+    assert rates['scenario_check_pass_rate'] == (0.0, 0)
 
 
 @pytest.mark.parametrize(('check_type', 'metric', 'failing_reply'), [
