@@ -5,6 +5,7 @@ option order differ on every dataset build, so ``--rerun-review`` scored
 cached predictions against a freshly shuffled answer key.
 """
 
+import hashlib
 import random
 from typing import Any, Dict, List
 
@@ -60,3 +61,33 @@ def test_shuffle_still_varies_between_questions() -> None:
 
     orders = {tuple(adapter.record_to_sample(_record(question)).choices) for question in QUESTIONS}
     assert len(orders) > 1, 'every question produced the same option order'
+
+
+def _expected_letter(question: str) -> str:
+    seed = int.from_bytes(hashlib.sha256(question.strip().encode('utf-8')).digest()[:8], 'big')
+    order = list(range(4))
+    random.Random(seed).shuffle(order)
+    return chr(65 + order.index(3))
+
+
+def test_target_uses_shuffled_position_with_duplicate_choice_text() -> None:
+    """The answer letter must follow the correct option, not the first equal string."""
+    adapter = get_benchmark('gpqa_diamond')
+
+    for i in range(20):
+        question = f'gpqa duplicate probe {i}'
+        record = _record(question)
+        record['Incorrect Answer 1'] = '  10^-4 eV  '
+        assert str(adapter.record_to_sample(record).target) == _expected_letter(question)
+
+
+def test_target_uses_shuffled_position_with_missing_answer_cells() -> None:
+    """``None`` answer cells normalize to ' ' and must not confuse the answer key."""
+    adapter = get_benchmark('gpqa_diamond')
+
+    for i in range(20):
+        question = f'gpqa missing cell probe {i}'
+        record: Dict[str, Any] = _record(question)
+        record['Correct Answer'] = None
+        record['Incorrect Answer 1'] = None
+        assert str(adapter.record_to_sample(record).target) == _expected_letter(question)

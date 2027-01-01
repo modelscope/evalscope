@@ -112,8 +112,13 @@ class GPQAAdapter(MultiChoiceAdapter):
         # shuffled answer key and accuracy collapsed to chance. Hashing per question
         # keeps the position-bias protection while making the mapping reproducible.
         seed = int.from_bytes(hashlib.sha256(preprocess(input_d['Question']).encode('utf-8')).digest()[:8], 'big')
-        random.Random(seed).shuffle(choices)
-        correct_answer_index = choices.index(preprocess(input_d['Correct Answer']))
+        # Shuffle positions, not values: distinct raw answers can normalize to the
+        # same choice text, and list.index would then find a distractor instead of
+        # the correct option (index 3 before shuffling).
+        indices = list(range(len(choices)))
+        random.Random(seed).shuffle(indices)
+        choices = [choices[i] for i in indices]
+        correct_answer_index = indices.index(3)
 
         return {
             'choices': choices,
