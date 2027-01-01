@@ -88,7 +88,7 @@ def _decode_maybe_json(value: Any) -> Any:
 @register_benchmark(
     BenchmarkMeta(
         name='minimax_verifier',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         pretty_name='MiniMax-Vendor-Verifier',
         description=MINIMAX_VERIFIER_DESCRIPTION,
         tags=[Tags.FUNCTION_CALLING, Tags.AGENT],
@@ -210,13 +210,14 @@ class MiniMaxVerifierAdapter(FunctionCallAdapter):
                 value['expected_tool_call_labeled'] = 0
                 value['tool_calls_match'] = 0
 
+        # Like upstream, the text validators skip a reply without content instead of passing it.
         # language_following (Cyrillic absence)
-        if run_language:
+        if run_language and content_text:
             value['language_following_checked'] = 1
             value['language_following_valid'] = int(has_no_cyrillic_chars(content_text))
 
         # repeat_n_gram
-        if run_repeat:
+        if run_repeat and content_text:
             value['repeat_ngram_checked'] = 1
             value['repeat_ngram_valid'] = int(has_no_repeated_ngram(content_text))
 

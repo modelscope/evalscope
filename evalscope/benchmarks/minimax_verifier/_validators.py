@@ -211,10 +211,14 @@ def check_param_order_preserved(text: str, expected: List[str]) -> Dict[str, Any
     """Compare the order of first-occurrence of expected param names in the reply.
 
     Returns ``{'checked': bool, 'valid': bool | None, 'expected': ..., 'actual': ...}``.
-    Matches MiniMax ScenarioCheckValidator: only considered checked once we
-    find at least 2 of the expected names in the visible reply.
+    Follows MiniMax ScenarioCheckValidator: every non-empty reply is checked, and it is
+    valid only if at least 2 of the expected names appear in the visible reply, in order.
+    Inline think blocks are reasoning by the time a reply gets here, so a reply with nothing
+    else is empty.
     """
-    visible = _strip_think_blocks(text or '')
+    if not text:
+        return {'checked': False, 'valid': None, 'expected': expected, 'actual': []}
+    visible = _strip_think_blocks(text)
     positions = []
     for name in expected:
         idx = visible.find(name)
@@ -222,7 +226,5 @@ def check_param_order_preserved(text: str, expected: List[str]) -> Dict[str, Any
             positions.append((idx, name))
     positions.sort(key=lambda x: x[0])
     actual = [name for _, name in positions]
-    if len(actual) < 2:
-        return {'checked': False, 'valid': None, 'expected': expected, 'actual': actual}
-    valid = actual == expected[: len(actual)]
+    valid = len(actual) >= 2 and actual == expected[: len(actual)]
     return {'checked': True, 'valid': valid, 'expected': expected, 'actual': actual}

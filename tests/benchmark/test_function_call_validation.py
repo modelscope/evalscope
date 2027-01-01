@@ -8,7 +8,7 @@ from openai.types.chat import ChatCompletionMessage
 
 from evalscope.api.benchmark import FunctionCallAdapter
 from evalscope.api.evaluator import TaskState
-from evalscope.api.messages import ChatMessageAssistant
+from evalscope.api.messages import ChatMessageAssistant, Content, ContentReasoning
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ChatCompletionChoice, ModelOutput
 from evalscope.api.registry import get_benchmark
@@ -174,7 +174,7 @@ def test_general_fc_pools_decisions_and_schema_attempts_across_subsets() -> None
 
 
 def test_evaluation_version_changes_with_scoring(adapter: FunctionCallAdapter) -> None:
-    assert adapter.benchmark_meta.evaluation_version == ('v1.2' if adapter.name == 'general_fc' else 'v1.1')
+    assert adapter.benchmark_meta.evaluation_version == ('v1.1' if adapter.name == 'k2_verifier' else 'v1.2')
 
 
 @pytest.mark.parametrize(('arguments', 'expected'), [
@@ -190,3 +190,49 @@ def test_minimax_command_array_check_is_preserved(arguments: list[str], expected
         },
     }}]
     assert schema_score(adapter, [adapter.calculate_metrics(make_state(adapter, arguments, tools=tools))]) == expected
+
+
+def minimax_text_rates(check_type: str, replies: list[str | list[Content]]) -> dict[str, tuple[float, int]]:
+    """Score text replies to rows of one `check_type`; return each metric's rate and denominator."""
+    adapter = get_benchmark('minimax_verifier', TaskConfig(model='mock', datasets=['minimax_verifier']))
+    names = ['zone', 'amount', 'currency']
+    tools = [{'type': 'function', 'function': {
+        'name': 'pay', 'description': 'Pay an invoice.',
+        'parameters': {'type': 'object', 'properties': {name: {'type': 'string'} for name in names}},
+    }}]
+    scores = []
+    for sample_id, reply in enumerate(replies):
+        sample = adapter.record_to_sample({
+            'messages': [{'role': 'user', 'content': 'List the parameters of the tool in order.'}],
+            'tools': tools, 'check_type': [check_type],
+        })
+        sample.id = sample_id
+        output = ModelOutput.from_content('mock', reply)
+        scores.append(adapter.calculate_metrics(TaskState(model='mock', sample=sample, output=output, completed=True)))
+    return {item.metric_name: (item.score, item.num) for item in adapter.aggregate_scores(scores)}
+
+
+@pytest.mark.parametrize(('reply', 'expected'), [
+    ('zone, amount, currency', (1.0, 1)),
+    ('zone, amount', (1.0, 1)),
+    ('amount, currency, zone', (0.0, 1)),
+    ('The first parameter is zone.', (0.0, 1)),
+    ('I cannot see any parameters.', (0.0, 1)),
+    ('', (0.0, 0)),
+    ([ContentReasoning(reasoning='zone, amount, currency')], (0.0, 0)),
+])
+def test_minimax_scenario_check_counts_every_reply_with_content(
+    reply: str | list[Content], expected: tuple[float, int]
+) -> None:
+    """As in upstream ScenarioCheckValidator, naming fewer than two parameters fails instead of being skipped."""
+    assert minimax_text_rates('scenario_check', [reply])['scenario_check_pass_rate'] == expected
+
+
+@pytest.mark.parametrize(('check_type', 'metric', 'failing_reply'), [
+    ('contains_russian_characters_unicode', 'language_following_success_rate', 'Привет'),
+    ('repeat_n_gram', 'repeat_ngram_pass_rate', 'abcabcabcabc'),
+])
+def test_minimax_text_checks_skip_replies_without_content(check_type: str, metric: str, failing_reply: str) -> None:
+    """As in upstream, a reply without content is not checked, so it cannot raise the pass rate."""
+    reasoning_only = [ContentReasoning(reasoning='Hm.')]
+    assert minimax_text_rates(check_type, ['', reasoning_only, failing_reply, 'Fine.'])[metric] == (0.5, 2)
