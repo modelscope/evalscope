@@ -36,9 +36,9 @@ Metric definitions (per trace):
   the server actually reused.
 
 As in :class:`~evalscope.perf.utils.benchmark_util.MetricsAccumulator`, a turn
-without a reported ``cached_tokens`` is unknown, not a miss.  A trace with no
-reported turn has no cache rate, and the two cache rows are omitted when no
-trace has one.
+without a reported ``cached_tokens`` is unknown, not a miss.  The eligible
+rate requires a reported turn with a non-empty previous context.  Each
+cache row is omitted if no trace has a sample for it.
 """
 
 from __future__ import annotations
@@ -128,16 +128,11 @@ class _TraceState:
 
     @property
     def eligible_cache_hit_rate(self) -> Optional[float]:
-        reported = self._cache_reported_turns
-        if not reported:
-            return None
-        eligible_turns = [t for t in reported if t.eligible_prompt_tokens > 0]
+        eligible_turns = [t for t in self._cache_reported_turns if t.eligible_prompt_tokens > 0]
         if not eligible_turns:
-            return 0.0
+            return None
         total_eligible = sum(t.eligible_prompt_tokens for t in eligible_turns)
         total_cached = sum(t.cached_tokens for t in eligible_turns)
-        if total_eligible <= 0:
-            return 0.0
         return total_cached / total_eligible * 100.0
 
 

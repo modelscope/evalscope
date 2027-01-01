@@ -14,7 +14,7 @@ def _turn(
     ttft: float,
     prompt_tokens: int,
     completion_tokens: int,
-    cached_tokens: int = 0,
+    cached_tokens: int | None = 0,
     success: bool = True,
     is_warmup: bool = False,
     is_last_turn: bool = True,
@@ -122,19 +122,42 @@ class TestTraceLevelSummaryAggregation(unittest.TestCase):
 
         summary = acc.to_summary()
         self.assertEqual(summary.n_traces, 2)
-        # Six metric rows.
+        # Neither single-turn trace has a prefix from a previous turn.
         metric_names = [r.metric for r in summary.rows]
         self.assertIn('Latency (s)', metric_names)
         self.assertIn('TTFAT (s)', metric_names)
         self.assertIn('First-Turn TTFT (s)', metric_names)
         self.assertIn('Decode TPS', metric_names)
         self.assertIn('Cache Hit Rate (%)', metric_names)
-        self.assertIn('Eligible Cache Hit Rate (%)', metric_names)
+        self.assertNotIn('Eligible Cache Hit Rate (%)', metric_names)
 
         latency_row = next(r for r in summary.rows if r.metric == 'Latency (s)')
         self.assertAlmostEqual(latency_row.min, 1.0)
         self.assertAlmostEqual(latency_row.max, 3.0)
         self.assertAlmostEqual(latency_row.mean, 2.0)
+
+    def test_eligible_cache_rate_requires_a_reported_follow_up(self) -> None:
+        acc = TraceAccumulator()
+
+        def add_trace(name: str, cached: int | None) -> None:
+            acc.feed(_turn(trace_id=name, start=0, completed=1, ttft=0.1, prompt_tokens=90,
+                           completion_tokens=10, cached_tokens=0, is_last_turn=False))
+            acc.feed(_turn(trace_id=name, start=1, completed=2, ttft=0.1, prompt_tokens=120,
+                           completion_tokens=10, cached_tokens=cached))
+
+        add_trace('unknown', None)
+        rows = {row.metric: row for row in acc.to_summary().rows}
+        self.assertEqual(rows['Cache Hit Rate (%)'].mean, 0.0)
+        self.assertNotIn('Eligible Cache Hit Rate (%)', rows)
+
+        # Only two traces report cache usage for the 100 eligible tokens. An explicit zero is a miss.
+        add_trace('hit', 80)
+        add_trace('miss', 0)
+        summary = acc.to_summary()
+        self.assertEqual(summary.n_traces, 3)
+        rate = next(row for row in summary.rows if row.metric == 'Eligible Cache Hit Rate (%)')
+        self.assertEqual(rate.mean, 40.0)
+        self.assertEqual(rate.p50, 40.0)
 
     def test_table_render_includes_columns(self):
         acc = TraceAccumulator()
@@ -152,8 +175,11 @@ class TestTraceLevelSummaryAggregation(unittest.TestCase):
 
     def test_to_dict_roundtrip_shape(self):
         acc = TraceAccumulator()
+        # Include a follow-up so all six metrics have a sample.
         acc.feed(_turn(trace_id='a', start=0.0, completed=1.0, ttft=0.1,
-                       prompt_tokens=10, completion_tokens=5))
+                       prompt_tokens=10, completion_tokens=5, is_last_turn=False))
+        acc.feed(_turn(trace_id='a', start=1.0, completed=2.0, ttft=0.1,
+                       prompt_tokens=20, completion_tokens=5, cached_tokens=10))
         d = acc.to_summary().to_dict()
         self.assertEqual(d['n_traces'], 1)
         self.assertEqual(len(d['rows']), 6)
