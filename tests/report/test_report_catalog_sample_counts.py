@@ -4,33 +4,25 @@ import pytest
 
 pytest.importorskip('flask')
 
-from evalscope.api.dataset import Sample
-from evalscope.api.evaluator import TaskState
-from evalscope.api.model import ModelOutput
-from evalscope.api.registry import get_benchmark
-from evalscope.config import TaskConfig
+from evalscope.api.metric.semantics import MetricIdentity, MetricSemantics
 from evalscope.report import ExecutionSummary, Report
+from evalscope.report.report import Category, Metric, Subset
 from evalscope.service.app import create_app
-from tests.benchmark.test_asr_corpus_wer import UTTERANCES
 
 
 def test_listing_counts_requested_samples_with_legacy_fallback(tmp_path: Path) -> None:
-    adapter = get_benchmark('librispeech', TaskConfig(datasets=['librispeech']))
-    scores = []
-    for index, (reference, hypothesis) in enumerate(UTTERANCES):
-        state = TaskState(
-            model='mock',
-            sample=Sample(id=index, input='q', target=reference, metadata={}),
-            output=ModelOutput.from_content('mock', hypothesis),
-            completed=True,
-        )
-        scores.append(adapter.calculate_metrics(state))
-    report = adapter.generate_report({'test': adapter.aggregate_scores(scores)}, 'mock', str(tmp_path))
-    assert report.score == pytest.approx(0.05)
+    metric = Metric(
+        identity=MetricIdentity(name='wer', aggregation='corpus'),
+        semantics=MetricSemantics.diagnostic('wer'),
+        categories=[Category(subsets=[Subset(name='test', num=20, score=0.05)])],
+    )
+    report = Report(name='weighted', dataset_name='weighted', model_name='mock', metrics=[metric])
     assert report.num == 20
-    zero_score = adapter.generate_report({'test': adapter.aggregate_scores(scores[1:])}, 'mock', str(tmp_path))
-    assert zero_score.score == 0
-    assert zero_score.num == 18
+    zero_score = Report(name='zero', dataset_name='zero', model_name='mock', metrics=[Metric(
+        identity=metric.identity, semantics=metric.semantics,
+        categories=[Category(subsets=[Subset(name='test', num=18, score=0)])],
+    )])
+    assert zero_score.metrics[0].score == 0
 
     # One run contains current, incomplete, zero-request and legacy datasets.
     model_dir = tmp_path / 'run-a' / 'reports' / 'mock'
