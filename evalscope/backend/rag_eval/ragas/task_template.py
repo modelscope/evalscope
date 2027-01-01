@@ -5,6 +5,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,15 +55,9 @@ def import_metric(metric_name: str):
     raise ImportError(f'Cannot import metric: {metric_name}')
 
 
-def _build_llm(llm_config) -> Any:
-    """Build LLM from config using ragas 0.4.x llm_factory pattern.
-
-    Args:
-        llm_config: RAGASLLMConfig instance.
-
-    Returns:
-        A BaseRagasLLM instance compatible with ragas 0.4.x.
-    """
+def _build_llm(llm_config: RAGASLLMConfig) -> Any:
+    """Build the RAGAS LLM used for evaluation and testset generation."""
+    generation_kwargs = llm_config.model_dump(include={'temperature', 'max_tokens'}, exclude_none=True)
     try:
         from openai import OpenAI
         from ragas.llms import llm_factory
@@ -73,19 +69,28 @@ def _build_llm(llm_config) -> Any:
             client_kwargs['api_key'] = llm_config.api_key
 
         client = OpenAI(**client_kwargs)
-        return llm_factory(llm_config.model_name, client=client)
+        return llm_factory(llm_config.model_name, client=client, **generation_kwargs)
     except (ImportError, AttributeError, TypeError):
         logger.warning('Failed to use llm_factory, falling back to LangchainLLMWrapper', exc_info=True)
         from langchain_openai import ChatOpenAI
         from ragas.llms.base import LangchainLLMWrapper
 
+        temperature_configured = 'temperature' in llm_config.model_fields_set
+
+        class ConfiguredTemperatureWrapper(LangchainLLMWrapper):
+            def get_temperature(self, n: int) -> float:
+                # Preserve RAGAS sampling for metrics that ask for multiple completions by default.
+                if n > 1 and not temperature_configured:
+                    return super().get_temperature(n)
+                return generation_kwargs['temperature']
+
         langchain_llm = ChatOpenAI(
             model=llm_config.model_name,
             base_url=llm_config.api_base,
             api_key=llm_config.api_key or 'EMPTY',
-            temperature=llm_config.temperature,
+            **generation_kwargs,
         )
-        return LangchainLLMWrapper(langchain_llm)
+        return ConfiguredTemperatureWrapper(langchain_llm)
 
 
 def _build_embeddings(embedding_config) -> Any:
