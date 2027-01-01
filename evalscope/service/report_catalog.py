@@ -79,7 +79,9 @@ def _build_report_meta(ref: ReportRef, root: str) -> dict | None:
         'model_name': report_list[0].model_name,
         'dataset_name': ', '.join(dataset_names),
         'dataset_pretty_name': ', '.join(r.dataset_pretty_name or r.dataset_name for r in report_list),
-        'num_samples': sum(r.num or 0 for r in report_list),
+        'num_samples': sum(
+            r.execution_summary.requested if r.execution_summary is not None else r.num or 0 for r in report_list
+        ),
         'timestamp': _extract_timestamp(ref, root),
         'primary_metrics': primary_metrics,
         # Keep individual dataset names for per-dataset filtering.

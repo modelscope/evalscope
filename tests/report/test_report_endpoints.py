@@ -381,6 +381,7 @@ class TestReportEndpoints(unittest.TestCase):
             dataset_name='gsm8k',
             dataset_pretty_name='GSM8K',
             num=5,
+            execution_summary=None,
             model_name='m',
             primary_metric=None,
         )
