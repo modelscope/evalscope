@@ -120,10 +120,10 @@ def test_competition_math_reference_and_fewshot_keep_legacy_extraction() -> None
     })
 
     assert sample.target == ',23'
-    assert benchmark.sample_to_fewshot(sample) == 'Problem:\nWhat is 23?\nSolution:\n,23'
+    assert benchmark.sample_to_fewshot(sample) == 'Problem:\nWhat is 23?\nSolution:\n\\boxed{} \\boxed{23}'
     rendered = benchmark.format_fewshot_template(benchmark.sample_to_fewshot(sample), Sample(
         input='Question?', target='23'))
-    assert 'Solution:\n,23\nProblem:\nQuestion?' in rendered
+    assert 'Solution:\n\\boxed{} \\boxed{23}\nProblem:\nQuestion?' in rendered
     # Prediction cleanup still applies on the prediction path.
     assert benchmark.extract_answer(r'\boxed{} \boxed{23}', None) == '23'
 

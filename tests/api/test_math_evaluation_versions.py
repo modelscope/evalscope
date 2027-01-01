@@ -46,6 +46,7 @@ AFFECTED_BENCHMARKS = (
 @pytest.mark.parametrize('benchmark', AFFECTED_BENCHMARKS)
 def test_every_affected_benchmark_declares_the_next_minor_version(benchmark: str) -> None:
     expected_version = {
+        'competition_math': 'v1.4',
         'olympiad_bench': 'v1.6',
         'docmath': 'v1.4',
         'tir_bench': 'v1.4',
