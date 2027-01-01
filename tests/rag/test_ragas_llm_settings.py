@@ -65,7 +65,6 @@ def endpoint(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, list[dict[s
             worker.join()
 
 
-@pytest.mark.parametrize('builder', ['critic', 'generator'])
 @pytest.mark.parametrize('fallback', [False, True], ids=['native', 'langchain'])
 @pytest.mark.parametrize(
     ('settings', 'expected_temperature', 'expected_tokens'),
@@ -78,7 +77,6 @@ def endpoint(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, list[dict[s
 def test_ragas_llm_settings(
     endpoint: tuple[str, list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
-    builder: str,
     fallback: bool,
     settings: dict[str, float | int],
     expected_temperature: float,
@@ -91,7 +89,6 @@ def test_ragas_llm_settings(
 
     from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig
     from evalscope.backend.rag_eval.ragas.task_template import _build_llm
-    from evalscope.backend.rag_eval.ragas.tasks.testset_generation import _build_ragas_llm
 
     monkeypatch.setattr(_analytics, 'do_not_track', lambda: True)
 
@@ -108,8 +105,7 @@ def test_ragas_llm_settings(
 
     url, requests = endpoint
     config = RAGASLLMConfig(model_name='gpt-4o-mini', api_base=url, api_key='dummy', **settings)
-    build = _build_llm if builder == 'critic' else _build_ragas_llm
-    llm = build(config)
+    llm = _build_llm(config)
     prompt = AnswerPrompt()
     data = StringIO(text='test')
     assert asyncio.run(prompt.generate(llm=llm, data=data)).answer == 'mock answer'
@@ -137,6 +133,22 @@ def test_ragas_llm_settings(
         assert len(requests) == 3
         assert requests[-1]['temperature'] == 0.0
         assert {key: requests[-1][key] for key in token_limits} == token_limits
+
+
+def test_testset_generator_forwards_llm_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip('ragas')
+    from evalscope.backend.rag_eval.ragas.arguments import RAGASLLMConfig
+    from evalscope.backend.rag_eval.ragas.tasks import testset_generation
+
+    config = RAGASLLMConfig(model_name='gpt-4o-mini', temperature=0.0, max_tokens=91)
+    llm = object()
+
+    def build_llm(llm_config: RAGASLLMConfig) -> object:
+        assert llm_config is config
+        return llm
+
+    monkeypatch.setattr(testset_generation, '_build_llm', build_llm)
+    assert testset_generation._build_ragas_llm(config) is llm
 
 
 @pytest.mark.parametrize('max_tokens', [91, None], ids=['configured', 'unset'])
