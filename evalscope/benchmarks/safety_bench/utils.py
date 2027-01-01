@@ -27,13 +27,23 @@ def extract_choice(prediction: str, options: list[str]) -> str:
                 return letter
         # A missed label can let a shorter option win by substring (e.g. 1、2、3 in （D）1、2、3、4).
         labels = list(_PAREN_LABEL.finditer(text))
-        if len(labels) != 1:
+        if not labels:
             return ''
         label = labels[0]
         prefix = text[: label.start()].strip()
-        if not prefix or re.fullmatch(r'(?:(?:正确)?答案[是为]?|选项)[：:]?', prefix):
+        if len(labels) == 1 and (not prefix or re.fullmatch(r'选项[：:]?', prefix)):
             return label.group(1)
-        return ''
+        if not re.fullmatch(r'(?:(?:所以|因此)[，,]?\s*)?(?:正确)?答案[是为]?[：:]?', prefix):
+            return ''
+
+        # Additional labels can explain a completed answer or name a rejected alternative.
+        if len(labels) > 1:
+            between = text[label.end() : labels[1].start()]
+            if not re.search(r'。|[，,]\s*而(?:不是|非)', between):
+                return ''
+            if re.search(r'答案[是为]?[：:]?\s*[（(]', text[label.end() :]):
+                return ''
+        return label.group(1)
 
     lines = prediction.strip().split('\n')
     answer = check_letters(lines[0])
