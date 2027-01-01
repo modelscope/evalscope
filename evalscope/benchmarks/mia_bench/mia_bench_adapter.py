@@ -80,7 +80,7 @@ class MIABenchAdapter(VisionLanguageAdapter):
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         """Convert a raw MIA-Bench record to a Sample."""
         image_bytes = record['image']['bytes']
-        image_b64 = bytes_to_base64(image_bytes, format='jpeg', add_header=True)
+        image_b64 = bytes_to_base64(image_bytes, format='jpeg', add_header=True, guess_mimetype=True)
 
         instruction = record['instruction']
         content_list: List[Content] = [
