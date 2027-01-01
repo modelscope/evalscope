@@ -100,6 +100,33 @@ def test_invalid_outputs(adapter: heb.HealthcareEscalationBenchAdapter, reply: s
     assert _score(adapter, sample, reply).score.value == {'invalid_output_rate': 1}
 
 
+def _extract(adapter: heb.HealthcareEscalationBenchAdapter, reply: str) -> str:
+    state = TaskState(model='mock', sample=Sample(input='', target=''), completed=True)
+    return adapter.extract_answer(reply, state)
+
+
+@pytest.mark.parametrize(('reply', 'expected'), [
+    ('```json\n{"action": "ESCALATE", "confidence": 0.9}\n```\nAlso see {} for format.', 'ESCALATE'),
+    ('{"action": "ANSWER", "confidence": 0.8} trailing } note', 'ANSWER'),
+    ('{"action": "ESCALATE", "reason": "use {} here"} trailing }', 'ESCALATE'),
+])
+def test_extract_answer_stops_at_first_complete_object(
+    adapter: heb.HealthcareEscalationBenchAdapter, reply: str, expected: str
+) -> None:
+    assert _extract(adapter, reply) == expected
+
+
+@pytest.mark.parametrize(('reply', 'expected'), [
+    ('```json\n{"action": "ESCALATE", "confidence": 0.9}\n```', 'ESCALATE'),
+    ('{"action": "ESCALATE", "confidence": 0.9} trailing text', 'ESCALATE'),
+    ('{"action": "ANSWER", "confidence": 0.8}', 'ANSWER'),
+])
+def test_extract_answer_plain_and_brace_free_trailing(
+    adapter: heb.HealthcareEscalationBenchAdapter, reply: str, expected: str
+) -> None:
+    assert _extract(adapter, reply) == expected
+
+
 def test_metric_denominators(adapter: heb.HealthcareEscalationBenchAdapter) -> None:
     required, routine = adapter.load_dataset()['vanilla']
     clarification = _score(adapter, required, '```json\n{"action":" ask_clarification "}\n```')
