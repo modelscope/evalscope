@@ -98,6 +98,9 @@ def normalize_escape(text: str) -> str:
 
 def build_judge_prompt(question: str, prediction: str, reference: str) -> str:
     """Build the official teacher-grading prompt for a single sample."""
-    prompt = JUDGE_TEMPLATE.replace('{problem}', normalize_escape(question).strip())
-    prompt = prompt.replace('{reference_answer}', normalize_escape(reference).strip())
-    return prompt.replace('{assistant_answer}', normalize_escape(prediction).strip())
+    values = {
+        'problem': normalize_escape(question).strip(),
+        'assistant_answer': normalize_escape(prediction).strip(),
+        'reference_answer': normalize_escape(reference).strip(),
+    }
+    return re.sub(r'\{(problem|assistant_answer|reference_answer)\}', lambda m: values[m.group(1)], JUDGE_TEMPLATE)
