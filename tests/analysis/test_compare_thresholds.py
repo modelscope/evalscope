@@ -38,11 +38,26 @@ def test_compare_saved_thresholds(make_run: Callable, capsys: pytest.CaptureFixt
     assert path.read_bytes() == original
 
 
-def test_no_numeric_scores(make_run: Callable, capsys: pytest.CaptureFixture[str]) -> None:
-    run = make_run(rows=[review(0, True)])
+def test_boolean_accuracy(make_run: Callable, capsys: pytest.CaptureFixture[str]) -> None:
+    run = make_run(rows=[review(0, True), review(1, False)])
+
+    main(_args(run, '0', '0.5', '1'))
+
+    output = capsys.readouterr().out
+    assert 'valid=2 unavailable=0 missing=0 invalid=0 unreadable=0' in output
+    assert '0.0\t2/2\t100.00%\t-' in output
+    assert '0.5\t1/2\t50.00%\t1' in output
+    assert '1.0\t1/2\t50.00%\t0' in output
+
+
+def test_no_finite_scores(make_run: Callable, capsys: pytest.CaptureFixture[str]) -> None:
+    run = make_run(rows=[])
     path = run / 'reviews/m/demo_default.jsonl'
-    with path.open('a', encoding='utf-8') as stream:
-        stream.write('{"index":1,"sample_score":{"score":{"value":{"accuracy":NaN}}}}\n')
+    path.write_text(
+        '{"index":0,"sample_score":{"score":{"value":{"accuracy":NaN}}}}\n'
+        '{"index":1,"sample_score":{"score":{"value":{"accuracy":Infinity}}}}\n',
+        encoding='utf-8',
+    )
 
     main(_args(run, '0'))
 

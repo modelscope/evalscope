@@ -49,10 +49,10 @@ def main(argv: list[str] | None = None) -> None:
             unavailable += 1
         elif value is None:
             missing += 1
-        elif isinstance(value, bool) or not math.isfinite(value):
+        elif not math.isfinite(value):
             invalid += 1
         else:
-            values.append(value)
+            values.append(float(value) if isinstance(value, bool) else value)
 
     values.sort()
     valid = len(values)

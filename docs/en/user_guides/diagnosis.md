@@ -59,7 +59,9 @@ python examples/analysis/compare_thresholds.py examples/viz/qwen-plus \
 
 At 0.5, all 10 samples pass. At 0.8, 9 pass. The `changed` column counts samples that switched status since the preceding threshold, in the order supplied.
 
-For your own run, replace the run directory, model, benchmark and subset. Choose a higher-is-better key from `sample_score.score.value`. Each cutoff uses `score >= threshold` on the same set of valid scores. The example counts failed or excluded reviews (`unavailable`), absent keys (`missing`), boolean or nonfinite values (`invalid`) and unreadable rows (`unreadable`) separately. With no valid scores, the rate is `N/A`.
+For your own run, replace the run directory, model, benchmark and subset. Choose a higher-is-better key from `sample_score.score.value`. Each cutoff uses `score >= threshold` on the same set of valid scores. For boolean metrics such as DS-1000 accuracy, `true` counts as 1 and `false` as 0.
+
+The example counts failed or excluded reviews (`unavailable`), absent keys (`missing`), nonfinite values (`invalid`) and unreadable rows (`unreadable`) separately. With no valid scores, the rate is `N/A`.
 
 ## Reading the results
 

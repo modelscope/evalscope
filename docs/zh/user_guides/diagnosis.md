@@ -59,7 +59,9 @@ python examples/analysis/compare_thresholds.py examples/viz/qwen-plus \
 
 阈值为 0.5 时，10 道题全部通过。提高到 0.8 后，9 道题通过。脚本按输入顺序比较相邻阈值，`changed` 列显示判定发生变化的题数。
 
-换用自己的评测结果时，替换运行目录、模型、基准和子集，从 `sample_score.score.value` 中选择一个分数越高越好的指标。所有阈值都使用同一批有效分数，分数大于或等于阈值即通过。脚本分别统计评分失败或排除（`unavailable`）、指标缺失（`missing`）、布尔值或非有限数值（`invalid`）以及无法读取的记录（`unreadable`）。没有有效分数时，通过率显示为 `N/A`。
+换用自己的评测结果时，替换运行目录、模型、基准和子集，从 `sample_score.score.value` 中选择一个分数越高越好的指标。所有阈值都使用同一批有效分数，分数大于或等于阈值即通过。对于 DS-1000 准确率等布尔指标，`true` 计为 1，`false` 计为 0。
+
+脚本分别统计评分失败或排除（`unavailable`）、指标缺失（`missing`）、非有限数值（`invalid`）以及无法读取的记录（`unreadable`）。没有有效分数时，通过率显示为 `N/A`。
 
 ## 怎么看结果
 
