@@ -46,7 +46,7 @@ TORGO is a specialized database of dysarthric speech designed for evaluating ASR
 
 ## Evaluation Notes
 
-- The **test** split uses the 5,553 recordings with intelligibility labels.
+- Default configuration uses **test** split
 - Subsets by intelligibility: **mild**, **moderate**, **severe**
 - Metrics: **CER** (Character Error Rate), **WER** (Word Error Rate), **SemScore**
 - Requires `jiwer` package for CER/WER metrics
