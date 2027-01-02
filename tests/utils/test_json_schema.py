@@ -1,6 +1,6 @@
 from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
-from typing import ClassVar, Dict, Literal, TypedDict
+from typing import ClassVar, Dict, Literal, Tuple, TypedDict
 from unittest import mock
 
 import pytest
@@ -10,6 +10,61 @@ from evalscope.api.tool import ToolCall, ToolFunction, validate_tool_arguments
 from evalscope.api.tool.tool_info import ToolParams, parse_tool_info
 from evalscope.models.utils.openai import openai_chat_tool_param
 from evalscope.utils.json_schema import JSONSchema, json_schema
+
+
+def test_fixed_tuple_tool_arguments() -> None:
+    def tool(pair: tuple[int, str]) -> str:
+        """Accept an integer and a label."""
+        return pair[1]
+
+    info = parse_tool_info(tool)
+    parameters = openai_chat_tool_param(info)['function']['parameters']
+    assert parameters['properties']['pair'] == {
+        'type': 'array',
+        'prefixItems': [{'type': 'integer'}, {'type': 'string'}],
+        'minItems': 2,
+        'maxItems': 2,
+    }
+
+    def call(pair: list) -> ToolCall:
+        return ToolCall(id='call', function=ToolFunction(name=info.name, arguments={'pair': pair}))
+
+    assert validate_tool_arguments(call([1, 'a']), info) is None
+    for invalid in ([1, 2], ['a', 'b'], [1], [1, 'a', 2]):
+        assert validate_tool_arguments(call(invalid), info) is not None, invalid
+
+
+def test_pydantic_schema_preserves_nested_tuple_constraints() -> None:
+    class Payload(BaseModel):
+        pairs: list[tuple[int, str]]
+
+    schema = json_schema(Payload).properties['pairs'].items
+
+    assert schema == json_schema(Tuple[int, str])
+    assert schema.minItems == schema.maxItems == 2
+
+
+@pytest.mark.parametrize('annotation', [tuple[()], Tuple[()]])
+def test_empty_tuple_schema(annotation: type) -> None:
+    assert json_schema(annotation).model_dump(exclude_none=True) == {'type': 'array', 'maxItems': 0}
+
+
+def test_single_element_tuple_schema() -> None:
+    assert json_schema(tuple[str]).model_dump(exclude_none=True) == {
+        'type': 'array',
+        'prefixItems': [{'type': 'string'}],
+        'minItems': 1,
+        'maxItems': 1,
+    }
+
+
+def test_unparameterized_typing_tuple_schema() -> None:
+    assert json_schema(Tuple).model_dump(exclude_none=True) == {'type': 'array', 'items': {}}
+
+
+@pytest.mark.parametrize('annotation', [tuple[int, ...], Tuple[int, ...], list[int], set[int]])
+def test_homogeneous_array_schema(annotation: type) -> None:
+    assert json_schema(annotation).model_dump(exclude_none=True) == {'type': 'array', 'items': {'type': 'integer'}}
 
 
 @dataclass

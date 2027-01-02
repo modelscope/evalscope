@@ -53,6 +53,15 @@ class JSONSchema(BaseModel):
     items: Optional['JSONSchema'] = Field(default=None)
     """Valid type for array parameters."""
 
+    prefixItems: Optional[List['JSONSchema']] = Field(default=None)
+    """Schemas for array elements by position."""
+
+    minItems: Optional[int] = Field(default=None)
+    """Minimum array length."""
+
+    maxItems: Optional[int] = Field(default=None)
+    """Maximum array length."""
+
     properties: Optional[Dict[str, 'JSONSchema']] = Field(default=None)
     """Valid fields for object parametrs."""
 
@@ -165,7 +174,21 @@ def json_schema(t: Type[Any]) -> JSONSchema:
             return JSONSchema(type='null')
         else:
             return JSONSchema()
-    elif origin is list or origin is List or origin is tuple or origin is Tuple or origin is set or origin is Set:
+    elif origin is tuple:
+        if t is Tuple:
+            return JSONSchema(type='array', items=JSONSchema())
+        if not args:
+            # tuple[()] is empty. JSON Schema requires prefixItems to be nonempty.
+            return JSONSchema(type='array', maxItems=0)
+        if len(args) == 2 and args[1] is Ellipsis:
+            return JSONSchema(type='array', items=json_schema(args[0]))
+        return JSONSchema(
+            type='array',
+            prefixItems=[json_schema(arg) for arg in args],
+            minItems=len(args),
+            maxItems=len(args),
+        )
+    elif origin is list or origin is List or origin is set or origin is Set:
         return JSONSchema(type='array', items=json_schema(args[0]) if args else JSONSchema())
     elif origin is dict or origin is Dict:
         return JSONSchema(
