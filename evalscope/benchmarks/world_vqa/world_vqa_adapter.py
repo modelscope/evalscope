@@ -64,6 +64,7 @@ WorldVQA is a benchmark designed to evaluate the atomic visual world knowledge o
         metric_list=['acc'],
         eval_split='train',
         prompt_template=PROMPT_TEMPLATE,
+        evaluation_version='v1.1',
     )
 )
 class WorldVQAAdapter(VisionLanguageAdapter):
@@ -74,12 +75,15 @@ class WorldVQAAdapter(VisionLanguageAdapter):
         # WorldVQA requires LLM judge for semantic equivalence evaluation
         self.reformat_subset = True
         self.save_metadata = True
+        if not self.prompt_template or not self.prompt_template.strip():
+            self.prompt_template = PROMPT_TEMPLATE
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question = record.get('question', '')
         answer = record.get('answer', '')
+        template = self.prompt_template if self.prompt_template and self.prompt_template.strip() else PROMPT_TEMPLATE
 
-        content_list: List[Content] = [ContentText(text=question)]
+        content_list: List[Content] = [ContentText(text=template.format(question=question))]
 
         # Image is stored as base64 string in the TSV
         image_data = record.get('image', '')

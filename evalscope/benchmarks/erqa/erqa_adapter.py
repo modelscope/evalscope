@@ -5,6 +5,7 @@ from evalscope.api.dataset import Sample
 from evalscope.api.messages import ChatMessageUser, Content, ContentText
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
+from evalscope.utils.multi_choices import prompt_with_inline_choices
 
 SUBSET_LIST = [
     'Trajectory Reasoning',
@@ -56,26 +57,31 @@ ERQA (Embodied Reasoning QA) is a benchmark for evaluating spatial reasoning and
         metric_list=['acc'],
         eval_split='test',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
     )
 )
 class ERQAAdapter(VisionLanguageAdapter, MultiChoiceAdapter):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.reformat_subset = True
+        if not self.prompt_template or not self.prompt_template.strip():
+            self.prompt_template = PROMPT_TEMPLATE
 
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         question = record.get('question', '')
         answer = record.get('answer', '')
+        choices = ['A', 'B', 'C', 'D']
+        template = self.prompt_template if self.prompt_template and self.prompt_template.strip() else PROMPT_TEMPLATE
+        input_text = prompt_with_inline_choices(question=question, choices=choices, template=template)
 
-        content_list: List[Content] = [ContentText(text=question)]
+        content_list: List[Content] = [ContentText(text=input_text)]
 
         for image in self._extract_media(record, 'image').values():
             content_list.append(self._content_image_from_value(image))
 
         return Sample(
             input=[ChatMessageUser(content=content_list)],
-            choices=['A', 'B', 'C', 'D'],
+            choices=choices,
             target=answer,
             subset_key=record.get('question_type'),
             metadata={

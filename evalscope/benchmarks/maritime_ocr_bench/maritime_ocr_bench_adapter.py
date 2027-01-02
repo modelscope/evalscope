@@ -26,6 +26,7 @@ MAX_IMAGE_BYTES = 1_500_000
 SAFE_RAW_IMAGE_BYTES = 1_000_000
 
 SUBSET_LIST = ['IE', 'VQA', 'parsing', 'json1', 'json2']
+PROMPT_TEMPLATE = '{question}'
 
 TASK_TYPE_MAP = {
     # Official 1888-sample test split task types.
@@ -67,9 +68,9 @@ Each task type uses a specialized scoring method:
         hf_dataset_id='ml-resources/MaritimeOCRBench',
         subset_list=SUBSET_LIST,
         metric_list=['normalized_score'],
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         eval_split='test',
-        prompt_template='{question}',
+        prompt_template=PROMPT_TEMPLATE,
     )
 )
 class MaritimeOCRBenchAdapter(VisionLanguageAdapter):
@@ -77,6 +78,8 @@ class MaritimeOCRBenchAdapter(VisionLanguageAdapter):
         super().__init__(**kwargs)
         self.reformat_subset = True
         self.data_root: Optional[str] = None
+        if not self.prompt_template or not self.prompt_template.strip():
+            self.prompt_template = PROMPT_TEMPLATE
 
     def load(self):
         """Load benchmark records from a local JSONL file or downloaded snapshot."""
@@ -226,9 +229,10 @@ class MaritimeOCRBenchAdapter(VisionLanguageAdapter):
 
         # Clean <image> placeholder from prompt
         cleaned_prompt = prompt.replace('<image>', '').strip()
+        template = self.prompt_template if self.prompt_template and self.prompt_template.strip() else PROMPT_TEMPLATE
 
         # Build multimodal content list
-        content_list: List[Content] = [ContentText(text=cleaned_prompt)]
+        content_list: List[Content] = [ContentText(text=template.format(question=cleaned_prompt))]
 
         # Load image and encode as base64
         if images:
