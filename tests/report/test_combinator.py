@@ -5,7 +5,7 @@ from evalscope.api.metric import AggScore
 from evalscope.api.metric.semantics import MetricIdentity, MetricSelector
 from evalscope.metrics.semantics import get_semantics_resolver
 from evalscope.metrics.semantics.legacy_identity import migrate_legacy_identity
-from evalscope.report import gen_table, get_display_data_frame, get_report_list
+from evalscope.report import gen_table, get_data_frame, get_display_data_frame, get_report_list
 from evalscope.report.generator import ReportGenerator
 from evalscope.report.report import Category, Metric, Report, Subset
 
@@ -208,3 +208,18 @@ def test_percentage_weighted_average_skips_subsets_without_scored_samples() -> N
     }
     result = percentage_weighted_average_from_subsets(['evaluated', 'empty'], subsets, [0.5, 0.5], 'weighted')
     assert (result.score, result.num) == (0.8, 20)
+
+
+def test_get_data_frame_returns_empty_dataframe_for_empty_report_list() -> None:
+    df = get_data_frame([])
+
+    assert df.empty
+    assert list(df.columns) == []
+
+
+def test_display_and_gen_table_handle_empty_report_list(tmp_path) -> None:
+    display_df = get_display_data_frame([])
+    assert display_df.empty
+
+    assert gen_table(report_list=[]) == ''
+    assert gen_table(reports_path_list=[str(tmp_path)]) == ''
