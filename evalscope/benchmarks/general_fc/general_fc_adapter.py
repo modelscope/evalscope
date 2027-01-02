@@ -15,6 +15,13 @@ from evalscope.report import Report, Subset
 from evalscope.report.report import normalize_score
 
 
+def _normalize_should_call_tool(value: Any) -> bool:
+    """Coerce labels exported as strings or null ('false', '0', None) to a real bool."""
+    if isinstance(value, str):
+        return value.strip().lower() in ('true', '1')
+    return bool(value)
+
+
 @register_benchmark(
     BenchmarkMeta(
         name='general_fc',
@@ -71,7 +78,7 @@ class GeneralFCAdapter(FunctionCallAdapter):
     def record_to_sample(self, record: Dict[str, Any]) -> Sample:
         messages = record.get('messages', [])
         tools = record.get('tools', [])
-        should_call_tool = record.get('should_call_tool', False)
+        should_call_tool = _normalize_should_call_tool(record.get('should_call_tool', False))
 
         # In case the fields are stored as JSON strings
         if isinstance(messages, str):
@@ -97,7 +104,7 @@ class GeneralFCAdapter(FunctionCallAdapter):
         )
 
         model_output = task_state.output
-        should_call_tool = task_state.metadata.get('should_call_tool', False)
+        should_call_tool = _normalize_should_call_tool(task_state.metadata.get('should_call_tool', False))
         if model_output.error:
             score.value = {
                 'passed': 0,
