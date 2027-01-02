@@ -21,8 +21,12 @@ class TakeFirstFilter(Filter):
 
 @register_filter('take_first_k')
 class TakeKFilter(Filter):
-    def __init__(self, **kwargs) -> None:
-        self.k = kwargs.pop('k')
+    def __init__(self, k: int, **kwargs) -> None:
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise TypeError(f"TakeKFilter parameter 'k' must be an integer, got {type(k).__name__}.")
+        if k < 0:
+            raise ValueError(f"TakeKFilter parameter 'k' must be a non-negative integer, got {k}.")
+        self.k = k
         super().__init__(**kwargs)
 
     def apply(self, instance: List[str]) -> List[str]:
