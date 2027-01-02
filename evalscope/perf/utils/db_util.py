@@ -1,3 +1,4 @@
+import array
 import base64
 import json
 import math
@@ -6,9 +7,9 @@ import pickle
 import re
 import sqlite3
 from contextlib import closing
-from statistics import median
 from typing import Dict, List, Literal, Optional, Tuple
 
+import numpy as np
 from tabulate import tabulate
 
 from evalscope.perf.arguments import Arguments
@@ -148,6 +149,77 @@ def get_result_db_path(args: Arguments) -> str:
     return result_db_path
 
 
+_DEFAULT_PERCENTILES = [1, 5, 10, 25, 50, 75, 90, 95, 99]
+_DEFAULT_ALL_PERCENTILES = [0] + _DEFAULT_PERCENTILES + [100]
+_DEFAULT_PERCENTILE_LABELS = ['min'] + [f'{p}%' for p in _DEFAULT_PERCENTILES] + ['max']
+_EMPTY_PERCENTILE_ROW: List[float] = [float('nan')] * len(_DEFAULT_ALL_PERCENTILES)
+_PARTITION_FAST_PATH_MIN_SIZE = 256
+
+
+def _nearest_rank_index(n: int, percentile: int) -> int:
+    """Return the 0-based nearest-rank index for 0 < percentile < 100."""
+    if isinstance(percentile, int):
+        return (n * percentile + 99) // 100 - 1
+    return max(0, math.ceil(n * percentile / 100) - 1)
+
+
+def _median_inplace(values: List[float]) -> float:
+    """Compute exact median by sorting the scratch list in place."""
+    values.sort()
+    mid = len(values) >> 1
+    if len(values) & 1:
+        return values[mid]
+    return (values[mid - 1] + values[mid]) * 0.5
+
+
+def _nearest_rank_percentiles_array(
+    arr: array.array,
+    all_percentiles: List[int],
+    scale: float = 1.0,
+) -> List[float]:
+    """Compute nearest-rank percentiles over a compact double array via O(N) selection.
+
+    Scaling is monotonic in IEEE-754 floating point, so deferring ``scale``
+    until the selected order statistics avoids allocating a scaled copy of the
+    full sample array while preserving identical rounded results.
+    """
+    n = len(arr)
+    if n == 0:
+        return _EMPTY_PERCENTILE_ROW.copy()
+
+    buf = np.frombuffer(arr, dtype=np.float64)
+    if np.isnan(buf).any():
+        buf = buf[~np.isnan(buf)]
+        n = buf.size
+        if n == 0:
+            return _EMPTY_PERCENTILE_ROW.copy()
+
+    interior_indices: List[int] = []
+    for percentile in all_percentiles:
+        if 0 < percentile < 100:
+            interior_indices.append(_nearest_rank_index(n, percentile))
+
+    if n >= _PARTITION_FAST_PATH_MIN_SIZE and interior_indices:
+        buf.partition([0, *interior_indices, n - 1])
+    else:
+        buf.sort()
+
+    vmin = float(buf[0])
+    vmax = float(buf[-1])
+    out: List[float] = [0.0] * len(all_percentiles)
+    k_ptr = 0
+    for pos, percentile in enumerate(all_percentiles):
+        if percentile <= 0:
+            value = vmin
+        elif percentile >= 100:
+            value = vmax
+        else:
+            value = float(buf[interior_indices[k_ptr]])
+            k_ptr += 1
+        out[pos] = round(value * scale, 4) if scale != 1.0 else round(value, 4)
+    return out
+
+
 def calculate_percentiles(data: List[float], percentiles: List[int]) -> Dict[int, float]:
     """
     Calculate the percentiles for a specific list of data.
@@ -156,21 +228,23 @@ def calculate_percentiles(data: List[float], percentiles: List[int]) -> Dict[int
     :param percentiles: List of percentiles to calculate.
     :return: Dictionary of calculated percentiles.
     """
-    results = {}
     n_success_queries = len(data)
-    data.sort()
+    if n_success_queries == 0:
+        return {percentile: float('nan') for percentile in percentiles}
+
+    sorted_data = sorted(data)
+    results: Dict[int, float] = {}
     for percentile in percentiles:
-        try:
-            if percentile >= 100:
-                value = data[-1] if data else float('nan')
-            else:
-                # Nearest-rank method: the p-th percentile is the value at rank
-                # ceil(p/100 * n) (1-based), i.e. index ceil(p/100 * n) - 1.
-                idx = max(0, math.ceil(n_success_queries * percentile / 100) - 1)
-                value = data[idx]
-            results[percentile] = round(value, 4) if value is not None else float('nan')
-        except IndexError:
-            results[percentile] = float('nan')
+        if percentile <= 0:
+            value = sorted_data[0]
+        elif percentile >= 100:
+            value = sorted_data[-1]
+        else:
+            # Nearest-rank method: the p-th percentile is the value at rank
+            # ceil(p/100 * n) (1-based), i.e. index ceil(p/100 * n) - 1.
+            idx = _nearest_rank_index(n_success_queries, percentile)
+            value = sorted_data[idx]
+        results[percentile] = round(value, 4) if value is not None else float('nan')
     return results
 
 
@@ -182,137 +256,214 @@ def get_percentile_results(
     """
     Compute and return quantiles for various metrics from the database results.
 
+    Streams rows directly from SQLite into compact ``array('d')`` buffers and
+    computes order statistics via O(N) selection without materializing the full
+    table or redundant scaled copies in memory.
+
     :param result_db_path: Path to the SQLite database file.
     :param api_type: The API type (e.g., 'openai', 'openai_embedding', 'openai_rerank').
     :return: :class:`~evalscope.perf.utils.perf_models.PercentileResult` instance.
     """
-    query_sql = f"""SELECT {DatabaseColumns.START_TIME}, {DatabaseColumns.INTER_TOKEN_LATENCIES}, {DatabaseColumns.SUCCESS},
-                    {DatabaseColumns.COMPLETED_TIME}, {DatabaseColumns.LATENCY}, {DatabaseColumns.FIRST_CHUNK_LATENCY},
-                    {DatabaseColumns.PROMPT_TOKENS},
-                    {DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN},
-                    {DatabaseColumns.IS_STREAM}
-                    FROM result WHERE {DatabaseColumns.SUCCESS}=1"""  # noqa: E501
+    is_embedding_rerank = Metrics.is_input_only(api_type)
+    loads = json.loads
+    all_percentiles = _DEFAULT_ALL_PERCENTILES
 
-    percentiles = [1, 5, 10, 25, 50, 75, 90, 95, 99]
+    if is_embedding_rerank:
+        query_sql = (
+            f'SELECT {DatabaseColumns.LATENCY}, {DatabaseColumns.PROMPT_TOKENS} '
+            f'FROM result WHERE {DatabaseColumns.SUCCESS}=1'
+        )
+        latencies = array.array('d')
+        input_tokens = array.array('d')
+        input_throughput = array.array('d')
+        lat_append = latencies.append
+        pt_append = input_tokens.append
+        tp_append = input_throughput.append
 
-    with closing(sqlite3.connect(result_db_path)) as con:
-        cursor = con.cursor()
-        cursor.execute(query_sql)
-        columns = [description[0] for description in cursor.description]
-        rows = cursor.fetchall()
+        with closing(sqlite3.connect(result_db_path)) as con:
+            for lat, pt in con.execute(query_sql):
+                lat_append(lat)
+                pt_append(pt)
+                if lat is not None and lat > 0:
+                    tp_append(pt / lat)
 
-    # Create column index mapping
-    col_indices = {col: idx for idx, col in enumerate(columns)}
+        col_arrays = [
+            (PercentileMetrics.LATENCY, latencies, 1.0),
+            (PercentileMetrics.INPUT_TOKENS, input_tokens, 1.0),
+            (PercentileMetrics.INPUT_THROUGHPUT, input_throughput, 1.0),
+        ]
+        transposed: Dict[str, list] = {PercentileMetrics.PERCENTILES: _DEFAULT_PERCENTILE_LABELS}
+        for metric_name, arr, scale in col_arrays:
+            transposed[metric_name] = _nearest_rank_percentiles_array(arr, all_percentiles, scale)
+        return PercentileResult.from_transposed(transposed)
+
+    query_sql = (
+        f'SELECT {DatabaseColumns.INTER_TOKEN_LATENCIES}, {DatabaseColumns.LATENCY}, '
+        f'{DatabaseColumns.FIRST_CHUNK_LATENCY}, {DatabaseColumns.PROMPT_TOKENS}, '
+        f'{DatabaseColumns.COMPLETION_TOKENS}, {DatabaseColumns.TIME_PER_OUTPUT_TOKEN}, '
+        f'{DatabaseColumns.IS_STREAM} '
+        f'FROM result WHERE {DatabaseColumns.SUCCESS}=1'
+    )
 
     # Stream-specific timings require an observed first output.
     # Pure non-stream runs have no stream rows, so fall back to all rows to keep
     # their percentile output unchanged (backward compatible).
-    stream_rows = [r for r in rows if r[col_indices[DatabaseColumns.IS_STREAM]]]
-    first_chunk_index = col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]
-    streaming_rows = [row for row in stream_rows if row[first_chunk_index] is not None] if stream_rows else rows
+    stream_ttft = array.array('d')
+    all_ttft = array.array('d')
+    stream_tpot = array.array('d')
+    all_tpot = array.array('d')
+    stream_decode_tps = array.array('d')
+    all_decode_tps = array.array('d')
+    latencies = array.array('d')
+    input_tokens = array.array('d')
+    output_tokens = array.array('d')
+    output_throughput = array.array('d')
+    total_throughput = array.array('d')
+    itl_all = array.array('d')
+    itl_steady = array.array('d') if enable_pd_metrics else None
+    pd_first_itls = array.array('d') if enable_pd_metrics else None
+    pd_handoff_overheads = array.array('d') if enable_pd_metrics else None
 
-    is_embedding_rerank = Metrics.is_input_only(api_type)
+    s_ttft_app = stream_ttft.append
+    a_ttft_app = all_ttft.append
+    s_tpot_app = stream_tpot.append
+    a_tpot_app = all_tpot.append
+    s_dec_app = stream_decode_tps.append
+    a_dec_app = all_decode_tps.append
+    lat_app = latencies.append
+    pt_app = input_tokens.append
+    ct_app = output_tokens.append
+    ot_app = output_throughput.append
+    tt_app = total_throughput.append
+    itl_ext = itl_all.extend
+    if enable_pd_metrics:
+        steady_ext = itl_steady.extend
+        first_app = pd_first_itls.append
+        ovh_app = pd_handoff_overheads.append
 
-    if is_embedding_rerank:
-        # For embedding/rerank models, show relevant metrics only
-        metrics = {
-            PercentileMetrics.LATENCY: [row[col_indices[DatabaseColumns.LATENCY]] for row in rows],
-            PercentileMetrics.INPUT_TOKENS: [row[col_indices[DatabaseColumns.PROMPT_TOKENS]] for row in rows],
-            PercentileMetrics.INPUT_THROUGHPUT: [
-                (row[col_indices[DatabaseColumns.PROMPT_TOKENS]] / row[col_indices[DatabaseColumns.LATENCY]])
-                if row[col_indices[DatabaseColumns.LATENCY]] > 0
-                else float('nan')
-                for row in rows
-            ],
-        }
-    else:
-        # For LLM models, show all metrics
-        # Prepare data for each metric.
-        # ITL over all rows: non-stream rows carry empty ITL, so no bucketing needed.
-        inter_token_latencies_all = []
-        steady_inter_token_latencies_all = [] if enable_pd_metrics else None
-        pd_handoff_latencies = [] if enable_pd_metrics else None
-        pd_handoff_overheads = [] if enable_pd_metrics else None
-        for row in rows:
-            try:
-                itl = json.loads(row[col_indices[DatabaseColumns.INTER_TOKEN_LATENCIES]]) or []
-                inter_token_latencies_all.extend(itl)
-                if enable_pd_metrics:
-                    if len(itl) > 1:
-                        steady_inter_token_latencies_all.extend(itl[1:])
+    n_stream_rows = 0
+
+    with closing(sqlite3.connect(result_db_path)) as con:
+        rows_iter = con.execute(query_sql)
+        if enable_pd_metrics:
+            for itl_raw, lat, fcl, pt, ct, tpot, is_stream in rows_iter:
+                lat_app(lat)
+                pt_app(pt)
+                ct_app(ct)
+                if lat is not None and lat > 0:
+                    ot_app(ct / lat)
+                    tt_app((pt + ct) / lat)
+
+                if is_stream:
+                    n_stream_rows = 1
+                    if fcl is not None:
+                        s_ttft_app(fcl)
+                        if tpot is not None and tpot > 0:
+                            s_tpot_app(tpot)
+                            s_dec_app(1.0 / tpot)
+                else:
+                    if fcl is not None:
+                        a_ttft_app(fcl)
+                    if tpot is not None:
+                        a_tpot_app(tpot)
+                        if tpot > 0:
+                            a_dec_app(1.0 / tpot)
+
+                if itl_raw and itl_raw != '[]':
+                    try:
+                        itl = loads(itl_raw)
+                    except (json.JSONDecodeError, TypeError) as e:
+                        logger.error(f'Error parsing inter token latencies: {e}')
+                        continue
                     if itl:
-                        pd_handoff_latencies.append(itl[0])
-                    if len(itl) > 1:
-                        pd_handoff_overheads.append(max(0.0, itl[0] - median(itl[1:])))
-            except (json.JSONDecodeError, TypeError) as e:
-                logger.error(f'Error parsing inter token latencies: {e}')
+                        first = itl[0]
+                        first_app(first)
+                        if len(itl) > 1:
+                            steady = itl[1:]
+                            steady_ext(steady)
+                            diff = first - _median_inplace(steady)
+                            ovh_app(diff if diff > 0.0 else 0.0)
+        else:
+            for itl_raw, lat, fcl, pt, ct, tpot, is_stream in rows_iter:
+                lat_app(lat)
+                pt_app(pt)
+                ct_app(ct)
+                if lat is not None and lat > 0:
+                    ot_app(ct / lat)
+                    tt_app((pt + ct) / lat)
 
-        metrics = {
-            # Stream-only; pure non-stream runs fall back to all rows (streaming_rows)
-            PercentileMetrics.TTFT: [
-                ttft * 1000
-                for row in streaming_rows
-                if (ttft := row[col_indices[DatabaseColumns.FIRST_CHUNK_LATENCY]]) is not None
-            ],
-            PercentileMetrics.ITL: [v * 1000 for v in inter_token_latencies_all],
-            # Streamed replies without a decode phase (one token) have no TPOT; they
-            # are left out like in Decode throughput. Pure non-stream runs keep 0.
-            PercentileMetrics.TPOT: [
-                row[col_indices[DatabaseColumns.TIME_PER_OUTPUT_TOKEN]] * 1000
-                if row[col_indices[DatabaseColumns.TIME_PER_OUTPUT_TOKEN]] > 0 or not stream_rows
-                else float('nan')
-                for row in streaming_rows
-            ],
-            PercentileMetrics.DECODE_THROUGHPUT: [
-                (1.0 / row[col_indices[DatabaseColumns.TIME_PER_OUTPUT_TOKEN]])
-                if row[col_indices[DatabaseColumns.TIME_PER_OUTPUT_TOKEN]] > 0
-                else float('nan')
-                for row in streaming_rows
-            ],
-            # Generic (all success rows)
-            PercentileMetrics.LATENCY: [row[col_indices[DatabaseColumns.LATENCY]] for row in rows],
-            PercentileMetrics.INPUT_TOKENS: [row[col_indices[DatabaseColumns.PROMPT_TOKENS]] for row in rows],
-            PercentileMetrics.OUTPUT_TOKENS: [row[col_indices[DatabaseColumns.COMPLETION_TOKENS]] for row in rows],
-            PercentileMetrics.OUTPUT_THROUGHPUT: [
-                (row[col_indices[DatabaseColumns.COMPLETION_TOKENS]] / row[col_indices[DatabaseColumns.LATENCY]])
-                if row[col_indices[DatabaseColumns.LATENCY]] > 0
-                else float('nan')
-                for row in rows
-            ],
-            PercentileMetrics.TOTAL_THROUGHPUT: [
-                (
-                    (
-                        row[col_indices[DatabaseColumns.PROMPT_TOKENS]]
-                        + row[col_indices[DatabaseColumns.COMPLETION_TOKENS]]
-                    )
-                    / row[col_indices[DatabaseColumns.LATENCY]]
-                )
-                if row[col_indices[DatabaseColumns.LATENCY]] > 0
-                else float('nan')
-                for row in rows
-            ],
-        }
-        if not metrics[PercentileMetrics.TTFT]:
-            del metrics[PercentileMetrics.TTFT]
-        if steady_inter_token_latencies_all:
-            metrics[PercentileMetrics.STEADY_ITL] = [v * 1000 for v in steady_inter_token_latencies_all]
-        if pd_handoff_latencies:
-            metrics[PercentileMetrics.PD_HANDOFF_LATENCY] = [v * 1000 for v in pd_handoff_latencies]
+                if is_stream:
+                    n_stream_rows = 1
+                    if fcl is not None:
+                        s_ttft_app(fcl)
+                        if tpot is not None and tpot > 0:
+                            s_tpot_app(tpot)
+                            s_dec_app(1.0 / tpot)
+                else:
+                    if fcl is not None:
+                        a_ttft_app(fcl)
+                    if tpot is not None:
+                        a_tpot_app(tpot)
+                        if tpot > 0:
+                            a_dec_app(1.0 / tpot)
+
+                if itl_raw and itl_raw != '[]':
+                    try:
+                        itl = loads(itl_raw)
+                    except (json.JSONDecodeError, TypeError) as e:
+                        logger.error(f'Error parsing inter token latencies: {e}')
+                        continue
+                    if itl:
+                        itl_ext(itl)
+
+    use_stream = n_stream_rows > 0
+    ttft_arr = stream_ttft if use_stream else all_ttft
+    tpot_arr = stream_tpot if use_stream else all_tpot
+    decode_tps_arr = stream_decode_tps if use_stream else all_decode_tps
+
+    transposed = {PercentileMetrics.PERCENTILES: _DEFAULT_PERCENTILE_LABELS}
+    if len(ttft_arr):
+        transposed[PercentileMetrics.TTFT] = _nearest_rank_percentiles_array(ttft_arr, all_percentiles, 1000.0)
+    if enable_pd_metrics:
+        if itl_steady:
+            transposed[PercentileMetrics.STEADY_ITL] = _nearest_rank_percentiles_array(
+                itl_steady, all_percentiles, 1000.0
+            )
+            if pd_first_itls:
+                # Reuse the steady-ITL buffer by folding first-chunk latencies back in
+                # to compute all-ITL percentiles without holding two full ITL buffers.
+                itl_steady.extend(pd_first_itls)
+                transposed[PercentileMetrics.ITL] = _nearest_rank_percentiles_array(itl_steady, all_percentiles, 1000.0)
+            else:
+                transposed[PercentileMetrics.ITL] = _EMPTY_PERCENTILE_ROW.copy()
+        elif pd_first_itls:
+            transposed[PercentileMetrics.ITL] = _nearest_rank_percentiles_array(pd_first_itls, all_percentiles, 1000.0)
+        else:
+            transposed[PercentileMetrics.ITL] = _EMPTY_PERCENTILE_ROW.copy()
+        if pd_first_itls:
+            transposed[PercentileMetrics.PD_HANDOFF_LATENCY] = _nearest_rank_percentiles_array(
+                pd_first_itls, all_percentiles, 1000.0
+            )
         if pd_handoff_overheads:
-            metrics[PercentileMetrics.PD_HANDOFF_OVERHEAD] = [v * 1000 for v in pd_handoff_overheads]
+            transposed[PercentileMetrics.PD_HANDOFF_OVERHEAD] = _nearest_rank_percentiles_array(
+                pd_handoff_overheads, all_percentiles, 1000.0
+            )
+    else:
+        transposed[PercentileMetrics.ITL] = _nearest_rank_percentiles_array(itl_all, all_percentiles, 1000.0)
 
-    # Calculate percentiles for each metric and build transposed dict.
-    # Percentile 0 maps to the sorted minimum, surfaced as the 'min' row so
-    # best-case latency can be read alongside 'max' and the p99 tail.
-    percentile_labels = ['min'] + [f'{p}%' for p in percentiles] + ['max']
-    all_percentiles = [0] + percentiles + [100]
-    transposed: Dict[str, list] = {PercentileMetrics.PERCENTILES: percentile_labels}
-    for metric_name, data in metrics.items():
-        # NaN marks a sample with no value (e.g. Decode (tok/s) for a reply with no decode phase).
-        # Leave it out: sort() can't order NaN, which would scramble every percentile of the column.
-        data = [v for v in data if not (isinstance(v, float) and math.isnan(v))]
-        metric_percentiles = calculate_percentiles(data, all_percentiles)
-        transposed[metric_name] = [metric_percentiles[p] for p in all_percentiles]
+    transposed[PercentileMetrics.TPOT] = _nearest_rank_percentiles_array(tpot_arr, all_percentiles, 1000.0)
+    transposed[PercentileMetrics.DECODE_THROUGHPUT] = _nearest_rank_percentiles_array(
+        decode_tps_arr, all_percentiles, 1.0
+    )
+    transposed[PercentileMetrics.LATENCY] = _nearest_rank_percentiles_array(latencies, all_percentiles, 1.0)
+    transposed[PercentileMetrics.INPUT_TOKENS] = _nearest_rank_percentiles_array(input_tokens, all_percentiles, 1.0)
+    transposed[PercentileMetrics.OUTPUT_TOKENS] = _nearest_rank_percentiles_array(output_tokens, all_percentiles, 1.0)
+    transposed[PercentileMetrics.OUTPUT_THROUGHPUT] = _nearest_rank_percentiles_array(
+        output_throughput, all_percentiles, 1.0
+    )
+    transposed[PercentileMetrics.TOTAL_THROUGHPUT] = _nearest_rank_percentiles_array(
+        total_throughput, all_percentiles, 1.0
+    )
 
     return PercentileResult.from_transposed(transposed)
 
