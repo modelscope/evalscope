@@ -124,11 +124,11 @@ class ChatCompletionChoice(BaseModel):
 
     @model_validator(mode='before')
     @classmethod
-    def migrate_stop_reason(cls: Type['ChatCompletionChoice'], values: Dict[str, Any]) -> Dict[str, Any]:
-        if 'stop_reason' in values:
-            stop_reason = values['stop_reason']
-            if stop_reason == 'length':
-                values['stop_reason'] = 'max_tokens'
+    def migrate_stop_reason(cls: Type['ChatCompletionChoice'], values: Any) -> Any:
+        if not isinstance(values, dict):
+            return values
+        if values.get('stop_reason') == 'length':
+            return {**values, 'stop_reason': 'max_tokens'}
 
         return values
 
@@ -176,18 +176,20 @@ class ModelOutput(BaseModel):
         transparently relocate the value so downstream consumers (PerfCollector,
         chat visualization) read a single unified source.
         """
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or 'perf_metrics' not in data:
             return data
-        legacy = data.pop('perf_metrics', None)
-        if legacy is None:
-            return data
-        choices = data.get('choices')
-        if isinstance(choices, list) and choices:
-            first = choices[0]
-            if isinstance(first, dict):
-                msg = first.get('message')
-                if isinstance(msg, dict) and msg.get('perf_metrics') is None:
-                    msg['perf_metrics'] = legacy
+        data = dict(data)
+        legacy = data.pop('perf_metrics')
+        if legacy is not None:
+            choices = data.get('choices')
+            if isinstance(choices, list) and choices:
+                first = choices[0]
+                if isinstance(first, dict):
+                    msg = first.get('message')
+                    if isinstance(msg, dict) and msg.get('perf_metrics') is None:
+                        new_choices = list(choices)
+                        new_choices[0] = {**first, 'message': {**msg, 'perf_metrics': legacy}}
+                        data['choices'] = new_choices
         return data
 
     @computed_field
@@ -211,12 +213,18 @@ class ModelOutput(BaseModel):
     @property
     def stop_reason(self) -> StopReason:
         """First message stop reason."""
-        return self.choices[0].stop_reason
+        if self.choices:
+            return self.choices[0].stop_reason
+        else:
+            return 'unknown'
 
     @property
     def message(self) -> ChatMessageAssistant:
         """First message choice."""
-        return self.choices[0].message
+        if self.choices:
+            return self.choices[0].message
+        else:
+            raise ValueError('ModelOutput has no completion choices.')
 
     @property
     def completion(self) -> str:
