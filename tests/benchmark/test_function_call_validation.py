@@ -17,6 +17,7 @@ from evalscope.models.utils.openai import chat_tool_calls_from_openai
 from evalscope.report import Report
 
 BENCHMARKS = ['general_fc', 'k2_verifier', 'minimax_verifier']
+_LABEL_UNSET = object()
 CASES = [
     pytest.param(['{}'], 1, id='valid-optional-empty'),
     pytest.param(['{"query": "weather"}'], 1, id='valid-argument'),
@@ -45,6 +46,7 @@ def make_state(
     cached_output: bool = False,
     sample_id: int = 0,
     tools: list[dict[str, Any]] | None = None,
+    should_call_tool_label: Any = _LABEL_UNSET,
 ) -> TaskState:
     tools = tools if tools is not None else [{
         'type': 'function', 'function': {
@@ -55,7 +57,9 @@ def make_state(
     }]
     sample = adapter.record_to_sample({
         'messages': [{'role': 'user', 'content': 'Search for something.'}],
-        'tools': tools, 'should_call_tool': expected_call, 'expected_tool_call': expected_call,
+        'tools': tools,
+        'should_call_tool': expected_call if should_call_tool_label is _LABEL_UNSET else should_call_tool_label,
+        'expected_tool_call': expected_call,
     })
     sample.id = sample_id
     raw_message = ChatCompletionMessage.model_validate({
@@ -119,6 +123,19 @@ def test_normal_no_call_is_not_a_validation_error(adapter: FunctionCallAdapter) 
         assert score.score.value['tool_calls_match'] == 1
     else:
         assert score.score.value['finish_reason_tool_call'] == 0
+
+
+@pytest.mark.parametrize(('label', 'expected'), [
+    ('false', 0), ('False', 0), ('0', 0), ('', 0), (None, 0),
+    ('true', 1), ('True', 1), ('1', 1),
+])
+def test_general_fc_normalizes_should_call_tool_label(label: Any, expected: int) -> None:
+    adapter = get_benchmark('general_fc', TaskConfig(model='mock', datasets=['general_fc']))
+    state = make_state(adapter, None, stop_reason='stop', should_call_tool_label=label)
+    score = adapter.calculate_metrics(state)
+    assert state.metadata['should_call_tool'] is bool(expected)
+    assert score.score.value['should_call_tool'] == expected
+    assert score.score.value['passed'] is (expected == 0)
 
 
 def test_inference_error_cannot_become_a_valid_call(adapter: FunctionCallAdapter) -> None:
