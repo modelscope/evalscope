@@ -648,7 +648,7 @@ def content_from_openai(
 
     # Some providers omit the type tag and use "object-with-a-single-field" encoding
     if 'type' not in content and len(content) == 1:
-        content['type'] = list(content.keys())[0]  # type: ignore[arg-type]
+        content = {**content, 'type': next(iter(content))}  # type: ignore[arg-type]
     if content['type'] == 'text':
         text = content['text']
         if parse_reasoning:

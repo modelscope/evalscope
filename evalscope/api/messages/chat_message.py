@@ -121,11 +121,14 @@ class ChatMessageAssistant(ChatMessageBase):
     @classmethod
     def extract_reasoning(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            copied = False
             # cleave apart <think> blocks
             content = data.get('content', None)
             if isinstance(content, str):
                 content_text, content_reasoning = parse_content_with_reasoning(content)
                 if content_reasoning:
+                    data = dict(data)
+                    copied = True
                     data['content'] = [
                         content_reasoning,
                         ContentText(text=content_text),
@@ -134,17 +137,16 @@ class ChatMessageAssistant(ChatMessageBase):
             # (which was our original representation of reasoning)
             reasoning = data.get('reasoning', None)
             if isinstance(reasoning, str):
-                # ensure that content is a list
+                # ensure that content is a list without mutating caller data
+                if not copied:
+                    data = dict(data)
                 content = data.get('content', None)
-                if content is None:
-                    data['content'] = []
-                elif isinstance(content, str):
-                    data['content'] = [ContentText(text=content)]
-                elif not isinstance(content, list):
-                    data['content'] = []
-                data['content'].insert(0, ContentReasoning(reasoning=reasoning))
-
-                del data['reasoning']
+                if content is None or not isinstance(content, list):
+                    existing = [ContentText(text=content)] if isinstance(content, str) else []
+                else:
+                    existing = list(content)
+                data['content'] = [ContentReasoning(reasoning=reasoning), *existing]
+                data.pop('reasoning', None)
         return data
 
 
