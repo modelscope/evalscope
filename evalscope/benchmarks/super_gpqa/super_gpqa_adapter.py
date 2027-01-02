@@ -1,6 +1,5 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 
-import os
 from typing import Any, Dict
 
 from evalscope.api.benchmark import BenchmarkMeta, MultiChoiceAdapter
@@ -88,7 +87,7 @@ SUBSET_MAPPING = {
 @register_benchmark(
     BenchmarkMeta(
         name='super_gpqa',
-        evaluation_version='v1.1',
+        evaluation_version='v1.2',
         supports_choice=True,
         pretty_name='SuperGPQA',
         tags=[Tags.KNOWLEDGE, Tags.MULTIPLE_CHOICE],
@@ -177,22 +176,25 @@ class SuperGPQAAdapter(MultiChoiceAdapter):
         from .utils import extract_option_content, extract_option_labels
 
         choices = [choice.value for choice in task_state.choices]
+        if not choices:
+            return ''
+        valid_options = ''.join(chr(65 + i) for i in range(min(len(choices), 26)))
+
+        def _extract_segment(segment: str) -> str | None:
+            label = extract_option_labels(segment, valid_options)
+            if isinstance(label, str) and label != 'error':
+                return label
+            content = extract_option_content(segment, choices)
+            if isinstance(content, str) and content != 'error' and content in choices:
+                return chr(choices.index(content) + 65)
+            return None
+
         if self.few_shot_num == 0:
-            predict = extract_option_labels(prediction, 'ABCDEFGHIJ')
-            if predict is None:
-                # Try to extract by content matching
-                predict = extract_option_content(prediction, choices)
-                predict = chr(choices.index(predict) + 65) if predict else None
+            predict = _extract_segment(prediction)
         else:
-            response = prediction.split('Question:')[0]
-            predict = extract_option_labels(response, 'ABCDEFGHIJ')
+            response = prediction.split('Question:')[0] if isinstance(prediction, str) else ''
+            predict = _extract_segment(response)
             if predict is None:
-                predict = extract_option_content(response, choices)
-                predict = chr(choices.index(predict) + 65) if predict else None
-            if predict is None:
-                predict = extract_option_labels(prediction, 'ABCDEFGHIJ')
-                if predict is None:
-                    predict = extract_option_content(prediction, choices)
-                    predict = chr(choices.index(predict) + 65) if predict else None
+                predict = _extract_segment(prediction)
 
         return predict or ''
