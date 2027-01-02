@@ -302,3 +302,52 @@ def test_partial_cache_resume_fills_one_missing_generation(local_data: Path, tmp
     run_task(config_for(local_data, work, use_cache=str(work)))
     assert len(calls) == 1
     assert Report.from_json(str(report_path)).metrics == original_metrics
+
+
+def test_multi_metric_and_float_binary_outcomes_preserve_key_order() -> None:
+    scores = [
+        SampleScore(
+            score=Score(value={'exact_match': float(a), 'acc': float(b)}),
+            sample_id=f'{q}-{pos}',
+            group_id=q,
+            generation_index=pos,
+        )
+        for q, (em_row, acc_row) in enumerate([([0.0, 1.0, 1.0], [1.0, 1.0, 0.0]), ([1.0, 0.0, 0.0], [1.0, 1.0, 1.0])])
+        for pos, (a, b) in enumerate(zip(em_row, acc_row))
+    ]
+    result = BayesAtN(3)(scores)
+    assert [(r.metric_name, r.aggregation) for r in result] == [
+        ('exact_match', 'bayes_at_n'),
+        ('exact_match', 'bayes_at_n_sd'),
+        ('accuracy', 'bayes_at_n'),
+        ('accuracy', 'bayes_at_n_sd'),
+    ]
+    # exact_match counts=[2, 1] -> mean=0.5, var=(3*2+2*3)/(25*6*4)=1/50; acc counts=[2, 3] -> mean=0.7, var=(3*2+4*1)/(25*6*4)=1/60
+    assert result[0].score == pytest.approx(0.5, abs=1e-14)
+    assert result[1].score == pytest.approx(sqrt(1 / 50), abs=1e-14)
+    assert result[2].score == pytest.approx(0.7, abs=1e-14)
+    assert result[3].score == pytest.approx(sqrt(1 / 60), abs=1e-14)
+
+
+def test_large_repeats_fallback_path_and_incomplete_group_validation() -> None:
+    repeats = 1025
+    rows = [[1 if (q + pos) % 2 == 0 else 0 for pos in range(repeats)] for q in range(3)]
+    mean, sd = BayesAtN(repeats)(make_scores(rows))
+    counts = [sum(row) for row in rows]
+    total = repeats + 2
+    expected_mean = float(sum(Fraction(c + 1, total) for c in counts) / len(rows))
+    expected_var = float(
+        sum(Fraction((c + 1) * (repeats - c + 1), total**2 * (total + 1)) for c in counts) / (len(rows) ** 2)
+    )
+    assert mean.score == pytest.approx(expected_mean, abs=1e-14)
+    assert sd.score == pytest.approx(sqrt(expected_var), abs=1e-14)
+
+    # Duplicate position in the large-repeats fallback path must still raise
+    dup = make_scores(rows)
+    dup[1].generation_index = 0
+    with pytest.raises(ValueError, match='duplicate generation position'):
+        BayesAtN(repeats)(dup)
+
+    # Incomplete group in the large-repeats fallback path must raise
+    with pytest.raises(ValueError, match='exactly repeats'):
+        BayesAtN(repeats)(make_scores(rows)[:-1])
