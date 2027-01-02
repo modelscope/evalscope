@@ -57,7 +57,7 @@ def test_dataset_prompt_template_reaches_model_request(name: str, dataset_args: 
     assert picture['image_url']['url'] == 'data:image/jpeg;base64,' + base64.b64encode(image).decode()
 
 
-@pytest.fixture(params=BENCHMARKS)
+@pytest.fixture(params=[*BENCHMARKS, 'vqav2'])
 def adapter(request: pytest.FixtureRequest) -> VisionLanguageAdapter:
     return _adapter(request.param)
 
@@ -112,6 +112,14 @@ def test_configured_byte_image_limit_is_applied(adapter: VisionLanguageAdapter) 
 def test_missing_image_keeps_text_only_behavior(adapter: VisionLanguageAdapter, image: Any) -> None:
     sample = adapter.record_to_sample(_record(image))
     assert [part.type for part in sample.input[0].content] == ['text']
+
+
+@pytest.mark.parametrize('image_format', ['JPEG', 'PNG'])
+def test_vqav2_raw_image_bytes(image_format: str) -> None:
+    data = _image_bytes(image_format)
+    sample = _adapter('vqav2').record_to_sample(_record(data))
+    uri = openai_chat_completion_part(sample.input[0].content[1])['image_url']['url']
+    assert uri == f'data:image/{image_format.lower()};base64,' + base64.b64encode(data).decode()
 
 
 @pytest.mark.parametrize('image_format', ['JPEG', 'PNG'])

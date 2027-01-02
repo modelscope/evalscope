@@ -72,8 +72,8 @@ def test_missing_answers_or_empty_normalized_prediction_score_zero(prediction: s
     assert _vqa_score(prediction, answers) == 0.0
 
 
-def test_evaluation_version_bumped_for_scoring_change() -> None:
-    assert _adapter()._benchmark_meta.evaluation_version == 'v1.3'
+def test_evaluation_version_bumped_for_image_normalization() -> None:
+    assert _adapter()._benchmark_meta.evaluation_version == 'v1.4'
 
 
 @pytest.mark.parametrize(('prediction', 'answers', 'expected'), [

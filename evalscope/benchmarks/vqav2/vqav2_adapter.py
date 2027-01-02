@@ -4,7 +4,7 @@ from typing import Any, Dict, List
 from evalscope.api.benchmark import BenchmarkMeta, VisionLanguageAdapter
 from evalscope.api.dataset import Sample
 from evalscope.api.evaluator import TaskState
-from evalscope.api.messages import ChatMessageUser, Content, ContentImage, ContentText
+from evalscope.api.messages import ChatMessageUser, Content, ContentText
 from evalscope.api.metric import Score
 from evalscope.api.registry import register_benchmark
 from evalscope.constants import Tags
@@ -96,7 +96,7 @@ multimodal models can answer open-ended natural-language questions grounded in i
         primary_metric='vqa_score',
         eval_split='validation',
         prompt_template=PROMPT_TEMPLATE,
-        evaluation_version='v1.3',
+        evaluation_version='v1.4',
     )
 )
 class VQAv2Adapter(VisionLanguageAdapter):
@@ -114,13 +114,12 @@ class VQAv2Adapter(VisionLanguageAdapter):
         content_list: List[Content] = [ContentText(text=self.prompt_template.format(question=question))]
         image = record.get('image')
         if image:
-            if isinstance(image, dict) and image.get('bytes'):
-                image_b64 = self._image_bytes_to_base64(image['bytes'], default_format='jpeg')
-            elif isinstance(image, bytes):
-                image_b64 = self._image_bytes_to_base64(image, default_format='jpeg')
-            else:
-                image_b64 = str(image)
-            content_list.append(ContentImage(image=image_b64))
+            if isinstance(image, (bytes, bytearray)):
+                image = {'bytes': image}
+            elif not isinstance(image, dict):
+                image = str(image)
+            image_payload = self._normalize_media_value(image, media_type='image')
+            content_list.append(self._content_image_from_value(image_payload))
 
         return Sample(
             input=[ChatMessageUser(content=content_list)],
