@@ -1,11 +1,15 @@
 # Copyright (c) Alibaba, Inc. and its affiliates.
 """TORGO reports corpus WER and CER (total edits / total reference words or characters), as jiwer computes them."""
 import sys
+from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from datasets import Dataset
 
 from evalscope.api.dataset import Sample
+from evalscope.api.dataset.hub import DatasetHub
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import ModelOutput
@@ -21,6 +25,39 @@ UTTERANCES = [
         'the quick brown fox jumps over the lazy sleeping dog',
     ),
 ]
+
+
+@pytest.mark.parametrize(
+    ('dataset_hub', 'revision'),
+    [
+        ('modelscope', '80c98c9bd119b303572cb49e5adfce9dee2df79c'),
+        ('huggingface', '2945dcd2dfc28908daaaf7385ad25e2285ad743e'),
+    ],
+)
+def test_torgo_loads_the_intelligibility_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dataset_hub: str, revision: str
+) -> None:
+    pytest.importorskip('jiwer')
+
+    def load(hub: DatasetHub, split: str, **kwargs: Any) -> Dataset:
+        assert hub.data_id_or_path == 'extraordinarylab/torgo'
+        assert hub.revision == revision
+        assert split == 'test'
+        return Dataset.from_list([
+            {'audio': {'bytes': b'wav'}, 'transcript': level, 'intelligibility': level, 'duration': 1.0}
+            for level in ('mild', 'moderate', 'severe')
+        ])
+
+    monkeypatch.setattr(DatasetHub, 'load', load)
+    config = TaskConfig(
+        datasets=['torgo'],
+        dataset_hub=dataset_hub,
+        dataset_dir=str(tmp_path),
+        dataset_args={'torgo': {'metric_list': ['wer']}},
+    )
+    subsets, _ = get_benchmark('torgo', config).load_from_remote()
+    for level in ('mild', 'moderate', 'severe'):
+        assert [sample.target for sample in subsets[level]] == [level]
 
 
 def _state(index: int, reference: str, hypothesis: str) -> TaskState:
@@ -63,7 +100,7 @@ def test_cer_and_wer_pool_edits_over_the_reference(utterances: list[tuple[str, s
     assert results['wer'] == pytest.approx(jiwer.wer(list(references), list(hypotheses)))
     assert results['cer'] == pytest.approx(jiwer.cer(list(references), list(hypotheses)))
     assert results['sem_score'] == pytest.approx((len(utterances) - 1) / 2)
-    assert adapter._benchmark_meta.evaluation_version == 'v1.2'
+    assert adapter._benchmark_meta.evaluation_version == 'v1.3'
 
 
 @pytest.mark.parametrize('metrics', [['wer'], ['cer'], ['cer', 'wer']], ids=['wer-only', 'cer-only', 'both'])
