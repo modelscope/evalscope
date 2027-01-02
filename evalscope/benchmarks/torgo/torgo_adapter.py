@@ -19,6 +19,10 @@ logger = get_logger()
         name='torgo',
         pretty_name='TORGO',
         dataset_id='extraordinarylab/torgo',
+        # Use the same two shards on both hubs. The newer export lacks transcript and intelligibility.
+        dataset_revision='80c98c9bd119b303572cb49e5adfce9dee2df79c',
+        hf_dataset_id='extraordinarylab/torgo',
+        hf_dataset_revision='2945dcd2dfc28908daaaf7385ad25e2285ad743e',
         tags=[Tags.AUDIO, Tags.SPEECH_RECOGNITION],
         description="""
 ## Overview
@@ -42,7 +46,7 @@ TORGO is a specialized database of dysarthric speech designed for evaluating ASR
 
 ## Evaluation Notes
 
-- Default configuration uses **test** split
+- The **test** split uses the 5,553 recordings with intelligibility labels.
 - Subsets by intelligibility: **mild**, **moderate**, **severe**
 - Metrics: **CER** (Character Error Rate), **WER** (Word Error Rate), **SemScore**
 - Requires `jiwer` package for CER/WER metrics
@@ -56,7 +60,7 @@ TORGO is a specialized database of dysarthric speech designed for evaluating ASR
         metric_list=['cer', 'wer', 'sem_score'],
         primary_metric='wer',
         aggregation='weighted_mean',
-        evaluation_version='v1.2',
+        evaluation_version='v1.3',
         prompt_template='Please recognize the speech and only output the recognized content:',
     )
 )
