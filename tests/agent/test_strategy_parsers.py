@@ -522,6 +522,51 @@ class TestSweBenchAdapterDiffFallback(unittest.TestCase):
         adapter = object.__new__(_SWEBenchAgenticAdapterBase)
         self._assert_clean_patch(adapter._extract_final_answer(self._result(), self.strategy))
 
+    def test_swe_bench_agentic_fallback_strips_prose_before_diff(self):
+        from evalscope.benchmarks.swe_bench.swe_bench_agentic_adapter import _SWEBenchAgenticAdapterBase
+
+        adapter = object.__new__(_SWEBenchAgenticAdapterBase)
+        result = AgentLoopResult(
+            messages=[
+                ChatMessageAssistant(
+                    content=f'Here is the patch:\n{self.patch}',
+                    model='test',
+                    source='generate',
+                )
+            ],
+            final_output=_make_output(text=''),
+            trace=AgentTrace(),
+        )
+
+        answer = adapter._extract_final_answer(result, self.strategy)
+        self.assertEqual(answer, self.patch)
+
+    def test_swe_bench_agentic_fallback_returns_empty_without_diff(self):
+        from evalscope.benchmarks.swe_bench.swe_bench_agentic_adapter import _SWEBenchAgenticAdapterBase
+
+        adapter = object.__new__(_SWEBenchAgenticAdapterBase)
+        result = AgentLoopResult(
+            messages=[
+                ChatMessageAssistant(
+                    content='No changes were needed.',
+                    model='test',
+                    source='generate',
+                )
+            ],
+            final_output=_make_output(text=''),
+            trace=AgentTrace(),
+        )
+
+        self.assertEqual(adapter._extract_final_answer(result, self.strategy), '')
+
+    def test_swe_bench_agentic_extract_answer_handles_empty_and_non_empty(self):
+        from evalscope.benchmarks.swe_bench.swe_bench_agentic_adapter import _SWEBenchAgenticAdapterBase
+
+        adapter = object.__new__(_SWEBenchAgenticAdapterBase)
+        self.assertEqual(adapter.extract_answer('', None), '')
+        self.assertEqual(adapter.extract_answer(None, None), '')
+        self.assertEqual(adapter.extract_answer(self.patch, None), self.patch)
+
     def test_swe_bench_pro_fallback_recovers_the_patch(self):
         from evalscope.benchmarks.swe_bench_pro.swe_bench_pro_agentic_adapter import SWEBenchProAgenticAdapter
         adapter = object.__new__(SWEBenchProAgenticAdapter)
