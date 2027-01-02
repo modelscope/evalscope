@@ -405,27 +405,25 @@ class _SWEBenchAgenticAdapterBase(AgentLoopAdapter):
             return answer
         # Fallback: try to recover a unified-diff from the last assistant
         # message (model didn't follow the sentinel protocol).
+        last_assistant = ''
+        for msg in reversed(result.messages):
+            if msg.role == 'assistant':
+                # ``str(content)`` on list content yields a Python repr.
+                last_assistant = msg.text or ''
+                if last_assistant:
+                    break
         try:
             from swebench.inference.make_datasets.utils import extract_diff
 
-            last_assistant = ''
-            for msg in reversed(result.messages):
-                if msg.role == 'assistant':
-                    # ``str(content)`` on list content yields a Python repr.
-                    last_assistant = msg.text or ''
-                    if last_assistant:
-                        break
             return extract_diff(last_assistant) or ''
-        except Exception:  # pragma: no cover - defensive
-            return ''
+        except Exception:
+            # Minimal fallback: return raw text starting at the first ``diff --git`` block.
+            idx = last_assistant.find('diff --git ')
+            return last_assistant[idx:] if idx >= 0 else ''
 
     def extract_answer(self, prediction: str, task_state) -> str:
         """Return the prediction as-is; sentinel extraction is authoritative."""
-        if prediction:
-            return prediction
-        from swebench.inference.make_datasets.utils import extract_diff
-
-        return extract_diff(prediction or '')
+        return prediction or ''
 
     # ------------------------------------------------------------------
     # Scoring (re-uses the existing oracle eval pipeline)
