@@ -47,6 +47,22 @@ evalscope analyze --run-dir outputs/20261116_120000 \
 
 Python 入口是 `evalscope.analysis.diagnose_run()` 和 `diagnose_benchmark()`，它们使用同一条处理链路。统一命令入口为 `evalscope analyze`。
 
+## 比较不同阈值下的通过率
+
+想知道调整通过线会改变多少道题的判定，可以选一个每题只评分一次的子集（`repeats=1`）。安装 EvalScope 后，在仓库根目录运行以下示例。它读取仓库自带的 IFEval 评分记录，无需重新推理或打分，也不会改写报告。
+
+```bash
+python examples/analysis/compare_thresholds.py examples/viz/qwen-plus \
+  --model qwen-plus --benchmark ifeval --subset default \
+  --metric inst_level_strict --thresholds 0.5 0.8
+```
+
+阈值为 0.5 时，10 道题全部通过。提高到 0.8 后，9 道题通过。脚本按输入顺序比较相邻阈值，`changed` 列显示判定发生变化的题数。
+
+换用自己的评测结果时，替换运行目录、模型、基准和子集，从 `sample_score.score.value` 中选择一个分数越高越好的指标。所有阈值都使用同一批有效分数，分数大于或等于阈值即通过。对于 DS-1000 准确率等布尔指标，`true` 计为 1，`false` 计为 0。
+
+脚本分别统计评分失败或排除（`unavailable`）、指标缺失（`missing`）、非有限数值（`invalid`）以及无法读取的记录（`unreadable`）。没有有效分数时，通过率显示为 `N/A`。
+
 ## 怎么看结果
 
 下图是模拟的出行助手任务。在**调用参数异常**中展开第一步，工具返回了 `destination required`。对照请求参数可以看到，模型只传了出发地，漏掉了目的地。

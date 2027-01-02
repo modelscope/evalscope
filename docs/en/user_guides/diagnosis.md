@@ -47,6 +47,22 @@ evalscope analyze --run-dir outputs/20261116_120000 \
 
 The Python entry points `evalscope.analysis.diagnose_run()` and `diagnose_benchmark()` use the same pipeline. The unified CLI entry point is `evalscope analyze`.
 
+## Compare pass rates across thresholds
+
+To see how many samples would change status at a different cutoff, use one saved subset with one score per sample (`repeats=1`). Run this example from the repository root after installing EvalScope. It reads the bundled IFEval reviews without running inference, grading again or changing the report.
+
+```bash
+python examples/analysis/compare_thresholds.py examples/viz/qwen-plus \
+  --model qwen-plus --benchmark ifeval --subset default \
+  --metric inst_level_strict --thresholds 0.5 0.8
+```
+
+At 0.5, all 10 samples pass. At 0.8, 9 pass. The `changed` column counts samples that switched status since the preceding threshold, in the order supplied.
+
+For your own run, replace the run directory, model, benchmark and subset. Choose a higher-is-better key from `sample_score.score.value`. Each cutoff uses `score >= threshold` on the same set of valid scores. For boolean metrics such as DS-1000 accuracy, `true` counts as 1 and `false` as 0.
+
+The example counts failed or excluded reviews (`unavailable`), absent keys (`missing`), nonfinite values (`invalid`) and unreadable rows (`unreadable`) separately. With no valid scores, the rate is `N/A`.
+
 ## Reading the results
 
 In this simulated travel task, open **Invalid arguments** and expand the first step. The tool returned `destination required`. The request includes the origin but omits the destination.
