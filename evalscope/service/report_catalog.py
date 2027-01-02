@@ -22,6 +22,9 @@ from evalscope.utils.uri_utils import sanitize_endpoint
 
 logger = get_logger()
 
+# Bump when list metadata derivation changes, so old clients revalidate after upgrades.
+_LIST_METADATA_VERSION = 2
+
 
 def _extract_timestamp(ref: ReportRef, root: str) -> str:
     """Return when the run started: its task manifest, its id, its directory name, or finally its mtime.
@@ -210,4 +213,5 @@ def list_report_page(root: str, query: ReportListQuery) -> tuple[ListReportsResp
         page_items = [{k: v for k, v in item.items() if k != '_datasets'} for item in page_items]
     response = ListReportsGroupedResponse if grouped else ListReportsResponse
     page = response(reports=page_items, total=len(items), page=query.page, page_size=query.page_size, filters=filters)
-    return page, list_etag(fingerprints, [f'{key}={value}' for key, value in query.model_dump().items()])
+    parts = [f'meta_version={_LIST_METADATA_VERSION}', *[f'{key}={value}' for key, value in query.model_dump().items()]]
+    return page, list_etag(fingerprints, parts)

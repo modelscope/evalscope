@@ -8,6 +8,8 @@ from evalscope.api.metric.semantics import MetricIdentity, MetricSemantics
 from evalscope.report import ExecutionSummary, Report
 from evalscope.report.report import Category, Metric, Subset
 from evalscope.service.app import create_app
+from evalscope.service.report_catalog import ReportListQuery, _load_report_metas
+from evalscope.service.report_meta_cache import list_etag
 
 
 def test_listing_counts_requested_samples_with_legacy_fallback(tmp_path: Path) -> None:
@@ -57,3 +59,18 @@ def test_listing_counts_requested_samples_with_legacy_fallback(tmp_path: Path) -
     group, = grouped.json['reports']
     assert group['num_samples'] == 27
     assert {child['run_id']: child['num_samples'] for child in group['children']} == flat_counts
+
+    # An ETag from the pre-fix server must not keep a stale listing after an upgrade.
+    _, fingerprints = _load_report_metas(str(tmp_path))
+    for group_by in ('', 'model'):
+        query = ReportListQuery(
+            search='', models='', datasets='', sort_by='time', sort_order='desc',
+            group_by=group_by, page=1, page_size=20,
+        )
+        old_etag = list_etag(fingerprints, [f'{key}={value}' for key, value in query.model_dump().items()])
+        params = {'root_path': str(tmp_path), 'group_by': group_by}
+        refreshed = client.get('/api/v1/reports', query_string=params, headers={'If-None-Match': f'"{old_etag}"'})
+        assert refreshed.status_code == 200
+        assert refreshed.json['reports'] == (flat.json if not group_by else grouped.json)['reports']
+        cached = client.get('/api/v1/reports', query_string=params, headers={'If-None-Match': refreshed.headers['ETag']})
+        assert cached.status_code == 304
