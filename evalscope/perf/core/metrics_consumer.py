@@ -59,8 +59,19 @@ async def statistic_benchmark_metric(
     # Stream inserts to DB to avoid accumulating all results in memory.
     commit_every = args.db_commit_interval
     processed_since_commit = 0
+    queue_limit = benchmark_data_queue.maxsize
+    half_queue_limit = queue_limit // 2 if queue_limit else 0
+    is_trace_router = isinstance(api_plugin, TraceRouter)
+    enable_pd_metrics = args.enable_pd_metrics
+    has_visualizer = bool(args.visualizer)
+    log_every = args.log_every_n_query
+    queue_get_nowait = benchmark_data_queue.get_nowait
+    queue_task_done = benchmark_data_queue.task_done
 
-    with sqlite3.connect(result_db_path, check_same_thread=False) as con:
+    con = sqlite3.connect(result_db_path, check_same_thread=False)
+    try:
+        con.execute('PRAGMA journal_mode=WAL')
+        con.execute('PRAGMA synchronous=NORMAL')
         cursor = con.cursor()
         create_result_table(cursor)
         if args.exclude_warmup_overlap:
@@ -89,21 +100,22 @@ async def statistic_benchmark_metric(
             track_progress=True,
         ) as pbar:
             while not (completed_event.is_set() and benchmark_data_queue.empty()):
-                try:
-                    benchmark_data = await asyncio.wait_for(benchmark_data_queue.get(), timeout=0.1)
-                except asyncio.TimeoutError:
-                    continue
+                if benchmark_data_queue.empty():
+                    try:
+                        benchmark_data = await asyncio.wait_for(benchmark_data_queue.get(), timeout=0.1)
+                    except asyncio.TimeoutError:
+                        continue
+                else:
+                    benchmark_data = queue_get_nowait()
 
-                # On Python 3.12+, wait_for() does not suspend when the queue has an item. Yield
-                # here, so that a burst of results does not block the event loop that takes the
-                # timestamps of the requests in flight. Catch up first when the queue fills: a full
-                # queue blocks finished requests and lowers the real concurrency.
-                queue_limit = benchmark_data_queue.maxsize
-                if not queue_limit or benchmark_data_queue.qsize() <= queue_limit // 2:
+                # Yield when the queue is unbounded or at most half full so a burst of
+                # results does not starve the event loop that timestamps in-flight requests.
+                # Catch up without yielding when the queue fills so producers are not blocked.
+                if not queue_limit or benchmark_data_queue.qsize() <= half_queue_limit:
                     await asyncio.sleep(0)
 
                 if benchmark_data.is_warmup:
-                    benchmark_data_queue.task_done()
+                    queue_task_done()
                     # Multi-turn: only count last turn per conversation.
                     if not benchmark_data.is_last_turn and benchmark_data.input_num_turns > 0:
                         continue
@@ -120,17 +132,17 @@ async def statistic_benchmark_metric(
                             _warmup_pbar = None
                     continue
 
-                plugin = api_plugin.plugins[benchmark_data.api] if isinstance(api_plugin, TraceRouter) else api_plugin
+                plugin = api_plugin.plugins[benchmark_data.api] if is_trace_router else api_plugin
                 if benchmark_data.is_transition:
                     if benchmark_data.success:
-                        benchmark_data.finalize(plugin, enable_pd_metrics=args.enable_pd_metrics)
+                        benchmark_data.finalize(plugin, enable_pd_metrics=enable_pd_metrics)
                     insert_benchmark_data(cursor, benchmark_data, table='transition')
                     transition_count += 1
                     processed_since_commit += 1
                     if processed_since_commit >= commit_every:
                         await asyncio.to_thread(con.commit)
                         processed_since_commit = 0
-                    benchmark_data_queue.task_done()
+                    queue_task_done()
                     continue
 
                 # Update accumulator and write to DB immediately.
@@ -152,22 +164,22 @@ async def statistic_benchmark_metric(
                 # loop.  Skipped entirely when no visualizer is configured (the
                 # default): building the message for every request would be
                 # pure per-request overhead.
-                if args.visualizer:
+                if has_visualizer:
                     message = accumulator.to_result().create_message(
                         api_type=args.api,
-                        enable_pd_metrics=args.enable_pd_metrics,
+                        enable_pd_metrics=enable_pd_metrics,
                     )
                     await asyncio.to_thread(maybe_log_to_visualizer, args, message)
 
-                if int(accumulator.n_total) % args.log_every_n_query == 0:
+                if accumulator.n_total % log_every == 0:
                     message = accumulator.to_result().create_message(
                         api_type=args.api,
-                        enable_pd_metrics=args.enable_pd_metrics,
+                        enable_pd_metrics=enable_pd_metrics,
                     )
                     msg = json.dumps(message, ensure_ascii=False, indent=2)
                     logger.info(msg)
 
-                benchmark_data_queue.task_done()
+                queue_task_done()
                 # In multi-turn mode each conversation produces multiple turns;
                 # advance the progress bar only once per conversation (on the
                 # last turn).  In single-turn mode is_last_turn is always False,
@@ -185,6 +197,11 @@ async def statistic_benchmark_metric(
         await asyncio.to_thread(con.commit)
         if args.exclude_warmup_overlap:
             logger.info(f'Recorded {transition_count} excluded requests in the transition table.')
+    except BaseException:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
     result = accumulator.to_result()
     accumulator.log_cache_coverage_warning()

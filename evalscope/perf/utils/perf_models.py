@@ -22,7 +22,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from tabulate import tabulate
 
 from evalscope.metrics.semantics import format_perf_value
-from evalscope.perf.utils.benchmark_util import is_token_count
 from evalscope.perf.utils.perf_constants import Metrics, PercentileMetrics
 
 # ---------------------------------------------------------------------------
@@ -501,36 +500,91 @@ class PercentileResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+_LENGTH_REASONS = frozenset(('length', 'max_tokens', 'max_output_tokens'))
+_TERMINAL_REASONS = frozenset(('stop', 'end_turn', 'tool_calls', 'content_filter', 'tool_use'))
+_MAX_SQLITE_INT = 1 << 63
+
+
 def response_details(messages: object) -> dict[str, str | int]:
     """Read reported counts and finish reasons, which may arrive in separate stream chunks."""
-    details = {}
-    for message in messages if isinstance(messages, list) else [messages]:
-        if not isinstance(message, dict):
+    finish_reason: Optional[str] = None
+    reasoning_tokens: Optional[int] = None
+    text_tokens: Optional[int] = None
+    length_reasons = _LENGTH_REASONS
+    terminal_reasons = _TERMINAL_REASONS
+    max_int = _MAX_SQLITE_INT
+
+    for message in messages if type(messages) is list else (messages,):
+        if type(message) is not dict and not isinstance(message, dict):
             continue
-        response = message.get('response') or message
-        if not isinstance(response, dict):
-            continue
-        usage = response.get('usage')
-        if isinstance(usage, dict):
-            tokens = usage.get('completion_tokens_details') or usage.get('output_tokens_details')
-            if isinstance(tokens, dict):
-                for key in ('reasoning_tokens', 'text_tokens'):
-                    count = tokens.get(key)
-                    if is_token_count(count):
-                        details[key] = count
-        incomplete = response.get('incomplete_details')
-        reason = incomplete.get('reason') if isinstance(incomplete, dict) else response.get('stop_reason')
-        if response.get('type') == 'message_delta' and isinstance(response.get('delta'), dict):
-            reason = response['delta'].get('stop_reason')
+
+        if 'response' in message:
+            wrapped = message['response']
+            if not wrapped:
+                response = message
+            elif type(wrapped) is dict or isinstance(wrapped, dict):
+                response = wrapped
+            else:
+                continue
+        else:
+            response = message
+
+        if 'usage' in response:
+            usage = response['usage']
+            if type(usage) is dict or isinstance(usage, dict):
+                tokens = usage.get('completion_tokens_details') or usage.get('output_tokens_details')
+                if type(tokens) is dict or isinstance(tokens, dict):
+                    rt = tokens.get('reasoning_tokens')
+                    if type(rt) is int and 0 <= rt < max_int:
+                        reasoning_tokens = rt
+                    tt = tokens.get('text_tokens')
+                    if type(tt) is int and 0 <= tt < max_int:
+                        text_tokens = tt
+
+        reason = None
+        if 'incomplete_details' in response:
+            incomplete = response['incomplete_details']
+            if type(incomplete) is dict or isinstance(incomplete, dict):
+                reason = incomplete.get('reason')
+            elif 'stop_reason' in response:
+                reason = response['stop_reason']
+        elif 'stop_reason' in response:
+            reason = response['stop_reason']
+
+        if 'type' in response and response['type'] == 'message_delta':
+            delta = response.get('delta')
+            if type(delta) is dict or isinstance(delta, dict):
+                reason = delta.get('stop_reason')
+
         choices = response.get('choices')
-        reasons = [reason]
-        if isinstance(choices, list):
-            reasons.extend(c.get('finish_reason') for c in choices if isinstance(c, dict))
-        for reason in reasons:
-            if reason in ('length', 'max_tokens', 'max_output_tokens'):
-                details['finish_reason'] = 'length'
-            elif reason in ('stop', 'end_turn', 'tool_calls', 'content_filter', 'tool_use'):
-                details.setdefault('finish_reason', reason)
+        if reason is None and not choices:
+            continue
+
+        if reason is not None:
+            if reason in length_reasons:
+                finish_reason = 'length'
+            elif finish_reason is None and reason in terminal_reasons:
+                finish_reason = reason
+
+        if choices and (type(choices) is list or isinstance(choices, list)):
+            for choice in choices:
+                if type(choice) is not dict and not isinstance(choice, dict):
+                    continue
+                choice_reason = choice.get('finish_reason')
+                if choice_reason is None:
+                    continue
+                if choice_reason in length_reasons:
+                    finish_reason = 'length'
+                elif finish_reason is None and choice_reason in terminal_reasons:
+                    finish_reason = choice_reason
+
+    details: dict[str, str | int] = {}
+    if finish_reason is not None:
+        details['finish_reason'] = finish_reason
+    if reasoning_tokens is not None:
+        details['reasoning_tokens'] = reasoning_tokens
+    if text_tokens is not None:
+        details['text_tokens'] = text_tokens
     return details
 
 
