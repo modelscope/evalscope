@@ -166,13 +166,19 @@ def test_choice_count_bound_and_empty_choices() -> None:
         output=ModelOutput.from_content('test', 'ANSWER: A'),
         completed=True,
     )
-    assert adapter.extract_answer('ANSWER: A', empty_state) == ''
+    assert adapter.extract_answer('ANSWER: A', empty_state) == 'A'
 
 
 def test_option_content_colon_latex_and_prefix_order() -> None:
     adapter = _adapter()
     choices = ['1', '2', '2.5', '3']
-    for reply in ('Answer: 2.5', '**Answer**: 2.5.', 'The answer is: 2.5.', r'Answer: \(\boxed{2.5}\)'):
+    for reply in (
+        'Answer: 2.5',
+        '**Answer**: 2.5.',
+        'The answer is: 2.5.',
+        r'Answer: \(\boxed{2.5}\)',
+        '2.5 is the equilibrium constant.',
+    ):
         extracted, score = _extract_and_score(adapter, choices, 'C', reply)
         assert extracted == 'C'
         assert score.main_value == 1.0
@@ -186,3 +192,12 @@ def test_unmatched_wrappers_linear_time() -> None:
     assert extract_option_labels('Answer: ' + '$' * 48 + 'none', 'ABCD') is None
     assert extract_option_content('Answer: ' + '$' * 48 + 'none', ['1', '2', '3', '4']) is None
     assert (time.perf_counter() - t0) * 1000 < 100.0
+
+
+def test_content_first_reply_followed_by_prose() -> None:
+    adapter = _adapter()
+    extracted, score = _extract_and_score(
+        adapter, ['Paris', 'London', 'Berlin', 'Rome'], 'A', 'Paris is the capital of France.'
+    )
+    assert extracted == 'A'
+    assert score.main_value == 1.0

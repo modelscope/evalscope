@@ -109,8 +109,11 @@ def extract_option_content(text, options_content=None):
     standalone_pattern = (
         rf'^[^\w\r\n]*{_WRAPPER_OPEN}\s*({escaped_options_content_str}){_WRAPPER_CLOSE}(?:[\s:\*)]|\.(?!\d))*$'
     )
+    leading_content_pattern = (
+        rf'^[^\w\r\n]*{_WRAPPER_OPEN}\s*({escaped_options_content_str}){_WRAPPER_CLOSE}(?:[\s:,\*)]|\.(?!\d)|$)'
+    )
 
-    for pattern in explicit_patterns + [standalone_pattern]:
+    for pattern in explicit_patterns + [standalone_pattern, leading_content_pattern]:
         match = _last_regex_match(pattern, last_line)
         if match:
             return match.group(1)
@@ -120,12 +123,13 @@ def extract_option_content(text, options_content=None):
         if match:
             return match.group(1)
 
-    for line in reversed(text.splitlines()):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        match = safe_regex_search(standalone_pattern, stripped)
-        if match:
-            return match.group(1)
+    for pattern in (standalone_pattern, leading_content_pattern):
+        for line in reversed(text.splitlines()):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            match = safe_regex_search(pattern, stripped)
+            if match:
+                return match.group(1)
 
     return None

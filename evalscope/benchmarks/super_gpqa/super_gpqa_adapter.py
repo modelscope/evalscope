@@ -176,9 +176,7 @@ class SuperGPQAAdapter(MultiChoiceAdapter):
         from .utils import extract_option_content, extract_option_labels
 
         choices = [choice.value for choice in task_state.choices]
-        if not choices:
-            return ''
-        valid_options = ''.join(chr(65 + i) for i in range(min(len(choices), 26)))
+        valid_options = ''.join(chr(65 + i) for i in range(min(len(choices), 26))) if choices else 'ABCDEFGHIJ'
 
         def _extract_segment(segment: str) -> str | None:
             label = extract_option_labels(segment, valid_options)
