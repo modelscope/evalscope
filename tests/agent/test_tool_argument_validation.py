@@ -211,6 +211,49 @@ class TestLoopIntegration(unittest.TestCase):
                     self.assertEqual([event.payload['error'] for event in tool_results], ['parsing'])
                     self.assertEqual(result.final_output.message.tool_calls[0].function.arguments, {'answer': 'done'})
 
+    def test_invalid_submit_keeps_sibling_tool_calls_in_turn(self):
+        for strategy_name in ('function_calling', 'react'):
+            with self.subTest(strategy=strategy_name):
+                seen: List[Dict[str, Any]] = []
+
+                async def lookup(call: ToolCall, env: Any) -> str:
+                    seen.append(call.function.arguments)
+                    return 'found'
+
+                model = MagicMock()
+                model.generate_async = AsyncMock(
+                    side_effect=[
+                        _output([_call({'query': 'x'}, call_id='c1'), _submit_with({'answer': 123})]),
+                        _output([_submit('done')]),
+                    ]
+                )
+                result = run_agent_loop(
+                    model=model,
+                    strategy=get_strategy(strategy_name)(),
+                    handlers={'lookup': lookup},
+                    environment=None,
+                    initial_messages=[ChatMessageUser(content='go')],
+                    all_tools=[LOOKUP],
+                    max_steps=3,
+                    sample_id='s',
+                    trace_strategy_name=strategy_name,
+                    trace_env_name=None,
+                    validate_tool_arguments=True,
+                )
+
+                assistant_msg = result.messages[1]
+                self.assertIsInstance(assistant_msg, ChatMessageAssistant)
+                tool_messages = [msg for msg in result.messages[2:4] if isinstance(msg, ChatMessageTool)]
+                self.assertEqual([msg.tool_call_id for msg in tool_messages], ['c1', 'submit'])
+                self.assertEqual(tool_messages[0].text, 'found')
+                self.assertIsNone(tool_messages[0].error)
+                self.assertEqual(tool_messages[1].error.type, 'parsing')
+                self.assertEqual(seen, [{'query': 'x'}])
+
+                tool_results = [event for event in result.trace.events if event.type == EventType.TOOL_RESULT]
+                self.assertEqual([event.payload['id'] for event in tool_results], ['c1', 'submit'])
+                self.assertEqual([event.payload['error'] for event in tool_results], [None, 'parsing'])
+
 
 CLEAR_CACHE = ToolInfo(
     name='clear_cache',
