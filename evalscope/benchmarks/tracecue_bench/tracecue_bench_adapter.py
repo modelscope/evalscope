@@ -203,12 +203,11 @@ def split_think_and_visible(completion: str) -> Tuple[str, str, str]:
             trace = str(obj.get('reasoning_trace', '')).strip() or visible_raw
             return choice, think_trace, trace
 
-    trace = visible_raw or text
+    trace = visible_raw
     for pattern in _CHOICE_FALLBACKS:
-        for haystack in (visible_raw, text):
-            match = pattern.search(haystack)
-            if match:
-                return match.group(1).upper(), think_trace, trace
+        match = pattern.search(visible_raw)
+        if match:
+            return match.group(1).upper(), think_trace, trace
     return 'INVALID', think_trace, trace
 
 
