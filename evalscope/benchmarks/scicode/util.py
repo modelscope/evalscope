@@ -6,8 +6,15 @@ import textwrap
 from evalscope.api.evaluator import TaskState
 
 _PYTHON_LANG_RE = re.compile(r'(?:python(?:3(?:\.\d+)?)?|py3?)\Z', re.IGNORECASE)
+_INLINE_PYTHON_PREFIX_RE = re.compile(r'^(?:python(?:3(?:\.\d+)?)?|py3?)[ \t]+(.+)', re.IGNORECASE | re.DOTALL)
 _SINGLE_LANG_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_+#.-]*\Z')
-_CODE_CONTINUATION_RE = re.compile(r'[=+*/%<>!&|^:,.(\[\]]')
+_FENCE_META_RE = re.compile(
+    r'(?:\{[^}\r\n]*\}|(?:title|filename|file|hl_lines|linenums|linenos)'
+    r'(?:=(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|\S+))?'
+    r'(?:[ \t]+(?:title|filename|file|hl_lines|linenums|linenos)'
+    r'(?:=(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|\S+))?)*)\Z',
+    re.IGNORECASE,
+)
 _CLEAN_LINE_OPEN_RE = re.compile(
     r'^[ \t]*(?P<ticks>`{3,})[ \t]*(?P<lang>(?:[A-Za-z0-9_][A-Za-z0-9_+#.-]*)?)[ \t]*\r?\n',
     re.MULTILINE,
@@ -53,19 +60,17 @@ def _classify_info(info: str, at_line_start: bool) -> tuple[str, str] | None:
     first = parts[0]
     rest = parts[1] if len(parts) > 1 else ''
 
-    if not rest and _SINGLE_LANG_RE.match(first) and not keyword.iskeyword(first):
-        return (first, '')
+    if not rest:
+        if _SINGLE_LANG_RE.match(first) and not keyword.iskeyword(first):
+            return (first, '')
+        return ('', info + '\n') if at_line_start else None
 
-    if rest and _PYTHON_LANG_RE.match(first):
-        return (first, '')
+    if _PYTHON_LANG_RE.match(first):
+        if _FENCE_META_RE.match(rest):
+            return (first, '')
+        return (first, rest + '\n')
 
-    if (
-        rest
-        and at_line_start
-        and _SINGLE_LANG_RE.match(first)
-        and not keyword.iskeyword(first)
-        and not _CODE_CONTINUATION_RE.match(rest)
-    ):
+    if at_line_start and _SINGLE_LANG_RE.match(first) and not keyword.iskeyword(first) and _FENCE_META_RE.match(rest):
         return (first, '')
 
     if at_line_start:
@@ -160,11 +165,14 @@ def extract_code(block: str) -> str:
             if result is not None:
                 break
     elif m := _START_FENCE_RE.match(block):
-        body = m.group('body').strip()
+        raw_body = m.group('body')
+        body = raw_body.strip()
         if not body or _PYTHON_LANG_RE.match(body):
             result = _normalize_extracted(block[m.end() :])
+        elif prefixed := _INLINE_PYTHON_PREFIX_RE.match(body):
+            result = _normalize_extracted(prefixed.group(1))
         else:
-            result = _normalize_extracted(m.group('body'))
+            result = _normalize_extracted(raw_body)
     else:
         result = _normalize_extracted(block)
 

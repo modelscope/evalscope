@@ -74,6 +74,17 @@ def test_python_block_preferred_over_earlier_non_python_or_unlabelled_blocks() -
     assert extract_code(with_bash_before_unlabelled) == 'def f(x):\n    return x + 1'
 
 
+def test_same_line_code_after_python_fence_tag_is_preserved() -> None:
+    assert extract_code('```python x = 1\nprint(x)\n```') == 'x = 1\nprint(x)'
+    assert extract_code('```python def f(x):\n    return x + 1\n```') == 'def f(x):\n    return x + 1'
+    assert extract_code('```Python def f(x):\n    return x + 1\n```') == 'def f(x):\n    return x + 1'
+    assert extract_code('```py x = 1\nprint(x)\n```') == 'x = 1\nprint(x)'
+    assert extract_code('```python # Background: step 1\ndef f(x):\n    return x + 1\n```') == (
+        '# Background: step 1\ndef f(x):\n    return x + 1'
+    )
+    assert extract_code('```Python def f(x): return x + 1```') == 'def f(x): return x + 1'
+
+
 def test_edge_cases_preserve_valid_python() -> None:
     assert extract_code('Solution:\n```Python\ndef f(x):\n    return x + 1') == 'def f(x):\n    return x + 1'
     assert (
@@ -82,6 +93,10 @@ def test_edge_cases_preserve_valid_python() -> None:
     )
     assert (
         extract_code('```python title="step1.py"\ndef f(x):\n    return x + 1\n```\n')
+        == 'def f(x):\n    return x + 1'
+    )
+    assert (
+        extract_code('```python {linenos=1}\ndef f(x):\n    return x + 1\n```\n')
         == 'def f(x):\n    return x + 1'
     )
     assert extract_code('```def f(x):\n    return x + 1\n```\nDone.') == 'def f(x):\n    return x + 1'
