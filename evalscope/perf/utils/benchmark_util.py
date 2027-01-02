@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from statistics import median
+from operator import sub
 from typing import Any, List, Optional
 
 from evalscope.perf.utils.perf_constants import Metrics
@@ -133,13 +133,20 @@ class BenchmarkData:
 
         # Derive inter-chunk latencies from chunk timestamps when not already set
         if not self.inter_chunk_latency and self.chunk_times:
-            self.inter_chunk_latency = [t2 - t1 for t1, t2 in zip(self.chunk_times[:-1], self.chunk_times[1:])]
+            chunk_times = self.chunk_times
+            self.inter_chunk_latency = list(map(sub, chunk_times[1:], chunk_times[:-1]))
 
         if enable_pd_metrics and self.inter_chunk_latency:
             self.pd_handoff_latency = self.inter_chunk_latency[0]
             steady_decode_latencies = self.inter_chunk_latency[1:]
             if steady_decode_latencies:
-                self.pd_handoff_overhead = max(0.0, self.pd_handoff_latency - median(steady_decode_latencies))
+                steady_decode_latencies.sort()
+                mid = len(steady_decode_latencies) >> 1
+                if len(steady_decode_latencies) & 1:
+                    steady_median = steady_decode_latencies[mid]
+                else:
+                    steady_median = (steady_decode_latencies[mid - 1] + steady_decode_latencies[mid]) * 0.5
+                self.pd_handoff_overhead = max(0.0, self.pd_handoff_latency - steady_median)
 
         # Compute average decoded tokens per iteration for speculative decoding estimation
         # Formula: L = (tokens - 1) / (chunks - 1)
@@ -291,31 +298,40 @@ class MetricsAccumulator:
 
         if data.success:
             self.n_success += 1
+            prompt_tokens = data.prompt_tokens
+            is_stream = data.is_stream
+            fcl = data.first_chunk_latency
+            itl = data.inter_chunk_latency
+            input_num_turns = data.input_num_turns
+
             self.total_latency += data.query_latency
-            self.total_prompt_tokens += data.prompt_tokens
+            self.total_prompt_tokens += prompt_tokens
             self.total_completion_tokens += data.completion_tokens
             self.total_time_per_output_token += data.time_per_output_token
-            self.total_inter_token_latency += sum(data.inter_chunk_latency)
-            self.n_inter_token_latencies += len(data.inter_chunk_latency)
-            if self.enable_pd_metrics:
-                if len(data.inter_chunk_latency) > 1:
-                    self.total_steady_inter_token_latency += sum(data.inter_chunk_latency[1:])
-                    self.n_steady_inter_token_latencies += len(data.inter_chunk_latency) - 1
-                if data.pd_handoff_latency is not None:
-                    self.total_pd_handoff_latency += data.pd_handoff_latency
-                    self.n_pd_handoff_latency += 1
-                if data.pd_handoff_overhead is not None:
-                    self.total_pd_handoff_overhead += data.pd_handoff_overhead
-                    self.n_pd_handoff_overhead += 1
+            if itl:
+                self.total_inter_token_latency += sum(itl)
+                n_itl = len(itl)
+                self.n_inter_token_latencies += n_itl
+                if self.enable_pd_metrics:
+                    if n_itl > 1:
+                        steady = itl[1:]
+                        self.total_steady_inter_token_latency += sum(steady)
+                        self.n_steady_inter_token_latencies += n_itl - 1
+                    if data.pd_handoff_latency is not None:
+                        self.total_pd_handoff_latency += data.pd_handoff_latency
+                        self.n_pd_handoff_latency += 1
+                    if data.pd_handoff_overhead is not None:
+                        self.total_pd_handoff_overhead += data.pd_handoff_overhead
+                        self.n_pd_handoff_overhead += 1
 
-            if data.is_stream:
+            if is_stream:
                 self.n_stream_success += 1
 
-            if data.first_chunk_latency is not None:
-                self.total_first_chunk_latency += data.first_chunk_latency
+            if fcl is not None:
+                self.total_first_chunk_latency += fcl
                 self.n_first_chunk_latency += 1
-                if data.is_stream:
-                    self.total_first_chunk_latency_stream += data.first_chunk_latency
+                if is_stream:
+                    self.total_first_chunk_latency_stream += fcl
                     self.n_first_chunk_latency_stream += 1
                     # A one-token reply has no decode phase, so no TPOT to average.
                     if data.completion_tokens and data.completion_tokens > 1:
@@ -323,22 +339,22 @@ class MetricsAccumulator:
                         self.n_stream_tpot += 1
 
             # Multi-turn specific
-            if data.input_num_turns > 0:
-                self.total_input_turns += data.input_num_turns
-            # Bucket measured TTFT by turn position for cold and warm prefill.
-            if data.input_num_turns > 0 and data.first_chunk_latency is not None:
-                if data.is_first_turn:
-                    self.total_first_turn_ttft += data.first_chunk_latency
-                    self.n_first_turn += 1
-                else:
-                    self.total_subsequent_turn_ttft += data.first_chunk_latency
-                    self.n_subsequent_turn += 1
+            if input_num_turns > 0:
+                self.total_input_turns += input_num_turns
+                # Bucket measured TTFT by turn position for cold and warm prefill.
+                if fcl is not None:
+                    if data.is_first_turn:
+                        self.total_first_turn_ttft += fcl
+                        self.n_first_turn += 1
+                    else:
+                        self.total_subsequent_turn_ttft += fcl
+                        self.n_subsequent_turn += 1
             # Only server-reported values enter the hit-rate sample.
-            if data.prompt_tokens:
+            if prompt_tokens:
                 self.n_cache_eligible += 1
                 if data.cached_tokens is not None:
                     self.total_cached_tokens += data.cached_tokens
-                    self.total_prompt_tokens_for_cache += data.prompt_tokens
+                    self.total_prompt_tokens_for_cache += prompt_tokens
                     self.n_cache_turns += 1
 
             # Speculative decoding specific
