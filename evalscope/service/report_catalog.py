@@ -22,6 +22,9 @@ from evalscope.utils.uri_utils import sanitize_endpoint
 
 logger = get_logger()
 
+# Bump when list metadata derivation changes, so old clients revalidate after upgrades.
+_LIST_METADATA_VERSION = 2
+
 
 def _extract_timestamp(ref: ReportRef, root: str) -> str:
     """Return when the run started: its task manifest, its id, its directory name, or finally its mtime.
@@ -79,7 +82,9 @@ def _build_report_meta(ref: ReportRef, root: str) -> dict | None:
         'model_name': report_list[0].model_name,
         'dataset_name': ', '.join(dataset_names),
         'dataset_pretty_name': ', '.join(r.dataset_pretty_name or r.dataset_name for r in report_list),
-        'num_samples': sum(r.num or 0 for r in report_list),
+        'num_samples': sum(
+            r.execution_summary.requested if r.execution_summary is not None else r.num or 0 for r in report_list
+        ),
         'timestamp': _extract_timestamp(ref, root),
         'primary_metrics': primary_metrics,
         # Keep individual dataset names for per-dataset filtering.
@@ -208,4 +213,5 @@ def list_report_page(root: str, query: ReportListQuery) -> tuple[ListReportsResp
         page_items = [{k: v for k, v in item.items() if k != '_datasets'} for item in page_items]
     response = ListReportsGroupedResponse if grouped else ListReportsResponse
     page = response(reports=page_items, total=len(items), page=query.page, page_size=query.page_size, filters=filters)
-    return page, list_etag(fingerprints, [f'{key}={value}' for key, value in query.model_dump().items()])
+    parts = [f'meta_version={_LIST_METADATA_VERSION}', *[f'{key}={value}' for key, value in query.model_dump().items()]]
+    return page, list_etag(fingerprints, parts)
